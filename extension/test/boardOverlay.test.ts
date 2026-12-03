@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  squareToBoardCoords,
+  normalizeSquare,
+  renderBoardHighlight,
+  clearBoardHighlight,
+  destroyBoardOverlay,
+  hasActiveBoardHighlight,
+  OVERLAY_ELEMENT_ID,
+  BOARD_OVERLAY_COLORS,
+} from '../src/boardOverlay.js';
+
+describe('Live SVG Board Overlay', () => {
+  beforeEach(() => {
+    destroyBoardOverlay();
+    document.body.innerHTML = '';
+  });
+
+  it('normalizes and converts algebraic squares accurately for white and black orientation', () => {
+    expect(normalizeSquare('E4')).toBe('e4');
+    expect(normalizeSquare('z9')).toBeNull();
+    expect(normalizeSquare('')).toBeNull();
+
+    // White orientation: a1 bottom-left (0, 7), h8 top-right (7, 0)
+    expect(squareToBoardCoords('a1', false)).toEqual({ x: 0, y: 7, cx: 0.5, cy: 7.5 });
+    expect(squareToBoardCoords('h8', false)).toEqual({ x: 7, y: 0, cx: 7.5, cy: 0.5 });
+    expect(squareToBoardCoords('e2', false)).toEqual({ x: 4, y: 6, cx: 4.5, cy: 6.5 });
+    expect(squareToBoardCoords('e4', false)).toEqual({ x: 4, y: 4, cx: 4.5, cy: 4.5 });
+
+    // Black orientation: a1 top-right (7, 0), h8 bottom-left (0, 7)
+    expect(squareToBoardCoords('a1', true)).toEqual({ x: 7, y: 0, cx: 7.5, cy: 0.5 });
+    expect(squareToBoardCoords('h8', true)).toEqual({ x: 0, y: 7, cx: 0.5, cy: 7.5 });
+    expect(squareToBoardCoords('e2', true)).toEqual({ x: 3, y: 1, cx: 3.5, cy: 1.5 });
+  });
+
+  it('returns false cleanly when no Lichess board container exists', () => {
+    expect(renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] })).toBe(false);
+    expect(hasActiveBoardHighlight()).toBe(false);
+  });
+
+  it('mounts pointer-events-none SVG overlay with Monograph arrows and square rings', () => {
+    document.body.innerHTML = `
+      <div class="cg-wrap orientation-white">
+        <cg-container><cg-board></cg-board></cg-container>
+      </div>
+    `;
+
+    const ok = renderBoardHighlight({
+      arrows: [
+        { from: 'e2', to: 'e4', color: 'emerald' },
+        { from: 'd2', to: 'd4', color: 'coral', opacity: 0.7 },
+      ],
+      squares: [{ square: 'f7', color: 'gold' }],
+    });
+
+    expect(ok).toBe(true);
+    expect(hasActiveBoardHighlight()).toBe(true);
+
+    const svg = document.getElementById(OVERLAY_ELEMENT_ID) as SVGSVGElement | null;
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 8 8');
+    expect(svg?.style.pointerEvents).toBe('none');
+
+    const arrows = svg?.querySelectorAll('g.second-overlay-arrow');
+    expect(arrows?.length).toBe(2);
+    expect(arrows?.[0].getAttribute('data-from')).toBe('e2');
+    expect(arrows?.[0].getAttribute('data-to')).toBe('e4');
+    expect(arrows?.[0].getAttribute('data-color')).toBe('emerald');
+
+    // Unified single-<path> polygon with paint-order="stroke fill" (no separate halo line or SVG markers)
+    expect(svg?.querySelector('marker')).toBeNull();
+    expect(arrows?.[0].querySelector('line')).toBeNull();
+    const arrowPath = arrows?.[0].querySelector('path.second-overlay-arrow-path');
+    expect(arrowPath).not.toBeNull();
+    expect(arrowPath?.getAttribute('fill')).toBe(BOARD_OVERLAY_COLORS.emerald);
+    expect(arrowPath?.getAttribute('paint-order')).toBe('stroke fill');
+    expect(arrowPath?.getAttribute('stroke-linejoin')).toBe('round');
+    expect(arrowPath?.getAttribute('d')).toContain('A ');
+    expect(arrowPath?.getAttribute('d')?.endsWith('Z')).toBe(true);
+    // Tail starts clear of e2 center (4.5, 6.5) and tip lands cleanly near e4 center (4.5, 4.5)
+    expect(Number(arrowPath?.getAttribute('data-tail-x'))).toBeCloseTo(4.5, 2);
+    expect(Number(arrowPath?.getAttribute('data-tail-y'))).toBeLessThan(6.5);
+    expect(Number(arrowPath?.getAttribute('data-tip-x'))).toBeCloseTo(4.5, 2);
+    expect(Number(arrowPath?.getAttribute('data-tip-y'))).toBeCloseTo(4.54, 2);
+
+    const squares = svg?.querySelectorAll('g.second-overlay-square');
+    expect(squares?.length).toBe(1);
+    expect(squares?.[0].getAttribute('data-square')).toBe('f7');
+  });
+
+  it('adapts coordinates when the board is oriented for Black and handles same-square fallback', () => {
+    document.body.innerHTML = `
+      <div class="cg-wrap orientation-black">
+        <cg-container><cg-board></cg-board></cg-container>
+      </div>
+    `;
+
+    renderBoardHighlight({
+      arrows: [
+        { from: 'e2', to: 'e4', color: 'gold' },
+        { from: 'c5', to: 'c5', color: 'slate' },
+      ],
+    });
+
+    const svg = document.getElementById(OVERLAY_ELEMENT_ID)!;
+    const arrowPath = svg.querySelector('g.second-overlay-arrow path.second-overlay-arrow-path')!;
+    // Flipped e2 (cx=3.5, cy=1.5) -> e4 (cx=3.5, cy=3.5): y increases downwards
+    expect(Number(arrowPath.getAttribute('data-tail-x'))).toBeCloseTo(3.5, 2);
+    expect(Number(arrowPath.getAttribute('data-tail-y'))).toBeGreaterThan(1.5);
+    expect(Number(arrowPath.getAttribute('data-tip-x'))).toBeCloseTo(3.5, 2);
+    expect(Number(arrowPath.getAttribute('data-tip-y'))).toBeCloseTo(3.46, 2);
+
+    // Same-square arrow falls back to a square highlight ring
+    const sqEl = svg.querySelector('g.second-overlay-square[data-square="c5"]');
+    expect(sqEl).not.toBeNull();
+  });
+
+  it('clears and destroys overlay cleanly', () => {
+    document.body.innerHTML = `
+      <div class="cg-wrap orientation-white">
+        <cg-container><cg-board></cg-board></cg-container>
+      </div>
+    `;
+
+    renderBoardHighlight({ squares: [{ square: 'd4', color: 'gold' }] });
+    expect(hasActiveBoardHighlight()).toBe(true);
+
+    clearBoardHighlight();
+    expect(hasActiveBoardHighlight()).toBe(false);
+    const svg = document.getElementById(OVERLAY_ELEMENT_ID);
+    expect(svg?.children.length).toBe(0);
+    expect(svg?.style.display).toBe('none');
+
+    // Rendering again after clear re-displays overlay cleanly
+    renderBoardHighlight({ squares: [{ square: 'e5', color: 'emerald' }] });
+    expect(hasActiveBoardHighlight()).toBe(true);
+    expect(svg?.style.display).toBe('block');
+    expect(svg?.querySelectorAll('g.second-overlay-square').length).toBe(1);
+
+    destroyBoardOverlay();
+    expect(document.getElementById(OVERLAY_ELEMENT_ID)).toBeNull();
+  });
+});

@@ -19,7 +19,15 @@ from .parser import (
     POSITIVE_TONE_PHRASES,
     parse_verdict_words,
 )
-from .scorer import RewardResult, compute_reward
+from .scorer import (
+    RewardResult,
+    V2_WEIGHT_BETTER_MOVE,
+    V2_WEIGHT_KEY_POINT,
+    V2_WEIGHT_LEVEL_FIT,
+    V2_WEIGHT_NO_REPEATS,
+    V2_WEIGHT_NOT_COPIED,
+    compute_reward,
+)
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -213,12 +221,20 @@ def score_completion(
 ) -> RewardResult:
     """Score a model completion against a prompt string.
 
-    Strip a leading thinking block from the completion.
+    If the prompt does not already close a Fast-mode think block, strip a
+    leading thinking block from the completion.
+    If the prompt already ends in Fast mode (contains </think>), keep raw
+    thinking tags so check_format rejects re-opened scratchpads.
     Parse positional and factual metadata from the prompt.
-    Pass the extracted user turn as prompt_text to compute_reward.
     Return the computed RewardResult.
     """
-    cleaned_completion = THINK_BLOCK_RE.sub("", completion).strip()
+    prompt_has_closed_think = "</think>" in prompt.lower()
+    if prompt_has_closed_think and (
+        "<think>" in completion.lower() or "</think>" in completion.lower()
+    ):
+        cleaned_completion = completion.strip()
+    else:
+        cleaned_completion = THINK_BLOCK_RE.sub("", completion).strip()
     user_message = _extract_user_message(prompt)
     info = parse_prompt(user_message)
 
@@ -329,6 +345,47 @@ def reward_grounding_fn(
     )
 
 
+def _compute_capped_stream_scores(result: RewardResult) -> tuple[float, float]:
+    """Compute pedagogy and style scores with proportional substantiation capping."""
+    if not result.passed_all_hard:
+        return 0.0, 0.0
+    kp = result.soft_scores.get("key_point", 0.0)
+    bm = result.soft_scores.get("better_move", 0.0)
+    lf = result.soft_scores.get("level_fit", 0.0)
+    nc = result.soft_scores.get("not_copied", 0.0)
+    nr = result.soft_scores.get("no_repeats", 0.0)
+    m_len = result.soft_scores.get("length_multiplier", 1.0)
+    ped_score = (V2_WEIGHT_KEY_POINT * kp + V2_WEIGHT_BETTER_MOVE * bm) * m_len
+    style_score = (
+        V2_WEIGHT_LEVEL_FIT * lf
+        + V2_WEIGHT_NOT_COPIED * nc
+        + V2_WEIGHT_NO_REPEATS * nr
+    ) * m_len
+    raw_total = ped_score + style_score
+    if raw_total > 0.0 and result.reward < raw_total - 1e-3:
+        scale = result.reward / raw_total
+        ped_score *= scale
+        style_score *= scale
+    return round(float(ped_score), 4), round(float(style_score), 4)
+
+
+def extract_grounding_score(result: RewardResult) -> float:
+    """Extract grounding stream score from a precomputed RewardResult."""
+    return 0.0 if result.passed_all_hard else float(result.reward)
+
+
+def extract_pedagogy_score(result: RewardResult) -> float:
+    """Extract pedagogy stream score with the substantiation cap applied."""
+    ped_score, _ = _compute_capped_stream_scores(result)
+    return ped_score
+
+
+def extract_style_score(result: RewardResult) -> float:
+    """Extract style stream score with the substantiation cap applied."""
+    _, style_score = _compute_capped_stream_scores(result)
+    return style_score
+
+
 def reward_pedagogy_fn(
     prompts: list[Any],
     completions: list[Any],
@@ -339,22 +396,11 @@ def reward_pedagogy_fn(
     Combine key_point and better_move multiplied by the target length multiplier.
     Return 0.0 when any hard check fails.
     """
-    from .scorer import V2_WEIGHT_BETTER_MOVE, V2_WEIGHT_KEY_POINT
-
-    def _extract_ped(result: RewardResult) -> float:
-        if not result.passed_all_hard:
-            return 0.0
-        kp = result.soft_scores.get("key_point", 0.0)
-        bm = result.soft_scores.get("better_move", 0.0)
-        m_len = result.soft_scores.get("length_multiplier", 1.0)
-        ped_score = (V2_WEIGHT_KEY_POINT * kp + V2_WEIGHT_BETTER_MOVE * bm) * m_len
-        return round(float(ped_score), 4)
-
     return _score_batch(
         prompts,
         completions,
         default_reward_version="v2",
-        extractor=_extract_ped,
+        extractor=extract_pedagogy_score,
         fn_name="reward_pedagogy_fn",
         fallback_value=0.0,
         kwargs=kwargs,
@@ -371,31 +417,11 @@ def reward_style_fn(
     Combine level_fit, not_copied, and no_repeats multiplied by the length multiplier.
     Return 0.0 when any hard check fails.
     """
-    from .scorer import (
-        V2_WEIGHT_LEVEL_FIT,
-        V2_WEIGHT_NO_REPEATS,
-        V2_WEIGHT_NOT_COPIED,
-    )
-
-    def _extract_style(result: RewardResult) -> float:
-        if not result.passed_all_hard:
-            return 0.0
-        lf = result.soft_scores.get("level_fit", 0.0)
-        nc = result.soft_scores.get("not_copied", 0.0)
-        nr = result.soft_scores.get("no_repeats", 0.0)
-        m_len = result.soft_scores.get("length_multiplier", 1.0)
-        style_score = (
-            V2_WEIGHT_LEVEL_FIT * lf
-            + V2_WEIGHT_NOT_COPIED * nc
-            + V2_WEIGHT_NO_REPEATS * nr
-        ) * m_len
-        return round(float(style_score), 4)
-
     return _score_batch(
         prompts,
         completions,
         default_reward_version="v2",
-        extractor=_extract_style,
+        extractor=extract_style_score,
         fn_name="reward_style_fn",
         fallback_value=0.0,
         kwargs=kwargs,

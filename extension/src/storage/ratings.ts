@@ -160,13 +160,18 @@ async function loadChromeIndexAndMigrate(
     itemsToWrite[RATINGS_INDEX_KEY] = mergedIndex;
     try {
       await chromeSet(storageApi, itemsToWrite);
-      await chromeRemove(storageApi, [LEGACY_RATINGS_KEY]);
     } catch {
-      // Best effort migration; keep index consistent in memory
+      // Migration write failed; keep cachedIndex unpoisoned and fall back to existing index
+      return rawIndex;
     }
     cachedIndex = mergedIndex;
     if (cachedRatingsMap) {
       for (const [id, r] of migratedMap) cachedRatingsMap.set(id, r);
+    }
+    try {
+      await chromeRemove(storageApi, [LEGACY_RATINGS_KEY]);
+    } catch {
+      // Best-effort cleanup of legacy key after new keys & index succeeded
     }
     return mergedIndex;
   }

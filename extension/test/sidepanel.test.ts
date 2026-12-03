@@ -9,37 +9,80 @@ const {
   mockIsModelCached,
   mockLoadModel,
   mockAbortLoad,
+  mockCancelDownload,
+  mockGetRuntimeInfo,
   mockGenerate,
   mockStop,
   mockDeleteModelCache,
   mockCheckHardware,
+  mockStockfishInit,
   mockStockfishEvaluate,
+  mockStockfishEvaluateAux,
   mockCloudGetEvaluation,
-} = vi.hoisted(() => ({
-  mockIsModelLoaded: vi.fn(() => false),
-  mockGetCurrentModel: vi.fn(() => '2B'),
-  mockIsModelCached: vi.fn(async () => false),
-  mockLoadModel: vi.fn(async (m?: string, _onProgress?: any, _opts?: any) => {
-    if (m) mockGetCurrentModel.mockReturnValue(m);
-  }),
-  mockAbortLoad: vi.fn(),
-  mockGenerate: vi.fn(async (_prompt?: string, _onToken?: (t: string) => void, _opts?: any) => ({
-    text: 'Moving the knight to 24... Nd4 exposes f7.',
-  })),
-  mockStop: vi.fn(),
-  mockDeleteModelCache: vi.fn(async () => {}),
-  mockCheckHardware: vi.fn(async () => ({
-    webAssemblySupported: true,
-    webGpuSupported: true,
-    adapterInfo: 'Mock GPU',
-    isWeakDevice: false,
-  })),
-  mockStockfishEvaluate: vi.fn(async (fen: string) => ({
+} = vi.hoisted(() => {
+  const sfEval = vi.fn(async (fen: string) => ({
     fen,
     depth: 14,
     pvs: [{ moves: ['b8c6'], score: { type: 'cp', value: 150 } }],
-  })),
-  mockCloudGetEvaluation: vi.fn(async (_fen?: string, _opts?: any) => null),
+  }));
+  return {
+    mockIsModelLoaded: vi.fn(() => false),
+    mockGetCurrentModel: vi.fn(() => '2B'),
+    mockIsModelCached: vi.fn(async () => false),
+    mockLoadModel: vi.fn(async (m?: string, _onProgress?: any, _opts?: any) => {
+      if (m) mockGetCurrentModel.mockReturnValue(m);
+    }),
+    mockAbortLoad: vi.fn(),
+    mockCancelDownload: vi.fn(),
+    mockGetRuntimeInfo: vi.fn(() => ({
+      backend: 'webgpu' as const,
+      threads: 4,
+      modelKey: '2B',
+      loaded: false,
+    })),
+    mockGenerate: vi.fn(
+      async (
+        _prompt?: string,
+        _onToken?: (t: string) => void,
+        _opts?: any
+      ): Promise<{
+        text: string;
+        metrics?: {
+          tokens: number;
+          tokensPerSec: number;
+          ttftMs: number;
+          totalMs: number;
+          backend: 'webgpu' | 'cpu';
+        };
+      }> => ({
+        text: 'Moving the knight to 24... Nd4 exposes f7.',
+        metrics: {
+          tokens: 12,
+          tokensPerSec: 36.5,
+          ttftMs: 120,
+          totalMs: 450,
+          backend: 'webgpu',
+        },
+      })
+    ),
+    mockStop: vi.fn(),
+    mockDeleteModelCache: vi.fn(async () => {}),
+    mockCheckHardware: vi.fn(async () => ({
+      webAssemblySupported: true,
+      webGpuSupported: true,
+      adapterInfo: 'Mock GPU',
+      isWeakDevice: false,
+    })),
+    mockStockfishInit: vi.fn(async () => {}),
+    mockStockfishEvaluate: sfEval,
+    mockStockfishEvaluateAux: vi.fn((fen: string, opts?: any) => (sfEval as any)(fen, opts)),
+    mockCloudGetEvaluation: vi.fn(async (_fen?: string, _opts?: any) => null),
+  };
+});
+
+vi.mock('../src/runtime/modelMetadata.js', () => ({
+  checkHardwareCapabilities: mockCheckHardware,
+  probeModelCachedInOpfs: vi.fn(async () => null),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => {
@@ -50,6 +93,8 @@ vi.mock('../src/runtime/modelRunner.js', () => {
       isModelCached = mockIsModelCached;
       loadModel = mockLoadModel;
       abortLoad = mockAbortLoad;
+      cancelDownload = mockCancelDownload;
+      getRuntimeInfo = mockGetRuntimeInfo;
       generate = mockGenerate;
       stop = mockStop;
       deleteModelCache = mockDeleteModelCache;
@@ -79,10 +124,17 @@ vi.mock('../src/api/lichessApi.js', () => ({
   clearApiGameCache: vi.fn(),
 }));
 
+const mockSfCache = new Map<string, any>();
+
 vi.mock('../src/engine/stockfish.js', () => ({
   StockfishEngine: class {
-    init = vi.fn(async () => {});
+    init = mockStockfishInit;
     evaluate = mockStockfishEvaluate;
+    evaluateAux = mockStockfishEvaluateAux;
+    getCached = (fen: string) => mockSfCache.get(fen) ?? null;
+    seedCache = (fen: string, res: any) => mockSfCache.set(fen, res);
+    isUsingMultiThread = () => false;
+    terminate = vi.fn();
   },
 }));
 
@@ -90,6 +142,9 @@ vi.mock('../src/engine/cloudEval.js', () => ({
   CloudEvalClient: class {
     setEnabled = vi.fn();
     getEvaluation = mockCloudGetEvaluation;
+    getCached = vi.fn(() => null);
+    isInCooldown = vi.fn(() => false);
+    isPositionNegativeCached = vi.fn(() => false);
   },
 }));
 
@@ -113,21 +168,29 @@ vi.mock('../src/core/moveResolution.js', () => ({
 
 const mockSaveRating = vi.fn(async (_rating: any) => {});
 const mockDeleteRating = vi.fn(async (_id: string) => {});
+const mockGetRatings = vi.fn(async () => []);
 vi.mock('../src/storage/ratings.js', () => ({
   saveRating: (rating: any) => mockSaveRating(rating),
   deleteRating: (id: string) => mockDeleteRating(id),
+  getRatings: () => mockGetRatings(),
   exportRatingsAsJsonBlob: vi.fn(async () => new Blob(['[]'], { type: 'application/json' })),
 }));
 
-const mockLoadSettings = vi.fn(async () => ({
+const mockLoadSettings = vi.fn(async (): Promise<any> => ({
   level: 'club',
   modelSize: '2B',
   cloudEval: true,
+  autoExplain: false,
+  showBoardArrows: true,
+  density: 'comfortable',
 }));
 const mockSaveSettings = vi.fn(async (partial: any) => ({
   level: 'club',
   modelSize: '2B',
   cloudEval: true,
+  autoExplain: false,
+  showBoardArrows: true,
+  density: 'comfortable',
   ...partial,
 }));
 
@@ -136,12 +199,20 @@ vi.mock('../src/storage/settings.js', () => ({
     level: 'club',
     modelSize: '2B',
     cloudEval: true,
+    autoExplain: false,
+    showBoardArrows: true,
+    density: 'comfortable',
   },
   loadSettings: () => mockLoadSettings(),
   saveSettings: (p: any) => mockSaveSettings(p),
 }));
 
-import { initSidepanel } from '../src/sidepanel/main.js';
+import {
+  initSidepanel,
+  formatLichessStudyComment,
+  formatDiscordShareCard,
+  buildBadExplanationIssueUrl,
+} from '../src/sidepanel/main.js';
 
 const sidepanelHtml = fs.readFileSync(
   path.resolve(__dirname, '../sidepanel.html'),
@@ -155,6 +226,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mockSfCache.clear();
     mockCheckHardware.mockResolvedValue({
       webAssemblySupported: true,
       webGpuSupported: true,
@@ -238,7 +310,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(mockLoadModel).not.toHaveBeenCalled();
     expect(document.getElementById('status-indicator')!.textContent).toBe('Model required');
     expect(document.getElementById('output-text')!.textContent).toContain(
-      'Click Download Model in the banner above'
+      'Download Second 2B (~1.2 GB) above first.'
     );
   });
 
@@ -310,7 +382,9 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const btnOpen = document.getElementById('btn-settings-open') as HTMLButtonElement;
     const modal = document.getElementById('settings-modal')!;
     const appShell = document.getElementById('app-shell')!;
-    const settingLevel = document.getElementById('setting-level')!;
+    const settingCloudEval = document.getElementById('setting-cloud-eval')!;
+
+    expect(document.getElementById('setting-level')).toBeNull();
 
     btnOpen.focus();
     btnOpen.click();
@@ -318,7 +392,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(modal.classList.contains('open')).toBe(true);
     expect(modal.getAttribute('aria-hidden')).toBe('false');
     expect(appShell.hasAttribute('inert')).toBe(true);
-    expect(document.activeElement).toBe(settingLevel);
+    expect(document.activeElement).toBe(settingCloudEval);
 
     // Pressing Escape closes modal and restores focus to trigger
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -420,17 +494,26 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     btnExplain.click();
     await new Promise((r) => setTimeout(r, 40));
 
-    // Click Longer button to generate detailed commentary
+    // Click Longer button to generate detailed commentary, then toggle back to Shorter instantaneously
     const btnLonger = document.getElementById('btn-more-detail') as HTMLButtonElement;
     expect(btnLonger.disabled).toBe(false);
+    expect(btnLonger.textContent).toBe('Longer');
     mockGenerate.mockResolvedValueOnce({ text: 'Extended analysis of 2... Nc6.' });
     btnLonger.click();
     await new Promise((r) => setTimeout(r, 40));
 
-    expect(btnLonger.disabled).toBe(true);
-    expect(btnLonger.textContent).toBe('Longer commentary');
-    expect(btnLonger.title).toContain('already been generated');
-    expect(btnLonger.classList.contains('active-mode')).toBe(true);
+    expect(btnLonger.disabled).toBe(false);
+    expect(btnLonger.textContent).toBe('Shorter');
+    expect(btnLonger.title).toContain('shorter explanation');
+    expect(document.getElementById('output-text')!.textContent).toContain('Extended analysis of 2... Nc6.');
+
+    // Switching back to Shorter restores the cached short commentary without re-running inference
+    btnLonger.click();
+    await new Promise((r) => setTimeout(r, 40));
+    expect(btnLonger.disabled).toBe(false);
+    expect(btnLonger.textContent).toBe('Longer');
+    expect(document.getElementById('output-text')!.textContent).toContain('2... Nc6 develops normally.');
+    expect(mockGenerate).toHaveBeenCalledTimes(2);
 
     // Vote up, then click again to toggle off
     const btnUp = document.getElementById('btn-rate-up') as HTMLButtonElement;
@@ -761,14 +844,14 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(mockAbortLoad).toHaveBeenCalled();
     expect(btnStop.style.display).toBe('none');
     expect(btnExplain.disabled).toBe(false);
-    expect(document.getElementById('output-text')!.textContent).toContain('Generation stopped');
+    expect(document.getElementById('output-text')!.textContent).toContain('Stopped.');
 
     resolveSlowGen({ text: 'Late stopped output' });
     await new Promise((r) => setTimeout(r, 20));
     expect(document.getElementById('output-text')!.textContent).not.toContain('Late stopped output');
   });
 
-  it('handles activePly === 0 cleanly with -- pill, disabled Explain Move, and clear placeholder', () => {
+  it('handles activePly === 0 cleanly with Explain Position mode and disables button when no position exists', () => {
     for (const listener of messageListeners) {
       listener({
         type: 'LICHESS_STATE_UPDATE',
@@ -783,11 +866,12 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
     expect(document.getElementById('selected-move-pill')!.textContent).toBe('--');
-    expect(btnExplain.disabled).toBe(true);
-    expect(document.getElementById('status-indicator')!.textContent).toBe('Select a move');
-    expect(document.getElementById('output-text')!.textContent).toContain('Select a move to explain.');
+    expect(btnExplain.disabled).toBe(false);
+    expect(btnExplain.textContent).toContain('Explain Position');
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Position ready');
+    expect(document.getElementById('output-text')!.textContent).toContain('Explain Position');
 
-    // Selecting a move re-enables Explain Move
+    // Selecting a move switches back to Explain Move
     for (const listener of messageListeners) {
       listener({
         type: 'LICHESS_STATE_UPDATE',
@@ -802,6 +886,24 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     expect(document.getElementById('selected-move-pill')!.textContent).toBe('1. e4');
     expect(btnExplain.disabled).toBe(false);
+    expect(btnExplain.textContent).toContain('Explain Move');
+
+    // Empty board with no moves and no FEN disables Explain Move
+    for (const listener of messageListeners) {
+      listener({
+        type: 'LICHESS_STATE_UPDATE',
+        payload: {
+          ...tabResponse,
+          moves: [],
+          fen: undefined,
+          initialFen: undefined,
+          selectedMoveSan: undefined,
+          activePly: 0,
+        },
+      });
+    }
+    expect(btnExplain.disabled).toBe(true);
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Select a move');
   });
 
   it('invalidates stale commentary when switching between variations with identical ply and SAN', async () => {
@@ -846,7 +948,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect((document.getElementById('btn-rate-up') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('surfaces weak-device warning and unsupported WebAssembly warning in model banner while 0.8B is hidden', async () => {
+  it('auto-selects 0.8B on weak devices, offers 0.8B switch when 2B is chosen, and disables download when WebAssembly is unsupported', async () => {
     mockCheckHardware.mockResolvedValueOnce({
       webAssemblySupported: true,
       webGpuSupported: false,
@@ -862,9 +964,17 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const btnSwitch = document.getElementById('btn-switch-08b') as HTMLButtonElement;
     const settingModel = document.getElementById('setting-model') as HTMLSelectElement;
     expect(deviceNote.style.display).toBe('flex');
-    expect(deviceNote.textContent).toContain('2B');
+    expect(deviceNote.textContent).toContain('0.8B');
+    expect(settingModel.value).toBe('0.8B');
     expect(btnSwitch.style.display).toBe('none');
-    expect(Array.from(settingModel.options).map((o) => o.value)).toEqual(['2B']);
+    expect(Array.from(settingModel.options).map((o) => o.value)).toEqual(['2B', '0.8B']);
+
+    // Explicitly switching back to 2B on a weak device surfaces the "Use 0.8B" quick switch
+    settingModel.value = '2B';
+    settingModel.dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(btnSwitch.style.display).toBe('inline-flex');
+    expect(deviceNote.textContent).toContain('recommended');
 
     // Unsupported WebAssembly disables download and shows error note
     mockCheckHardware.mockResolvedValueOnce({
@@ -881,11 +991,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const wasmNote = document.getElementById('model-banner-device-note')!;
     const btnDownload = document.getElementById('btn-download-model') as HTMLButtonElement;
     expect(wasmNote.classList.contains('is-error')).toBe(true);
-    expect(wasmNote.textContent).toContain('WebAssembly is disabled or unsupported');
+    expect(wasmNote.textContent).toContain('WebAssembly unsupported');
     expect(btnDownload.disabled).toBe(true);
   });
 
-  it('sets Retry Download state on failure, handles empty ratings export, and locks when tab URL is undefined', async () => {
+  it('sets Retry state on failure, handles empty ratings export, and locks when tab URL is undefined', async () => {
     mockIsModelLoaded.mockReturnValue(false);
     mockIsModelCached.mockResolvedValue(false);
     mockLoadModel.mockRejectedValueOnce(new Error('CDN unreachable'));
@@ -896,7 +1006,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     await new Promise((r) => setTimeout(r, 20));
 
     expect(progressTrack.classList.contains('is-error')).toBe(true);
-    expect(btnDownload.textContent).toBe('Retry Download');
+    expect(btnDownload.textContent).toBe('Retry');
 
     // Empty ratings export reports status without crashing
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
@@ -925,13 +1035,13 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const brandSvg = document.querySelector('.app-header .brand svg.brand-icon');
     expect(brandSvg).not.toBeNull();
     expect(brandSvg!.getAttribute('viewBox')).toBe('0 0 24 24');
-    expect(document.querySelector('.brand-subtitle')?.textContent).toBe('Local second');
+    expect(document.querySelector('.brand-title')?.textContent).toBe('Second');
 
     tabResponse = {
       url: 'https://lichess.org/analysis',
       pageType: 'analysis',
       isAllowed: true,
-      moves: ['e4'],
+      moves: [],
       activePly: 0,
       selectedMoveSan: '',
       timestamp: Date.now(),
@@ -947,9 +1057,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(status.dataset.tone).toBe('idle');
     expect(movePill.classList.contains('is-empty')).toBe(true);
     expect(outputText.querySelector('.welcome-card')).not.toBeNull();
-    expect(outputText.querySelector('.welcome-tagline')?.textContent).toBe(
-      'Your local chess second.'
-    );
     expect(outputText.textContent).toContain('Select a move to explain.');
 
     mockLoadModel.mockRejectedValueOnce(new Error('Offline'));
@@ -959,7 +1066,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     expect(status.dataset.tone).toBe('error');
     expect(btnDownload.querySelector('svg')).not.toBeNull();
-    expect(btnDownload.textContent).toBe('Retry Download');
+    expect(btnDownload.textContent).toBe('Retry');
   });
 
   it('loads cached model in parallel with Stockfish (multiPv: 1) and preserves finalized <p> nodes while streaming', async () => {
@@ -1096,5 +1203,794 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     });
     await new Promise((r) => setTimeout(r, 20));
     expect(document.getElementById('selected-move-pill')!.textContent).toBe('1. e4');
+  });
+
+  it('derives evalAfter in 0ms from evalBefore PVs when played move matches a deep PV and skips second engine call', async () => {
+    const { deriveEvalAfterFromPv } = await import('../src/sidepanel/main.js');
+    const evalBefore = {
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      pvs: [
+        { moves: ['e2e4', 'e7e5', 'g1f3', 'b8c6'], score: { type: 'cp' as const, value: 32 } },
+        { moves: ['d2d4', 'd7d5'], score: { type: 'cp' as const, value: 28 } },
+      ],
+    };
+    const fenAfterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const derived = deriveEvalAfterFromPv(evalBefore, 'e2e4', fenAfterE4);
+    expect(derived).toMatchObject({
+      fen: fenAfterE4,
+      pvs: [{ moves: ['e7e5', 'g1f3', 'b8c6'], score: { type: 'cp', value: 32 } }],
+    });
+    // Short PV (<4 plies, non-terminal) returns null so Stockfish runs full continuation
+    expect(deriveEvalAfterFromPv(evalBefore, 'd2d4', fenAfterE4)).toBeNull();
+    // Terminal mate-in-1 PV with 1 move IS derived immediately and decrements to mate 0 (checkmate delivered)
+    const mateBefore = {
+      fen: evalBefore.fen,
+      pvs: [{ moves: ['f7f8q'], score: { type: 'mate' as const, value: 1 } }],
+    };
+    expect(deriveEvalAfterFromPv(mateBefore, 'f7f8q', fenAfterE4)).toMatchObject({
+      fen: fenAfterE4,
+      pvs: [{ moves: [], score: { type: 'mate', value: 0 } }],
+    });
+
+    // Forced mate-in-2 (3-ply PV) is derived immediately and decrements to mate-in-1
+    const mate2White = {
+      fen: '6k1/5ppp/8/8/8/8/5PPP/3QR1K1 w - - 0 1',
+      pvs: [{ moves: ['d1d8', 'e8d8', 'e1e8'], score: { type: 'mate' as const, value: 2 } }],
+    };
+    expect(deriveEvalAfterFromPv(mate2White, 'd1d8', fenAfterE4)).toMatchObject({
+      fen: fenAfterE4,
+      pvs: [{ moves: ['e8d8', 'e1e8'], score: { type: 'mate', value: 1 } }],
+    });
+
+    // Forced mate-in-3 by White decrements to mate-in-2 after White's move
+    const mate3White = {
+      fen: '6k1/5ppp/8/8/8/8/5PPP/3QR1K1 w - - 0 1',
+      pvs: [{ moves: ['d1d8', 'e8d8', 'e1e8', 'g8h7', 'e8d8'], score: { type: 'mate' as const, value: 3 } }],
+    };
+    expect(deriveEvalAfterFromPv(mate3White, 'd1d8', fenAfterE4)).toMatchObject({
+      fen: fenAfterE4,
+      pvs: [{ moves: ['e8d8', 'e1e8', 'g8h7', 'e8d8'], score: { type: 'mate', value: 2 } }],
+    });
+
+    // Forced mate-in-3 by Black decrements to mate-in-2 after Black's move,
+    // while White being mated in 3 stays mate -3 after White's move
+    const mate3BlackMoving = {
+      fen: '6k1/5ppp/8/8/8/8/5PPP/3QR1K1 b - - 0 1',
+      pvs: [{ moves: ['g8h8', 'd1d8', 'h8h7', 'd8h8'], score: { type: 'mate' as const, value: -3 } }],
+    };
+    expect(deriveEvalAfterFromPv(mate3BlackMoving, 'g8h8', fenAfterE4)?.pvs[0].score).toEqual({
+      type: 'mate',
+      value: -2,
+    });
+    const whiteGettingMated = {
+      fen: '6k1/5ppp/8/8/8/8/5PPP/3QR1K1 w - - 0 1',
+      pvs: [{ moves: ['g1h1', 'a1e1', 'd1e1', 'g8h8'], score: { type: 'mate' as const, value: -3 } }],
+    };
+    expect(deriveEvalAfterFromPv(whiteGettingMated, 'g1h1', fenAfterE4)?.pvs[0].score).toEqual({
+      type: 'mate',
+      value: -3,
+    });
+
+    // Castling UCI normalization: king-takes-friendly-rook e1h1 matches standard e1g1 when K right exists
+    const castleBefore = {
+      fen: 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4',
+      pvs: [{ moves: ['e1h1', 'e8g8', 'd2d3', 'd7d6'], score: { type: 'cp' as const, value: 25 } }],
+    };
+    expect(deriveEvalAfterFromPv(castleBefore, 'e1g1', fenAfterE4)?.pvs[0].moves).toEqual([
+      'e8g8',
+      'd2d3',
+      'd7d6',
+    ]);
+  });
+
+  it('does not warm up local model weights or Stockfish when opened on a locked/disallowed page', async () => {
+    mockLoadModel.mockClear();
+    mockStockfishInit.mockClear();
+    mockIsModelCached.mockResolvedValue(true);
+    mockIsModelLoaded.mockReturnValue(false);
+    tabResponse = {
+      url: 'https://lichess.org/LiveGam1',
+      pageType: 'game',
+      gameId: 'LiveGam1',
+      isAllowed: false,
+      lockReason: 'Live game in progress.',
+      timestamp: Date.now(),
+    };
+
+    await initSidepanel();
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(mockLoadModel).not.toHaveBeenCalled();
+    expect(mockStockfishInit).not.toHaveBeenCalled();
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Locked');
+  });
+
+  it('speculatively pre-evaluates while idle, preserves Cloud Eval within 300ms window, keeps Cloud vs local caches isolated, and aborts warmup on lock', async () => {
+    mockIsModelCached.mockResolvedValue(true);
+    mockIsModelLoaded.mockReturnValue(true);
+    mockGetCurrentModel.mockReturnValue('2B');
+
+    const sfSignals: AbortSignal[] = [];
+    mockStockfishEvaluate.mockImplementation((fen: string, opts?: any) => {
+      if (opts?.signal) sfSignals.push(opts.signal);
+      // Resolve pre-eval immediately into mockSfCache to verify bounded Cloud Eval window still runs!
+      const res = {
+        fen,
+        depth: 18,
+        pvs: [{ moves: ['b8c6', 'f1b5', 'a7a6', 'b5a4'], score: { type: 'cp', value: 18 } }],
+      };
+      mockSfCache.set(fen, res);
+      return Promise.resolve(res);
+    });
+    mockCloudGetEvaluation.mockResolvedValue({
+      fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
+      pvs: [{ moves: ['b8c6', 'f1b5', 'a7a6', 'b5a4'], score: { type: 'cp', value: 25 } }],
+    } as any);
+    mockGenerate.mockImplementation(async (_p?: string, onTok?: (t: string) => void) => {
+      onTok?.('Solid developing move.');
+      return { text: 'Solid developing move.' };
+    });
+
+    await initSidepanel();
+    // Wait for local pre-eval settle window (450ms when cloudEval=true)
+    await new Promise((r) => setTimeout(r, 510));
+    expect(sfSignals.length).toBe(1);
+    expect(mockSfCache.size).toBe(1);
+
+    // Click Explain Move -> even though local cache is warm, Cloud Eval STILL gets its bounded window!
+    const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
+    btnExplain.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mockCloudGetEvaluation).toHaveBeenCalledTimes(1);
+
+    // Switching to a locked live game cancels in-flight pre-eval AND any in-flight model warm-up load
+    mockSfCache.clear();
+    sfSignals.length = 0;
+    mockStockfishEvaluate.mockImplementation((_fen: string, opts?: any) => {
+      if (opts?.signal) sfSignals.push(opts.signal);
+      return new Promise(() => {});
+    });
+    mockLoadSettings.mockResolvedValueOnce({ level: 'club', modelSize: '2B', cloudEval: false });
+    await initSidepanel();
+    await new Promise((r) => setTimeout(r, 360));
+    expect(sfSignals.length).toBe(1);
+    expect(sfSignals[0].aborted).toBe(false);
+
+    mockAbortLoad.mockClear();
+    const ackResponses: any[] = [];
+    messageListeners.forEach((fn) =>
+      (fn as any)(
+        {
+          type: 'LICHESS_STATE_UPDATE',
+          payload: {
+            url: 'https://lichess.org/LiveGam2',
+            pageType: 'game',
+            gameId: 'LiveGam2',
+            isAllowed: false,
+            lockReason: 'Live game in progress.',
+            timestamp: Date.now(),
+          },
+        },
+        { tab: { id: 1 } },
+        (resp: any) => ackResponses.push(resp)
+      )
+    );
+    expect(ackResponses.length).toBeGreaterThan(0);
+    expect(ackResponses.every((r) => r?.ack === true)).toBe(true);
+    expect(sfSignals[0].aborted).toBe(true);
+    expect(mockAbortLoad).toHaveBeenCalled();
+  });
+
+  it('survives a fast Stockfish failure in getPositionEvaluation when Cloud Eval succeeds', async () => {
+    mockIsModelCached.mockResolvedValue(true);
+    mockIsModelLoaded.mockReturnValue(true);
+    mockGetCurrentModel.mockReturnValue('2B');
+
+    mockStockfishEvaluate.mockRejectedValueOnce(new Error('Transient worker crash'));
+    mockCloudGetEvaluation.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve({
+                fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
+                pvs: [{ moves: ['b8c6', 'f1b5', 'a7a6', 'b5a4'], score: { type: 'cp', value: 22 } }],
+              } as any),
+            20
+          )
+        )
+    );
+    mockGenerate.mockImplementationOnce(async (_p?: string, onTok?: (t: string) => void) => {
+      onTok?.('Cloud survived Stockfish failure.');
+      return { text: 'Cloud survived Stockfish failure.' };
+    });
+
+    await initSidepanel();
+    await new Promise((r) => setTimeout(r, 20));
+    (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(document.getElementById('output-text')!.textContent).toContain(
+      'Cloud survived Stockfish failure.'
+    );
+  });
+
+  it('serves revisited move explanations instantaneously from session explanationCache without re-running inference', async () => {
+    mockIsModelCached.mockResolvedValue(true);
+    mockIsModelLoaded.mockReturnValue(true);
+    mockGetCurrentModel.mockReturnValue('2B');
+    mockCloudGetEvaluation.mockResolvedValue({
+      fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
+      pvs: [
+        { moves: ['b8c6', 'f1b5', 'a7a6', 'b5a4'], score: { type: 'cp', value: 30 } },
+      ],
+    } as any);
+    mockGenerate.mockImplementation(async (_prompt?: string, onToken?: (tok: string) => void) => {
+      onToken?.('2... Nc6 defends the e5 pawn.');
+      return { text: '2... Nc6 defends the e5 pawn.' };
+    });
+
+    await initSidepanel();
+    await new Promise((r) => setTimeout(r, 20));
+
+    const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
+    btnExplain.click();
+    await new Promise((r) => setTimeout(r, 40));
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    // Because b8c6 was in evalBefore's 4-ply PV, cloud eval was only called ONCE (evalAfter derived in 0ms)
+    expect(mockCloudGetEvaluation).toHaveBeenCalledTimes(1);
+
+    // Click Explain again for the same move -> instant cache hit, zero extra inference or eval calls
+    btnExplain.click();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+    expect(mockCloudGetEvaluation).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('output-text')!.textContent).toContain('defends the e5 pawn');
+  });
+
+  it('launches parallel aux Stockfish on cloud miss and uses warm primary worker (not aux) after cloud hit on a blunder', async () => {
+    mockIsModelCached.mockResolvedValue(true);
+    mockIsModelLoaded.mockReturnValue(true);
+    mockGetCurrentModel.mockReturnValue('2B');
+
+    // Case 1: Cloud Eval hits for fenBefore, played move (b8c6) is NOT in top-3 PVs (blunder)
+    // -> evalAfter must run on warm primary worker, NEVER cold-spawning evaluateAux
+    mockCloudGetEvaluation
+      .mockResolvedValueOnce({
+        fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
+        pvs: [{ moves: ['f1b5', 'a7a6', 'b5a4', 'g8f6'], score: { type: 'cp', value: 30 } }],
+      } as any)
+      .mockResolvedValueOnce(null); // cloud miss for fenAfter -> local Stockfish
+    mockStockfishEvaluate.mockResolvedValue({
+      fen: 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3',
+      depth: 18,
+      pvs: [{ moves: ['a7a6'], score: { type: 'cp', value: 25 } }],
+    });
+    mockGenerate.mockImplementation(async (_p?: string, onTok?: (t: string) => void) => {
+      onTok?.('Blunder explanation.');
+      return { text: 'Blunder explanation.' };
+    });
+
+    await initSidepanel();
+    await new Promise((r) => setTimeout(r, 20));
+    (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 60));
+
+    expect(mockStockfishEvaluateAux).not.toHaveBeenCalled();
+    expect(mockGenerate).toHaveBeenCalledTimes(1);
+
+    // Case 2: Cloud Eval misses for fenBefore on a new run (cloudEval disabled) -> evaluateAux runs in parallel
+    mockStockfishEvaluateAux.mockClear();
+    mockCloudGetEvaluation.mockResolvedValue(null);
+    const cloudToggle = document.getElementById('setting-cloud-eval') as HTMLInputElement;
+    cloudToggle.checked = false;
+    cloudToggle.dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 15));
+
+    (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(mockStockfishEvaluateAux).toHaveBeenCalledTimes(1);
+    expect(mockGenerate).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders zero-wait Engine Intelligence strip, Multi-PV drawer, inline Mini-Board, and interactive board hover arrows', async () => {
+    mockIsModelLoaded.mockReturnValue(true);
+    mockIsModelCached.mockResolvedValue(true);
+
+    const fenBefore = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    const fenAfter = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+    const { resolveMoveContext } = await import('../src/core/moveResolution.js');
+    vi.mocked(resolveMoveContext).mockReturnValue({
+      fenBefore,
+      fenAfter,
+      moveSan: 'Bc4',
+      moveUci: 'f1c4',
+    });
+
+    mockStockfishEvaluate.mockResolvedValue({
+      fen: fenBefore,
+      depth: 18,
+      pvs: [
+        { moves: ['f1b5', 'a7a6', 'b5a4', 'g8f6'], score: { type: 'cp', value: 45 } },
+        { moves: ['d2d4', 'e5d4', 'f3d4', 'g8f6'], score: { type: 'cp', value: 25 } },
+      ],
+    });
+    mockCloudGetEvaluation.mockResolvedValue({
+      fen: fenBefore,
+      depth: 42,
+      source: 'cloud',
+      pvs: [
+        { moves: ['f1b5', 'a7a6', 'b5a4', 'g8f6'], score: { type: 'cp', value: 45 } },
+        { moves: ['d2d4', 'e5d4', 'f3d4', 'g8f6'], score: { type: 'cp', value: 25 } },
+      ],
+    } as any);
+    mockGenerate.mockResolvedValueOnce({
+      text: 'Playing 3. Bb5 develops the bishop and targets c6.',
+      metrics: { tokens: 10, tokensPerSec: 42.3, ttftMs: 90, totalMs: 310, backend: 'webgpu' },
+    });
+
+    const sentMessages: any[] = [];
+    (globalThis as any).chrome.tabs.sendMessage = vi.fn(
+      (_tabId: number, msg: any, cb?: (resp: any) => void) => {
+        sentMessages.push(msg);
+        if (msg?.type === 'GET_PAGE_STATE') {
+          if (cb) cb(tabResponse);
+          return Promise.resolve(tabResponse);
+        }
+        if (cb) cb({ ok: true });
+        return Promise.resolve({ ok: true });
+      }
+    );
+
+    const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
+    btnExplain.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Slim Engine Intelligence Strip visible with eval bar, score, and hoverable Best move chip
+    expect(document.getElementById('engine-intel-strip')!.style.display).toBe('flex');
+    expect(document.getElementById('eval-score-badge')!.textContent).toBe('+0.5');
+    expect(document.getElementById('best-move-chip')!.style.display).toBe('inline-flex');
+    expect(document.getElementById('best-move-san')!.textContent).toBe('Bb5');
+
+    // Hovering Best move chip sends HIGHLIGHT_BOARD for emerald arrow
+    sentMessages.length = 0;
+    const bestChip = document.getElementById('best-move-chip') as HTMLButtonElement;
+    bestChip.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+    expect(
+      sentMessages.some(
+        (m) => m.type === 'HIGHLIGHT_BOARD' && m.payload?.arrows?.[0]?.color === 'emerald'
+      )
+    ).toBe(true);
+
+    // Hovering a highlighted square token in commentary sends HIGHLIGHT_BOARD for c6
+    sentMessages.length = 0;
+    const sqTok = document.querySelector<HTMLElement>('.tok-square[data-square="c6"]')!;
+    expect(sqTok).not.toBeNull();
+    sqTok.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(
+      sentMessages.some(
+        (m) => m.type === 'HIGHLIGHT_BOARD' && m.payload?.squares?.[0]?.square === 'c6'
+      )
+    ).toBe(true);
+  });
+
+  it('auto-restores cached explanation with preserved vote state and supports Regenerate and Copy', async () => {
+    mockIsModelLoaded.mockReturnValue(true);
+    mockIsModelCached.mockResolvedValue(true);
+
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    mockGenerate.mockResolvedValue({
+      text: 'Nc6 defends e5 cleanly.',
+      metrics: { tokens: 6, tokensPerSec: 30, ttftMs: 80, totalMs: 220, backend: 'cpu' },
+    });
+
+    const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
+    btnExplain.click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Active dock is visible (not idle)
+    const ratingsBar = document.getElementById('ratings-bar')!;
+    expect(ratingsBar.classList.contains('is-idle')).toBe(false);
+
+    // Upvote the explanation
+    const btnUp = document.getElementById('btn-rate-up') as HTMLButtonElement;
+    btnUp.click();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(btnUp.getAttribute('aria-pressed')).toBe('true');
+
+    // Copy commentary
+    const btnCopy = document.getElementById('btn-copy-commentary') as HTMLButtonElement;
+    btnCopy.click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Nc6 defends e5 cleanly.'));
+
+    // Regenerate bypasses cache and invokes model again
+    const btnRegen = document.getElementById('btn-regenerate') as HTMLButtonElement;
+    btnRegen.click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mockGenerate).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports keyboard shortcuts, non-standard variant guard, non-Lichess CTA, and active-tab ack: false guard', async () => {
+    mockIsModelLoaded.mockReturnValue(true);
+    mockIsModelCached.mockResolvedValue(true);
+
+    const sentMessages: any[] = [];
+    (globalThis as any).chrome.tabs.sendMessage = vi.fn(
+      (_tabId: number, msg: any, cb?: (resp: any) => void) => {
+        sentMessages.push(msg);
+        if (msg?.type === 'GET_PAGE_STATE') {
+          if (cb) cb(tabResponse);
+          return Promise.resolve(tabResponse);
+        }
+        if (cb) cb({ ok: true });
+        return Promise.resolve({ ok: true });
+      }
+    );
+
+    // ArrowRight keyboard shortcut sends NAVIGATE_MOVE next
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(
+      sentMessages.some((m) => m.type === 'NAVIGATE_MOVE' && m.direction === 'next')
+    ).toBe(true);
+
+    // Background inactive tab update gets ack: false
+    const acks: any[] = [];
+    for (const listener of messageListeners) {
+      (listener as any)(
+        { type: 'LICHESS_STATE_UPDATE', payload: { ...tabResponse, isAllowed: false } },
+        { tab: { id: 99, active: false } },
+        (resp: any) => acks.push(resp)
+      );
+    }
+    expect(acks).toEqual([{ ack: false }]);
+
+    // Non-standard variant shows warning banner and disables Explain Move
+    for (const listener of messageListeners) {
+      listener({
+        type: 'LICHESS_STATE_UPDATE',
+        payload: { ...tabResponse, variant: 'crazyhouse' },
+      });
+    }
+    expect(document.getElementById('variant-banner')!.style.display).toBe('flex');
+    expect(document.getElementById('variant-banner-text')!.textContent).toContain('Crazyhouse');
+    expect((document.getElementById('btn-explain-move') as HTMLButtonElement).disabled).toBe(true);
+
+    // Non-Lichess tab shows "Open Lichess Analysis Board" CTA
+    for (const listener of messageListeners) {
+      listener({
+        type: 'LICHESS_STATE_UPDATE',
+        payload: {
+          url: 'https://example.com',
+          pageType: 'other',
+          isAllowed: false,
+          lockReason: 'Open a Lichess game or analysis board.',
+          timestamp: Date.now(),
+        },
+      });
+    }
+    expect(document.getElementById('lock-banner-actions')!.style.display).toBe('block');
+  });
+
+  it('gates highlightBoard on showBoardArrows, scopes COMMAND_EXPLAIN_MOVE by tabId, and tailors welcome copy for selected move', async () => {
+    mockIsModelLoaded.mockReturnValue(true);
+    mockIsModelCached.mockResolvedValue(true);
+
+    // Tailored welcome copy mentions the currently selected move when idle
+    expect(document.getElementById('output-text')!.textContent).toContain('Explain ');
+
+    const sentMessages: any[] = [];
+    (globalThis as any).chrome.tabs.sendMessage = vi.fn(
+      (_tabId: number, msg: any, cb?: (resp: any) => void) => {
+        sentMessages.push(msg);
+        if (msg?.type === 'GET_PAGE_STATE') {
+          if (cb) cb(tabResponse);
+          return Promise.resolve(tabResponse);
+        }
+        if (cb) cb({ ok: true });
+        return Promise.resolve({ ok: true });
+      }
+    );
+
+    // Disabling showBoardArrows prevents hover HIGHLIGHT_BOARD messages
+    const arrowToggle = document.getElementById('setting-board-arrows') as HTMLInputElement;
+    arrowToggle.checked = false;
+    arrowToggle.dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 15));
+
+    mockGenerate.mockResolvedValueOnce({
+      text: 'Target c6 with the bishop.',
+    });
+    (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 40));
+
+    sentMessages.length = 0;
+    const sqTok = document.querySelector<HTMLElement>('.tok-square[data-square="c6"]');
+    sqTok?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(sentMessages.some((m) => m.type === 'HIGHLIGHT_BOARD')).toBe(false);
+
+    // COMMAND_EXPLAIN_MOVE for a different tabId is ignored
+    const prevGenCount = mockGenerate.mock.calls.length;
+    const acks: any[] = [];
+    for (const listener of messageListeners) {
+      (listener as any)(
+        { type: 'COMMAND_EXPLAIN_MOVE', tabId: 999 },
+        {},
+        (resp: any) => acks.push(resp)
+      );
+    }
+    expect(acks).toEqual([{ ack: false }]);
+    expect(mockGenerate.mock.calls.length).toBe(prevGenCount);
+  });
+
+  it('prevents speculative local pre-eval from overwriting restored cached Cloud eval or leaking across sibling moves', async () => {
+    mockIsModelLoaded.mockReturnValue(true);
+    mockIsModelCached.mockResolvedValue(true);
+
+    const fenBefore = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const fenAfterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const { resolveMoveContext } = await import('../src/core/moveResolution.js');
+    vi.mocked(resolveMoveContext).mockImplementation((_moves, activePly, selectedSan) => ({
+      fenBefore,
+      fenAfter: activePly === 0 ? undefined : fenAfterE4,
+      moveSan: activePly === 0 ? undefined : selectedSan || 'e4',
+      moveUci: activePly === 0 ? undefined : selectedSan === 'd4' ? 'd2d4' : 'e2e4',
+    }));
+
+    mockCloudGetEvaluation.mockResolvedValue({
+      fen: fenBefore,
+      depth: 45,
+      source: 'cloud',
+      pvs: [{ moves: ['e2e4', 'e7e5', 'g1f3', 'b8c6'], score: { type: 'cp', value: 30 } }],
+    } as any);
+    mockStockfishEvaluate.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve({
+                fen: fenBefore,
+                depth: 16,
+                pvs: [{ moves: ['d2d4', 'd7d5', 'c2c4', 'e7e6'], score: { type: 'cp', value: 220 } }],
+              }),
+            20
+          )
+        )
+    );
+    mockGenerate.mockResolvedValue({
+      text: '1. e4 claims central space immediately.',
+    });
+
+    // Explain 1. e4 with Cloud d45
+    for (const listener of messageListeners) {
+      listener({
+        type: 'LICHESS_STATE_UPDATE',
+        payload: { ...tabResponse, moves: ['e4'], selectedMoveSan: 'e4', activePly: 1 },
+      });
+    }
+    (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(document.getElementById('eval-score-badge')!.textContent).toBe('+0.3');
+
+    // Step away to ply 0, then step back to 1. e4 -> restores cached Cloud d45 and does NOT get overwritten by local SF (+2.2)
+    for (const listener of messageListeners) {
+      listener({
+        type: 'LICHESS_STATE_UPDATE',
+        payload: { ...tabResponse, moves: ['e4'], selectedMoveSan: undefined, activePly: 0 },
+      });
+    }
+    await new Promise((r) => setTimeout(r, 20));
+
+    for (const listener of messageListeners) {
+      listener({
+        type: 'LICHESS_STATE_UPDATE',
+        payload: { ...tabResponse, moves: ['e4'], selectedMoveSan: 'e4', activePly: 1 },
+      });
+    }
+    // Wait past pre-eval settle window (450ms) to prove local SF did NOT overwrite Cloud +0.3
+    await new Promise((r) => setTimeout(r, 520));
+    expect(document.getElementById('output-text')!.textContent).toContain('claims central space');
+    expect(document.getElementById('eval-score-badge')!.textContent).toBe('+0.3');
+  });
+
+  it('never leaves an orphaned streaming caret between paragraphs, swaps Copy icon to checkmark without green class, and resolves bare pawn move hover arrows', async () => {
+    mockIsModelLoaded.mockReturnValue(true);
+    mockIsModelCached.mockResolvedValue(true);
+
+    // Position before 6. d4 (White pawn on d2, Black pawn on e5, White knight on f3, e4 is empty so Black's reply e5->e4 is legal!)
+    const fenBefore = 'r1bqkb1r/ppp2ppp/2n2n2/4p3/8/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 5';
+    const fenAfter = 'r1bqkb1r/ppp2ppp/2n2n2/4p3/3P4/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 5';
+    const { resolveMoveContext } = await import('../src/core/moveResolution.js');
+    vi.mocked(resolveMoveContext).mockReturnValue({
+      fenBefore,
+      fenAfter,
+      moveSan: 'd4',
+      moveUci: 'd2d4',
+    });
+
+    // Stream two paragraphs with a pause right after "\n\n" (reproduces the exact stuck-caret bug)
+    mockGenerate.mockImplementationOnce(async (_prompt?: string, onToken?: (t: string) => void) => {
+      onToken?.('The move d4 challenges the center. Placing a pawn on d4 invites the reply e4.\n\n');
+      await new Promise((r) => setTimeout(r, 20));
+      onToken?.('While Be2 is calm, d4 is a solid alternative.');
+      return {
+        text: 'The move d4 challenges the center. Placing a pawn on d4 invites the reply e4.\n\nWhile Be2 is calm, d4 is a solid alternative.',
+      };
+    });
+
+    const sentMessages: any[] = [];
+    (globalThis as any).chrome.tabs.sendMessage = vi.fn(
+      (_tabId: number, msg: any, cb?: (resp: any) => void) => {
+        sentMessages.push(msg);
+        if (msg?.type === 'GET_PAGE_STATE') {
+          if (cb) cb(tabResponse);
+          return Promise.resolve(tabResponse);
+        }
+        if (cb) cb({ ok: true });
+        return Promise.resolve({ ok: true });
+      }
+    );
+
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 80));
+
+    // Zero orphaned streaming carets anywhere in #output-text
+    expect(document.querySelectorAll('#output-text .streaming-caret').length).toBe(0);
+
+    // Bare pawn move tokens resolved accurately: "The move d4" -> arrow d2->d4, "reply e4" -> arrow e5->e4, "on d4" -> square ring only
+    const d4Move = document.querySelector<HTMLElement>('#output-text .tok-move[data-move="d4"]')!;
+    const e4Move = document.querySelector<HTMLElement>('#output-text .tok-move[data-move="e4"]')!;
+    const d4Square = document.querySelector<HTMLElement>('#output-text .tok-square[data-square="d4"]')!;
+    expect(d4Move).not.toBeNull();
+    expect(e4Move).not.toBeNull();
+    expect(d4Square).not.toBeNull();
+
+    sentMessages.length = 0;
+    d4Move.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(
+      sentMessages.some(
+        (m) => m.type === 'HIGHLIGHT_BOARD' && m.payload?.arrows?.[0]?.from === 'd2' && m.payload?.arrows?.[0]?.to === 'd4'
+      )
+    ).toBe(true);
+
+    sentMessages.length = 0;
+    e4Move.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(
+      sentMessages.some(
+        (m) => m.type === 'HIGHLIGHT_BOARD' && m.payload?.arrows?.[0]?.from === 'e5' && m.payload?.arrows?.[0]?.to === 'e4'
+      )
+    ).toBe(true);
+
+    sentMessages.length = 0;
+    d4Square.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    expect(
+      sentMessages.some(
+        (m) => m.type === 'HIGHLIGHT_BOARD' && !m.payload?.arrows && m.payload?.squares?.[0]?.square === 'd4'
+      )
+    ).toBe(true);
+
+    // Copy button swaps to checkmark SVG without green class or hijacking status indicator
+    const btnCopy = document.getElementById('btn-copy-commentary') as HTMLButtonElement;
+    btnCopy.click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(btnCopy.classList.contains('is-copied')).toBe(false);
+    expect(btnCopy.innerHTML).toContain('polyline points="20 6 9 17 4 12"');
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Ready');
+  });
+
+  it('supports Lichess Study and Discord Share Card copy formats, inline downvote prompt, and neutral 10th-explanation review prompt', async () => {
+    expect(formatLichessStudyComment('6... exd4', 'Inaccuracy', 'Releases {tension} early.')).toBe(
+      '{ 6... exd4 (Inaccuracy): Releases (tension) early. }'
+    );
+    const cardWithLink = formatDiscordShareCard({
+      moveLabel: '6... exd4',
+      verdict: 'Inaccuracy',
+      fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+      explanation: 'Releases tension too early.',
+      includeAttribution: true,
+    });
+    expect(cardWithLink).toContain('**6... exd4** · Inaccuracy');
+    expect(cardWithLink).toContain('FEN: `');
+    expect(cardWithLink).toContain('> Releases tension too early.');
+    expect(cardWithLink).toContain('Explained locally with [Second]');
+
+    const cardNoLink = formatDiscordShareCard({
+      moveLabel: '6... exd4',
+      explanation: 'Releases tension too early.',
+      includeAttribution: false,
+    });
+    expect(cardNoLink).not.toContain('Explained locally with');
+
+    const issueUrl = buildBadExplanationIssueUrl({
+      model: '2B',
+      level: 'club',
+      fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+      move: 'e5',
+      text: 'Wrong move claim.',
+    });
+    expect(issueUrl).toContain('template=bad_explanation.yml');
+    expect(issueUrl).toContain('model=Second-1.1-2B');
+
+    mockIsModelLoaded.mockReturnValue(true);
+    mockIsModelCached.mockResolvedValue(true);
+    mockLoadSettings.mockResolvedValueOnce({
+      level: 'club',
+      modelSize: '2B',
+      cloudEval: true,
+      autoExplain: false,
+      showBoardArrows: true,
+      density: 'comfortable',
+      completedExplanationsCount: 9,
+      reviewPromptDismissed: false,
+      shareIncludeAttribution: true,
+    });
+
+    document.documentElement.innerHTML = sidepanelHtml;
+    await initSidepanel();
+    await new Promise((r) => setTimeout(r, 20));
+
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    const createdTabs: string[] = [];
+    (globalThis as any).chrome.tabs.create = vi.fn((opts: { url: string }) => {
+      createdTabs.push(opts.url);
+    });
+
+    mockGenerate.mockResolvedValueOnce({
+      text: 'Playing Nc6 develops toward the center.',
+      metrics: { tokens: 7, tokensPerSec: 25, ttftMs: 50, totalMs: 250, backend: 'cpu' },
+    });
+
+    (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 50));
+
+    // 10th completed explanation shows neutral review prompt
+    const reviewPrompt = document.getElementById('review-prompt')!;
+    expect(reviewPrompt.style.display).toBe('flex');
+
+    // Dismissing review prompt persists reviewPromptDismissed: true
+    (document.getElementById('btn-review-dismiss') as HTMLButtonElement).click();
+    expect(reviewPrompt.style.display).toBe('none');
+    expect(mockSaveSettings).toHaveBeenCalledWith({ reviewPromptDismissed: true });
+
+    // Copy menu formats (Lichess Study + Discord Share Card)
+    (document.getElementById('btn-copy-menu') as HTMLButtonElement).click();
+    expect(document.getElementById('copy-format-menu')!.style.display).toBe('flex');
+    (document.getElementById('btn-copy-lichess-study') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringMatching(/^\{ .*Playing Nc6 develops toward the center\. \}$/));
+
+    (document.getElementById('btn-copy-menu') as HTMLButtonElement).click();
+    (document.getElementById('btn-copy-discord-card') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('Explained locally with [Second]'));
+
+    // Clicking thumbs-down shows inline prompt with GitHub issue button; toggling off hides it
+    const btnDown = document.getElementById('btn-rate-down') as HTMLButtonElement;
+    const downvotePrompt = document.getElementById('downvote-prompt')!;
+    btnDown.click();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(downvotePrompt.style.display).toBe('flex');
+
+    (document.getElementById('btn-report-downvote') as HTMLButtonElement).click();
+    expect(createdTabs[0]).toContain('template=bad_explanation.yml');
+
+    btnDown.click();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(downvotePrompt.style.display).toBe('none');
   });
 });

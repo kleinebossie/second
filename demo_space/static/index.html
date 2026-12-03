@@ -3,61 +3,94 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Second — Local AI Chess Coach</title>
+  <title>Second — Local AI Chess Coach for Lichess</title>
   <link rel="icon" type="image/png" href="./icons/icon128.png" />
   <style>
     :root {
-      --bg: #12141a;
-      --surface: #1b1f29;
-      --surface-alt: #232836;
-      --border: #2e3444;
-      --text: #ece9e0;
-      --muted: #9aa3b2;
+      --bg: #121316;
+      --surface: #16181e;
+      --surface-elevated: #1c1f28;
+      --surface-input: #0e1015;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: #363b4c;
+      --text-primary: #ffffff;
+      --text-body: #e2e8f0;
+      --text-warm: #f1ebd9;
+      --text-muted: #94a3b8;
       --gold: #e5c07b;
       --emerald: #34d399;
+      --blue: #60a5fa;
+      --amber: #fbbf24;
+      --yellow: #fcd34d;
       --red: #f87171;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       min-height: 100vh;
       background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text-body);
+      font-family: var(--font-sans);
       line-height: 1.5;
     }
     .page {
-      max-width: 1040px;
+      max-width: 1100px;
       margin: 0 auto;
-      padding: 28px 20px 48px;
+      padding: 24px 20px 48px;
     }
     .topbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 22px;
+      gap: 14px;
+      margin-bottom: 20px;
       border-bottom: 1px solid var(--border);
       padding-bottom: 16px;
     }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
-    .brand p { margin: 0; color: var(--muted); font-size: 13px; }
+    .brand h1 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+    .brand p { margin: 2px 0 0; color: var(--text-muted); font-size: 13px; }
+    .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .pill {
       padding: 4px 10px;
       border-radius: 999px;
-      font-size: 12px;
-      background: var(--surface);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      background: var(--surface-elevated);
       border: 1px solid var(--border);
       color: var(--gold);
     }
+    .link-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+      color: var(--text-warm);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+    }
+    .link-btn:hover { border-color: var(--border-strong); background: #252834; }
+
     .grid {
       display: grid;
-      grid-template-columns: 1.05fr 1fr;
-      gap: 22px;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
     }
-    @media (max-width: 840px) {
+    @media (max-width: 900px) {
       .grid { grid-template-columns: 1fr; }
     }
     .card {
@@ -66,93 +99,271 @@
       border-radius: 12px;
       padding: 18px;
     }
-    label {
+    label, .section-label {
       display: block;
-      font-size: 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
       font-weight: 600;
-      color: var(--muted);
+      color: var(--text-muted);
       margin-bottom: 6px;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
     }
     select, textarea {
       width: 100%;
-      background: #12141a;
-      color: var(--text);
+      background: var(--surface-input);
+      color: var(--text-body);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 10px 12px;
+      padding: 9px 12px;
       font-size: 14px;
       font-family: inherit;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
+    }
+    select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--gold);
     }
     textarea {
-      font-family: ui-monospace, SFMono-Regular, monospace;
-      font-size: 13px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
       resize: vertical;
     }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
     .row > div { flex: 1; min-width: 140px; }
     button {
       cursor: pointer;
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 10px 14px;
-      font-size: 14px;
+      padding: 9px 14px;
+      font-size: 13.5px;
       font-weight: 600;
-      background: var(--surface-alt);
-      color: var(--text);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    button:hover:not(:disabled) {
+      background: #252834;
+      border-color: var(--border-strong);
     }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.primary {
       background: var(--gold);
-      color: #16181e;
+      color: #121316;
       border-color: var(--gold);
     }
-    .board-container {
+    button.primary:hover:not(:disabled) {
+      background: #ebd097;
+      border-color: #ebd097;
+    }
+    button.emerald {
+      background: rgba(52, 211, 153, 0.14);
+      color: var(--emerald);
+      border-color: rgba(52, 211, 153, 0.45);
+    }
+
+    /* Instant preset pills */
+    .preset-strip {
       display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 14px;
+    }
+    .preset-chip {
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-input);
+      border: 1px solid var(--border);
+      color: var(--text-body);
+    }
+    .preset-chip.active {
+      background: rgba(229, 192, 123, 0.15);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    /* Mainline-inspired Board + Eval Bar */
+    .board-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .theme-group {
+      display: inline-flex;
+      gap: 4px;
+      background: var(--surface-input);
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .theme-btn {
+      padding: 4px 9px;
+      font-size: 11.5px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+    }
+    .theme-btn.active {
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+    }
+    .board-shell {
+      display: flex;
+      align-items: stretch;
       justify-content: center;
-      margin-bottom: 16px;
+      gap: 10px;
+      width: 100%;
+      max-width: 486px;
+      margin: 0 auto 14px;
+    }
+    .eval-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      width: 24px;
+      flex-shrink: 0;
+    }
+    .eval-track {
+      position: relative;
+      width: 10px;
+      flex: 1;
+      border-radius: 4px;
+      overflow: hidden;
+      background: #1d2028;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    .eval-white {
+      position: absolute;
+      inset: auto 0 0 0;
+      width: 100%;
+      height: 50%;
+      background: #f1ebd9;
+      transition: height 220ms ease-out;
+    }
+    .eval-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .board-stage {
+      position: relative;
+      width: 100%;
+      max-width: 448px;
+      aspect-ratio: 1 / 1;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      user-select: none;
     }
     .board-grid {
       display: grid;
-      grid-template-columns: repeat(8, 44px);
-      grid-template-rows: repeat(8, 44px);
-      border: 2px solid var(--border);
-      border-radius: 4px;
-      overflow: hidden;
-      user-select: none;
-    }
-    @media (max-width: 480px) {
-      .board-grid {
-        grid-template-columns: repeat(8, 36px);
-        grid-template-rows: repeat(8, 36px);
-      }
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-rows: repeat(8, minmax(0, 1fr));
+      width: 100%;
+      height: 100%;
     }
     .sq {
+      position: relative;
+      width: 100%;
+      height: 100%;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 28px;
-      position: relative;
     }
-    .sq.light { background: #ead9bc; color: #1f232c; }
-    .sq.dark { background: #b58863; color: #1f232c; }
-    .sq.highlight { box-shadow: inset 0 0 0 3px rgba(52, 211, 153, 0.85); }
-    .piece-w { color: #ffffff; text-shadow: 0 1px 2px #000000aa; }
-    .piece-b { color: #14161b; }
-    .status {
-      font-size: 13px;
-      color: var(--muted);
+    .sq.moved {
+      box-shadow: inset 0 0 0 999px rgba(229, 192, 123, 0.38);
+    }
+    .sq.in-check {
+      background-image: radial-gradient(circle, rgba(248, 113, 113, 0.88) 0%, rgba(248, 113, 113, 0.35) 52%, transparent 74%);
+    }
+    .piece-svg {
+      width: 88%;
+      height: 88%;
+      display: block;
+      pointer-events: none;
+      position: relative;
+      z-index: 2;
+      filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.25));
+    }
+    .coord-rank, .coord-file {
+      position: absolute;
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      font-weight: 700;
+      line-height: 1;
+      pointer-events: none;
+      z-index: 3;
+      opacity: 0.9;
+    }
+    .coord-rank { top: 3px; left: 4px; }
+    .coord-file { bottom: 3px; right: 4px; }
+    .board-arrows {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    /* Explanation output card */
+    .output-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
       margin-bottom: 10px;
+    }
+    .verdict-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--gold);
+    }
+    .verdict-best { color: var(--blue); border-color: rgba(96, 165, 250, 0.4); }
+    .verdict-good { color: var(--emerald); border-color: rgba(52, 211, 153, 0.4); }
+    .verdict-inaccuracy { color: var(--yellow); border-color: rgba(252, 211, 77, 0.4); }
+    .verdict-mistake { color: var(--amber); border-color: rgba(251, 191, 36, 0.45); }
+    .verdict-blunder { color: var(--red); border-color: rgba(248, 113, 113, 0.45); }
+
+    .mode-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      background: var(--surface-input);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+    }
+    .status {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
     }
     .progress-bar {
       width: 100%;
       height: 8px;
-      background: #12141a;
+      background: var(--surface-input);
       border-radius: 999px;
       overflow: hidden;
-      margin: 8px 0 14px;
+      margin: 8px 0 12px;
       display: none;
     }
     .progress-fill {
@@ -162,68 +373,95 @@
       transition: width 0.2s ease;
     }
     .output {
-      background: #12141a;
+      background: var(--surface-input);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px;
-      min-height: 130px;
+      border-radius: 10px;
+      padding: 14px 16px;
+      min-height: 120px;
       white-space: pre-wrap;
-      font-size: 15px;
+      font-size: 14.5px;
+      line-height: 1.62;
+      color: var(--text-body);
     }
-    .verdict {
-      display: inline-block;
-      font-weight: 700;
-      color: var(--gold);
-      margin-bottom: 8px;
+    .output-callout {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      color: var(--text-warm);
+      font-size: 13.5px;
     }
-    details { margin-top: 12px; font-size: 12px; color: var(--muted); }
+    details { margin-top: 12px; font-size: 12px; color: var(--text-muted); }
     pre {
-      background: #12141a;
+      background: var(--surface-input);
       border: 1px solid var(--border);
       padding: 10px;
-      border-radius: 6px;
+      border-radius: 8px;
       overflow-x: auto;
       white-space: pre-wrap;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-body);
     }
+    .divider {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 14px 0;
+    }
+    .legend {
+      display: flex;
+      gap: 14px;
+      justify-content: center;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot-gold { width: 9px; height: 9px; border-radius: 2px; background: rgba(229, 192, 123, 0.7); }
+    .dot-emerald { width: 12px; height: 3px; border-radius: 2px; background: var(--emerald); }
   </style>
 </head>
 <body>
   <div class="page">
     <header class="topbar">
       <div class="brand">
-        <img src="./icons/icon128.png" alt="Second logo" width="36" height="36" />
+        <img src="./icons/icon128.png" alt="Second logo" width="38" height="38" />
         <div>
-          <h1>Second — Local AI Chess Coach</h1>
-          <p>Runs Stockfish + Second-1.0-2B locally in your browser (WebAssembly).</p>
+          <h1>Second</h1>
+          <p>Pre-computed examples below, or load Second-1.1-2B (~1.2 GB) for custom PGN/FEN.</p>
         </div>
       </div>
-      <span class="pill">Second-1.0-2B · Client-Side</span>
+      <div class="top-actions">
+        <span class="pill">Local · Zero Telemetry</span>
+        <a class="link-btn" href="https://github.com/kleinebossie/second" target="_blank" rel="noopener">GitHub</a>
+      </div>
     </header>
 
     <div class="grid">
       <section class="card">
-        <label for="preset">Example Positions</label>
-        <select id="preset"></select>
+        <span class="section-label">1. Examples</span>
+        <div id="preset-strip" class="preset-strip"></div>
 
-        <label for="chess-input">Paste PGN or FEN</label>
-        <textarea id="chess-input" rows="4" placeholder="Paste a PGN game or FEN string..."></textarea>
+        <hr class="divider" />
+
+        <label for="chess-input">2. Custom PGN / FEN</label>
+        <textarea id="chess-input" rows="4" placeholder="Paste PGN or FEN..."></textarea>
 
         <div class="row">
           <button id="btn-parse" type="button">Load Moves</button>
-          <button id="btn-download" type="button">Download Second-1.0-2B (~1.2 GB)</button>
+          <button id="btn-download" type="button">Download Second-1.1-2B (~1.2 GB)</button>
         </div>
 
         <div id="download-progress" class="progress-bar">
           <div id="download-fill" class="progress-fill"></div>
         </div>
-        <div id="status" class="status">Ready to load a game or position.</div>
+        <div id="status" class="status">Pre-computed example. Download once for custom games.</div>
 
-        <label for="move-select">Move to Explain</label>
+        <label for="move-select">Move</label>
         <select id="move-select"></select>
 
         <div class="row">
           <div>
-            <label for="level-select">Coach Style</label>
+            <label for="level-select">Level</label>
             <select id="level-select">
               <option value="club" selected>Club (~1200–2000)</option>
               <option value="beginner">Beginner (&lt;1200)</option>
@@ -232,23 +470,50 @@
           <div>
             <label for="detail-select">Detail</label>
             <select id="detail-select">
-              <option value="short" selected>Short (2–4 sentences)</option>
-              <option value="long">Long (Deeper)</option>
+              <option value="short" selected>Short</option>
+              <option value="long">Long</option>
             </select>
           </div>
         </div>
 
         <button id="btn-explain" class="primary" type="button" style="width: 100%;">
-          Explain Selected Move
+          Explain Move
         </button>
       </section>
 
       <section class="card">
-        <div class="board-container">
-          <div id="board" class="board-grid" aria-label="Chess board"></div>
+        <div class="board-toolbar">
+          <div class="theme-group" role="group" aria-label="Board theme">
+            <button type="button" class="theme-btn active" data-theme="sheet">Sheet</button>
+            <button type="button" class="theme-btn" data-theme="wood">Wood</button>
+            <button type="button" class="theme-btn" data-theme="slate">Slate</button>
+          </div>
+          <button id="btn-flip" type="button" style="padding: 5px 10px; font-size: 12px;">Flip Board</button>
         </div>
-        <div id="verdict" class="verdict"></div>
-        <div id="output" class="output">Click "Download Second-1.0-2B (~1.2 GB)" once, then click "Explain Selected Move".</div>
+
+        <div class="board-shell">
+          <div class="eval-wrap" title="Stockfish evaluation (White perspective)">
+            <div class="eval-track">
+              <div id="eval-white" class="eval-white"></div>
+            </div>
+            <span id="eval-label" class="eval-label">0.0</span>
+          </div>
+          <div class="board-stage">
+            <div id="board" class="board-grid" aria-label="Chess board"></div>
+            <svg id="board-arrows" class="board-arrows" viewBox="0 0 800 800" aria-hidden="true"></svg>
+          </div>
+        </div>
+
+        <div class="legend">
+          <span><i class="dot-gold"></i> Played move</span>
+          <span><i class="dot-emerald"></i> Best move (Stockfish)</span>
+        </div>
+
+        <div class="output-header">
+          <div id="verdict" class="verdict-badge">Ready</div>
+          <span id="source-badge" class="mode-pill">Instant Example</span>
+        </div>
+        <div id="output" class="output"></div>
         <details>
           <summary>Prompt &amp; Stockfish Facts Sent to Model</summary>
           <pre id="prompt-debug">(none yet)</pre>

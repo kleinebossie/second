@@ -17,17 +17,28 @@ sft:
   lora_alpha: 64
   lora_dropout: 0.05
   target_modules: "all-linear"
-  train_data_path: "data/processed/sft_v1_1_train.jsonl"
+  # Uses base-27B self-RFT as 9B fallback flagship; override with distill file if distilling from trained 27B
+  train_data_path: "/content/drive/MyDrive/second/data/sft_v1_1_27b_train.jsonl"
   val_data_path: "data/processed/sft_v1_1_val.jsonl"
+  devset_path: "eval/devset-1.1.jsonl"
   testset_path: "eval/testset-1.1.jsonl"
   max_examples: 20000
   num_train_epochs: 2
-  learning_rate: 0.0001
+  learning_rate: 0.00007
   lr_scheduler_type: "cosine"
   warmup_ratio: 0.03
   max_seq_length: 1024
   loss_on_answer_only: true
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 2
+  gradient_accumulation_steps: 4
+  save_strategy: "steps"
   save_steps: 200
+  eval_strategy: "steps"
+  eval_steps: 200
+  logging_steps: 10
+  bf16: true
+  gpu: "A100"
   checkpoint_dir: "/content/drive/MyDrive/second/checkpoints/sft-1.1-9b"
 
 # Open-weight self-training and distillation policy (no Gemini or proprietary APIs)
@@ -59,8 +70,10 @@ grpo:
   val_data_path: "data/processed/sft_v1_1_val.jsonl"
   devset_path: "eval/devset-1.1.jsonl"
   testset_path: "eval/testset-1.1.jsonl"
+  grpo_notes: "Post-training dev evaluation runs on eval/devset-1.1.jsonl in Step 8."
   loss_type: "dapo"
   multi_objective_aggregation: "normalize_then_sum"
+  reward_weights: [1.5, 1.0, 0.5]
   reward_version: "v3"
   hard_checks_count: 11
   num_generations: 8
@@ -68,15 +81,15 @@ grpo:
   max_prompt_length: 512
   temperature: 0.9
   learning_rate: 0.000005
-  beta: 0.02
+  beta: 0.0
   max_steps: 250
   warmup_steps: 25
   save_steps: 50
   eval_steps: 50
   logging_steps: 10
-  save_total_limit: 3
-  per_device_train_batch_size: 8
-  gradient_accumulation_steps: 1
+  save_total_limit: 8
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 8
   gpu: "A100"
   checkpoint_dir: "/content/drive/MyDrive/second/checkpoints/grpo-1.1-9b"
 

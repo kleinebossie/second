@@ -1,0 +1,77 @@
+# Recipe configuration for Second-1.1-4B desktop and future WebGPU model (distilled from 27B)
+model_name: "Second-1.1-4B"
+version: "1.1"
+size: "4B"
+base_model: "Qwen/Qwen3.5-4B"
+fact_extractor_version: "1.1"
+reward_version: "v3"
+base_model_family: "Qwen/Qwen3.5"
+
+mode:
+  text_only: true
+  enable_thinking: false
+
+sft:
+  method: "lora"
+  lora_r: 32
+  lora_alpha: 64
+  lora_dropout: 0.05
+  target_modules: "all-linear"
+  train_data_path: "/content/drive/MyDrive/second/data/sft_v1_1_distill_train.jsonl"
+  val_data_path: "data/processed/sft_v1_1_val.jsonl"
+  devset_path: "eval/devset-1.1.jsonl"
+  testset_path: "eval/testset-1.1.jsonl"
+  max_examples: 10000
+  num_train_epochs: 2
+  learning_rate: 0.00008
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.03
+  max_seq_length: 1024
+  loss_on_answer_only: true
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 2
+  gradient_accumulation_steps: 4
+  save_strategy: "steps"
+  save_steps: 200
+  eval_strategy: "steps"
+  eval_steps: 200
+  logging_steps: 10
+  bf16: true
+  gpu: "L4"
+  checkpoint_dir: "/content/drive/MyDrive/second/checkpoints/sft-1.1-4b"
+
+grpo:
+  sft_adapter_dir: "/content/drive/MyDrive/second/checkpoints/sft-1.1-4b/final_adapter"
+  rl_prompts_path: "data/processed/rl_prompts_v1_1.jsonl"
+  val_data_path: "data/processed/sft_v1_1_val.jsonl"
+  devset_path: "eval/devset-1.1.jsonl"
+  testset_path: "eval/testset-1.1.jsonl"
+  grpo_notes: "Post-training dev evaluation runs on eval/devset-1.1.jsonl in Step 8."
+  loss_type: "dapo"
+  multi_objective_aggregation: "normalize_then_sum"
+  reward_weights: [1.5, 1.0, 0.5]
+  reward_version: "v3"
+  hard_checks_count: 11
+  num_generations: 8
+  max_completion_length: 300
+  max_prompt_length: 512
+  temperature: 0.9
+  learning_rate: 0.000005
+  beta: 0.0
+  max_steps: 200
+  warmup_steps: 20
+  save_steps: 25
+  eval_steps: 25
+  logging_steps: 5
+  save_total_limit: 8
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 16
+  gpu: "L4"
+  checkpoint_dir: "/content/drive/MyDrive/second/checkpoints/grpo-1.1-4b"
+
+evaluation:
+  devset_path: "eval/devset-1.1.jsonl"
+  testset_path: "eval/testset-1.1.jsonl"
+  devset_count: 160
+  testset_count: 320
+  zero_contamination_verified: true

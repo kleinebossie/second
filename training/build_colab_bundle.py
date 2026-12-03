@@ -1,9 +1,8 @@
-"""Build archive bundle for Google Colab SFT and GRPO training.
+"""Build compressed archive bundles for Google Colab training and export.
 
-This script packages dataset splits, frozen test sets, baselines, and code.
-It creates compressed zip archives at data/processed/phase5_colab_bundle.zip
-and data/processed/phase6_colab_bundle.zip.
-Google Colab loads this bundle to execute Phase 5 or Phase 6 training and evaluation.
+This script packages dataset splits, evaluation files, configs, notebooks, and code.
+It supports Stage T2, Stage T3, Stage T4, Phase 5, Phase 6, Phase 8, and Phase 12.
+Google Colab extracts each bundle to run training, synthesis, or export.
 All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
@@ -22,6 +21,25 @@ DEFAULT_PHASE2_OUTPUT_ZIP = Path("data/processed/phase2_teacher_bundle.zip")
 DEFAULT_PHASE3_OUTPUT_ZIP = Path("data/processed/phase3_sft_bundle.zip")
 DEFAULT_PHASE4_OUTPUT_ZIP = Path("data/processed/phase4_grpo_v2_bundle.zip")
 DEFAULT_PHASE8_OUTPUT_ZIP = Path("data/processed/phase8_export_bundle.zip")
+DEFAULT_PHASE12_OUTPUT_ZIP = Path("data/processed/phase12_v1_1_bundle.zip")
+
+PHASE12_REQUIRED_DATA_FILES: list[str] = [
+    "data/processed/rft_prompts_v1_1.jsonl",
+    "data/processed/rl_prompts_v1_1.jsonl",
+    "data/processed/sft_v1_1_val.jsonl",
+    "data/processed/sft_human_v1_1_train.jsonl",
+    "eval/devset-1.1.jsonl",
+    "eval/testset-1.1.jsonl",
+    "training/configs/second-1.1-recipe.yaml",
+    "training/configs/second-1.1-27b.yaml",
+    "training/configs/second-1.1-2b.yaml",
+    "training/configs/second-1.1-0.8b.yaml",
+    "training/configs/second-1.1-4b.yaml",
+    "training/phase12_27b_smoke.ipynb",
+    "training/phase12_1_rft_synthesis.ipynb",
+    "training/phase12_2_sft_v1_1.ipynb",
+    "training/phase12_3_grpo_v1_1.ipynb",
+]
 
 PHASE8_REQUIRED_DATA_FILES: list[str] = [
     "eval/testset-1.0.jsonl",
@@ -120,6 +138,8 @@ def collect_bundle_files(
         data_files = PHASE6_REQUIRED_DATA_FILES
     elif phase == 8:
         data_files = PHASE8_REQUIRED_DATA_FILES
+    elif phase == 12:
+        data_files = PHASE12_REQUIRED_DATA_FILES
     else:
         data_files = REQUIRED_DATA_FILES
 
@@ -258,17 +278,33 @@ def build_phase8_export_bundle(
     )
 
 
+def build_phase12_v1_1_bundle(
+    output_path: str | Path = DEFAULT_PHASE12_OUTPUT_ZIP,
+    repo_root: str | Path | None = None,
+) -> Path:
+    """Create the Phase 12 v1.1 Colab zip archive.
+
+    Package v1.1 datasets, eval v1.1 sets, five v1.1 configs, four notebooks, and code.
+    Return path to created zip archive.
+    """
+    return build_colab_bundle(
+        output_path=output_path,
+        repo_root=repo_root,
+        phase=12,
+    )
+
+
 def main() -> None:
     """CLI entry point for building the Colab bundle."""
     parser = argparse.ArgumentParser(
-        description="Build Colab bundle zip for Stage T2, Stage T3, Stage T4, Phase 5, Phase 6, or Phase 8."
+        description="Build Colab bundle zip for Stage T2, Stage T3, Stage T4, Phase 5, Phase 6, Phase 8, or Phase 12."
     )
     parser.add_argument(
         "--phase",
         type=int,
-        choices=[2, 3, 4, 5, 6, 8],
-        default=8,
-        help="Target training phase (2=T2 teacher, 3=T3 SFT v2, 4=T4 GRPO v2, 5=Phase 5 SFT, 6=Phase 6 GRPO, 8=Phase 8 export)",
+        choices=[2, 3, 4, 5, 6, 8, 12],
+        default=12,
+        help="Target training phase (2=T2 teacher, 3=T3 SFT v2, 4=T4 GRPO v2, 5=Phase 5 SFT, 6=Phase 6 GRPO, 8=Phase 8 export, 12=Phase 12 v1.1)",
     )
     parser.add_argument(
         "--output",
@@ -291,6 +327,8 @@ def main() -> None:
         target_out = DEFAULT_PHASE6_OUTPUT_ZIP
     elif args.phase == 8:
         target_out = DEFAULT_PHASE8_OUTPUT_ZIP
+    elif args.phase == 12:
+        target_out = DEFAULT_PHASE12_OUTPUT_ZIP
     else:
         target_out = DEFAULT_OUTPUT_ZIP
 

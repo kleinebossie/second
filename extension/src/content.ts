@@ -15,15 +15,112 @@ import {
   PUZZLE_OFF_MESSAGE,
   OTHER_PAGE_MESSAGE,
 } from './lock.js';
-import type { ExtensionMessage, LichessGameState, PageType } from './types.js';
+import type {
+  ExtensionMessage,
+  LichessGameState,
+  NavigateMoveDirection,
+  PageType,
+} from './types.js';
 import {
   fetchLichessGameApi,
   clearApiGameCache,
   type ApiGameData,
 } from './api/lichessApi.js';
+import {
+  renderBoardHighlight,
+  clearBoardHighlight,
+  destroyBoardOverlay,
+  OVERLAY_ELEMENT_ID,
+} from './boardOverlay.js';
+import {
+  BRIDGE_EVENT_TYPE,
+  BRIDGE_NAV_TYPE,
+  BRIDGE_PING_TYPE,
+  type BridgeNavDirection,
+  type LichessBridgePayload,
+} from './lichessBridge.js';
 
 export type { LichessGameState, PageType, ApiGameData };
 export { fetchLichessGameApi, clearApiGameCache };
+
+export interface BridgeObservedState {
+  url: string;
+  hasLichessApi: boolean;
+  hasAnalysisApi: boolean;
+  fen?: string;
+  path?: string;
+  ply?: number;
+  updatedAt: number;
+}
+
+let latestBridgeState: BridgeObservedState | null = null;
+let onBridgeStateUpdated: (() => void) | null = null;
+
+function normalizeBridgeUrlKey(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl, 'https://lichess.org');
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return rawUrl.split('#')[0].replace(/\/+$/, '');
+  }
+}
+
+export function getBridgeStateForUrl(url: string): BridgeObservedState | null {
+  if (!latestBridgeState) return null;
+  if (normalizeBridgeUrlKey(latestBridgeState.url) !== normalizeBridgeUrlKey(url)) {
+    return null;
+  }
+  return latestBridgeState;
+}
+
+export function resetBridgeState(): void {
+  latestBridgeState = null;
+  onBridgeStateUpdated = null;
+  if (activeMutationObserver) {
+    activeMutationObserver.disconnect();
+    activeMutationObserver = null;
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('message', handleBridgeMessage);
+  }
+}
+
+export function handleBridgeMessage(event: MessageEvent): void {
+  if (typeof window === 'undefined' || event.source !== window) return;
+  const winOrigin = window.location?.origin;
+  if (winOrigin && winOrigin !== 'null' && event.origin !== winOrigin) return;
+
+  const data = event.data as Partial<LichessBridgePayload> | null;
+  if (!data || typeof data !== 'object' || data.type !== BRIDGE_EVENT_TYPE) return;
+
+  const currentUrl = typeof data.url === 'string' && data.url ? data.url : window.location?.href ?? '';
+  const prev = getBridgeStateForUrl(currentUrl);
+  const nextFen = typeof data.fen === 'string' && isLikelyFen(data.fen) ? data.fen.trim() : prev?.fen;
+  const nextPath = typeof data.path === 'string' ? data.path : prev?.path;
+  const nextPly =
+    typeof data.ply === 'number' && Number.isFinite(data.ply) ? data.ply : prev?.ply;
+
+  const changed =
+    !prev ||
+    prev.fen !== nextFen ||
+    prev.ply !== nextPly ||
+    prev.path !== nextPath ||
+    prev.hasAnalysisApi !== Boolean(data.hasAnalysisApi);
+
+  latestBridgeState = {
+    url: currentUrl,
+    hasLichessApi: Boolean(data.hasLichessApi),
+    hasAnalysisApi: Boolean(data.hasAnalysisApi),
+    fen: nextFen,
+    path: nextPath,
+    ply: nextPly,
+    updatedAt: Date.now(),
+  };
+
+  if (changed && (data.fen !== undefined || data.ply !== undefined)) {
+    onBridgeStateUpdated?.();
+  }
+}
 
 /**
  * Validates that a candidate string looks like a genuine FEN rather than a share URL.
@@ -37,28 +134,24 @@ export function isLikelyFen(candidate: string): boolean {
 }
 
 /**
- * Extracts a custom starting FEN for `/analysis/fromPosition/...`, `/analysis/<FEN>`,
- * or PGN `[FEN "..."]` headers when the game does not begin from the standard setup.
+ * Extracts a custom starting FEN for `/analysis/fromPosition/...`,
+ * `/analysis/standard/<FEN>`, `/analysis/<FEN>`, or PGN `[FEN "..."]` headers
+ * when the game does not begin from the standard setup.
  */
 export function extractInitialFenFromUrlAndDom(url?: string): string | undefined {
   if (url) {
     try {
       const parsed = new URL(url, 'https://lichess.org');
-      const fromPosMarker = '/analysis/fromPosition/';
-      const idx = parsed.pathname.indexOf(fromPosMarker);
-      if (idx !== -1) {
-        const raw = decodeURIComponent(parsed.pathname.slice(idx + fromPosMarker.length))
-          .replace(/_/g, ' ')
-          .trim();
-        if (isLikelyFen(raw)) {
-          return raw;
-        }
-      } else if (parsed.pathname.startsWith('/analysis/')) {
-        const rest = decodeURIComponent(parsed.pathname.slice('/analysis/'.length))
-          .replace(/_/g, ' ')
-          .trim();
-        if (isLikelyFen(rest)) {
-          return rest;
+      const markers = ['/analysis/fromPosition/', '/analysis/standard/', '/analysis/'];
+      for (const marker of markers) {
+        const idx = parsed.pathname.indexOf(marker);
+        if (idx !== -1) {
+          const raw = decodeURIComponent(parsed.pathname.slice(idx + marker.length))
+            .replace(/_/g, ' ')
+            .trim();
+          if (isLikelyFen(raw)) {
+            return raw;
+          }
         }
       }
     } catch {
@@ -84,10 +177,12 @@ export function extractInitialFenFromUrlAndDom(url?: string): string | undefined
 
 /**
  * Extracts current board FEN from Lichess DOM.
+ * Returns `undefined` when no FEN input or meta tag is mounted (e.g. study with Share tab closed)
+ * so custom-FEN studies are never corrupted by a fake starting-position fallback.
  */
 export function extractFenFromDom(): string | undefined {
   if (typeof document === 'undefined') {
-    return 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    return undefined;
   }
 
   // 1. Try explicit FEN inputs before generic copyable inputs (which also hold share URLs)
@@ -107,8 +202,7 @@ export function extractFenFromDom(): string | undefined {
     if (content && isLikelyFen(content)) return content.trim();
   }
 
-  // 3. Fallback to start position FEN
-  return 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  return undefined;
 }
 
 interface DomMoveNode {
@@ -130,19 +224,25 @@ const VARIATION_CONTAINER_TAGS = new Set(['INTERRUPT', 'LINES', 'LINE', 'INLINE'
  * inside `.analyse__moves`, and renders standard game/round move lists inside
  * `.rm6`, `.game__moves`, or `l4x`.
  */
+let cachedMoveScope: HTMLElement | null = null;
+
 function findMoveListScope(): ParentNode | null {
   if (typeof document === 'undefined') return null;
+  if (cachedMoveScope && cachedMoveScope.isConnected) {
+    return cachedMoveScope;
+  }
   const analysisMoves = document.querySelector<HTMLElement>('.analyse__moves');
   if (analysisMoves) {
-    return analysisMoves.querySelector<HTMLElement>('.tview2') || analysisMoves;
+    cachedMoveScope = analysisMoves.querySelector<HTMLElement>('.tview2') || analysisMoves;
+    return cachedMoveScope;
   }
-  return (
+  cachedMoveScope =
     document.querySelector<HTMLElement>('.tview2') ||
     document.querySelector<HTMLElement>('.rm6') ||
     document.querySelector<HTMLElement>('.game__moves') ||
     document.querySelector<HTMLElement>('.round__app l4x') ||
-    document.querySelector<HTMLElement>('l4x')
-  );
+    document.querySelector<HTMLElement>('l4x');
+  return cachedMoveScope;
 }
 
 function isInVariation(node: Element, scope: ParentNode): boolean {
@@ -156,6 +256,34 @@ function isInVariation(node: Element, scope: ParentNode): boolean {
 }
 
 const sanExtractionCache = new WeakMap<Element, { text: string; san: string }>();
+const IGNORED_SAN_CHILD_TAGS = new Set(['EVAL', 'GLYPH', 'INDEX', 'SAN']);
+
+/**
+ * Extracts text from a move node while skipping nested eval/glyph/index children
+ * without allocating a DOM clone.
+ */
+function collectDirectSanText(node: Element): string {
+  let out = '';
+  const children = node.childNodes;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (child.nodeType === 3) {
+      out += child.nodeValue || '';
+    } else if (child.nodeType === 1) {
+      const el = child as Element;
+      if (
+        IGNORED_SAN_CHILD_TAGS.has(el.tagName) ||
+        el.classList.contains('eval') ||
+        el.classList.contains('glyph') ||
+        el.classList.contains('index')
+      ) {
+        continue;
+      }
+      out += collectDirectSanText(el);
+    }
+  }
+  return out;
+}
 
 /**
  * Extracts clean SAN from a Lichess move node. Lichess nests `<index>`,
@@ -186,20 +314,7 @@ function extractSanFromNode(node: Element): string {
     return cached.san;
   }
 
-  let raw = '';
-  if (typeof node.cloneNode === 'function') {
-    try {
-      const clone = node.cloneNode(true) as Element;
-      clone
-        .querySelectorAll('eval, .eval, glyph, .glyph, index, .index, san')
-        .forEach((el) => el.remove());
-      raw = clone.textContent || '';
-    } catch {
-      raw = rawText;
-    }
-  } else {
-    raw = rawText;
-  }
+  const raw = node.childNodes.length > 0 ? collectDirectSanText(node) : rawText;
 
   const clean = raw
     .replace(/\s+/g, ' ')
@@ -216,15 +331,23 @@ function extractSanFromNode(node: Element): string {
 
 interface ParsedMoveCache {
   scope: ParentNode;
-  moveCount: number;
-  firstEl: HTMLElement | null;
-  lastEl: HTMLElement | null;
+  elements: HTMLElement[];
+  hasMainlineClass: boolean;
   nodes: DomMoveNode[];
   mainlineNodes: DomMoveNode[];
   moves: string[];
+  nodeByEl: Map<HTMLElement, DomMoveNode>;
 }
 
 let lastParsedMoveCache: ParsedMoveCache | null = null;
+
+function elementsMatchCache(elements: HTMLElement[], cached: HTMLElement[]): boolean {
+  if (elements.length !== cached.length) return false;
+  for (let i = 0; i < elements.length; i++) {
+    if (elements[i] !== cached[i]) return false;
+  }
+  return true;
+}
 
 function collectMoveElements(scope: ParentNode): HTMLElement[] {
   const moveEls = scope.querySelectorAll<HTMLElement>('move');
@@ -239,33 +362,51 @@ function collectMoveElements(scope: ParentNode): HTMLElement[] {
   );
 }
 
+const ACTIVE_MOVE_SELECTOR =
+  'move.active, move.a1t, kwdb.active, kwdb.a1t, m2.active, m2.a1t, u5i.active, u5i.a1t';
+const CURRENT_MOVE_SELECTOR =
+  'move.current, kwdb.current, m2.current, u5i.current';
+const MOVE_CONTAINER_SELECTOR =
+  '.tview2, .analyse__moves, .rm6, .game__moves, l4x, .analyse__fen, .study__fen';
+
 function getMoveNodesWithFastPath(scope: ParentNode): {
   nodes: DomMoveNode[];
   mainlineNodes: DomMoveNode[];
   moves: string[];
+  activeNode?: DomMoveNode;
 } {
   const elements = collectMoveElements(scope);
   const firstEl = elements[0] ?? null;
-  const lastEl = elements[elements.length - 1] ?? null;
 
   if (
     lastParsedMoveCache &&
     lastParsedMoveCache.scope === scope &&
-    lastParsedMoveCache.moveCount === elements.length &&
-    lastParsedMoveCache.firstEl === firstEl &&
-    lastParsedMoveCache.lastEl === lastEl &&
-    (!firstEl || firstEl.isConnected)
+    (!firstEl || firstEl.isConnected) &&
+    elementsMatchCache(elements, lastParsedMoveCache.elements)
   ) {
-    // Fast path for `.active` / `.current` class-only navigation updates
-    for (const node of lastParsedMoveCache.nodes) {
-      node.isActive = node.el.classList.contains('active') || node.el.classList.contains('a1t');
-      node.isCurrent = node.el.classList.contains('current');
+    // O(1) native selector fast path strictly scoped to move tags (never bare .active)
+    const activeEl =
+      scope.querySelector<HTMLElement>(ACTIVE_MOVE_SELECTOR) ||
+      scope.querySelector<HTMLElement>(CURRENT_MOVE_SELECTOR);
+    const activeNode = activeEl ? lastParsedMoveCache.nodeByEl.get(activeEl) : undefined;
+    // Verify Snabbdom didn't reuse this active element in-place with mutated path, SAN, or mainline class
+    const activeIntact =
+      !activeEl ||
+      Boolean(
+        activeNode &&
+          activeNode.path === (activeEl.getAttribute('p') || activeEl.dataset.path || undefined) &&
+          activeNode.san === extractSanFromNode(activeEl) &&
+          (!lastParsedMoveCache.hasMainlineClass ||
+            activeNode.isMainline === activeEl.classList.contains('mainline'))
+      );
+    if (activeIntact) {
+      return {
+        nodes: lastParsedMoveCache.nodes,
+        mainlineNodes: lastParsedMoveCache.mainlineNodes,
+        moves: lastParsedMoveCache.moves,
+        activeNode,
+      };
     }
-    return {
-      nodes: lastParsedMoveCache.nodes,
-      mainlineNodes: lastParsedMoveCache.mainlineNodes,
-      moves: lastParsedMoveCache.moves,
-    };
   }
 
   let hasMainlineClass = false;
@@ -279,6 +420,9 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
   const nodes: DomMoveNode[] = [];
   const mainlineNodes: DomMoveNode[] = [];
   const moves: string[] = [];
+  const nodeByEl = new Map<HTMLElement, DomMoveNode>();
+  let firstActive: DomMoveNode | undefined;
+  let firstCurrent: DomMoveNode | undefined;
 
   for (const el of elements) {
     if (el.classList.contains('empty')) continue;
@@ -290,6 +434,8 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
     // In inline view, `.mainline` is the ground truth. In column/legacy view,
     // anything outside a variation container belongs to the mainline.
     const isMainline = hasMainlineClass ? el.classList.contains('mainline') : !inVariation;
+    const isActive = el.classList.contains('active') || el.classList.contains('a1t');
+    const isCurrent = el.classList.contains('current');
 
     const node: DomMoveNode = {
       el,
@@ -297,10 +443,13 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
       path: el.getAttribute('p') || el.dataset.path || undefined,
       inVariation,
       isMainline,
-      isActive: el.classList.contains('active') || el.classList.contains('a1t'),
-      isCurrent: el.classList.contains('current'),
+      isActive,
+      isCurrent,
     };
     nodes.push(node);
+    nodeByEl.set(el, node);
+    if (isActive && !firstActive) firstActive = node;
+    if (isCurrent && !firstCurrent) firstCurrent = node;
     if (isMainline) {
       mainlineNodes.push(node);
       moves.push(san);
@@ -309,15 +458,15 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
 
   lastParsedMoveCache = {
     scope,
-    moveCount: elements.length,
-    firstEl,
-    lastEl,
+    elements,
+    hasMainlineClass,
     nodes,
     mainlineNodes,
     moves,
+    nodeByEl,
   };
 
-  return { nodes, mainlineNodes, moves };
+  return { nodes, mainlineNodes, moves, activeNode: firstActive || firstCurrent };
 }
 
 /**
@@ -375,12 +524,7 @@ export function extractMovesFromDom(): {
     return { moves: [] };
   }
 
-  const { nodes, mainlineNodes, moves } = getMoveNodesWithFastPath(scope);
-
-  // Prefer the current path (`.active`); fall back to the game's current
-  // position (`.current`) only when nothing is actively selected.
-  const activeNode =
-    nodes.find((node) => node.isActive) || nodes.find((node) => node.isCurrent) || undefined;
+  const { nodes, mainlineNodes, moves, activeNode } = getMoveNodesWithFastPath(scope);
 
   let selectedMoveSan: string | undefined;
   let activePly: number | undefined;
@@ -450,10 +594,172 @@ export function extractMovesFromDom(): {
   };
 }
 
+const GAME_END_STATUS_RE =
+  /\b(?:checkmate|mate|resigned|resign|time\s*out|out\s*of\s*time|draw|stalemate|aborted|victory|cheat|canceled|cancelled|threefold|insufficient)\b/i;
+
+/**
+ * Detects Lichess DOM cues indicating that a previously live game has ended.
+ * Note: This NEVER unlocks Second on its own (strictly fail-closed); it only
+ * triggers a fresh Lichess API verification with `bypassLiveCache: true`.
+ */
+export function hasLichessGameEndCueInDom(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (document.querySelector('.result-wrap .result, .result-wrap .status, .rcontrols .follow-up')) {
+    return true;
+  }
+  const statusNodes = document.querySelectorAll('.game__meta .status, .round__app .status, .rcontrols .status');
+  for (const node of statusNodes) {
+    if (GAME_END_STATUS_RE.test(node.textContent || '')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Steps the Lichess board to the requested move direction or mainline ply.
+ * Returns true if a navigation action was dispatched.
+ */
+export function navigateLichessMove(direction: NavigateMoveDirection, ply?: number): boolean {
+  if (typeof document === 'undefined') return false;
+
+  const clickFirstEnabled = (selectors: string[]): boolean => {
+    for (const sel of selectors) {
+      const btn = document.querySelector<HTMLButtonElement>(sel);
+      if (btn && !btn.disabled && !btn.classList.contains('disabled')) {
+        btn.click();
+        return true;
+      }
+    }
+    return false;
+  };
+
+  if (direction === 'ply' && typeof ply === 'number' && Number.isFinite(ply)) {
+    const targetPly = Math.max(0, Math.floor(ply));
+    if (targetPly === 0) {
+      return navigateLichessMove('first');
+    }
+    const scope = findMoveListScope();
+    if (scope) {
+      const { mainlineNodes } = getMoveNodesWithFastPath(scope);
+      const targetNode = mainlineNodes[targetPly - 1];
+      if (targetNode?.el) {
+        targetNode.el.click();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // 1. Prefer Lichess's official public JS API (window.lichess.analysis.navigate) when available
+  if (direction !== 'ply' && typeof window !== 'undefined') {
+    const bridge = getBridgeStateForUrl(window.location.href);
+    if (bridge?.hasAnalysisApi) {
+      const origin = window.location?.origin;
+      window.postMessage(
+        { type: BRIDGE_NAV_TYPE, direction: direction as BridgeNavDirection },
+        origin && origin !== 'null' ? origin : '*'
+      );
+      return true;
+    }
+  }
+
+  // 2. Prefer Lichess's native transport controls when present
+  const actMap: Record<Exclude<NavigateMoveDirection, 'ply'>, string[]> = {
+    first: [
+      '.analyse__controls button[data-act="first"]',
+      '.rcontrols button[data-act="first"]',
+      '.replay button[data-act="first"]',
+      'button.fbt[data-act="first"]',
+      'button[data-act="first"]',
+    ],
+    prev: [
+      '.analyse__controls button[data-act="prev"]',
+      '.rcontrols button[data-act="prev"]',
+      '.replay button[data-act="prev"]',
+      'button.fbt[data-act="prev"]',
+      'button[data-act="prev"]',
+    ],
+    next: [
+      '.analyse__controls button[data-act="next"]',
+      '.rcontrols button[data-act="next"]',
+      '.replay button[data-act="next"]',
+      'button.fbt[data-act="next"]',
+      'button[data-act="next"]',
+    ],
+    last: [
+      '.analyse__controls button[data-act="last"]',
+      '.rcontrols button[data-act="last"]',
+      '.replay button[data-act="last"]',
+      'button.fbt[data-act="last"]',
+      'button[data-act="last"]',
+    ],
+  };
+
+  if (direction !== 'ply' && clickFirstEnabled(actMap[direction])) {
+    return true;
+  }
+
+  // 2. Fall back to clicking adjacent mainline move nodes directly in the DOM
+  const scope = findMoveListScope();
+  if (scope && direction !== 'ply') {
+    const { mainlineNodes, activeNode } = getMoveNodesWithFastPath(scope);
+    if (mainlineNodes.length > 0) {
+      const activeIdx = activeNode ? mainlineNodes.indexOf(activeNode) : -1;
+      if (direction === 'last') {
+        mainlineNodes[mainlineNodes.length - 1].el.click();
+        return true;
+      }
+      if (direction === 'next') {
+        const nextIdx = activeIdx >= 0 ? Math.min(activeIdx + 1, mainlineNodes.length - 1) : 0;
+        if (nextIdx !== activeIdx) {
+          mainlineNodes[nextIdx].el.click();
+          return true;
+        }
+      }
+      if (direction === 'prev' && activeIdx > 0) {
+        mainlineNodes[activeIdx - 1].el.click();
+        return true;
+      }
+    }
+  }
+
+  // 3. Final fallback: dispatch Lichess's standard keyboard shortcuts
+  if (direction !== 'ply') {
+    const keyMap: Record<Exclude<NavigateMoveDirection, 'ply'>, string> = {
+      prev: 'ArrowLeft',
+      next: 'ArrowRight',
+      first: 'ArrowUp',
+      last: 'ArrowDown',
+    };
+    const key = keyMap[direction];
+    const target = document.body || document.documentElement;
+    if (target) {
+      const evt = new KeyboardEvent('keydown', {
+        key,
+        code: key,
+        bubbles: true,
+        cancelable: true,
+      });
+      target.dispatchEvent(evt);
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export interface GetLichessGameStateOptions {
+  bypassLiveCache?: boolean;
+}
+
 /**
  * Query full game state. Prefers Lichess API for games, falls back to DOM.
  */
-export async function getLichessGameState(fetchFn: typeof fetch = fetch): Promise<LichessGameState> {
+export async function getLichessGameState(
+  fetchFn: typeof fetch = fetch,
+  options: GetLichessGameStateOptions = {}
+): Promise<LichessGameState> {
   const url = typeof window !== 'undefined' ? window.location.href : 'https://lichess.org';
   const detection = detectPageType(url);
 
@@ -489,7 +795,9 @@ export async function getLichessGameState(fetchFn: typeof fetch = fetch): Promis
   if (detection.pageType === 'analysis' || detection.pageType === 'study') {
     isAllowed = true;
   } else if (detection.pageType === 'game' && detection.gameId) {
-    const status = await checkGameStatus(detection.gameId, fetchFn);
+    const status = await checkGameStatus(detection.gameId, fetchFn, {
+      bypassLiveCache: options.bypassLiveCache,
+    });
     if (status.isFinished) {
       isAllowed = true;
       const apiData =
@@ -546,7 +854,8 @@ export async function getLichessGameState(fetchFn: typeof fetch = fetch): Promis
     }
   }
 
-  const fen = extractFenFromDom();
+  const bridge = getBridgeStateForUrl(url);
+  const fen = extractFenFromDom() || bridge?.fen;
   const initialFen = extractInitialFenFromUrlAndDom(url) || apiInitialFen;
   const domMovesResult = extractMovesFromDom();
   const moves = apiMoves && apiMoves.length > 0 ? apiMoves : domMovesResult.moves;
@@ -639,6 +948,24 @@ export async function getLichessGameState(fetchFn: typeof fetch = fetch): Promis
 
 let broadcastSequenceId = 0;
 let lastBroadcastSignature: string | null = null;
+let sidepanelListening = true;
+let lastObservedAllowed = false;
+let lastLockedLiveGameId: string | null = null;
+let gameEndRecheckAttempts = 0;
+let gameEndRecheckTimer: ReturnType<typeof setTimeout> | null = null;
+let lastGameEndRecheckAt = 0;
+
+const MAX_GAME_END_RECHECK_ATTEMPTS = 3;
+const GAME_END_RECHECK_COOLDOWN_MS = 2000;
+
+function clearGameEndRecheckState(): void {
+  if (gameEndRecheckTimer !== null) {
+    clearTimeout(gameEndRecheckTimer);
+    gameEndRecheckTimer = null;
+  }
+  gameEndRecheckAttempts = 0;
+  lastGameEndRecheckAt = 0;
+}
 
 function computeBroadcastSignature(state: LichessGameState): string {
   return [
@@ -648,6 +975,8 @@ function computeBroadcastSignature(state: LichessGameState): string {
     state.isAllowed ? '1' : '0',
     state.lockReason ?? '',
     state.fen ?? '',
+    state.initialFen ?? '',
+    state.variant ?? '',
     state.activePath ?? '',
     state.activePly ?? '',
     state.selectedMoveSan ?? '',
@@ -656,26 +985,84 @@ function computeBroadcastSignature(state: LichessGameState): string {
   ].join('|');
 }
 
+function recordObservedState(state: LichessGameState): void {
+  lastObservedAllowed = Boolean(state.isAllowed);
+  if (state.pageType === 'game' && !state.isAllowed && state.gameId) {
+    if (lastLockedLiveGameId !== state.gameId) {
+      lastLockedLiveGameId = state.gameId;
+      clearGameEndRecheckState();
+    }
+  } else {
+    lastLockedLiveGameId = null;
+    clearGameEndRecheckState();
+  }
+}
+
 /**
  * Broadcast current state to extension runtime, dropping stale async results and duplicate payloads.
  */
-export async function broadcastState(): Promise<void> {
+export async function broadcastState(
+  options: GetLichessGameStateOptions = {}
+): Promise<void> {
   const seq = ++broadcastSequenceId;
   try {
-    const state = await getLichessGameState();
+    const state = await getLichessGameState(fetch, options);
     if (seq !== broadcastSequenceId) return;
+    recordObservedState(state);
+
     const signature = computeBroadcastSignature(state);
-    if (signature === lastBroadcastSignature) return;
+    if (signature === lastBroadcastSignature) {
+      // If a live game DOM shows a game-end cue but Lichess export API hasn't caught up yet,
+      // schedule a bounded polite follow-up verification so the user unlocks automatically.
+      if (
+        sidepanelListening &&
+        lastLockedLiveGameId &&
+        hasLichessGameEndCueInDom() &&
+        gameEndRecheckAttempts < MAX_GAME_END_RECHECK_ATTEMPTS &&
+        gameEndRecheckTimer === null
+      ) {
+        gameEndRecheckAttempts++;
+        gameEndRecheckTimer = setTimeout(() => {
+          gameEndRecheckTimer = null;
+          if (!sidepanelListening || !lastLockedLiveGameId) return;
+          void broadcastState({ bypassLiveCache: true });
+        }, 2500);
+      }
+      return;
+    }
+
+    const hadPreviousSignature = lastBroadcastSignature !== null;
     lastBroadcastSignature = signature;
+
+    // Clear board highlight when moving to a new position/move or becoming locked
+    if (hadPreviousSignature || !state.isAllowed) {
+      clearBoardHighlight();
+    }
 
     if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
       const message: ExtensionMessage = {
         type: 'LICHESS_STATE_UPDATE',
         payload: state,
       };
-      Promise.resolve(chrome.runtime.sendMessage(message)).catch(() => {
-        // Suppress error if sidepanel is not currently open
-      });
+      Promise.resolve(chrome.runtime.sendMessage(message))
+        .then((resp: any) => {
+          if (resp && resp.ack === true) {
+            sidepanelListening = true;
+          } else {
+            // No sidepanel acknowledged the state update -> pause background polling & drop stale DOM caches
+            sidepanelListening = false;
+            clearGameEndRecheckState();
+            clearBoardHighlight();
+            invalidateMoveCaches();
+          }
+        })
+        .catch(() => {
+          // Side panel is closed; suppress background mutation polling until side panel reconnects
+          sidepanelListening = false;
+          clearGameEndRecheckState();
+          clearBoardHighlight();
+          invalidateMoveCaches();
+        });
     }
   } catch (err) {
     console.debug('Failed to broadcast Lichess state:', err);
@@ -685,9 +1072,24 @@ export async function broadcastState(): Promise<void> {
 function isIgnoredMutationTarget(target: Node | null): boolean {
   const el = target instanceof Element ? target : target?.parentElement;
   if (!el) return false;
+  if (
+    el.id === OVERLAY_ELEMENT_ID ||
+    el.classList.contains('second-board-overlay') ||
+    el.closest(`#${OVERLAY_ELEMENT_ID}, .second-board-overlay`)
+  ) {
+    return true;
+  }
+  if (el.tagName === 'EVAL' || el.tagName === 'COORDS' || el.tagName === 'CG-BOARD') {
+    return true;
+  }
   return Boolean(
     el.closest('.rclock, .clock, .mchat, .ceval-box, .ceval, .eval-gauge, .chat__members, .cg-board, cg-board, coords')
   );
+}
+
+function invalidateMoveCaches(): void {
+  cachedMoveScope = null;
+  lastParsedMoveCache = null;
 }
 
 function isRelevantMutation(mutation: MutationRecord, moveScope: ParentNode | null): boolean {
@@ -695,115 +1097,264 @@ function isRelevantMutation(mutation: MutationRecord, moveScope: ParentNode | nu
   if (!moveScope) return true;
 
   const target = mutation.target;
-  if (moveScope.contains(target)) return true;
-
-  const el = target instanceof Element ? target : target.parentElement;
-  if (!el) return true;
-  if (el.closest('.analyse__fen, .study__fen, input.fen, input.copyable, .pgn, .cg-wrap, .game__meta')) {
+  if (moveScope.contains(target)) {
+    if (
+      mutation.type === 'childList' ||
+      mutation.type === 'characterData' ||
+      mutation.attributeName === 'p' ||
+      mutation.attributeName === 'data-path'
+    ) {
+      lastParsedMoveCache = null;
+    } else if (mutation.type === 'attributes' && mutation.attributeName === 'class' && lastParsedMoveCache) {
+      const cachedNode =
+        target instanceof HTMLElement ? lastParsedMoveCache.nodeByEl.get(target) : undefined;
+      // Only keep cache on pure .active/.a1t/.current highlight toggles; invalidate on .mainline/promotion edits
+      if (
+        !cachedNode ||
+        (lastParsedMoveCache.hasMainlineClass &&
+          cachedNode.isMainline !== (target as HTMLElement).classList.contains('mainline'))
+      ) {
+        lastParsedMoveCache = null;
+      }
+    }
     return true;
   }
 
-  // Detect SPA swap of move list container on childList mutations
+  const el = target instanceof Element ? target : target.parentElement;
+  if (!el) return true;
+  if (
+    el.closest(
+      '.analyse__fen, .study__fen, input.fen, input.copyable, .pgn, .cg-wrap, .game__meta, .result-wrap, .rcontrols, .follow-up, .status'
+    )
+  ) {
+    return true;
+  }
+
+  // Detect SPA swap of move list container on childList mutations (check both root and descendants)
   if (mutation.type === 'childList') {
     for (const node of mutation.addedNodes) {
-      if (node instanceof Element && node.querySelector?.('.tview2, .analyse__moves, .rm6, .game__moves, l4x, .analyse__fen, .study__fen')) {
+      if (
+        node instanceof Element &&
+        (node.matches?.(MOVE_CONTAINER_SELECTOR) ||
+          node.querySelector?.(MOVE_CONTAINER_SELECTOR) ||
+          node.matches?.('.result-wrap, .follow-up') ||
+          node.querySelector?.('.result-wrap, .follow-up'))
+      ) {
+        invalidateMoveCaches();
         return true;
       }
     }
-    if (!document.contains(moveScope as Node)) return true;
+    if (!document.contains(moveScope as Node)) {
+      invalidateMoveCaches();
+      return true;
+    }
   }
 
   return false;
 }
 
+let activeMutationObserver: MutationObserver | null = null;
+
 // Initialize listeners (idempotent across repeated executeScript calls).
 export function initContentScript(): void {
   lastBroadcastSignature = null;
+  sidepanelListening = true;
+  lastObservedAllowed = false;
+  lastLockedLiveGameId = null;
+  invalidateMoveCaches();
+  clearGameEndRecheckState();
+
+  const pingBridge = () => {
+    if (typeof window === 'undefined' || typeof window.postMessage !== 'function') return;
+    const origin = window.location?.origin;
+    window.postMessage(
+      { type: BRIDGE_PING_TYPE },
+      origin && origin !== 'null' ? origin : '*'
+    );
+  };
+
   if (
     typeof window !== 'undefined' &&
     (window as any).__secondContentScriptInitialized
   ) {
+    pingBridge();
     void broadcastState();
     return;
   }
   if (typeof window !== 'undefined') {
     (window as any).__secondContentScriptInitialized = true;
   }
+  if (activeMutationObserver) {
+    activeMutationObserver.disconnect();
+    activeMutationObserver = null;
+  }
 
-  // Listen for queries from side panel.
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingBypassLiveCache = false;
+  const scheduleBroadcast = (delayMs = 45, options: GetLichessGameStateOptions = {}) => {
+    if (options.bypassLiveCache) {
+      pendingBypassLiveCache = true;
+    }
+    if (debounceTimer !== null) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      const bypassLiveCache = pendingBypassLiveCache;
+      pendingBypassLiveCache = false;
+      void broadcastState(bypassLiveCache ? { bypassLiveCache: true } : {});
+    }, delayMs);
+  };
+
+  let lastCheckedHref = typeof window !== 'undefined' ? window.location.href : '';
+  let lastUrlAllowedType = detectPageType(lastCheckedHref).isAllowedType;
+
+  onBridgeStateUpdated = () => {
+    if (sidepanelListening && lastUrlAllowedType) {
+      scheduleBroadcast(25);
+    }
+  };
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('message', handleBridgeMessage);
+    window.addEventListener('message', handleBridgeMessage);
+    pingBridge();
+  }
+
+  // Listen for queries & commands from side panel.
   if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((message: ExtensionMessage | undefined, _sender, sendResponse) => {
       if (message?.type === 'GET_PAGE_STATE') {
-        getLichessGameState()
-          .then((state) => sendResponse(state))
+        if (!sidepanelListening) {
+          invalidateMoveCaches();
+        }
+        sidepanelListening = true;
+        const shouldBypass = Boolean(lastLockedLiveGameId && hasLichessGameEndCueInDom());
+        getLichessGameState(fetch, shouldBypass ? { bypassLiveCache: true } : {})
+          .then((state) => {
+            lastCheckedHref = state.url;
+            lastUrlAllowedType = detectPageType(state.url).isAllowedType;
+            recordObservedState(state);
+            lastBroadcastSignature = computeBroadcastSignature(state);
+            sendResponse(state);
+          })
           .catch(() => sendResponse(undefined));
         return true; // async response
       }
+
+      if (message?.type === 'HIGHLIGHT_BOARD') {
+        const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+        if (!lastObservedAllowed || !detectPageType(currentUrl).isAllowedType) {
+          clearBoardHighlight();
+          sendResponse({ ok: false });
+          return false;
+        }
+        const ok = renderBoardHighlight(message.payload);
+        sendResponse({ ok });
+        return false;
+      }
+
+      if (message?.type === 'CLEAR_BOARD_HIGHLIGHT') {
+        clearBoardHighlight();
+        sendResponse({ ok: true });
+        return false;
+      }
+
+      if (message?.type === 'NAVIGATE_MOVE') {
+        const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+        if (!lastObservedAllowed || !detectPageType(currentUrl).isAllowedType) {
+          clearBoardHighlight();
+          sendResponse({ ok: false });
+          return false;
+        }
+        sidepanelListening = true;
+        const ok = navigateLichessMove(message.direction, message.ply);
+        if (ok) {
+          scheduleBroadcast(35);
+        }
+        sendResponse({ ok });
+        return false;
+      }
+
       return false;
     });
   }
 
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-  const scheduleBroadcast = (delayMs = 150) => {
-    if (debounceTimer !== null) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-      debounceTimer = null;
-      void broadcastState();
-    }, delayMs);
-  };
-
   // Observe board & move list changes, ignoring noisy clock/chat/eval/board-drag ticks.
   const targetNode = document.body;
   if (targetNode) {
-    let lastCheckedHref = window.location.href;
     const observer = new MutationObserver((mutations) => {
+      if (typeof window === 'undefined' || typeof document === 'undefined') {
+        return;
+      }
       const currentHref = window.location.href;
       const urlChanged = currentHref !== lastCheckedHref;
       if (urlChanged) {
         lastCheckedHref = currentHref;
-      } else {
-        const detection = detectPageType(currentHref);
-        if (!detection.isAllowedType) {
-          return;
-        }
+        lastUrlAllowedType = detectPageType(currentHref).isAllowedType;
+        lastObservedAllowed = false;
+        latestBridgeState = null;
+        invalidateMoveCaches();
+        clearBoardHighlight();
+        clearGameEndRecheckState();
+        pingBridge();
+      }
+      if (!sidepanelListening) {
+        return;
+      }
+      if (!urlChanged && !lastUrlAllowedType) {
+        return;
       }
 
       const moveScope = findMoveListScope();
       if (!urlChanged && !mutations.some((m) => isRelevantMutation(m, moveScope))) {
         return;
       }
-      scheduleBroadcast(150);
+
+      // If currently locked on a live game and Lichess renders game-end cues, bypass the 5s live cache
+      // (throttled) so Second auto-unlocks immediately once the API confirms termination.
+      if (lastLockedLiveGameId && hasLichessGameEndCueInDom()) {
+        const now = Date.now();
+        if (
+          gameEndRecheckAttempts < MAX_GAME_END_RECHECK_ATTEMPTS &&
+          now - lastGameEndRecheckAt >= GAME_END_RECHECK_COOLDOWN_MS
+        ) {
+          lastGameEndRecheckAt = now;
+          gameEndRecheckAttempts++;
+          scheduleBroadcast(120, { bypassLiveCache: true });
+          return;
+        }
+      }
+
+      scheduleBroadcast(urlChanged ? 80 : 45);
     });
 
     observer.observe(targetNode, {
       childList: true,
       subtree: true,
+      characterData: true,
       attributes: true,
-      attributeFilter: ['class', 'value'],
+      attributeFilter: ['class', 'value', 'p', 'data-path'],
     });
+    activeMutationObserver = observer;
   }
 
-  // Handle URL navigation inside Lichess SPA (popstate, hashchange, pushState, replaceState).
+  // Handle URL navigation inside Lichess SPA (popstate & hashchange; SPA pushState is caught via URL check on DOM mutations).
   window.addEventListener('popstate', () => {
-    scheduleBroadcast(200);
+    lastObservedAllowed = false;
+    latestBridgeState = null;
+    invalidateMoveCaches();
+    clearBoardHighlight();
+    clearGameEndRecheckState();
+    pingBridge();
+    if (!sidepanelListening) return;
+    scheduleBroadcast(80);
   });
   window.addEventListener('hashchange', () => {
-    scheduleBroadcast(100);
+    if (!sidepanelListening || !detectPageType(window.location.href).isAllowedType) return;
+    scheduleBroadcast(30);
   });
-
-  if (typeof history !== 'undefined' && !(window as any).__secondHistoryPatched) {
-    (window as any).__secondHistoryPatched = true;
-    const origPushState = history.pushState.bind(history);
-    const origReplaceState = history.replaceState.bind(history);
-    history.pushState = (...args: Parameters<History['pushState']>) => {
-      origPushState(...args);
-      scheduleBroadcast(150);
-    };
-    history.replaceState = (...args: Parameters<History['replaceState']>) => {
-      origReplaceState(...args);
-      scheduleBroadcast(150);
-    };
-  }
+  window.addEventListener('pagehide', () => {
+    clearGameEndRecheckState();
+    destroyBoardOverlay();
+  });
 
   // Initial broadcast
   void broadcastState();

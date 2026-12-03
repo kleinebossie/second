@@ -13,11 +13,15 @@ short_description: Explain any chess move or position with Second-1.0-2B
 
 # Second Demo Space
 
-This Hugging Face Space runs **Second-1.0-2B** (`Q4_K_M` GGUF) on CPU with Stockfish.
+> **Live Public Space (`joebos/second-chess-demo`):** The live Hugging Face Space uses [`demo_space/static/`](static/README.md) (`sdk: static`), running `wllama` + Stockfish completely client-side in the user's browser with zero Python backend.
+>
+> This root [`app.py`](app.py) Gradio application is strictly for optional **local Gradio self-hosting** (or dedicated CPU Space deployments).
+
+This Gradio app runs **Second** (`Q4_K_M` GGUF) on CPU with Stockfish.
 Paste a PGN or FEN, pick a move, and read a coaching explanation.
 
-## Deploy to Hugging Face Spaces
+## Deploy Gradio App Locally or to a Dedicated Space
 
-1. Create a new Gradio Space on Hugging Face (free CPU tier).
+1. Create a new Gradio Space on Hugging Face (or run `python -m demo_space.app` locally).
 2. Run `python -m demo_space.prepare_hf_space` from the repository root.
 3. Upload the staged folder `demo_space/dist/` to your Space repository.

@@ -35,7 +35,11 @@ DEFAULT_OPEN_WEIGHT_MODEL: str = "Qwen/Qwen3.5-27B"
 APPROVED_OPEN_WEIGHT_PREFIXES: tuple[str, ...] = (
     "qwen/",
     "unsloth/",
+    "cyankiwi/qwen3.5-",
+    "quanttrio/qwen3.5-",
+    "axteam/qwen3.5-",
     "joebos/second-",
+    "second-",
     "mistralai/",
     "deepseek-ai/",
     "huggingfacetb/",
@@ -60,13 +64,16 @@ RFT_SYSTEM_PROMPT: str = (
     "You are Second, an expert chess coach. "
     "Explain the move or position clearly in Fast mode with no thinking block. "
     "Follow these rules strictly:\n"
-    "1. Ground every move, square, piece, and opening claim in the Facts block.\n"
-    "2. If no tactic exists in the Facts, explain the positional facts such as "
+    "1. Write plain prose only. Never use Markdown bold, italics, backticks, headings, or bullet lists.\n"
+    "2. Ground every move, square, piece, and opening claim in the Facts block. Paraphrase naturally and never copy fact lines verbatim.\n"
+    "3. Match the verdict tone. For Inaccuracy, Mistake, or Blunder, explain why the move is weak and explicitly name the exact Best move SAN. For Good, Best, or Only move, use a positive tone.\n"
+    "4. If no tactic exists in the Facts, explain the positional facts such as "
     "central space, pawn tension, piece centralization, king safety, or open files.\n"
-    "3. Never use vague filler phrases such as blocks coordination, maintains harmony, "
+    "5. If level is beginner, use plain language with short sentences (15 words or fewer) and never use engine jargon or decimal evaluation numbers.\n"
+    "6. Never use vague filler phrases such as blocks coordination, maintains harmony, "
     "or unnecessary weaknesses without a concrete square and reason.\n"
-    "4. Never use first-person words such as I, me, or my.\n"
-    "5. Match the requested length: 35 to 75 words for detail short, "
+    "7. Never use first-person words such as I, me, or my.\n"
+    "8. Match the requested length: 35 to 75 words for detail short, "
     "or 90 to 180 words for detail long."
 )
 
@@ -143,7 +150,10 @@ def _apply_chat_template_no_thinking(
     tokenizer: Any,
     messages: list[dict[str, str]],
 ) -> str:
-    """Format chat messages with enable_thinking=False, falling back on TypeError."""
+    """Format chat messages with enable_thinking set to False.
+
+    If enable_thinking raises TypeError, call apply_chat_template without it.
+    """
     try:
         return str(
             tokenizer.apply_chat_template(
@@ -154,13 +164,16 @@ def _apply_chat_template_no_thinking(
             )
         )
     except TypeError:
-        return str(
+        rendered = str(
             tokenizer.apply_chat_template(
                 messages,
                 tokenize=False,
                 add_generation_prompt=True,
             )
         )
+        if "<|im_start|>assistant" in rendered and "</think>" not in rendered:
+            rendered = f"{rendered}<think>\n\n</think>\n\n"
+        return rendered
 
 
 def build_rft_messages(user_message: str) -> list[dict[str, str]]:
@@ -169,6 +182,23 @@ def build_rft_messages(user_message: str) -> list[dict[str, str]]:
         {"role": "system", "content": RFT_SYSTEM_PROMPT},
         {"role": "user", "content": user_message},
     ]
+
+
+def format_rft_prompt_text(
+    tokenizer: Any,
+    user_message: str,
+    prompt_style: str = "rft",
+) -> str:
+    """Format one prompt for either untuned RFT synthesis or trained Second distillation.
+
+    If prompt_style is 'trained', use the exact Second chat prompt contract.
+    Otherwise format RFT_SYSTEM_PROMPT with thinking disabled.
+    """
+    if prompt_style == "trained":
+        return format_qwen_chat_prompt(user_message)
+    if prompt_style != "rft":
+        raise ValueError(f"Unsupported prompt_style: {prompt_style!r}. Expected 'rft' or 'trained'.")
+    return _apply_chat_template_no_thinking(tokenizer, build_rft_messages(user_message))
 
 
 def evaluate_rft_candidate(
@@ -308,6 +338,7 @@ def filter_rft_dataset(
     total_prompts = 0
     total_candidates = 0
     accepted = 0
+    think_leak_count = 0
     gate_totals: Counter[str] = Counter()
     selected_records: list[dict[str, Any]] = []
 
@@ -330,6 +361,10 @@ def filter_rft_dataset(
                 candidates = []
 
             total_candidates += len(candidates)
+            for cand_txt in candidates:
+                low_cand = cand_txt.lower()
+                if "<think>" in low_cand or "</think>" in low_cand:
+                    think_leak_count += 1
             item_model = str(item.get("model") or validated_model)
             rec, tel = select_best_rft_candidate(item, candidates, model_name=item_model)
             for gate, count in tel["gate_rejections"].items():
@@ -349,6 +384,7 @@ def filter_rft_dataset(
         "total_prompts": total_prompts,
         "total_candidates": total_candidates,
         "accepted_prompts": accepted,
+        "think_leak_count": think_leak_count,
         "gate_rejections": dict(gate_totals),
     }
 
@@ -526,6 +562,125 @@ def _build_mock_rft_candidate(prompt_item: dict[str, Any], variant_idx: int) -> 
     return f"<think>\n\n</think>\n\n{explanation}"
 
 
+def _load_valid_resume_records(path: Path) -> tuple[list[str], set[str], int]:
+    """Read valid JSONL lines from an interrupted output file.
+
+    Skip any truncated trailing line and return valid raw lines, keys, and dropped count.
+    """
+    valid_lines: list[str] = []
+    completed_keys: set[str] = set()
+    dropped = 0
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                rec = json.loads(s)
+            except json.JSONDecodeError:
+                dropped += 1
+                LOGGER.warning("Skipped truncated JSONL line during resume in %s.", path)
+                continue
+            key = str(rec.get("id") or rec.get("fen") or "")
+            if key:
+                completed_keys.add(key)
+            valid_lines.append(s)
+    return valid_lines, completed_keys, dropped
+
+
+def _resolve_vllm_engine_kwargs(
+    model_name: str,
+    *,
+    dtype: str,
+    gpu_memory_utilization: float,
+    max_model_len: int,
+    lora_path: str | None,
+    llm_cls: Any,
+    load_in_4bit: bool = False,
+) -> dict[str, Any]:
+    """Build vLLM LLM kwargs validated against EngineArgs and model modality.
+
+    Inspect EngineArgs dataclass fields when available so unsupported flags are omitted.
+    If the model config has vision_config, pass language_model_only=True when supported.
+    If load_in_4bit is True, enable bitsandbytes 4-bit loading and eager mode for 24 GB GPUs.
+    Avoid passing limit_mm_per_prompt alongside language_model_only or on text-only models.
+    """
+    import dataclasses
+    import inspect
+
+    supported_args: set[str] = set()
+    try:
+        from vllm.engine.arg_utils import EngineArgs
+
+        if dataclasses.is_dataclass(EngineArgs):
+            supported_args = {f.name for f in dataclasses.fields(EngineArgs)}
+        else:
+            supported_args = set(inspect.signature(EngineArgs.__init__).parameters.keys())
+    except Exception:
+        supported_args = set()
+
+    llm_sig = inspect.signature(llm_cls.__init__)
+    supported_args.update(llm_sig.parameters.keys())
+    has_var_kw_only = (not supported_args or supported_args <= {"self", "model", "kwargs"}) and any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in llm_sig.parameters.values()
+    )
+
+    def _supports(flag: str) -> bool:
+        return has_var_kw_only or (flag in supported_args)
+
+    is_multimodal = False
+    try:
+        from transformers import AutoConfig
+
+        cfg = AutoConfig.from_pretrained(model_name, trust_remote_code=True)
+        is_multimodal = bool(
+            getattr(cfg, "vision_config", None) is not None
+            or "vl" in str(getattr(cfg, "model_type", "")).lower()
+        )
+    except Exception:
+        is_multimodal = "qwen3.5" in model_name.lower() or "qwen3_5" in model_name.lower()
+
+    llm_kwargs: dict[str, Any] = {
+        "model": model_name,
+        "dtype": dtype,
+        "gpu_memory_utilization": gpu_memory_utilization,
+        "max_model_len": max_model_len,
+        "trust_remote_code": True,
+    }
+    if is_multimodal:
+        if _supports("language_model_only"):
+            llm_kwargs["language_model_only"] = True
+        elif _supports("limit_mm_per_prompt"):
+            llm_kwargs["limit_mm_per_prompt"] = {"image": 0, "video": 0}
+
+    if load_in_4bit:
+        if _supports("enforce_eager"):
+            llm_kwargs["enforce_eager"] = True
+        if _supports("max_num_seqs"):
+            llm_kwargs["max_num_seqs"] = 32
+        if _supports("max_num_batched_tokens"):
+            llm_kwargs["max_num_batched_tokens"] = 2048
+
+    if lora_path:
+        if _supports("enable_lora"):
+            llm_kwargs["enable_lora"] = True
+        if _supports("max_loras") and load_in_4bit:
+            llm_kwargs["max_loras"] = 1
+        if _supports("max_lora_rank"):
+            resolved_rank = 32 if load_in_4bit else 64
+            cfg_file = Path(lora_path) / "adapter_config.json"
+            if cfg_file.is_file():
+                try:
+                    ad_cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+                    if isinstance(ad_cfg, dict) and isinstance(ad_cfg.get("r"), int) and ad_cfg["r"] > 0:
+                        resolved_rank = ad_cfg["r"]
+                except (OSError, json.JSONDecodeError):
+                    pass
+            llm_kwargs["max_lora_rank"] = resolved_rank
+
+    return llm_kwargs
+
+
 def generate_rft_candidates(
     prompts_path: Path | str,
     output_path: Path | str,
@@ -534,9 +689,29 @@ def generate_rft_candidates(
     backend: str = "vllm",
     mock: bool = False,
     limit: int | None = None,
+    dtype: str = "bfloat16",
+    gpu_memory_utilization: float = 0.90,
+    max_model_len: int = 1536,
+    chunk_size: int = 500,
+    resume: bool = False,
+    prompt_style: str = "rft",
+    lora_path: str | None = None,
+    model_label: str | None = None,
+    seed: int = 42,
+    stats_json_path: Path | str | None = None,
+    load_in_4bit: bool = False,
+    batch_size: int = 8,
 ) -> dict[str, Any]:
     """Generate Fast-mode candidate completions using an approved open-weight model."""
+    import inspect
+    import time
+
     validated_model = validate_open_weight_model(model_name)
+    recorded_model = (
+        validate_open_weight_model(model_label)
+        if model_label
+        else validated_model
+    )
     in_p = Path(prompts_path)
     out_p = Path(output_path)
 
@@ -553,90 +728,232 @@ def generate_rft_candidates(
     if not mock and backend not in ("vllm", "transformers"):
         raise ValueError(f"Unsupported backend: {backend!r}. Expected 'vllm' or 'transformers'.")
 
-    results: list[dict[str, Any]] = []
+    completed_keys: set[str] = set()
+    existing_count = 0
+    dropped_corrupt_lines = 0
+    if resume and out_p.is_file():
+        import os
+
+        valid_lines, completed_keys, dropped_corrupt_lines = _load_valid_resume_records(out_p)
+        existing_count = len(valid_lines)
+        if dropped_corrupt_lines > 0:
+            tmp_p = out_p.with_suffix(out_p.suffix + ".tmp")
+            with open(tmp_p, "w", encoding="utf-8") as f:
+                for raw_line in valid_lines:
+                    f.write(raw_line + "\n")
+            os.replace(tmp_p, out_p)
+        items = [
+            item
+            for item in items
+            if str(item.get("id") or item.get("fen") or "") not in completed_keys
+        ]
+        LOGGER.info(
+            "Resuming RFT generation: %d done, %d remaining, %d corrupt lines removed.",
+            existing_count,
+            len(items),
+            dropped_corrupt_lines,
+        )
+        if not items:
+            LOGGER.info("All prompts are already complete. Skipping model load.")
+            early_stats = {
+                "model": recorded_model,
+                "backend": "mock" if mock else backend,
+                "prompts_processed": existing_count,
+                "prompts_generated_this_run": 0,
+                "candidates_per_prompt": max(1, num_samples),
+                "load_elapsed_s": 0.0,
+                "generation_elapsed_s": 0.0,
+                "dropped_corrupt_lines": dropped_corrupt_lines,
+            }
+            if stats_json_path:
+                sp = Path(stats_json_path)
+                sp.parent.mkdir(parents=True, exist_ok=True)
+                sp.write_text(json.dumps(early_stats, indent=2), encoding="utf-8")
+            return early_stats
+
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    write_mode = "a" if (resume and out_p.is_file()) else "w"
+    if write_mode == "a" and out_p.stat().st_size > 0:
+        with open(out_p, "rb+") as f_chk:
+            f_chk.seek(-1, 2)
+            if f_chk.read(1) != b"\n":
+                f_chk.write(b"\n")
+    processed_now = 0
+    load_elapsed_s = 0.0
+    generation_elapsed_s = 0.0
+
     if mock:
-        for item in items:
-            cands = [_build_mock_rft_candidate(item, idx) for idx in range(max(1, num_samples))]
-            out_rec = dict(item)
-            out_rec["model"] = validated_model
-            out_rec["candidates"] = cands
-            results.append(out_rec)
+        t_gen = time.time()
+        with open(out_p, write_mode, encoding="utf-8") as f:
+            for item in items:
+                cands = [_build_mock_rft_candidate(item, idx) for idx in range(max(1, num_samples))]
+                out_rec = dict(item)
+                out_rec["model"] = recorded_model
+                out_rec["candidates"] = cands
+                f.write(json.dumps(out_rec, ensure_ascii=False) + "\n")
+                processed_now += 1
+        generation_elapsed_s = time.time() - t_gen
     elif backend == "vllm":
         from transformers import AutoTokenizer
         from vllm import LLM, SamplingParams
 
+        t_load = time.time()
         tokenizer = AutoTokenizer.from_pretrained(validated_model, trust_remote_code=True)
-        llm = LLM(model=validated_model, trust_remote_code=True)
-        sampling_params = SamplingParams(
-            n=max(1, num_samples),
-            temperature=0.7,
-            top_p=0.9,
-            max_tokens=320,
+        llm_kwargs = _resolve_vllm_engine_kwargs(
+            validated_model,
+            dtype=dtype,
+            gpu_memory_utilization=gpu_memory_utilization,
+            max_model_len=max_model_len,
+            lora_path=lora_path,
+            llm_cls=LLM,
+            load_in_4bit=load_in_4bit,
         )
-        prompts_text = [
-            _apply_chat_template_no_thinking(
-                tokenizer,
-                build_rft_messages(_resolve_user_message(item)),
-            )
-            for item in items
-        ]
-        outputs = llm.generate(prompts_text, sampling_params)
-        for item, req_out in zip(items, outputs):
-            out_rec = dict(item)
-            out_rec["model"] = validated_model
-            out_rec["candidates"] = [cand.text for cand in req_out.outputs]
-            results.append(out_rec)
+        lora_request = None
+        if lora_path:
+            from vllm.lora.request import LoRARequest
+
+            lora_request = LoRARequest("second_v1_1_teacher", 1, str(lora_path))
+
+        llm = LLM(**llm_kwargs)
+        load_elapsed_s = time.time() - t_load
+
+        sp_kwargs: dict[str, Any] = {
+            "n": max(1, num_samples),
+            "temperature": 0.7,
+            "top_p": 0.9,
+            "max_tokens": 320,
+            "stop": ["<|im_end|>", "<|endoftext|>"],
+        }
+        sp_sig = inspect.signature(SamplingParams.__init__)
+        sp_has_var_kw = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD
+            for p in sp_sig.parameters.values()
+        )
+        if sp_has_var_kw or "seed" in sp_sig.parameters:
+            sp_kwargs["seed"] = seed
+        sampling_params = SamplingParams(**sp_kwargs)
+        step = max(1, chunk_size)
+        t_gen = time.time()
+        with open(out_p, write_mode, encoding="utf-8") as f:
+            for start in range(0, len(items), step):
+                chunk = items[start : start + step]
+                prompts_text = [
+                    format_rft_prompt_text(
+                        tokenizer,
+                        _resolve_user_message(item),
+                        prompt_style=prompt_style,
+                    )
+                    for item in chunk
+                ]
+                if lora_request is not None:
+                    outputs = llm.generate(prompts_text, sampling_params, lora_request=lora_request)
+                else:
+                    outputs = llm.generate(prompts_text, sampling_params)
+                for item, req_out in zip(chunk, outputs):
+                    out_rec = dict(item)
+                    out_rec["model"] = recorded_model
+                    out_rec["candidates"] = [cand.text for cand in req_out.outputs]
+                    f.write(json.dumps(out_rec, ensure_ascii=False) + "\n")
+                    processed_now += 1
+                f.flush()
+                LOGGER.info(
+                    "vLLM RFT progress: %d / %d prompts written.",
+                    existing_count + processed_now,
+                    existing_count + len(items),
+                )
+        generation_elapsed_s = time.time() - t_gen
     else:
         import torch
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from training.phase12_utils import load_qwen35_model_and_tokenizer
 
-        tokenizer = AutoTokenizer.from_pretrained(validated_model, trust_remote_code=True)
-        if tokenizer.pad_token is None:
-            tokenizer.pad_token = tokenizer.eos_token
-        model = AutoModelForCausalLM.from_pretrained(
+        t_load = time.time()
+        torch.manual_seed(seed)
+        if hasattr(torch, "cuda") and callable(getattr(torch.cuda, "is_available", None)) and torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
+        model, tokenizer = load_qwen35_model_and_tokenizer(
             validated_model,
-            device_map="auto",
             torch_dtype=torch.bfloat16,
-            trust_remote_code=True,
+            device_map="auto",
+            padding_side="left",
+            strip_vision=True,
+            load_in_4bit=load_in_4bit,
         )
+        if lora_path:
+            from peft import PeftModel
+
+            model = PeftModel.from_pretrained(model, str(lora_path), is_trainable=False)
         model.eval()
-        for item in items:
-            formatted = _apply_chat_template_no_thinking(
-                tokenizer,
-                build_rft_messages(_resolve_user_message(item)),
-            )
-            inputs = tokenizer(formatted, return_tensors="pt").to(model.device)
-            with torch.no_grad():
-                gen_out = model.generate(
-                    **inputs,
-                    max_new_tokens=320,
-                    do_sample=True,
-                    temperature=0.7,
-                    top_p=0.9,
-                    num_return_sequences=max(1, num_samples),
-                    pad_token_id=tokenizer.pad_token_id,
+        load_elapsed_s = time.time() - t_load
+
+        n_samples = max(1, num_samples)
+        b_step = max(1, batch_size)
+        t_gen = time.time()
+        with open(out_p, write_mode, encoding="utf-8") as f:
+            for start in range(0, len(items), b_step):
+                batch = items[start : start + b_step]
+                prompts_text = [
+                    format_rft_prompt_text(
+                        tokenizer,
+                        _resolve_user_message(item),
+                        prompt_style=prompt_style,
+                    )
+                    for item in batch
+                ]
+                inputs = tokenizer(
+                    prompts_text,
+                    return_tensors="pt",
+                    padding=True,
+                    truncation=True,
+                ).to(model.device)
+                with torch.no_grad():
+                    gen_out = model.generate(
+                        **inputs,
+                        max_new_tokens=320,
+                        do_sample=True,
+                        temperature=0.7,
+                        top_p=0.9,
+                        num_return_sequences=n_samples,
+                        pad_token_id=tokenizer.pad_token_id,
+                    )
+                prompt_len = inputs["input_ids"].shape[1]
+                decoded = [
+                    tokenizer.decode(seq[prompt_len:], skip_special_tokens=True)
+                    for seq in gen_out
+                ]
+                for b_idx, item in enumerate(batch):
+                    out_rec = dict(item)
+                    out_rec["model"] = recorded_model
+                    out_rec["candidates"] = decoded[
+                        b_idx * n_samples : (b_idx + 1) * n_samples
+                    ]
+                    f.write(json.dumps(out_rec, ensure_ascii=False) + "\n")
+                    processed_now += 1
+                f.flush()
+                elapsed_now = max(0.001, time.time() - t_gen)
+                sec_per_prompt = elapsed_now / max(1, processed_now)
+                LOGGER.info(
+                    "transformers RFT progress: %d / %d prompts written (%.2fs/prompt).",
+                    existing_count + processed_now,
+                    existing_count + len(items),
+                    sec_per_prompt,
                 )
-            prompt_len = inputs["input_ids"].shape[1]
-            cands = [
-                tokenizer.decode(seq[prompt_len:], skip_special_tokens=True)
-                for seq in gen_out
-            ]
-            out_rec = dict(item)
-            out_rec["model"] = validated_model
-            out_rec["candidates"] = cands
-            results.append(out_rec)
+        generation_elapsed_s = time.time() - t_gen
 
-    out_p.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_p, "w", encoding="utf-8") as f:
-        for rec in results:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-
-    return {
-        "model": validated_model,
+    final_stats = {
+        "model": recorded_model,
         "backend": "mock" if mock else backend,
-        "prompts_processed": len(results),
+        "prompts_processed": existing_count + processed_now,
+        "prompts_generated_this_run": processed_now,
         "candidates_per_prompt": max(1, num_samples),
+        "load_elapsed_s": round(load_elapsed_s, 2),
+        "generation_elapsed_s": round(generation_elapsed_s, 2),
+        "dropped_corrupt_lines": dropped_corrupt_lines,
     }
+    if stats_json_path:
+        sp = Path(stats_json_path)
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        sp.write_text(json.dumps(final_stats, indent=2), encoding="utf-8")
+    return final_stats
 
 
 def rebuild_v1_1_prompts(
@@ -703,7 +1020,74 @@ def main() -> None:
         default=None,
         help="Optional prompt count limit in generate mode.",
     )
+    parser.add_argument(
+        "--dtype",
+        default="bfloat16",
+        help="Model precision for vLLM generate mode (default: bfloat16).",
+    )
+    parser.add_argument(
+        "--gpu-memory-utilization",
+        type=float,
+        default=0.90,
+        help="Fraction of GPU VRAM reserved by vLLM (default: 0.90).",
+    )
+    parser.add_argument(
+        "--max-model-len",
+        type=int,
+        default=1536,
+        help="Maximum sequence length for vLLM KV cache (default: 1536).",
+    )
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=500,
+        help="Prompts per incremental flush chunk in vLLM generate mode (default: 500).",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume generate mode by skipping IDs already written to output.",
+    )
+    parser.add_argument(
+        "--prompt-style",
+        choices=("rft", "trained"),
+        default="rft",
+        help="Prompt format: 'rft' for base Qwen3.5 synthesis, 'trained' for trained Second distillation.",
+    )
+    parser.add_argument(
+        "--lora-path",
+        default=None,
+        help="Path to a trained LoRA adapter for native vLLM or transformers inference.",
+    )
+    parser.add_argument(
+        "--model-label",
+        default=None,
+        help="Clean open-weight model label saved in output records (for example Second-1.1-27B).",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Sampling seed for reproducible vLLM generation (default: 42).",
+    )
+    parser.add_argument(
+        "--stats-json",
+        default=None,
+        help="Optional output path to save structured generation timing JSON.",
+    )
+    parser.add_argument(
+        "--load-in-4bit",
+        action="store_true",
+        help="Load base model weights in 4-bit NF4 via bitsandbytes (fits 27B on 24 GB L4).",
+    )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=8,
+        help="Prompts per batch for the transformers generate backend (default: 8).",
+    )
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     if args.mode == "rebuild-prompts":
         count = rebuild_v1_1_prompts(args.input, args.output)
@@ -717,6 +1101,18 @@ def main() -> None:
             backend=args.backend,
             mock=args.mock,
             limit=args.limit,
+            dtype=args.dtype,
+            gpu_memory_utilization=args.gpu_memory_utilization,
+            max_model_len=args.max_model_len,
+            chunk_size=args.chunk_size,
+            resume=args.resume,
+            prompt_style=args.prompt_style,
+            lora_path=args.lora_path,
+            model_label=args.model_label,
+            seed=args.seed,
+            stats_json_path=args.stats_json,
+            load_in_4bit=args.load_in_4bit,
+            batch_size=args.batch_size,
         )
         print(json.dumps(stats, indent=2))
     else:

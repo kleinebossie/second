@@ -69,7 +69,7 @@ NEGATED_OR_OPPONENT_RE: Final[re.Pattern[str]] = re.compile(
     r"capitaliz(?:e|es|ed|ing)\s+on|without|not|instead\s+of|judged|considered|"
     r"since\s+(?:i|we|white|black|he|she|they)|after\s+(?:i|we|white|black|he|she|they)|"
     r"had\s+already)\s+(?:a|an|the|any)?\s*|"
-    r"\b(?:opponent(?:'s)?|black(?:'s)?|white(?:'s)?)\s+)$",
+    r"\b(?:opponent(?:'s)?|black(?:'s)?|white(?:'s)?)\s+(?:(?:only|just|merely|still|then|now|also|immediately|quickly)\s+)?)$",
     re.IGNORECASE,
 )
 
@@ -195,12 +195,13 @@ def check_legal_moves(
     fen: str,
     move_uci: str | None = None,
     facts: list[str] | None = None,
+    extra_lines: list[str] | None = None,
 ) -> CheckResult:
     """Verify that all moves named in text are legal in position or fact lines.
 
     If a move is legal before the move, accept the move.
     If a move is legal after the played move, accept the move.
-    If a move is legal at its place in a line from the facts, accept the move.
+    If a move is legal at its place in a fact or best-line sequence, accept the move.
     If any named move is illegal, fail the check.
     """
     named_moves = parse_moves(text)
@@ -237,10 +238,9 @@ def check_legal_moves(
         except ValueError:
             pass
 
-    # Add moves that are legal at their place in a line from the facts
-    if facts:
-        for f in facts:
-            _collect_line_moves(start_boards, f, allowed_sans, allowed_bases)
+    # Add moves that are legal at their place in a fact or best-line sequence
+    for line_src in (*(facts or ()), *(extra_lines or ())):
+        _collect_line_moves(start_boards, line_src, allowed_sans, allowed_bases)
 
     # Check if text specifies that a move is the initial first move despite not being legal in board
     board_legal_bases = {strip_san_suffix(board.san(m)) for m in board.legal_moves}
@@ -304,6 +304,18 @@ def check_grounded_moves(
         grounded_moves.add(m)
         grounded_bases.add(strip_san_suffix(m))
 
+    # Extract comma- or space-separated moves from structured prompt/fact lists
+    for match in re.finditer(
+        r"(?:Top candidate moves|Best line|Best move|Move played):\s*([^\n.]+)",
+        fact_text,
+        re.IGNORECASE,
+    ):
+        for raw_tok in re.split(r"[\s,]+", match.group(1).strip()):
+            tok = clean_move_token(raw_tok)
+            if tok and (SAN_MOVE_RE.match(tok) or re.match(r"^[a-h][1-8]$", tok)):
+                grounded_moves.add(tok)
+                grounded_bases.add(strip_san_suffix(tok))
+
     bad_move = _find_unallowed_move(named_moves, grounded_moves, grounded_bases)
     if bad_move is not None:
         return CheckResult(
@@ -314,14 +326,57 @@ def check_grounded_moves(
     return CheckResult(passed=True, reason="All named moves are grounded.")
 
 
+def _collect_mentioned_line_boards(
+    start_boards: list[chess.Board],
+    line_sources: list[str],
+    text_move_bases: set[str],
+) -> list[chess.Board]:
+    """Return board states reached by grounded line moves that the text mentions."""
+    extra_boards: list[chess.Board] = []
+    if not text_move_bases:
+        return extra_boards
+
+    for line_str in line_sources:
+        candidates = parse_moves(line_str)
+        if not candidates:
+            continue
+        for start_board in start_boards:
+            sim = start_board.copy()
+            for idx, move_str in enumerate(candidates):
+                parsed_move: chess.Move | None = None
+                try:
+                    parsed_move = sim.parse_san(move_str)
+                except (ValueError, chess.IllegalMoveError, chess.AmbiguousMoveError):
+                    if idx > 0:
+                        try:
+                            sim_reset = start_board.copy()
+                            parsed_move = sim_reset.parse_san(move_str)
+                            sim = sim_reset
+                        except (ValueError, chess.IllegalMoveError, chess.AmbiguousMoveError):
+                            parsed_move = None
+                if parsed_move is not None and parsed_move in sim.legal_moves:
+                    canonical = sim.san(parsed_move)
+                    sim.push(parsed_move)
+                    if (
+                        strip_san_suffix(canonical) in text_move_bases
+                        or strip_san_suffix(move_str) in text_move_bases
+                    ):
+                        extra_boards.append(sim.copy())
+    return extra_boards
+
+
 def check_piece_on_square(
     text: str,
     fen: str,
     move_uci: str | None = None,
+    best_move_san: str | None = None,
+    facts: list[str] | None = None,
+    extra_lines: list[str] | None = None,
 ) -> CheckResult:
     """Verify that claimed pieces exist on claimed squares.
 
     Check position before the move, position after the move, and captured piece.
+    Also check board states after grounded best or line moves mentioned in text.
     Fail when the text claims a wrong piece on a square.
     """
     pairs = parse_piece_square_pairs(text)
@@ -353,6 +408,25 @@ def check_piece_on_square(
         except ValueError:
             pass
 
+    text_move_bases = {strip_san_suffix(m) for m in parse_moves(text)}
+    extra_boards: list[chess.Board] = []
+    if best_move_san and strip_san_suffix(best_move_san) in text_move_bases:
+        try:
+            bm = board_before.parse_san(best_move_san)
+            if bm in board_before.legal_moves:
+                b_best = board_before.copy()
+                b_best.push(bm)
+                extra_boards.append(b_best)
+        except (ValueError, chess.IllegalMoveError, chess.AmbiguousMoveError):
+            pass
+
+    line_sources = [*(facts or ()), *(extra_lines or ())]
+    if line_sources and text_move_bases:
+        start_boards = [board_before] + ([board_after] if board_after is not None else [])
+        extra_boards.extend(
+            _collect_mentioned_line_boards(start_boards, line_sources, text_move_bases)
+        )
+
     for piece_name, sq_name in pairs:
         pt = CHESS_PIECE_TYPES.get(piece_name)
         if pt is None:
@@ -378,6 +452,13 @@ def check_piece_on_square(
 
         # Check captured piece
         if captured_piece_type == pt and captured_square == sq:
+            continue
+
+        # Check grounded hypothetical best or line moves mentioned in text
+        if any(
+            (p_eb := eb.piece_at(sq)) is not None and p_eb.piece_type == pt
+            for eb in extra_boards
+        ):
             continue
 
         return CheckResult(
@@ -494,6 +575,10 @@ def check_format(text: str, prompt_text: str = "") -> CheckResult:
     # Check code blocks and inline code
     if "```" in text or "`" in text:
         return CheckResult(passed=False, reason="Markdown code formatting detected.")
+
+    # Check unclosed or stray thinking tags
+    if "<think>" in text.lower() or "</think>" in text.lower():
+        return CheckResult(passed=False, reason="Unclosed or stray thinking tags detected.")
 
     # Check English language for sentences with sufficient length
     words = clean_text.split()

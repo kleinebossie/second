@@ -20,18 +20,34 @@ export type TokenKind = 'text' | 'move' | 'square' | 'piece';
 export interface CommentaryToken {
   kind: TokenKind;
   value: string;
+  movePhase?: 'before' | 'after';
 }
 
+export interface HighlightOptions {
+  /** All legal bare quiet pawn-push SANs (e.g. `d4`, `e4`) across fenBefore & fenAfter. */
+  legalPawnMoves?: ReadonlySet<string>;
+  /** Legal bare pawn pushes in fenBefore (played move / alternatives). */
+  legalPawnMovesBefore?: ReadonlySet<string>;
+  /** Legal bare pawn pushes in fenAfter (opponent replies). */
+  legalPawnMovesAfter?: ReadonlySet<string>;
+}
+
+const HTML_ESCAPE_TEST_RE = /[&<>"']/;
+const HTML_ESCAPE_RE = /[&<>"']/g;
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
 /**
- * Escapes raw text for safe HTML insertion.
+ * Escapes raw text for safe HTML insertion using a single-pass fast path.
  */
 export function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  if (!HTML_ESCAPE_TEST_RE.test(str)) return str;
+  return str.replace(HTML_ESCAPE_RE, (ch) => HTML_ESCAPE_MAP[ch]);
 }
 
 /**
@@ -137,13 +153,143 @@ const WHITE_PAIR_SPLIT_REGEX = /^(\d+\.(?!\.)\s*\S+)(\s+)(\S+)$/;
  * that small local models occasionally emit, keeping commentary strictly unboxed.
  */
 export function stripInlineMarkdown(text: string): string {
+  if (!text.includes('`') && !text.includes('**') && !text.includes('__')) {
+    return text;
+  }
   return text
     .replace(/`([^`\n]+)`/g, '$1')
     .replace(/\*\*([^*\n]+)\*\*/g, '$1')
     .replace(/__([^_\n]+)__/g, '$1');
 }
 
-function tokenizeCleanCommentary(cleanText: string): CommentaryToken[] {
+const BARE_PAWN_CANDIDATE_RE = /^[a-h][2-7]$/;
+
+// Explicit move-introducing phrases immediately before a bare coordinate (checked BEFORE square rules
+// so phrases like "the move d4" or "the best reply is e4" are not rejected by the leading article "the").
+const EXPLICIT_MOVE_BEFORE_RE =
+  /(?:^|[\s([{"'—–-])(?:(?:the\s+|this\s+|a\s+|an\s+|best\s+|main\s+|only\s+|top\s+|strongest\s+|natural\s+|critical\s+|solid\s+|good\s+|quiet\s+|immediate\s+|direct\s+)*(?:move|moves|push|pushes|advance|advances|reply|replies|response|responses|continuation|alternative|option|choice|line)\s+(?:is\s+|was\s+|would\s+be\s+)?|(?:play|plays|played|playing|push|pushes|pushed|pushing|advance|advances|advanced|advancing|reply|replies|replied|replying|respond(?:s|ed|ing)?\s+with|continue(?:s|d|ing)?\s+with|follow(?:s|ed|ing)?\s+(?:up\s+)?with|meet(?:s|ing)?\s+(?:it\s+|this\s+)?with|met\s+(?:by|with)|answer(?:s|ed|ing)?\s+with|counter(?:s|ed|ing)?\s+with|strike(?:s|ing)?\s+with|break(?:s|ing)?\s+with|instead\s+of|rather\s+than|better\s+than|prefer(?:s|red|ring)?|opt(?:s|ed|ing)?\s+for|choose|chose|choosing|try|tries|tried|trying|consider(?:s|ed|ing)?|suggest(?:s|ed|ing)?|recommend(?:s|ed|ing)?|like|such\s+as|after|before|against|then)\s+(?:is\s+|was\s+|would\s+be\s+)?|with\s+)$/i;
+
+// Reply / opponent-response cues indicating the move belongs to `fenAfter` rather than `fenBefore`.
+const REPLY_PHASE_BEFORE_RE =
+  /\b(?:reply|replies|replied|replying|response|responses|respond(?:s|ed|ing)?\s+with|met\s+(?:by|with)|meets?\s+(?:it\s+|this\s+)?with|follow(?:s|ed|ing)?\s+(?:up\s+)?with|answer(?:s|ed|ing)?\s+with|counter(?:s|ed|ing)?\s+with|continuation|continue(?:s|d|ing)?\s+with|then)\s+(?:is\s+|was\s+|would\s+be\s+)?$/i;
+
+// Hard square exclusions immediately before a bare coordinate (e.g., "on d4", "the e5 pawn", "control of e4 and d5").
+const HARD_SQUARE_BEFORE_RE =
+  /(?:[-–—]\s*$|(?:\b(?:on|at|from|onto|into|toward|towards|over|around|near|behind|above|below|across|through|for|of|to|the|a|an|this|that|your|its|their|white['’]?s|black['’]?s|square|squares|control(?:s|ling|led)?|defend(?:s|ing|ed)?|protect(?:s|ing|ed)?|guard(?:s|ing|ed)?|attack(?:s|ing|ed)?|target(?:s|ing|ed)?|eye(?:s|ing)?|occup(?:y|ies|ying|ied)|vacat(?:e|es|ing|ed)|weaken(?:s|ing|ed)?|reach(?:es|ing|ed)?|cover(?:s|ing|ed)?|contest(?:s|ing|ed)?)\s+(?:[a-h][1-8]\s+(?:and|or)\s+)?$))/i;
+
+// Hard square exclusions immediately after a bare coordinate (e.g., "e5 pawn", "d4 square", "e4 is weak").
+const HARD_SQUARE_AFTER_RE =
+  /^(?:\s*[-–—]\s*[a-h][1-8]|\s*[-–—]?\s*(?:square|squares|pawn|pawns|knight|knights|bishop|bishops|rook|rooks|queen|queens|king|kings|piece|pieces|outpost|hole|weakness|diagonal|file|rank|point|spot|center|centre)\b|\s+(?:is|was|are|were|becomes?|remains?|looks?|seems?|gets?|stays?)\s+(?:now\s+|still\s+|very\s+|too\s+|completely\s+|left\s+)?(?:weak|vulnerable|undefended|unprotected|hanging|guarded|protected|defended|controlled|covered|occupied|empty|vacant|open|closed|blocked|available|critical|key|important|exposed|loose|soft|safe|unsafe|secure|target(?:ed)?|attacked|under\s+attack|contested)\b)/i;
+
+// Move-evaluating predicates immediately after a bare coordinate (e.g., "d4 is a solid alternative", "d4 is best").
+const MOVE_PREDICATE_AFTER_RE =
+  /^\s+(?:is|was|would\s+be)\s+(?:(?:a|an|the)\s+(?:very\s+|much\s+|far\s+|slightly\s+)?(?:good|great|best|strong|solid|sound|playable|sharp|active|dynamic|natural|flexible|quiet|patient|prophylactic|forcing|accurate|inaccurate|dubious|risky|premature|passive|slow|weak|poor|bad|terrible|losing|winning|better|worse|superior|inferior|reasonable|decent|fine|valid|viable|logical|principled|thematic|standard|main|top|only|forced|tactical|positional|aggressive|ambitious|bold|calm|careful|clever|useful|practical|interesting|tempting)\s+(?:move|choice|option|alternative|reply|response|idea|continuation|try|plan|way|push|advance|blunder|mistake|inaccuracy|error|oversight)|(?:a|an|the)\s+(?:move|choice|option|alternative|reply|response|idea|continuation|blunder|mistake|inaccuracy|error|oversight)\b|(?:best|better|stronger|strongest|solid|sound|playable|accurate|inaccurate|dubious|risky|premature|forcing|forced|the\s+best|the\s+only|the\s+top|even\s+better|much\s+better)\b)/i;
+
+// Active chess-move verbs immediately after a bare coordinate (e.g., "d4 challenges...", "e4 forces...").
+const MOVE_VERB_AFTER_RE =
+  /^\s+(?:(?:immediately|directly|cleanly|safely|quickly|effectively|actually|simply|just|instead|also|still|only|merely)\s+)?(?:challenges?|opens?|grabs?|claims?|seizes?|strikes?|creates?|generates?|forces?|allows?|lets?|permits?|threatens?|develops?|gains?|wins?|loses?|blunders?|hangs?|misses?|keeps?|maintains?|preserves?|gives?|prepares?|sets?\s+up|initiates?|launches?|provokes?|prevents?|stops?|blocks?|avoids?|trades?|exchanges?|pushes?|advances?|captures?|takes?|undermines?|destroys?|breaks?|fights?|contests?|solves?|improves?|activates?|frees?|liberates?|cedes?|surrenders?|abandons?|neglects?|ignores?|overlooks?|walks?\s+into|runs?\s+into|invites?|falls?\s+into|meets?)\b/i;
+
+function sliceNearbyBefore(tokens: CommentaryToken[], index: number, maxChars = 72): string {
+  let acc = '';
+  for (let i = index - 1; i >= 0 && acc.length < maxChars; i--) {
+    const val = tokens[i].value;
+    const stopIdx = Math.max(val.lastIndexOf('.'), val.lastIndexOf('!'), val.lastIndexOf('?'), val.lastIndexOf('\n'));
+    if (stopIdx !== -1 && tokens[i].kind === 'text') {
+      acc = val.slice(stopIdx + 1) + acc;
+      break;
+    }
+    acc = val + acc;
+  }
+  return acc;
+}
+
+function sliceNearbyAfter(tokens: CommentaryToken[], index: number, maxChars = 72): string {
+  let acc = '';
+  for (let i = index + 1; i < tokens.length && acc.length < maxChars; i++) {
+    const val = tokens[i].value;
+    if (tokens[i].kind === 'text') {
+      const stopMatch = val.search(/[.!?\n]/);
+      if (stopMatch !== -1) {
+        acc += val.slice(0, stopMatch);
+        break;
+      }
+    }
+    acc += val;
+  }
+  return acc;
+}
+
+function isCoordinatedWithPrecedingMove(tokens: CommentaryToken[], index: number): boolean {
+  if (index < 2) return false;
+  const prev = tokens[index - 1];
+  const beforePrev = tokens[index - 2];
+  if (prev.kind !== 'text' || beforePrev.kind !== 'move') return false;
+  return /^\s*(?:or|\/|,)\s*$/i.test(prev.value);
+}
+
+function disambiguateBarePawnTokens(
+  tokens: CommentaryToken[],
+  options?: HighlightOptions
+): CommentaryToken[] {
+  const legalAll = options?.legalPawnMoves;
+  const legalBefore = options?.legalPawnMovesBefore;
+  const legalAfter = options?.legalPawnMovesAfter;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok.kind !== 'square' || !BARE_PAWN_CANDIDATE_RE.test(tok.value)) {
+      continue;
+    }
+
+    // When board legality is known, never promote an impossible pawn push to a move
+    if (legalAll && !legalAll.has(tok.value)) {
+      continue;
+    }
+
+    const prevText = sliceNearbyBefore(tokens, i);
+    const nextText = sliceNearbyAfter(tokens, i);
+
+    // Explicit square suffixes ("e5 pawn", "d4 square", "e4 is weak", "a1-h8") always stay square
+    if (HARD_SQUARE_AFTER_RE.test(nextText)) {
+      continue;
+    }
+
+    const explicitMoveBefore = EXPLICIT_MOVE_BEFORE_RE.test(prevText);
+    if (!explicitMoveBefore && HARD_SQUARE_BEFORE_RE.test(prevText)) {
+      continue;
+    }
+
+    const isMove =
+      explicitMoveBefore ||
+      MOVE_PREDICATE_AFTER_RE.test(nextText) ||
+      MOVE_VERB_AFTER_RE.test(nextText) ||
+      isCoordinatedWithPrecedingMove(tokens, i);
+
+    if (!isMove) {
+      continue;
+    }
+
+    let movePhase: 'before' | 'after' | undefined;
+    if (REPLY_PHASE_BEFORE_RE.test(prevText)) {
+      movePhase = 'after';
+    } else if (legalAfter?.has(tok.value) && !legalBefore?.has(tok.value)) {
+      movePhase = 'after';
+    } else if (legalBefore?.has(tok.value) && !legalAfter?.has(tok.value)) {
+      movePhase = 'before';
+    }
+
+    tokens[i] = movePhase
+      ? { kind: 'move', value: tok.value, movePhase }
+      : { kind: 'move', value: tok.value };
+  }
+
+  return tokens;
+}
+
+function tokenizeCleanCommentary(
+  cleanText: string,
+  options?: HighlightOptions
+): CommentaryToken[] {
   if (!cleanText) return [];
 
   const tokens: CommentaryToken[] = [];
@@ -191,49 +337,60 @@ function tokenizeCleanCommentary(cleanText: string): CommentaryToken[] {
     });
   }
 
-  return tokens;
+  return disambiguateBarePawnTokens(tokens, options);
 }
 
 /**
  * Tokenizes raw commentary text into structured tokens for testing and rendering.
  */
-export function tokenizeCommentary(text: string): CommentaryToken[] {
+export function tokenizeCommentary(text: string, options?: HighlightOptions): CommentaryToken[] {
   if (!text) return [];
-  return tokenizeCleanCommentary(stripInlineMarkdown(text));
+  return tokenizeCleanCommentary(stripInlineMarkdown(text), options);
 }
 
 function renderTokensToHtml(tokens: CommentaryToken[]): string {
-  return tokens
-    .map((tok) => {
-      const escaped = escapeHtml(tok.value).replace(/\n/g, '<br>');
-      switch (tok.kind) {
-        case 'move':
-          return `<span class="tok-move" data-move="${escapeHtml(tok.value)}">${escaped}</span>`;
-        case 'square':
-          return `<span class="tok-square" data-square="${escapeHtml(tok.value)}">${escaped}</span>`;
-        case 'piece':
-          return `<span class="tok-piece">${escaped}</span>`;
-        default:
-          return escaped;
+  let html = '';
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const escapedRaw = escapeHtml(tok.value);
+    const escaped = escapedRaw.includes('\n') ? escapedRaw.replace(/\n/g, '<br>') : escapedRaw;
+    switch (tok.kind) {
+      case 'move': {
+        const phaseAttr = tok.movePhase ? ` data-move-phase="${tok.movePhase}"` : '';
+        html += `<span class="tok-move" data-move="${escapedRaw}"${phaseAttr}>${escaped}</span>`;
+        break;
       }
-    })
-    .join('');
+      case 'square':
+        html += `<span class="tok-square" data-square="${escapedRaw}">${escaped}</span>`;
+        break;
+      case 'piece':
+        html += `<span class="tok-piece">${escaped}</span>`;
+        break;
+      default:
+        html += escaped;
+        break;
+    }
+  }
+  return html;
 }
 
 /**
  * Formats a single commentary paragraph into highlighted inner HTML for incremental streaming.
  */
-export function formatParagraphInnerHtml(rawParagraph: string): string {
+export function formatParagraphInnerHtml(
+  rawParagraph: string,
+  options?: HighlightOptions
+): string {
   const cleaned = stripInlineMarkdown(rawParagraph).replace(/\r\n/g, '\n').trim();
   if (!cleaned) return '';
-  return renderTokensToHtml(tokenizeCleanCommentary(cleaned));
+  return renderTokensToHtml(tokenizeCleanCommentary(cleaned, options));
 }
 
 /**
  * Formats raw model commentary into safe HTML with semantic `<span class="tok-*">` wrappers
  * and clean paragraph spacing.
  */
-export function formatCommentaryHtml(text: string): string {
+export function formatCommentaryHtml(text: string, options?: HighlightOptions): string {
   if (!text || !text.trim()) return '';
 
   const normalized = stripInlineMarkdown(text).replace(/\r\n/g, '\n');
@@ -243,6 +400,61 @@ export function formatCommentaryHtml(text: string): string {
     .filter((p) => p.length > 0);
 
   return paragraphs
-    .map((para) => `<p class="commentary-para">${renderTokensToHtml(tokenizeCleanCommentary(para))}</p>`)
+    .map(
+      (para) =>
+        `<p class="commentary-para">${renderTokensToHtml(tokenizeCleanCommentary(para, options))}</p>`
+    )
     .join('');
+}
+
+/**
+ * Normalizes a highlighted commentary move token (e.g. `"24... Nd4"`, `"25. Bxd5!"`,
+ * `"0-0+"`, `"Qd1–h5"`) into a clean SAN or long-algebraic move string ready for
+ * `resolveSanToSquares()`.
+ */
+export function extractSanFromMoveToken(rawMove: string): string {
+  if (!rawMove) return '';
+  let cleaned = rawMove.trim();
+  // Strip leading move number prefixes like `24...`, `24…`, `25.`
+  cleaned = cleaned.replace(/^\d+(?:\.{1,3}|\u2026)\s*/, '');
+  // Normalize digit castling (0-0 / 0-0-0) to standard O-O / O-O-O
+  cleaned = cleaned.replace(/^0-0-0/, 'O-O-O').replace(/^0-0/, 'O-O');
+  // Normalize Unicode en/em dashes in long algebraic (`Qd1–h5` -> `Qd1-h5`)
+  cleaned = cleaned.replace(/[\u2013\u2014]/g, '-');
+  // Strip trailing annotation symbols (`!?`) while keeping check/mate if needed (or strip all)
+  cleaned = cleaned.replace(/[!?]+$/, '');
+  return cleaned.trim();
+}
+
+/**
+ * Enhances `.tok-move` and `.tok-square` elements inside a rendered commentary container
+ * so they are keyboard-focusable and clearly indicate board-hover interactivity.
+ */
+export function enhanceInteractiveTokens(container: ParentNode): void {
+  const moves = container.querySelectorAll<HTMLElement>('.tok-move[data-move]');
+  for (let i = 0; i < moves.length; i++) {
+    const el = moves[i];
+    if (!el.hasAttribute('tabindex')) {
+      el.setAttribute('tabindex', '0');
+    }
+    if (!el.hasAttribute('role')) {
+      el.setAttribute('role', 'button');
+    }
+    if (!el.hasAttribute('title')) {
+      el.setAttribute('title', 'Hover or focus to highlight on board');
+    }
+  }
+  const squares = container.querySelectorAll<HTMLElement>('.tok-square[data-square]');
+  for (let i = 0; i < squares.length; i++) {
+    const el = squares[i];
+    if (!el.hasAttribute('tabindex')) {
+      el.setAttribute('tabindex', '0');
+    }
+    if (!el.hasAttribute('role')) {
+      el.setAttribute('role', 'button');
+    }
+    if (!el.hasAttribute('title')) {
+      el.setAttribute('title', 'Hover or focus to highlight square on board');
+    }
+  }
 }

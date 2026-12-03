@@ -1,0 +1,84 @@
+# Browser Store Submission Guide
+
+This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add-ons was skipped per [`PLAN.md`](../../PLAN.md) (Phase 10 #6: Partner Center verification failed; Edge users install directly from the Chrome Web Store).
+
+## 1. Files to Upload
+
+- **Extension package:** `extension/release/second-extension-v<version>.zip` (`npm run package` in `extension/`).
+- **Store icon (`128x128`):** `extension/public/icons/icon128.png`.
+- **Screenshots (`1280x800`):**
+  - `extension/store/assets/screenshot-1-explanation-1280x800.png`
+  - `extension/store/assets/screenshot-2-settings-1280x800.png`
+- **Small promo tile (`440x280`):** `extension/store/assets/promo-small-440x280.png`.
+- **Marquee promo tile (`1400x560`):** `extension/store/assets/promo-marquee-1400x560.png`.
+- **Store text:** Copy from `extension/store/description.txt`.
+
+## 2. Listing Metadata
+
+- **Name:** `Second - Local AI Chess Coach for Lichess`
+- **Summary / Short description:** `Plain-English chess move explanations on Lichess, run locally in your browser. Active only after games end.`
+- **Category:** `Education` or `Productivity` (Edge: `Productivity`).
+- **Language:** `English`
+- **Homepage URL:** `https://github.com/kleinebossie/second`
+- **Support URL:** `https://github.com/kleinebossie/second/issues`
+- **Privacy Policy URL:** `https://github.com/kleinebossie/second/blob/main/docs/privacy.md`
+
+## 3. Single Purpose Statement
+
+Use this text in the Chrome Web Store **Privacy practices** tab:
+
+> Second explains chess moves and positions on Lichess analysis boards, studies, and finished games using local WebAssembly AI.
+
+## 4. Permission Justifications
+
+Copy these answers when the store form asks why `manifest.json` requests each permission:
+
+- **`sidePanel`:** Opens the coach interface in the browser side panel next to the Lichess board.
+- **`storage`:** Saves local user settings (skill level, detail length, Cloud Eval toggle) and thumbs up/down ratings.
+- **`unlimitedStorage`:** Caches the ~1.2 GB `Second-1.1-2B` (or ~508 MB `Second-1.1-0.8B`) GGUF model weights in browser storage after explicit user consent.
+- **`activeTab`:** Reads the active Lichess tab URL to confirm that the page is an analysis board, study, or finished game before unlocking.
+- **`scripting`:** Injects `content.js` and the read-only Lichess public API listener `lichessBridge.js` into already-open allowed Lichess tabs when the user opens the side panel without reloading the tab.
+- **Host permission `https://lichess.org/*`:** Reads board moves from Lichess pages, verifies game completion via `/game/export/{id}`, and queries optional Lichess Cloud Eval.
+- **Host permissions `https://huggingface.co/*`, `https://*.huggingface.co/*`, `https://*.hf.co/*`:** Downloads the `Second-1.1` GGUF model shards after user consent.
+
+## 5. Privacy Practices (Data Use)
+
+- **Does the extension collect or transmit user data?** No.
+- **Remote code?** No. All JavaScript and WebAssembly files (`wllama.wasm`, `stockfish.wasm`) are bundled inside the zip package. Model weights are static GGUF data files, not executable code.
+- **Data disclosures:** Select no user data categories. Chess positions stay local, except optional anonymous FEN lookups to Lichess Cloud Eval.
+
+## 6. Reviewer Test Notes
+
+Paste these notes in the **Reviewer notes** field:
+
+> Second enforces a fail-closed fair-play lock. It stays disabled on live games and puzzles.
+>
+> To test:
+> 1. Open `https://lichess.org/analysis` and open the Second side panel.
+> 2. Confirm the fair-play lock stays hidden. Click **Download Model** (~1.2 GB) when prompted.
+> 3. Play or select any move on the board, then click **Explain Move**.
+> 4. Open a live game or `https://lichess.org/training` to confirm the red lock banner disables analysis.
+
+## 7. Submit to Chrome Web Store (Step 5)
+
+1. Open the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole).
+2. If you do not have a developer account yet, pay the one-time $5 registration fee.
+3. Click **New Item** and upload `extension/release/second-extension-v1.1.0.zip`.
+4. Fill in **Store listing**, **Privacy practices**, and **Distribution** (set visibility to **Unlisted** for quiet beta, or **Public**).
+5. Submit for review.
+
+## 8. Microsoft Edge Add-ons (Skipped — Edge Users Install via Chrome Web Store)
+
+Microsoft Partner Center account verification failed during Phase 10, so Edge Add-ons is skipped and Edge users install directly from the Chrome Web Store. If Partner Center ever unblocks later:
+
+1. Open the [Microsoft Partner Center Edge Add-ons Dashboard](https://partner.microsoft.com/dashboard/microsoftedge/overview).
+2. Click **Create new extension** and upload `extension/release/second-extension-v<version>.zip`.
+3. Reuse the listing text, screenshots, icons, and permission notes from Sections 1–6.
+
+## 9. Release Launch & Ratings Check
+
+After a store listing approves:
+
+1. Share the install link quietly with trusted testers for pre-launch QA.
+2. Ask testers to export ratings via **Settings -> Export Ratings (JSON)** after testing.
+3. Follow the verified `v1.1` launch sequence in [`docs/RELEASE_PLAN.md`](../../docs/RELEASE_PLAN.md) (never cold-post to `r/chess` or Lichess main subforums).

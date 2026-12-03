@@ -45,4 +45,63 @@ describe('Extension Prompt Builder & Inference Integration', () => {
     expect(res.prompt).not.toContain('Move played:');
     expect(res.prompt).toContain("Black's winning chances:");
   });
+
+  it('normalizes checkmate mate-0 scores so checkmate never becomes Blunder or 100% -> 50% in prompts', () => {
+    // 1. Two mates-in-1 available (Qa8# and Rb8#) — playing Qa8# with Stockfish mate 0 in evalAfter
+    const twoMatesBefore = '6k1/5ppp/8/8/8/8/Q7/1R4K1 w - - 0 1';
+    const twoMatesAfter = 'Q5k1/5ppp/8/8/8/8/8/1R4K1 b - - 1 1';
+    const resTwoMates = buildPromptForInference({
+      fen: twoMatesBefore,
+      moveUci: 'a2a8',
+      evalBefore: {
+        fen: twoMatesBefore,
+        pvs: [
+          { moves: ['a2a8'], score: { type: 'mate', value: 1 } },
+          { moves: ['b1b8'], score: { type: 'mate', value: 1 } },
+        ],
+      },
+      evalAfter: {
+        fen: twoMatesAfter,
+        pvs: [{ moves: [], score: { type: 'mate', value: 0 } }],
+      },
+      level: 'club',
+      detail: 'short',
+    });
+    expect(resTwoMates.userMessage).toContain('Verdict: Best.');
+    expect(resTwoMates.userMessage).not.toContain('Verdict: Blunder.');
+    expect(resTwoMates.userMessage).toContain("White's winning chances: 100% → 100%.");
+
+    // 2. Fool's Mate (Black delivers Qh4#) with Stockfish mate 0 in evalAfter
+    const foolsBefore = 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2';
+    const foolsAfter = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
+    const resFools = buildPromptForInference({
+      fen: foolsBefore,
+      moveUci: 'd8h4',
+      evalBefore: {
+        fen: foolsBefore,
+        pvs: [{ moves: ['d8h4'], score: { type: 'mate', value: -1 } }],
+      },
+      evalAfter: {
+        fen: foolsAfter,
+        pvs: [{ moves: [], score: { type: 'mate', value: 0 } }],
+      },
+      level: 'club',
+      detail: 'short',
+    });
+    expect(resFools.userMessage).not.toContain('Verdict: Blunder.');
+    expect(resFools.userMessage).toContain("Black's winning chances: 100% → 100%.");
+
+    // 3. explain_position on a checkmated FEN (White is checkmated -> 0% winning chances, not 50%)
+    const resCheckmatedPos = buildPromptForInference({
+      task: 'explain_position',
+      fen: foolsAfter,
+      evalBefore: {
+        fen: foolsAfter,
+        pvs: [{ moves: [], score: { type: 'mate', value: 0 } }],
+      },
+      level: 'club',
+      detail: 'short',
+    });
+    expect(resCheckmatedPos.userMessage).toContain("White's winning chances: 0%.");
+  });
 });

@@ -3,16 +3,28 @@
  *
  * Implements full interactive lifecycle:
  * - Fail-closed fair-play live game locking with monotonic request sequencing.
- * - Explicit user consent gate before downloading local model weights (~1.2 GB / ~508 MB).
- * - Local Stockfish WASM + Polite Lichess Cloud Eval integration.
- * - Streaming move commentary.
- * - Semantic chess token highlighting (Moves, Squares, Pieces) in streamed commentary.
- * - Variation 6A center-aligned header (`24... Nd4 · Blunder` + `Second 2B` / `Second 0.8B`).
- * - Floating island dock with ghost-to-pill "Longer" button and naked vector thumbs.
- * - Accessible modal dialog with focus trapping, Escape handling, and focus restoration.
+ * - Explicit user consent gate before downloading local model weights (~1.2 GB).
+ * - Zero-wait Engine Intelligence strip (eval bar, verdict, swing, quick tags,
+ *   Multi-PV top-3 lines) powered by Stockfish WASM + Polite Lichess Cloud Eval.
+ * - Interactive SVG Chess Mini-Board preview and live Lichess SVG board arrows
+ *   on hovering/clicking commentary tokens and engine lines.
+ * - Persistent bounded LRU explanation cache with 0ms auto-restore, preserved
+ *   vote state, and clickable Reviewed Moves session history strip.
+ * - Streaming move & position commentary with pulsing caret and live telemetry.
+ * - Smart contextual floating dock, Follow (auto-explain) mode, keyboard
+ *   shortcuts, non-standard variant guard, and accessible Settings modal.
  */
 
-import type { ModelRunner, HardwareSupport } from '../runtime/modelRunner.js';
+import type {
+  ModelRunner,
+  GenerationMetrics,
+  DownloadProgress,
+} from '../runtime/modelRunner.js';
+import {
+  checkHardwareCapabilities,
+  probeModelCachedInOpfs,
+  type HardwareSupport,
+} from '../runtime/modelMetadata.js';
 import { StockfishEngine } from '../engine/stockfish.js';
 import { CloudEvalClient } from '../engine/cloudEval.js';
 import {
@@ -24,29 +36,60 @@ import {
   loadSettings,
   saveSettings,
   DEFAULT_SETTINGS,
-  ExtensionSettings,
+  type ExtensionSettings,
 } from '../storage/settings.js';
-
-type CoachLevel = ExtensionSettings['level'];
-type ModelSize = ExtensionSettings['modelSize'];
 import {
   saveRating,
   deleteRating,
+  getRatings,
   exportRatingsAsJsonBlob,
-  UserRating,
+  type UserRating,
 } from '../storage/ratings.js';
+import {
+  makeExplanationCacheKey,
+  getCachedExplanation,
+  putCachedExplanation,
+  updateCachedExplanationVote,
+  clearExplanationCache,
+  type CachedExplanationEntry,
+} from '../storage/explanationCache.js';
+import {
+  evalToWhiteWinChance,
+  formatEngineScore,
+  classifyMoveVerdict,
+  formatMultiPvLines,
+  resolveSanToSquares,
+  collectLegalPawnPushes,
+  deriveEvalAfterSafe,
+  type FormattedPvLine,
+  type MoveVerdictResult,
+  type VerdictTone,
+} from '../core/analysisInsights.js';
 import type { Verdict } from '../core/promptBuilder.js';
-import { resolveMoveContext, MoveContext } from '../core/moveResolution.js';
+import { resolveMoveContext, type MoveContext } from '../core/moveResolution.js';
 import { fetchLichessGameApi } from '../api/lichessApi.js';
-import type { LichessGameState, EngineEval } from '../types.js';
+import type {
+  LichessGameState,
+  EngineEval,
+  BoardHighlightPayload,
+  BoardArrow,
+  NavigateMoveDirection,
+  TabBadgeState,
+} from '../types.js';
 import {
   formatCommentaryHtml,
   formatParagraphInnerHtml,
   formatMoveWithNumber,
+  extractSanFromMoveToken,
+  enhanceInteractiveTokens,
   escapeHtml,
+  type HighlightOptions,
 } from './highlighter.js';
 
 export { formatMoveWithNumber };
+
+type CoachLevel = ExtensionSettings['level'];
+type ModelSize = ExtensionSettings['modelSize'];
 
 // Controller Singletons (ModelRunner and promptBuilder are lazy-loaded to keep initial UI parse fast)
 const stockfish = new StockfishEngine();
@@ -81,17 +124,32 @@ function getPromptBuilderModule(): Promise<typeof import('../core/promptBuilder.
 
 let inFlightCacheCheck: Promise<boolean> | null = null;
 let inFlightCacheModel: ModelSize | null = null;
+let lastKnownModelCached = false;
 
 async function checkModelCachedDedup(targetModel: ModelSize): Promise<boolean> {
-  const runner = await getModelRunner();
-  if (runner.isModelLoaded() && runner.getCurrentModel() === targetModel) {
+  if (modelRunnerInstance?.isModelLoaded() && modelRunnerInstance.getCurrentModel() === targetModel) {
+    lastKnownModelCached = true;
     return true;
   }
   if (inFlightCacheCheck && inFlightCacheModel === targetModel) {
     return inFlightCacheCheck;
   }
   inFlightCacheModel = targetModel;
-  const p = runner.isModelCached(targetModel).finally(() => {
+  const p = (async () => {
+    const opfsResult = await probeModelCachedInOpfs(targetModel);
+    if (opfsResult !== null) {
+      lastKnownModelCached = opfsResult;
+      return opfsResult;
+    }
+    const runner = await getModelRunner();
+    if (runner.isModelLoaded() && runner.getCurrentModel() === targetModel) {
+      lastKnownModelCached = true;
+      return true;
+    }
+    const cached = await runner.isModelCached(targetModel);
+    lastKnownModelCached = cached;
+    return cached;
+  })().finally(() => {
     if (inFlightCacheCheck === p) {
       inFlightCacheCheck = null;
       inFlightCacheModel = null;
@@ -101,6 +159,9 @@ async function checkModelCachedDedup(targetModel: ModelSize): Promise<boolean> {
   return p;
 }
 
+// ============================================================================
+// Application State
+// ============================================================================
 let currentSettings: ExtensionSettings = { ...DEFAULT_SETTINGS };
 let currentLichessState: LichessGameState | null = null;
 let settingsReady = false;
@@ -109,19 +170,36 @@ let isDownloadingModel = false;
 let isSavingRating = false;
 let stateEvalSequenceId = 0;
 let generationEpoch = 0;
+let cacheRestoreEpoch = 0;
 let generationAbortController: AbortController | null = null;
 let activeTabId: number | null = null;
 let activeStreamCancel: (() => void) | null = null;
 let lastHardwareSupport: HardwareSupport | null = null;
 let hasMoveSelected = false;
+let canExplainPosition = false;
 let lastResolvedSan: string | undefined = undefined;
 let lastResolvedPly: number | undefined = undefined;
 let lastResolvedPath: string | undefined = undefined;
 let lastResolvedLineKey: string | undefined = undefined;
 let lastWarmupError: unknown = null;
+let lastBadgeState: TabBadgeState | null = null;
+let lastBadgeTabId: number | null = null;
+
+// Engine Intelligence State
+let currentMoveCtx: MoveContext | null = null;
+let currentEvalBefore: EngineEval | null = null;
+let currentEvalAfter: EngineEval | null = null;
+let currentVerdictResult: MoveVerdictResult | null = null;
+let currentFormattedPvs: FormattedPvLine[] = [];
+
+// Timers
+let autoExplainTimer: ReturnType<typeof setTimeout> | null = null;
+let copyFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+let settingsFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
 
 export interface ExplanationRecord {
   id: string;
+  cacheKey: string;
   fen: string;
   move: string;
   prompt: string;
@@ -134,28 +212,290 @@ export interface ExplanationRecord {
 let lastExplanation: ExplanationRecord | null = null;
 let currentVote: 'up' | 'down' | null = null;
 
-// DOM Elements
+/**
+ * Derives `evalAfter` directly from `evalBefore.pvs` when the played move matches
+ * one of the evaluated top-N PVs with enough continuation depth (or terminal mate).
+ */
+export function deriveEvalAfterFromPv(
+  evalBefore: EngineEval,
+  moveUci: string | undefined,
+  fenAfter: string | undefined
+): EngineEval | null {
+  return deriveEvalAfterSafe(evalBefore?.fen || '', moveUci, evalBefore, fenAfter);
+}
+
+// ============================================================================
+// Speculative Pre-Evaluation & Instant Engine Intelligence
+// ============================================================================
+let preEvalTimer: ReturnType<typeof setTimeout> | null = null;
+let preEvalAbortController: AbortController | null = null;
+let preEvalKey: string | null = null;
+
+function makePreEvalKey(moveCtx: Pick<MoveContext, 'fenBefore' | 'moveUci'> | null | undefined): string {
+  if (!moveCtx?.fenBefore) return '';
+  return `${moveCtx.fenBefore}\0${moveCtx.moveUci ?? ''}`;
+}
+
+function cancelLocalPreEval(preserveKey?: string): void {
+  if (preEvalTimer !== null) {
+    clearTimeout(preEvalTimer);
+    preEvalTimer = null;
+  }
+  if (preserveKey && preEvalKey === preserveKey) {
+    return;
+  }
+  if (preEvalAbortController) {
+    preEvalAbortController.abort();
+    preEvalAbortController = null;
+  }
+  preEvalKey = null;
+}
+
+function cancelAutoExplainTimer(): void {
+  if (autoExplainTimer !== null) {
+    clearTimeout(autoExplainTimer);
+    autoExplainTimer = null;
+  }
+}
+
+function isUnsupportedVariant(variant?: string): boolean {
+  if (!variant) return false;
+  const norm = variant.trim().toLowerCase();
+  return norm !== '' && norm !== 'standard' && norm !== 'fromposition' && norm !== 'chess960';
+}
+
+function formatVariantLabel(variant: string): string {
+  const clean = variant.trim();
+  if (!clean) return 'Non-standard';
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+/**
+ * Speculatively pre-evaluates the selected position using LOCAL Stockfish ONLY
+ * (`priority: 'low'`) so both instant eval/best-line previews AND subsequent
+ * Explain Move runs feel immediate. Strictly gated to allowed standard-chess
+ * pages, visible sidepanels, and positions that do not already have a restored
+ * cached explanation & evaluation.
+ */
+function scheduleLocalPreEval(moveCtx: MoveContext): void {
+  const isHidden =
+    typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+  if (
+    !currentLichessState?.isAllowed ||
+    isUnsupportedVariant(currentLichessState.variant) ||
+    (!hasMoveSelected && !canExplainPosition) ||
+    !moveCtx.fenBefore ||
+    isHidden ||
+    isGenerating ||
+    isDownloadingModel ||
+    isWarmingModel
+  ) {
+    cancelLocalPreEval();
+    return;
+  }
+
+  const targetKey = makePreEvalKey(moveCtx);
+
+  // Never let speculative local Stockfish overwrite a restored cached explanation + eval (e.g. Cloud d42)
+  if (
+    lastExplanation &&
+    currentEvalBefore &&
+    makePreEvalKey(currentMoveCtx) === targetKey
+  ) {
+    cancelLocalPreEval();
+    return;
+  }
+
+  // If cached evals already exist, display them immediately without waiting!
+  const cachedCloudBefore = currentSettings.cloudEval
+    ? cloudEval.getCached?.(moveCtx.fenBefore)
+    : null;
+  const cachedSfBefore = stockfish.getCached?.(moveCtx.fenBefore, { multiPv: 3 });
+  const existingBefore = cachedCloudBefore || cachedSfBefore;
+  if (existingBefore) {
+    const derivedAfter = moveCtx.fenAfter
+      ? deriveEvalAfterFromPv(existingBefore, moveCtx.moveUci, moveCtx.fenAfter)
+      : null;
+    const existingAfter =
+      derivedAfter ||
+      (moveCtx.fenAfter
+        ? (currentSettings.cloudEval ? cloudEval.getCached?.(moveCtx.fenAfter) : null) ||
+          stockfish.getCached?.(moveCtx.fenAfter, { multiPv: 1 })
+        : null);
+    renderEngineIntelligence(moveCtx, existingBefore, existingAfter);
+    if (existingAfter || !moveCtx.moveUci) {
+      applyDefaultBoardArrows();
+      return;
+    }
+  }
+
+  if (
+    preEvalKey === targetKey &&
+    preEvalAbortController &&
+    !preEvalAbortController.signal.aborted
+  ) {
+    return;
+  }
+
+  cancelLocalPreEval();
+
+  const targetFen = moveCtx.fenBefore;
+  const targetFenAfter = moveCtx.fenAfter;
+  const targetMoveUci = moveCtx.moveUci;
+  const settleMs = currentSettings.cloudEval ? 450 : 300;
+  preEvalTimer = setTimeout(() => {
+    preEvalTimer = null;
+    if (
+      !currentLichessState?.isAllowed ||
+      isUnsupportedVariant(currentLichessState.variant) ||
+      (!hasMoveSelected && !canExplainPosition) ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+      isGenerating ||
+      isDownloadingModel ||
+      isWarmingModel
+    ) {
+      return;
+    }
+    if (lastExplanation && currentEvalBefore && makePreEvalKey(currentMoveCtx) === targetKey) {
+      return;
+    }
+    const latestCtx = resolveStateMoveContext(currentLichessState);
+    if (makePreEvalKey(latestCtx) !== targetKey) {
+      return;
+    }
+    const ctrl = new AbortController();
+    preEvalAbortController = ctrl;
+    preEvalKey = targetKey;
+    void (async () => {
+      try {
+        const evalBefore =
+          stockfish.getCached?.(targetFen, { multiPv: 3 }) ??
+          (await stockfish.evaluate(targetFen, {
+            multiPv: 3,
+            priority: 'low',
+            signal: ctrl.signal,
+            onProgress: (partial) => {
+              if (
+                ctrl.signal.aborted ||
+                isGenerating ||
+                makePreEvalKey(currentMoveCtx) !== targetKey ||
+                (lastExplanation && currentEvalBefore)
+              ) {
+                return;
+              }
+              renderEngineIntelligence(latestCtx, partial, null, { isPartial: true });
+            },
+          }));
+        if (
+          ctrl.signal.aborted ||
+          !currentLichessState?.isAllowed ||
+          isGenerating ||
+          isDownloadingModel ||
+          isWarmingModel ||
+          (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+          makePreEvalKey(currentMoveCtx) !== targetKey ||
+          (lastExplanation && currentEvalBefore)
+        ) {
+          return;
+        }
+
+        let evalAfter: EngineEval | null = null;
+        if (targetFenAfter && targetMoveUci) {
+          evalAfter =
+            deriveEvalAfterFromPv(evalBefore, targetMoveUci, targetFenAfter) ??
+            stockfish.getCached?.(targetFenAfter, { multiPv: 1 }) ??
+            null;
+          if (!evalAfter) {
+            renderEngineIntelligence(latestCtx, evalBefore, null, { isPartial: true });
+            evalAfter = await stockfish.evaluate(targetFenAfter, {
+              multiPv: 1,
+              priority: 'low',
+              signal: ctrl.signal,
+            });
+          }
+        }
+        if (
+          ctrl.signal.aborted ||
+          !currentLichessState?.isAllowed ||
+          isGenerating ||
+          makePreEvalKey(currentMoveCtx) !== targetKey ||
+          (lastExplanation && currentEvalBefore)
+        ) {
+          return;
+        }
+        renderEngineIntelligence(latestCtx, evalBefore, evalAfter);
+        applyDefaultBoardArrows();
+      } catch {
+        // ignore aborted or failed speculative pre-eval
+      } finally {
+        if (preEvalAbortController === ctrl) {
+          preEvalAbortController = null;
+          preEvalKey = null;
+        }
+      }
+    })();
+  }, settleMs);
+}
+
+// ============================================================================
+// DOM Element References
+// ============================================================================
 let appShell = document.getElementById('app-shell')!;
 let lockBanner = document.getElementById('lock-banner')!;
 let lockBannerTitle = document.getElementById('lock-banner-title')!;
 let lockBannerText = document.getElementById('lock-banner-text')!;
+let lockBannerActions = document.getElementById('lock-banner-actions')!;
+let btnOpenLichess = document.getElementById('btn-open-lichess') as HTMLButtonElement;
+let variantBanner = document.getElementById('variant-banner')!;
+let variantBannerText = document.getElementById('variant-banner-text')!;
+
 let modelBanner = document.getElementById('model-banner')!;
 let modelBannerDeviceNote = document.getElementById('model-banner-device-note')!;
 let modelBannerDeviceText = document.getElementById('model-banner-device-text')!;
 let btnSwitch08b = document.getElementById('btn-switch-08b') as HTMLButtonElement;
 let btnDownloadModel = document.getElementById('btn-download-model') as HTMLButtonElement;
+let btnCancelDownload = document.getElementById('btn-cancel-download') as HTMLButtonElement;
 let downloadProgressTrack = document.getElementById('download-progress-track')!;
 let downloadProgressFill = document.getElementById('download-progress-fill')!;
+let downloadProgressRow = document.getElementById('download-progress-row')!;
 let downloadProgressText = document.getElementById('download-progress-text')!;
+let downloadProgressMeta = document.getElementById('download-progress-meta')!;
 
+let readingRoom = document.getElementById('reading-room')!;
 let selectedMovePill = document.getElementById('selected-move-pill')!;
 let verdictSep = document.getElementById('verdict-sep')!;
 let selectedMoveVerdict = document.getElementById('selected-move-verdict')!;
 let modelBadge = document.getElementById('model-badge')!;
 
+let engineIntelStrip = document.getElementById('engine-intel-strip')!;
+let evalScoreBadge = document.getElementById('eval-score-badge')!;
+let evalBarWhite = document.getElementById('eval-bar-white')!;
+let bestMoveChip = document.getElementById('best-move-chip') as HTMLButtonElement;
+let bestMoveSan = document.getElementById('best-move-san')!;
+
 let btnExplainMove = document.getElementById('btn-explain-move') as HTMLButtonElement;
 let btnStopGeneration = document.getElementById('btn-stop-generation') as HTMLButtonElement;
+
+let ratingsBar = document.getElementById('ratings-bar')!;
 let btnMoreDetail = document.getElementById('btn-more-detail') as HTMLButtonElement;
+let btnRegenerate = document.getElementById('btn-regenerate') as HTMLButtonElement;
+let btnCopyCommentary = document.getElementById('btn-copy-commentary') as HTMLButtonElement;
+let btnCopyMenu = document.getElementById('btn-copy-menu') as HTMLButtonElement;
+let copyFormatMenu = document.getElementById('copy-format-menu')!;
+let btnCopyPlain = document.getElementById('btn-copy-plain') as HTMLButtonElement;
+let btnCopyLichessStudy = document.getElementById('btn-copy-lichess-study') as HTMLButtonElement;
+let btnCopyDiscordCard = document.getElementById('btn-copy-discord-card') as HTMLButtonElement;
+let toggleShareAttribution = document.getElementById('toggle-share-attribution') as HTMLInputElement;
+
+let downvotePrompt = document.getElementById('downvote-prompt')!;
+let btnReportDownvote = document.getElementById('btn-report-downvote') as HTMLButtonElement;
+let btnDismissDownvote = document.getElementById('btn-dismiss-downvote') as HTMLButtonElement;
+
+let reviewPrompt = document.getElementById('review-prompt')!;
+let btnReviewLeave = document.getElementById('btn-review-leave') as HTMLButtonElement;
+let btnReviewBug = document.getElementById('btn-review-bug') as HTMLButtonElement;
+let btnReviewDismiss = document.getElementById('btn-review-dismiss') as HTMLButtonElement;
 
 let statusIndicator = document.getElementById('status-indicator')!;
 let proseScrollContainer = document.getElementById('prose-scroll-container')!;
@@ -168,9 +508,13 @@ let btnRateDown = document.getElementById('btn-rate-down') as HTMLButtonElement;
 let settingsModal = document.getElementById('settings-modal')!;
 let btnSettingsOpen = document.getElementById('btn-settings-open') as HTMLButtonElement;
 let btnSettingsClose = document.getElementById('btn-settings-close') as HTMLButtonElement;
-let settingLevel = document.getElementById('setting-level') as HTMLSelectElement;
+let settingsModelName = document.getElementById('settings-model-name')!;
+let settingsModelBackend = document.getElementById('settings-model-backend')!;
+let settingsModelCacheStatus = document.getElementById('settings-model-cache-status')!;
 let settingModel = document.getElementById('setting-model') as HTMLSelectElement;
 let settingCloudEval = document.getElementById('setting-cloud-eval') as HTMLInputElement;
+let settingBoardArrows = document.getElementById('setting-board-arrows') as HTMLInputElement;
+let settingAutoExplain = document.getElementById('setting-auto-explain') as HTMLInputElement;
 let btnExportRatings = document.getElementById('btn-export-ratings') as HTMLButtonElement;
 let btnDeleteModel = document.getElementById('btn-delete-model') as HTMLButtonElement;
 let deleteConfirmRow = document.getElementById('delete-confirm-row')!;
@@ -181,10 +525,117 @@ let hwStatusInfo = document.getElementById('hw-status-info')!;
 
 let previouslyFocusedElement: HTMLElement | null = null;
 
-/**
- * Updates the center-aligned verdict text (`· Blunder`) in the 6A header.
- */
-function setHeaderVerdict(verdict?: Verdict | null): void {
+// ============================================================================
+// Live Board Overlay & Tab Messaging Helpers
+// ============================================================================
+function sendMessageToActiveTab(message: Record<string, unknown>): void {
+  if (typeof chrome === 'undefined' || !chrome.tabs?.sendMessage || activeTabId === null) return;
+  try {
+    chrome.tabs.sendMessage(activeTabId, message, () => {
+      // Touch lastError to prevent unchecked runtime.lastError warnings
+      void chrome.runtime?.lastError;
+    });
+  } catch {
+    // ignore unreachable tab
+  }
+}
+
+function highlightBoard(payload: BoardHighlightPayload): void {
+  if (
+    !currentSettings.showBoardArrows ||
+    !currentLichessState?.isAllowed ||
+    isUnsupportedVariant(currentLichessState.variant)
+  ) {
+    return;
+  }
+  sendMessageToActiveTab({ type: 'HIGHLIGHT_BOARD', payload });
+}
+
+function clearBoardHighlight(): void {
+  sendMessageToActiveTab({ type: 'CLEAR_BOARD_HIGHLIGHT' });
+}
+
+function navigateBoardMove(direction: NavigateMoveDirection, ply?: number): void {
+  if (!currentLichessState?.isAllowed) return;
+  sendMessageToActiveTab({ type: 'NAVIGATE_MOVE', direction, ply });
+}
+
+function notifyTabBadge(state: TabBadgeState): void {
+  if (activeTabId === null) return;
+  if (state === lastBadgeState && activeTabId === lastBadgeTabId) return;
+  lastBadgeState = state;
+  lastBadgeTabId = activeTabId;
+  if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
+  try {
+    chrome.runtime.sendMessage(
+      { type: 'UPDATE_TAB_BADGE', tabId: activeTabId, state },
+      () => {
+        void chrome.runtime?.lastError;
+      }
+    );
+  } catch {
+    // ignore
+  }
+}
+
+function parseUciToEndpoints(uci?: string): { from: string; to: string } | null {
+  if (!uci || uci.length < 4) return null;
+  const clean = uci.trim().toLowerCase();
+  const from = clean.slice(0, 2);
+  const to = clean.slice(2, 4);
+  if (!/^[a-h][1-8]$/.test(from) || !/^[a-h][1-8]$/.test(to)) return null;
+  return { from, to };
+}
+
+function buildDefaultBoardArrows(): BoardArrow[] {
+  const arrows: BoardArrow[] = [];
+  const bestLine = currentFormattedPvs[0];
+  const playedEndpoints = parseUciToEndpoints(currentMoveCtx?.moveUci);
+
+  if (bestLine && bestLine.from && bestLine.to) {
+    arrows.push({ from: bestLine.from, to: bestLine.to, color: 'emerald', opacity: 0.9 });
+  }
+
+  if (playedEndpoints) {
+    const sameAsBest =
+      bestLine &&
+      bestLine.from === playedEndpoints.from &&
+      bestLine.to === playedEndpoints.to;
+    if (!sameAsBest) {
+      const tone = currentVerdictResult?.tone;
+      const color = tone === 'blunder' || tone === 'mistake' ? 'coral' : 'gold';
+      arrows.push({
+        from: playedEndpoints.from,
+        to: playedEndpoints.to,
+        color,
+        opacity: 0.85,
+      });
+    }
+  }
+  return arrows;
+}
+
+function applyDefaultBoardArrows(): void {
+  if (
+    !currentSettings.showBoardArrows ||
+    !currentLichessState?.isAllowed ||
+    isUnsupportedVariant(currentLichessState.variant)
+  ) {
+    clearBoardHighlight();
+    return;
+  }
+  const arrows = buildDefaultBoardArrows();
+  if (arrows.length > 0) {
+    highlightBoard({ arrows });
+  } else {
+    clearBoardHighlight();
+  }
+}
+
+// ============================================================================
+// UI State Renderers
+// ============================================================================
+function setHeaderVerdict(verdict?: Verdict | string | null): void {
   if (!verdict) {
     verdictSep.style.display = 'none';
     selectedMoveVerdict.style.display = 'none';
@@ -200,9 +651,21 @@ function setHeaderVerdict(verdict?: Verdict | null): void {
   selectedMoveVerdict.className = `verdict-label verdict-${slug}`;
 }
 
-/**
- * Updates the thumbs up/down button states and `aria-pressed` attributes.
- */
+function setDockMode(active: boolean): void {
+  if (active) {
+    ratingsBar.classList.remove('is-idle');
+    readingRoom.classList.remove('is-idle');
+  } else {
+    ratingsBar.classList.add('is-idle');
+    readingRoom.classList.add('is-idle');
+  }
+  btnRegenerate.disabled = !active || isGenerating || !currentLichessState?.isAllowed;
+  const copyDisabled = !active || !lastExplanation?.text;
+  btnCopyCommentary.disabled = copyDisabled;
+  if (btnCopyMenu) btnCopyMenu.disabled = copyDisabled;
+  if (copyDisabled) closeCopyFormatMenu();
+}
+
 function setRatingVoteState(vote: 'up' | 'down' | null, enabled: boolean): void {
   btnRateUp.disabled = !enabled;
   btnRateDown.disabled = !enabled;
@@ -225,29 +688,65 @@ function setRatingVoteState(vote: 'up' | 'down' | null, enabled: boolean): void 
   }
 }
 
-/**
- * Updates the "Longer" button state in the floating dock.
- */
 function setLongerButtonState(mode: 'idle' | 'ready' | 'longer-complete'): void {
   if (mode === 'idle') {
     btnMoreDetail.disabled = true;
     btnMoreDetail.textContent = 'Longer';
-    btnMoreDetail.title = 'Generate a longer, deeper explanation for this move';
+    btnMoreDetail.title = 'Generate a longer, deeper explanation for this move (L)';
     btnMoreDetail.classList.remove('active-mode');
   } else if (mode === 'ready') {
     btnMoreDetail.disabled = isGenerating || !currentLichessState?.isAllowed;
     btnMoreDetail.textContent = 'Longer';
-    btnMoreDetail.title = 'Generate a longer, deeper explanation for this move';
+    btnMoreDetail.title = 'Generate a longer, deeper explanation for this move (L)';
     btnMoreDetail.classList.remove('active-mode');
   } else {
-    btnMoreDetail.disabled = true;
-    btnMoreDetail.textContent = 'Longer commentary';
-    btnMoreDetail.title = 'Longer commentary has already been generated for this move';
-    btnMoreDetail.classList.add('active-mode');
+    btnMoreDetail.disabled = isGenerating || !currentLichessState?.isAllowed;
+    btnMoreDetail.textContent = 'Shorter';
+    btnMoreDetail.title = 'Switch back to a shorter explanation for this move (L)';
+    btnMoreDetail.classList.remove('active-mode');
   }
 }
 
-const BRAND_EMBLEM_SVG = `<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+function setExplainButtonLabel(label: string): void {
+  const span = btnExplainMove.querySelector('span');
+  if (span) {
+    span.textContent = label;
+  } else {
+    btnExplainMove.textContent = label;
+  }
+}
+
+function setExportButtonCount(count?: number): void {
+  const span = btnExportRatings.querySelector('span');
+  const label =
+    typeof count === 'number' && count > 0
+      ? `Export Ratings (${count})`
+      : 'Export Ratings';
+  if (span) {
+    span.textContent = label;
+  } else {
+    btnExportRatings.textContent = label;
+  }
+}
+
+function showSettingsToast(message: string, isError = false): void {
+  if (settingsFeedbackTimer !== null) {
+    clearTimeout(settingsFeedbackTimer);
+    settingsFeedbackTimer = null;
+  }
+  settingsFeedback.textContent = message;
+  settingsFeedback.classList.toggle('is-error', isError);
+  if (!isError && message) {
+    settingsFeedbackTimer = setTimeout(() => {
+      settingsFeedbackTimer = null;
+      if (settingsFeedback.textContent === message) {
+        settingsFeedback.textContent = '';
+      }
+    }, 2400);
+  }
+}
+
+const BRAND_EMBLEM_SVG = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
   <path fill="#e5c07b" d="M 11.2 2.2 L 12.8 3.9 C 16.8 4.4, 19.2 7.2, 18.8 11.0 C 18.4 13.9, 16.0 15.9, 11.8 17.5 L 6.1 17.5 C 7.0 15.0, 10.4 12.9, 12.9 10.4 C 14.0 9.3, 13.5 7.6, 11.8 7.3 C 10.5 7.1, 9.4 7.9, 8.7 9.2 L 6.3 10.7 C 5.1 11.1, 4.1 10.1, 4.7 8.8 L 7.0 5.8 C 7.8 4.7, 9.0 4.0, 10.4 3.8 Z"/>
   <circle cx="8.5" cy="6.8" r="0.65" fill="#16181e"/>
   <rect x="5.7" y="18.8" width="10.1" height="2.2" rx="0.7" fill="#f1ebd9"/>
@@ -270,9 +769,6 @@ function setDownloadButtonText(label: string): void {
   }
 }
 
-/**
- * Renders an accessible welcome or notice placeholder into `#output-text`.
- */
 function renderPlaceholder(
   message: string,
   variant: 'welcome' | 'notice' = 'welcome'
@@ -285,46 +781,236 @@ function renderPlaceholder(
   }
   outputText.innerHTML = `<div class="welcome-card">
     <div class="welcome-emblem" aria-hidden="true">${BRAND_EMBLEM_SVG}</div>
-    <div class="welcome-tagline">Your local chess second.</div>
     <p class="commentary-placeholder">${escapeHtml(message)}</p>
-    <div class="welcome-pills" aria-hidden="true">
-      <span class="welcome-pill"><span class="welcome-dot is-emerald"></span>On-device AI</span>
-      <span class="welcome-pill"><span class="welcome-dot is-gold"></span>Post-game only</span>
-    </div>
   </div>`;
 }
 
-/**
- * Renders an accessible loading indicator into `#output-text`.
- */
 function renderLoadingState(stageText: string): void {
   outputText.setAttribute('aria-live', 'polite');
   outputText.setAttribute('aria-busy', 'true');
   outputText.innerHTML = `<div class="commentary-loading" role="status"><span class="loading-dot" aria-hidden="true"></span><span>${escapeHtml(stageText)}</span></div>`;
 }
 
-/**
- * Renders an accessible error alert into `#output-text`.
- */
 function renderErrorState(message: string): void {
   outputText.setAttribute('aria-live', 'polite');
   outputText.setAttribute('aria-busy', 'false');
   outputText.innerHTML = `<div class="commentary-error" role="alert">${escapeHtml(message)}</div>`;
 }
 
-/**
- * Renders raw commentary text into `#output-text` using the semantic chess highlighter.
- */
-function renderCommentary(rawText: string): void {
+function getHighlightOptionsForMove(moveCtx?: MoveContext | null): HighlightOptions | undefined {
+  const ctx = moveCtx ?? currentMoveCtx;
+  if (!ctx?.fenBefore) return undefined;
+  const pushes = collectLegalPawnPushes(ctx.fenBefore, ctx.fenAfter, ctx.moveSan);
+  return {
+    legalPawnMoves: pushes.all,
+    legalPawnMovesBefore: pushes.before,
+    legalPawnMovesAfter: pushes.after,
+  };
+}
+
+function renderCommentary(rawText: string, moveCtx?: MoveContext | null): void {
   if (!rawText || !rawText.trim()) {
     const variant =
       currentLichessState && !currentLichessState.isAllowed ? 'notice' : 'welcome';
     renderPlaceholder(getDefaultPlaceholderText(), variant);
     return;
   }
-  outputText.innerHTML = formatCommentaryHtml(rawText);
+  outputText.innerHTML = formatCommentaryHtml(rawText, getHighlightOptionsForMove(moveCtx));
+  enhanceInteractiveTokens(outputText);
 }
 
+// ============================================================================
+// Slim Zero-Wait Eval Line Renderer
+// ============================================================================
+function clearEngineIntelligence(): void {
+  currentEvalBefore = null;
+  currentEvalAfter = null;
+  currentVerdictResult = null;
+  currentFormattedPvs = [];
+  engineIntelStrip.style.display = 'none';
+  bestMoveChip.style.display = 'none';
+  bestMoveSan.textContent = '--';
+}
+
+function renderEngineIntelligence(
+  moveCtx: MoveContext,
+  evalBefore: EngineEval | null,
+  evalAfter: EngineEval | null,
+  options: { isPartial?: boolean } = {}
+): void {
+  if (!currentLichessState?.isAllowed || isUnsupportedVariant(currentLichessState.variant)) {
+    clearEngineIntelligence();
+    return;
+  }
+
+  currentEvalBefore = evalBefore;
+  currentEvalAfter = evalAfter;
+
+  const displayEval = evalAfter || evalBefore;
+  const displayFen = evalAfter ? moveCtx.fenAfter || moveCtx.fenBefore : moveCtx.fenBefore;
+  if (!displayEval || !Array.isArray(displayEval.pvs) || displayEval.pvs.length === 0) {
+    engineIntelStrip.style.display = 'none';
+    return;
+  }
+
+  try {
+    engineIntelStrip.style.display = 'flex';
+
+    // 1. Score badge & slim Monograph eval bar
+    const scoreText = formatEngineScore(displayEval, displayFen);
+    const whitePct = Math.max(
+      3,
+      Math.min(97, Math.round(evalToWhiteWinChance(displayEval, displayFen)))
+    );
+    evalScoreBadge.textContent = scoreText;
+    evalScoreBadge.className =
+      'eval-score-badge' +
+      (whitePct >= 56 ? ' is-white-adv' : whitePct <= 44 ? ' is-black-adv' : '');
+    evalBarWhite.style.width = `${whitePct}%`;
+
+    // 2. Verdict (only when both evalBefore and evalAfter exist for a played move)
+    if (evalBefore && evalAfter && moveCtx.moveUci && !options.isPartial) {
+      const moverColor = moveCtx.fenBefore.trim().split(/\s+/)[1] === 'b' ? 'black' : 'white';
+      const verdictRes = classifyMoveVerdict(
+        evalBefore,
+        evalAfter,
+        moverColor,
+        moveCtx.moveUci,
+        moveCtx.fenAfter
+      );
+      currentVerdictResult = verdictRes;
+      setHeaderVerdict(verdictRes.verdict);
+    } else if (!moveCtx.moveUci) {
+      currentVerdictResult = null;
+    }
+
+    // 3. Best move hint (only shown when a better move exists or in position mode)
+    const pvEval = evalBefore || evalAfter;
+    const pvFen = evalBefore ? moveCtx.fenBefore : displayFen;
+    const lines = pvEval ? formatMultiPvLines(pvFen, pvEval, 1) : [];
+    currentFormattedPvs = lines;
+
+    const top = lines[0];
+    const playedUci = (moveCtx.moveUci || '').trim().toLowerCase();
+    const playedWasBest = Boolean(
+      top && playedUci && top.firstUci.toLowerCase() === playedUci
+    );
+    if (top?.firstSan && !playedWasBest) {
+      bestMoveSan.textContent = top.firstSan;
+      bestMoveChip.style.display = 'inline-flex';
+    } else {
+      bestMoveChip.style.display = 'none';
+    }
+  } catch (err) {
+    console.debug('Failed to render engine intelligence:', err);
+  }
+}
+
+function verdictToTone(verdict?: string | null): VerdictTone {
+  switch ((verdict || '').toLowerCase()) {
+    case 'best':
+    case 'only move':
+    case 'checkmate':
+      return 'best';
+    case 'good':
+      return 'good';
+    case 'inaccuracy':
+      return 'inaccuracy';
+    case 'mistake':
+      return 'mistake';
+    case 'blunder':
+      return 'blunder';
+    default:
+      return 'neutral';
+  }
+}
+
+function applyCachedEntryToUi(
+  entry: CachedExplanationEntry,
+  moveCtx: MoveContext
+): void {
+  modelBadge.textContent = `Second ${entry.modelKey || currentSettings.modelSize}`;
+  if (entry.verdict) {
+    setHeaderVerdict(entry.verdict);
+  }
+  if (entry.evalBefore) {
+    // Cancel any pending local Stockfish pre-eval so it cannot overwrite restored Cloud eval/verdict
+    cancelLocalPreEval();
+    renderEngineIntelligence(moveCtx, entry.evalBefore, entry.evalAfter ?? null);
+    applyDefaultBoardArrows();
+  }
+  renderCommentary(entry.text, moveCtx);
+  setStatusIndicator('Ready', 'ready');
+
+  lastExplanation = {
+    id: entry.explanationId,
+    cacheKey: entry.key,
+    fen: entry.fenBefore,
+    move: entry.moveSan || moveCtx.moveSan || 'position',
+    prompt: entry.prompt || '',
+    text: entry.text,
+    level: 'club',
+    detail: (entry.detail === 'long' ? 'long' : 'short') as 'short' | 'long',
+    model: (entry.modelKey === '0.8B' ? '0.8B' : '2B') as ModelSize,
+  };
+  currentVote = entry.vote ?? null;
+  setDockMode(true);
+  setRatingVoteState(currentVote, true);
+  setLongerButtonState(lastExplanation.detail === 'long' ? 'longer-complete' : 'ready');
+  if (downvotePrompt) {
+    downvotePrompt.style.display = currentVote === 'down' ? 'flex' : 'none';
+  }
+}
+
+async function tryAutoRestoreCachedExplanation(moveCtx: MoveContext): Promise<boolean> {
+  const restoreId = ++cacheRestoreEpoch;
+  if (!moveCtx.fenBefore || !currentLichessState?.isAllowed || isGenerating) {
+    return false;
+  }
+
+  const targetModel: ModelSize = currentSettings.modelSize;
+  const longKey = makeExplanationCacheKey(
+    moveCtx.fenBefore,
+    moveCtx.moveUci,
+    'club',
+    'long',
+    targetModel,
+    currentSettings.cloudEval
+  );
+  const shortKey = makeExplanationCacheKey(
+    moveCtx.fenBefore,
+    moveCtx.moveUci,
+    'club',
+    'short',
+    targetModel,
+    currentSettings.cloudEval
+  );
+
+  try {
+    const cached =
+      (await getCachedExplanation(longKey)) ?? (await getCachedExplanation(shortKey));
+    if (
+      restoreId !== cacheRestoreEpoch ||
+      isGenerating ||
+      !currentLichessState?.isAllowed ||
+      currentMoveCtx?.fenBefore !== moveCtx.fenBefore ||
+      currentMoveCtx?.moveUci !== moveCtx.moveUci
+    ) {
+      return false;
+    }
+    if (!cached) {
+      return false;
+    }
+    applyCachedEntryToUi(cached, moveCtx);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ============================================================================
+// Core Controls & Access Helpers
+// ============================================================================
 function isLichessUrl(rawUrl?: string): boolean {
   if (!rawUrl) return false;
   try {
@@ -336,6 +1022,9 @@ function isLichessUrl(rawUrl?: string): boolean {
 }
 
 function syncActionControls(): void {
+  const unsupported = isUnsupportedVariant(currentLichessState?.variant);
+  const allowedAndSupported = Boolean(currentLichessState?.isAllowed && !unsupported);
+
   if (isGenerating) {
     btnExplainMove.disabled = true;
     btnExplainMove.style.display = 'none';
@@ -344,32 +1033,48 @@ function syncActionControls(): void {
   } else {
     btnStopGeneration.style.display = 'none';
     btnExplainMove.style.display = '';
-    btnExplainMove.disabled = !currentLichessState?.isAllowed || !hasMoveSelected;
+    const canRun = allowedAndSupported && (hasMoveSelected || canExplainPosition);
+    btnExplainMove.disabled = !canRun;
+    setExplainButtonLabel(hasMoveSelected ? 'Explain Move' : canExplainPosition ? 'Explain Position' : 'Explain Move');
   }
 
   const lockModelSettings = isGenerating || isDownloadingModel;
   settingModel.disabled = lockModelSettings;
   btnDeleteModel.disabled = lockModelSettings;
+  btnRegenerate.disabled = !lastExplanation || isGenerating || !allowedAndSupported;
+  const copyDisabled = !lastExplanation?.text;
+  btnCopyCommentary.disabled = copyDisabled;
+  if (btnCopyMenu) btnCopyMenu.disabled = copyDisabled;
+  if (copyDisabled) closeCopyFormatMenu();
 }
 
 function getDefaultPlaceholderText(): string {
   if (currentLichessState && !currentLichessState.isAllowed) {
     if (currentLichessState.pageType === 'game') {
-      return 'Open this game after it ends to review moves.';
+      return 'Available after the game ends.';
     }
-    return 'Open a finished game, analysis board, or study on Lichess to review moves.';
+    return 'Open a Lichess analysis board, study, or finished game.';
+  }
+  if (isUnsupportedVariant(currentLichessState?.variant)) {
+    return `${formatVariantLabel(currentLichessState!.variant!)} not supported. Standard chess only.`;
   }
   if (currentLichessState?.isAllowed && !hasMoveSelected) {
+    if (canExplainPosition) {
+      return 'Select a move, or click Explain Position.';
+    }
     return 'Select a move to explain.';
   }
-  return 'Select any move on a finished Lichess game or analysis board, then click Explain Move.';
+  if (currentLichessState?.isAllowed && hasMoveSelected && lastResolvedSan) {
+    return `Explain ${formatMoveWithNumber(lastResolvedSan, lastResolvedPly)} (E).`;
+  }
+  return 'Select a move, then click Explain Move.';
 }
 
-/**
- * Aborts any in-flight position evaluation or model generation and restores interactive controls.
- */
 function abortActiveGeneration(options: { userStopped?: boolean } = {}): void {
   generationEpoch++;
+  cancelLocalPreEval();
+  cancelAutoExplainTimer();
+  resetCopyButtonIcon();
   if (activeStreamCancel) {
     activeStreamCancel();
     activeStreamCancel = null;
@@ -388,92 +1093,146 @@ function abortActiveGeneration(options: { userStopped?: boolean } = {}): void {
       setStatusIndicator('Locked', 'locked');
     } else {
       setStatusIndicator(
-        hasMoveSelected ? 'Ready' : 'Select a move',
-        hasMoveSelected ? 'ready' : 'idle'
+        hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
+        hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
       );
     }
   }
   if (options.userStopped) {
     lastExplanation = null;
     currentVote = null;
-    setHeaderVerdict(null);
+    if (downvotePrompt) downvotePrompt.style.display = 'none';
+    closeCopyFormatMenu();
+    setHeaderVerdict(currentVerdictResult?.verdict ?? null);
     setRatingVoteState(null, false);
     setLongerButtonState('idle');
-    renderPlaceholder('Generation stopped. Click Explain Move to try again.', 'notice');
+    setDockMode(false);
+    renderPlaceholder('Stopped.', 'notice');
     if (!btnExplainMove.disabled) {
       btnExplainMove.focus();
     }
   }
 }
 
-/**
- * Clears any existing commentary, verdict, and rating state
- * when the selected move, model, or page access changes.
- */
 function invalidateCurrentCommentary(): void {
   lastExplanation = null;
   currentVote = null;
+  if (downvotePrompt) downvotePrompt.style.display = 'none';
+  closeCopyFormatMenu();
   setHeaderVerdict(null);
   setRatingVoteState(null, false);
   setLongerButtonState('idle');
+  setDockMode(false);
   modelBadge.textContent = `Second ${currentSettings.modelSize}`;
   const variant =
     currentLichessState && !currentLichessState.isAllowed ? 'notice' : 'welcome';
   renderPlaceholder(getDefaultPlaceholderText(), variant);
 }
 
-/**
- * Checks whether a scroll container is currently near the bottom so streaming
- * only auto-scrolls when the user has not scrolled up to read earlier lines.
- */
 function isNearBottom(el: HTMLElement, thresholdPx = 42): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= thresholdPx;
 }
 
-/**
- * Updates the download progress bar and throttles screen-reader live status updates.
- */
+// ============================================================================
+// Download Progress Formatting (MB / MB/s / ETA)
+// ============================================================================
 let lastAnnouncedPercent = -1;
-function updateDownloadProgressUi(percent: number, message: string, phase: string): void {
+
+function formatBytesMb(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  return mb >= 100 ? `${Math.round(mb)} MB` : `${mb.toFixed(1)} MB`;
+}
+
+function formatEta(seconds?: number): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '';
+  const rounded = Math.ceil(seconds);
+  if (rounded < 60) return `~${rounded}s left`;
+  const mins = Math.floor(rounded / 60);
+  const secs = rounded % 60;
+  return `~${mins}m ${secs}s left`;
+}
+
+function updateDownloadProgressUi(
+  percent: number,
+  message: string,
+  phase: string,
+  extra?: Pick<DownloadProgress, 'loadedBytes' | 'totalBytes' | 'bytesPerSec' | 'etaSeconds'>
+): void {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
   downloadProgressTrack.style.display = 'block';
   downloadProgressTrack.setAttribute('aria-valuenow', String(clamped));
   downloadProgressTrack.setAttribute('aria-valuetext', `${clamped}% - ${message}`);
   downloadProgressFill.style.width = `${Math.max(clamped, 3)}%`;
+  downloadProgressRow.style.display = 'flex';
   downloadProgressText.style.display = 'block';
   downloadProgressText.textContent = message;
 
-  // Throttle aria-live polite announcements to 10% increments to avoid flooding screen readers
+  const metaParts: string[] = [];
+  if (extra?.loadedBytes && extra?.totalBytes && extra.totalBytes > 0) {
+    metaParts.push(`${formatBytesMb(extra.loadedBytes)} / ${formatBytesMb(extra.totalBytes)}`);
+  }
+  if (extra?.bytesPerSec && extra.bytesPerSec > 0) {
+    metaParts.push(`${(extra.bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`);
+  }
+  const etaStr = formatEta(extra?.etaSeconds);
+  if (etaStr) metaParts.push(etaStr);
+  downloadProgressMeta.textContent = metaParts.join(' · ');
+
   if (clamped === 0 || clamped === 100 || Math.abs(clamped - lastAnnouncedPercent) >= 10) {
     lastAnnouncedPercent = clamped;
     setStatusIndicator(`${phase === 'downloading' ? 'Downloading' : 'Loading'} ${clamped}%`, 'busy');
   }
 }
 
-/**
- * Initialize application with parallel startup pipelining.
- */
+// ============================================================================
+// Startup & Lifecycle
+// ============================================================================
 async function init(): Promise<void> {
   setupEventListeners();
 
   // Attach Chrome listeners immediately so tab/message events are never missed during async startup
   if (typeof chrome !== 'undefined') {
     if (chrome.runtime?.onMessage) {
-      chrome.runtime.onMessage.addListener((message, sender) => {
-        if (message.type === 'LICHESS_STATE_UPDATE') {
+      chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+        if (message?.type === 'COMMAND_EXPLAIN_MOVE') {
+          if (
+            typeof message.tabId === 'number' &&
+            activeTabId !== null &&
+            message.tabId !== activeTabId
+          ) {
+            if (typeof sendResponse === 'function') sendResponse({ ack: false });
+            return false;
+          }
+          if (typeof sendResponse === 'function') sendResponse({ ack: true });
+          if (currentLichessState?.isAllowed && !isGenerating && !btnExplainMove.disabled) {
+            void runExplanation('short');
+          }
+          return false;
+        }
+
+        if (message?.type === 'LICHESS_STATE_UPDATE') {
           if (sender?.tab) {
-            if (sender.tab.active === false) return;
+            if (sender.tab.active === false) {
+              if (typeof sendResponse === 'function') sendResponse({ ack: false });
+              return false;
+            }
             if (
               activeTabId !== null &&
               sender.tab.id !== undefined &&
               sender.tab.id !== activeTabId
             ) {
-              return;
+              if (typeof sendResponse === 'function') sendResponse({ ack: false });
+              return false;
             }
+          }
+          if (typeof sendResponse === 'function') {
+            sendResponse({ ack: true });
           }
           stateEvalSequenceId++;
           updateLichessState(message.payload);
         }
+        return false;
       });
     }
 
@@ -488,7 +1247,10 @@ async function init(): Promise<void> {
 
     if (chrome.tabs?.onUpdated) {
       chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-        if (tab && tab.active === false && (activeTabId === null || tabId !== activeTabId)) {
+        if (tab && tab.active === false) {
+          return;
+        }
+        if (activeTabId !== null && tabId !== activeTabId) {
           return;
         }
         if (changeInfo.status === 'complete' || changeInfo.url) {
@@ -498,17 +1260,16 @@ async function init(): Promise<void> {
     }
   }
 
-  // Launch independent startup tasks concurrently
-  stockfish.init().catch((err) => console.debug('Stockfish warm-up failed:', err));
-  const queryTabPromise = queryActiveTab();
-  const modelModPromise = getModelRunnerModule();
-  // Preload promptBuilder chunk asynchronously in background without blocking initial UI
-  void getPromptBuilderModule().catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('pagehide', handleSidepanelTeardown);
+    window.addEventListener('pagehide', handleSidepanelTeardown);
+  }
+
+  queryActiveTab();
 
   const settingsPromise = loadSettings()
-    .then(async (loaded) => {
-      // Keep v1.0 locked to 2B until Second-1.1-0.8B GGUF is published on Hugging Face.
-      currentSettings = loaded.modelSize === '0.8B' ? await saveSettings({ modelSize: '2B' }) : loaded;
+    .then((loaded) => {
+      currentSettings = { ...DEFAULT_SETTINGS, ...loaded };
       applySettingsToUi();
     })
     .catch((err) => {
@@ -518,14 +1279,14 @@ async function init(): Promise<void> {
       settingsReady = true;
     });
 
-  const hardwarePromise = modelModPromise
-    .then((mod) => mod.ModelRunner.checkHardware())
+  const hardwarePromise = checkHardwareCapabilities()
     .then((hw) => {
       lastHardwareSupport = hw;
-      let hwSummary = `WASM: ${hw.webAssemblySupported ? 'Supported' : 'Unavailable'} | WebGPU: ${hw.webGpuSupported ? 'Active' : 'CPU Wasm fallback'}`;
-      if (hw.adapterInfo) hwSummary += ` (${hw.adapterInfo})`;
-      if (hw.isWeakDevice) hwSummary += ' [Weak Device detected]';
-      hwStatusInfo.textContent = `Hardware: ${hwSummary}`;
+      let hwSummary = hw.webGpuSupported ? 'WebGPU' : 'CPU WASM';
+      if (hw.adapterInfo) hwSummary += ` · ${hw.adapterInfo}`;
+      if (hw.isWeakDevice) hwSummary += ' · Low-spec';
+      hwStatusInfo.textContent = hwSummary;
+      settingsModelBackend.textContent = hw.webGpuSupported ? 'WebGPU' : 'CPU WASM';
       updateModelBannerDeviceNote();
       if (!hw.webAssemblySupported) {
         modelBanner.style.display = 'flex';
@@ -535,46 +1296,109 @@ async function init(): Promise<void> {
       console.debug('Hardware check error:', err);
     });
 
-  // Once settings + ModelRunner module resolve, run one deduplicated cache check for banner & warm-up
-  const bannerAndWarmupPromise = Promise.all([settingsPromise, modelModPromise]).then(async () => {
+  const bannerPromise = Promise.all([settingsPromise, hardwarePromise]).then(async () => {
+    if (
+      lastHardwareSupport?.isWeakDevice &&
+      !currentSettings.modelSizeExplicit &&
+      currentSettings.modelSize === '2B'
+    ) {
+      const is2bCached = await checkModelCachedDedup('2B');
+      if (!is2bCached) {
+        currentSettings = await saveSettings({ modelSize: '0.8B' }).catch(() => ({
+          ...currentSettings,
+          modelSize: '0.8B',
+        }));
+        applySettingsToUi();
+        updateModelBannerDeviceNote();
+      }
+    }
     const cached = await checkModelBanner();
-    if (cached) {
-      void warmUpModel({ knownCached: true });
+    updateSettingsModelCard(cached);
+    if (cached && currentLichessState?.isAllowed) {
+      ensureAllowedRuntimeWarmup(true);
     }
   });
 
-  await Promise.all([settingsPromise, hardwarePromise, bannerAndWarmupPromise, queryTabPromise]);
+  await Promise.all([settingsPromise, hardwarePromise, bannerPromise]);
+}
+
+function handleSidepanelTeardown(): void {
+  cancelLocalPreEval();
+  cancelAutoExplainTimer();
+  resetCopyButtonIcon();
+  clearBoardHighlight();
+  modelRunnerInstance?.abortLoad?.();
+  modelRunnerInstance?.stop?.();
+  stockfish.terminate?.();
+}
+
+function ensureAllowedRuntimeWarmup(knownCached?: boolean): void {
+  if (!currentLichessState?.isAllowed || isUnsupportedVariant(currentLichessState.variant)) return;
+  if (knownCached === true || modelRunnerInstance?.isModelLoaded()) {
+    stockfish.init?.().catch((err) => console.debug('Stockfish warm-up failed:', err));
+    void getPromptBuilderModule().catch(() => {});
+  }
+  void warmUpModel(knownCached !== undefined ? { knownCached } : {});
 }
 
 function applySettingsToUi(): void {
-  settingLevel.value = currentSettings.level;
   settingModel.value = currentSettings.modelSize;
   settingCloudEval.checked = currentSettings.cloudEval;
+  settingAutoExplain.checked = Boolean(currentSettings.autoExplain);
+  settingBoardArrows.checked = currentSettings.showBoardArrows !== false;
+  if (toggleShareAttribution) {
+    toggleShareAttribution.checked = currentSettings.shareIncludeAttribution !== false;
+  }
+
   if (!lastExplanation) {
     modelBadge.textContent = `Second ${currentSettings.modelSize}`;
   }
   cloudEval.setEnabled(currentSettings.cloudEval);
 }
 
+function updateSettingsModelCard(cached: boolean): void {
+  const is08b = currentSettings.modelSize === '0.8B';
+  const approxSize = is08b ? '~508 MB' : '~1.2 GB';
+  if (settingsModelName) {
+    settingsModelName.textContent = is08b ? 'Second 1.1 0.8B' : 'Second 1.1 2B';
+  }
+  const runtimeInfo = modelRunnerInstance?.getRuntimeInfo?.();
+  if (runtimeInfo?.loaded) {
+    settingsModelBackend.textContent =
+      runtimeInfo.backend === 'webgpu' ? 'WebGPU · Loaded' : `CPU ${runtimeInfo.threads}T · Loaded`;
+    settingsModelCacheStatus.textContent = `Cached · ${approxSize}`;
+  } else {
+    if (lastHardwareSupport) {
+      settingsModelBackend.textContent = lastHardwareSupport.webGpuSupported ? 'WebGPU' : 'CPU WASM';
+    }
+    settingsModelCacheStatus.textContent = cached
+      ? `Cached · ${approxSize}`
+      : `Not downloaded · ${approxSize}`;
+  }
+}
+
 function updateModelBannerDeviceNote(): void {
   if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
     modelBannerDeviceNote.style.display = 'flex';
     modelBannerDeviceNote.classList.add('is-error');
-    modelBannerDeviceText.textContent =
-      'WebAssembly is disabled or unsupported in this browser. Local AI inference cannot run.';
+    modelBannerDeviceText.textContent = 'WebAssembly unsupported in this browser.';
     btnSwitch08b.style.display = 'none';
     btnDownloadModel.disabled = true;
     return;
   }
 
   modelBannerDeviceNote.classList.remove('is-error');
-  btnSwitch08b.style.display = 'none';
   if (lastHardwareSupport?.isWeakDevice) {
-    // Re-enable btnSwitch08b and 0.8B prompt once Second-1.1-0.8B GGUF weights are published.
     modelBannerDeviceNote.style.display = 'flex';
-    modelBannerDeviceText.textContent =
-      'Lightweight device detected — local 2B (~1.2 GB) inference may run slowly on this device.';
+    if (currentSettings.modelSize === '2B') {
+      modelBannerDeviceText.textContent = 'Low-spec device: 0.8B (~508 MB) recommended.';
+      btnSwitch08b.style.display = 'inline-flex';
+    } else {
+      modelBannerDeviceText.textContent = 'Low-spec device: using 0.8B (~508 MB).';
+      btnSwitch08b.style.display = 'none';
+    }
   } else {
+    btnSwitch08b.style.display = 'none';
     modelBannerDeviceNote.style.display = 'none';
   }
 }
@@ -584,19 +1408,23 @@ function checkModelBanner(): Promise<boolean> {
   const modelDesc = document.getElementById('model-banner-desc');
   if (modelDesc) {
     const approxSize = targetModel === '0.8B' ? '~508 MB' : '~1.2 GB';
-    modelDesc.textContent = `Download the local Second ${targetModel} coaching weights (${approxSize}) to generate move explanations offline.`;
+    modelDesc.textContent = `Download Second ${targetModel} (${approxSize}) to run offline.`;
   }
 
   if (isDownloadingModel) {
     modelBanner.style.display = 'flex';
+    btnCancelDownload.style.display = 'inline-flex';
     updateModelBannerDeviceNote();
     return Promise.resolve(false);
   }
 
   downloadProgressTrack.classList.remove('is-error');
   downloadProgressTrack.style.display = 'none';
+  downloadProgressRow.style.display = 'none';
   downloadProgressText.style.display = 'none';
-  setDownloadButtonText('Download Model');
+  downloadProgressMeta.textContent = '';
+  btnCancelDownload.style.display = 'none';
+  setDownloadButtonText('Download');
   btnDownloadModel.disabled = lastHardwareSupport ? !lastHardwareSupport.webAssemblySupported : false;
   updateModelBannerDeviceNote();
 
@@ -610,6 +1438,7 @@ function checkModelBanner(): Promise<boolean> {
     modelRunnerInstance.getCurrentModel() === targetModel
   ) {
     modelBanner.style.display = 'none';
+    updateSettingsModelCard(true);
     return Promise.resolve(true);
   }
   modelBanner.style.display = 'flex';
@@ -621,6 +1450,7 @@ function checkModelBanner(): Promise<boolean> {
       if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
         return false;
       }
+      updateSettingsModelCard(cached);
       if (
         cached ||
         (modelRunnerInstance?.isModelLoaded() &&
@@ -639,10 +1469,6 @@ let warmupTargetModel: ModelSize | null = null;
 let warmupUnavailable = false;
 let isWarmingModel = false;
 
-/**
- * Loads an already-downloaded model in the background. Never initiates an
- * unconsented network download if the model is not cached.
- */
 function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
   if (!settingsReady || isDownloadingModel) return Promise.resolve();
   if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
@@ -653,6 +1479,9 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
     modelRunnerInstance?.isModelLoaded() &&
     modelRunnerInstance.getCurrentModel() === targetModel
   ) {
+    if (currentLichessState?.isAllowed && (hasMoveSelected || canExplainPosition) && !isGenerating) {
+      scheduleLocalPreEval(resolveStateMoveContext(currentLichessState));
+    }
     return Promise.resolve();
   }
   if (warmupPromise && warmupTargetModel === targetModel) return warmupPromise;
@@ -663,7 +1492,6 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
   lastWarmupError = null;
 
   const currentWarmup = (async () => {
-    const runner = await getModelRunner();
     const cached =
       options.knownCached !== undefined
         ? options.knownCached
@@ -678,17 +1506,28 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
           setStatusIndicator('Locked', 'locked');
         } else {
           setStatusIndicator(
-            hasMoveSelected ? 'Ready' : 'Select a move',
-            hasMoveSelected ? 'ready' : 'idle'
+            hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
+            hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
           );
+          if ((hasMoveSelected || canExplainPosition) && currentLichessState) {
+            scheduleLocalPreEval(resolveStateMoveContext(currentLichessState));
+          }
         }
       }
       return;
     }
-    if (
-      runner.isModelLoaded() &&
-      runner.getCurrentModel() === targetModel
-    ) {
+    if (!currentLichessState?.isAllowed) {
+      return;
+    }
+    stockfish.init?.().catch((err) => console.debug('Stockfish warm-up failed:', err));
+    void getPromptBuilderModule().catch(() => {});
+
+    const runner = await getModelRunner();
+    if (runner.isModelLoaded() && runner.getCurrentModel() === targetModel) {
+      updateSettingsModelCard(true);
+      if (currentLichessState?.isAllowed && (hasMoveSelected || canExplainPosition) && !isGenerating) {
+        scheduleLocalPreEval(resolveStateMoveContext(currentLichessState));
+      }
       return;
     }
 
@@ -713,14 +1552,27 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
       return;
     }
     modelBanner.style.display = 'none';
+    updateSettingsModelCard(true);
     if (!isGenerating) {
       if (!currentLichessState?.isAllowed) {
         setStatusIndicator('Locked', 'locked');
       } else {
         setStatusIndicator(
-          hasMoveSelected ? 'Ready' : 'Select a move',
-          hasMoveSelected ? 'ready' : 'idle'
+          hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
+          hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
         );
+        if (hasMoveSelected || canExplainPosition) {
+          const latestCtx = resolveStateMoveContext(currentLichessState);
+          if (!lastExplanation) {
+            void tryAutoRestoreCachedExplanation(latestCtx).then((restored) => {
+              if (!restored && !isGenerating && makePreEvalKey(currentMoveCtx) === makePreEvalKey(latestCtx)) {
+                scheduleLocalPreEval(latestCtx);
+              }
+            });
+          } else {
+            scheduleLocalPreEval(latestCtx);
+          }
+        }
       }
     }
   })()
@@ -738,21 +1590,26 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
   return currentWarmup;
 }
 
-/**
- * Accessible Settings Modal Open / Close / Focus Trap / Escape Key
- */
+// ============================================================================
+// Accessible Settings Modal
+// ============================================================================
 function openSettingsModal(): void {
   previouslyFocusedElement = document.activeElement as HTMLElement | null;
   deleteConfirmRow.style.display = 'none';
   btnDeleteModel.setAttribute('aria-expanded', 'false');
   settingsFeedback.textContent = '';
+  settingsFeedback.classList.remove('is-error');
   syncActionControls();
+  updateSettingsModelCard(lastKnownModelCached);
+  void getRatings()
+    .then((list) => setExportButtonCount(list.length))
+    .catch(() => setExportButtonCount(0));
   settingsModal.classList.add('open');
   settingsModal.setAttribute('aria-hidden', 'false');
   btnSettingsOpen.setAttribute('aria-expanded', 'true');
   appShell.setAttribute('inert', '');
   appShell.setAttribute('aria-hidden', 'true');
-  settingLevel.focus();
+  settingCloudEval.focus();
 }
 
 function closeSettingsModal(): void {
@@ -776,59 +1633,320 @@ function closeSettingsModal(): void {
   }
 }
 
-function handleModalKeydown(e: KeyboardEvent): void {
-  if (!settingsModal.classList.contains('open')) return;
+function handleDocumentClick(e: MouseEvent): void {
+  if (!copyFormatMenu || copyFormatMenu.style.display === 'none') return;
+  const target = e.target as Element | null;
+  if (target && !target.closest?.('.copy-menu-wrap')) {
+    closeCopyFormatMenu();
+  }
+}
 
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    closeSettingsModal();
+function handleDocumentKeydown(e: KeyboardEvent): void {
+  // 1. Settings modal Escape & Focus Trap
+  if (settingsModal.classList.contains('open')) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeSettingsModal();
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      const focusables = Array.from(
+        settingsModal.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), select:not(:disabled):not(.sr-only), input:not(:disabled), [tabindex]:not([tabindex="-1"])'
+        )
+      )
+        .filter((el) => {
+          if (el.getAttribute('tabindex') === '-1' || el.classList.contains('sr-only')) return false;
+          if (el.closest('[style*="display: none"]')) return false;
+          if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+            if (window.getComputedStyle(el).display === 'none') return false;
+          }
+          return el.offsetParent !== null || el === document.activeElement;
+        })
+        .sort((a, b) =>
+          a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+        );
+
+      if (focusables.length === 0) return;
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
     return;
   }
 
-  if (e.key === 'Tab') {
-    const focusables = Array.from(
-      settingsModal.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])'
-      )
-    )
-      .filter((el) => {
-        if (el.closest('[style*="display: none"]')) return false;
-        if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
-          if (window.getComputedStyle(el).display === 'none') return false;
-        }
-        return el.offsetParent !== null || el === document.activeElement;
-      })
-      .sort((a, b) =>
-        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-      );
+  // 2. Global Panel Keyboard Shortcuts (ignore when modifier pressed or typing in inputs)
+  const target = e.target as HTMLElement | null;
+  const tagName = target?.tagName?.toUpperCase() || '';
+  if (
+    tagName === 'INPUT' ||
+    tagName === 'SELECT' ||
+    tagName === 'TEXTAREA' ||
+    target?.isContentEditable
+  ) {
+    return;
+  }
 
-    if (focusables.length === 0) return;
+  if (e.key === 'Escape' && copyFormatMenu && copyFormatMenu.style.display !== 'none') {
+    e.preventDefault();
+    closeCopyFormatMenu();
+    btnCopyMenu?.focus();
+    return;
+  }
 
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
+  if (e.key === 'Escape' && isGenerating) {
+    e.preventDefault();
+    modelRunnerInstance?.abortLoad?.();
+    abortActiveGeneration({ userStopped: true });
+    return;
+  }
 
-    if (e.shiftKey && document.activeElement === first) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  if (e.key === 'e' || e.key === 'E') {
+    if (!isGenerating && !btnExplainMove.disabled) {
       e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
+      void runExplanation('short');
+    }
+  } else if (e.key === 'l' || e.key === 'L') {
+    if (!isGenerating && !btnMoreDetail.disabled) {
       e.preventDefault();
-      first.focus();
+      const nextDetail = lastExplanation?.detail === 'long' ? 'short' : 'long';
+      void runExplanation(nextDetail);
+    }
+  } else if (e.key === 'c' || e.key === 'C') {
+    // Only intercept C when no text is actively selected by the user
+    const sel = typeof window !== 'undefined' ? window.getSelection?.()?.toString() : '';
+    if (!sel && lastExplanation?.text && !btnCopyCommentary.disabled) {
+      e.preventDefault();
+      void copyCurrentCommentary();
+    }
+  } else if (e.key === 'ArrowLeft') {
+    if (currentLichessState?.isAllowed && !isUnsupportedVariant(currentLichessState.variant)) {
+      e.preventDefault();
+      navigateBoardMove('prev');
+    }
+  } else if (e.key === 'ArrowRight') {
+    if (currentLichessState?.isAllowed && !isUnsupportedVariant(currentLichessState.variant)) {
+      e.preventDefault();
+      navigateBoardMove('next');
     }
   }
 }
 
-async function switchModelSizeSetting(modelSize: ModelSize): Promise<void> {
-  currentSettings = await saveSettings({ modelSize });
+// TODO(Dec 8): replace with exact CWS listing /reviews URL once assigned
+const CWS_REVIEW_URL = 'https://chromewebstore.google.com/';
+const GITHUB_NEW_ISSUE_URL = 'https://github.com/kleinebossie/second/issues/new';
+
+function openExternalUrl(url: string): void {
+  if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+    chrome.tabs.create({ url });
+  } else if (typeof window !== 'undefined') {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+export function formatLichessStudyComment(
+  moveLabel: string,
+  verdict: string | undefined,
+  explanation: string
+): string {
+  const header = verdict ? `${moveLabel} (${verdict})` : moveLabel;
+  const cleanBody = explanation
+    .replace(/\{/g, '(')
+    .replace(/\}/g, ')')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const cleanHeader = header.replace(/\{/g, '(').replace(/\}/g, ')').trim();
+  return `{ ${cleanHeader}: ${cleanBody} }`;
+}
+
+export function formatDiscordShareCard(params: {
+  moveLabel: string;
+  verdict?: string;
+  fen?: string;
+  explanation: string;
+  includeAttribution?: boolean;
+}): string {
+  const header = params.verdict
+    ? `**${params.moveLabel}** · ${params.verdict}`
+    : `**${params.moveLabel}**`;
+  const lines: string[] = [header];
+  if (params.fen && params.fen.trim()) {
+    lines.push(`FEN: \`${params.fen.trim()}\``);
+  }
+  const quoted = params.explanation
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => (line.trim() ? `> ${line.trim()}` : '>'))
+    .join('\n');
+  lines.push(quoted);
+  if (params.includeAttribution !== false) {
+    lines.push('*Explained locally with [Second](https://github.com/kleinebossie/second)*');
+  }
+  return lines.join('\n');
+}
+
+export function buildBadExplanationIssueUrl(
+  exp: Pick<ExplanationRecord, 'model' | 'level' | 'fen' | 'move' | 'text'>
+): string {
+  const modelMap: Record<string, string> = {
+    '2B': 'Second-1.1-2B',
+    '0.8B': 'Second-1.1-0.8B',
+    '4B': 'Second-1.1-4B',
+  };
+  const params = new URLSearchParams();
+  params.set('template', 'bad_explanation.yml');
+  params.set('model', modelMap[exp.model] || 'Other');
+  params.set('level', exp.level || 'club');
+  params.set('fen', (exp.fen || '').slice(0, 120));
+  params.set('move', (exp.move || '').slice(0, 32));
+  params.set('output', (exp.text || '').slice(0, 700));
+  return `${GITHUB_NEW_ISSUE_URL}?${params.toString()}`;
+}
+
+function closeCopyFormatMenu(): void {
+  if (copyFormatMenu) {
+    copyFormatMenu.style.display = 'none';
+  }
+  if (btnCopyMenu) {
+    btnCopyMenu.setAttribute('aria-expanded', 'false');
+  }
+}
+
+async function switchModelSizeSetting(modelSize: ModelSize, explicit = true): Promise<void> {
+  cancelLocalPreEval();
+  currentSettings = await saveSettings({ modelSize, modelSizeExplicit: explicit });
   settingModel.value = modelSize;
   if (!lastExplanation) {
     modelBadge.textContent = `Second ${currentSettings.modelSize}`;
   }
   warmupUnavailable = false;
   lastWarmupError = null;
+  updateModelBannerDeviceNote();
   const cached = await checkModelBanner();
+  updateSettingsModelCard(cached);
   if (cached) {
     void warmUpModel({ knownCached: true });
   }
+}
+
+const COPY_ICON_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+</svg>`;
+
+const CHECK_ICON_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <polyline points="20 6 9 17 4 12"></polyline>
+</svg>`;
+
+function resetCopyButtonIcon(): void {
+  if (copyFeedbackTimer !== null) {
+    clearTimeout(copyFeedbackTimer);
+    copyFeedbackTimer = null;
+  }
+  btnCopyCommentary.innerHTML = COPY_ICON_SVG;
+  btnCopyCommentary.setAttribute('title', 'Copy commentary (C)');
+  btnCopyCommentary.setAttribute('aria-label', 'Copy commentary');
+}
+
+async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'plain'): Promise<void> {
+  if (!lastExplanation?.text) return;
+  const moveLabel =
+    selectedMovePill.textContent && selectedMovePill.textContent !== '--'
+      ? selectedMovePill.textContent
+      : 'Position';
+  const verdict =
+    selectedMoveVerdict.style.display !== 'none' && selectedMoveVerdict.textContent
+      ? selectedMoveVerdict.textContent
+      : undefined;
+
+  let payload: string;
+  if (mode === 'lichess') {
+    payload = formatLichessStudyComment(moveLabel, verdict, lastExplanation.text);
+  } else if (mode === 'discord') {
+    payload = formatDiscordShareCard({
+      moveLabel,
+      verdict,
+      fen: lastExplanation.fen,
+      explanation: lastExplanation.text,
+      includeAttribution: currentSettings.shareIncludeAttribution !== false,
+    });
+  } else {
+    const verdictText = verdict ? ` · ${verdict}` : '';
+    payload = `${moveLabel}${verdictText}\n\n${lastExplanation.text}`;
+  }
+
+  closeCopyFormatMenu();
+
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(payload);
+    }
+    btnCopyCommentary.innerHTML = CHECK_ICON_SVG;
+    btnCopyCommentary.setAttribute('title', 'Copied');
+    btnCopyCommentary.setAttribute('aria-label', 'Copied');
+    if (copyFeedbackTimer !== null) clearTimeout(copyFeedbackTimer);
+    copyFeedbackTimer = setTimeout(() => {
+      copyFeedbackTimer = null;
+      btnCopyCommentary.innerHTML = COPY_ICON_SVG;
+      btnCopyCommentary.setAttribute('title', 'Copy commentary (C)');
+      btnCopyCommentary.setAttribute('aria-label', 'Copy commentary');
+    }, 1500);
+  } catch {
+    setStatusIndicator('Copy failed', 'error');
+  }
+}
+
+function handleCommentaryTokenHover(target: HTMLElement | null): void {
+  if (!target || !currentMoveCtx) return;
+
+  const moveEl = target.closest<HTMLElement>('.tok-move[data-move]');
+  if (moveEl) {
+    const rawMove = moveEl.dataset.move || '';
+    const san = extractSanFromMoveToken(rawMove);
+    if (!san) return;
+    const preferAfter = moveEl.dataset.movePhase === 'after';
+    const resolved = preferAfter
+      ? (currentMoveCtx.fenAfter ? resolveSanToSquares(currentMoveCtx.fenAfter, san) : null) ??
+        resolveSanToSquares(currentMoveCtx.fenBefore, san)
+      : resolveSanToSquares(currentMoveCtx.fenBefore, san) ??
+        (currentMoveCtx.fenAfter ? resolveSanToSquares(currentMoveCtx.fenAfter, san) : null);
+    if (resolved) {
+      moveEl.classList.add('is-hovered');
+      highlightBoard({
+        arrows: [{ from: resolved.from, to: resolved.to, color: 'gold', opacity: 0.92 }],
+        squares: [{ square: resolved.to, color: 'gold' }],
+      });
+    }
+    return;
+  }
+
+  const sqEl = target.closest<HTMLElement>('.tok-square[data-square]');
+  if (sqEl) {
+    const sq = (sqEl.dataset.square || '').trim().toLowerCase();
+    if (/^[a-h][1-8]$/.test(sq)) {
+      sqEl.classList.add('is-hovered');
+      highlightBoard({ squares: [{ square: sq, color: 'gold' }] });
+    }
+  }
+}
+
+function handleCommentaryTokenLeave(target: HTMLElement | null): void {
+  if (!target) return;
+  const tokenEl = target.closest<HTMLElement>('.tok-move, .tok-square');
+  if (!tokenEl) return;
+  tokenEl.classList.remove('is-hovered');
+  applyDefaultBoardArrows();
 }
 
 function setupEventListeners(): void {
@@ -838,56 +1956,90 @@ function setupEventListeners(): void {
   settingsModal.addEventListener('click', (e) => {
     if (e.target === settingsModal) closeSettingsModal();
   });
-  document.removeEventListener('keydown', handleModalKeydown);
-  document.addEventListener('keydown', handleModalKeydown);
+  document.removeEventListener('keydown', handleDocumentKeydown);
+  document.addEventListener('keydown', handleDocumentKeydown);
 
-  settingLevel.addEventListener('change', async () => {
-    try {
-      const level: CoachLevel = settingLevel.value === 'beginner' ? 'beginner' : 'club';
-      currentSettings = await saveSettings({ level });
-    } catch {
-      settingsFeedback.textContent = 'Could not save coach style.';
+  btnOpenLichess.addEventListener('click', () => {
+    const targetUrl = 'https://lichess.org/analysis';
+    if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+      chrome.tabs.create({ url: targetUrl });
+    } else if (typeof window !== 'undefined') {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
     }
   });
+
+  // Settings form listeners with save feedback
   settingModel.addEventListener('change', async () => {
     if (isDownloadingModel || isGenerating) {
       settingModel.value = currentSettings.modelSize;
       return;
     }
     try {
-      // Clamp to 2B while 0.8B is disabled; restore '0.8B' handling when v1.1-0.8B ships.
-      const modelSize: ModelSize = '2B';
-      await switchModelSizeSetting(modelSize);
+      const modelSize: ModelSize = settingModel.value === '0.8B' ? '0.8B' : '2B';
+      await switchModelSizeSetting(modelSize, true);
+      showSettingsToast(`Model: ${modelSize}`);
     } catch {
-      settingsFeedback.textContent = 'Could not save model size.';
+      showSettingsToast('Could not save model.', true);
     }
   });
+
   settingCloudEval.addEventListener('change', async () => {
     try {
       currentSettings = await saveSettings({ cloudEval: settingCloudEval.checked });
       cloudEval.setEnabled(currentSettings.cloudEval);
+      showSettingsToast(
+        currentSettings.cloudEval ? 'Cloud Eval on.' : 'Stockfish only.'
+      );
     } catch {
-      settingsFeedback.textContent = 'Could not save cloud eval setting.';
+      showSettingsToast('Save failed.', true);
+    }
+  });
+
+  settingBoardArrows.addEventListener('change', async () => {
+    try {
+      currentSettings = await saveSettings({ showBoardArrows: settingBoardArrows.checked });
+      applyDefaultBoardArrows();
+      showSettingsToast(
+        currentSettings.showBoardArrows ? 'Arrows on.' : 'Arrows off.'
+      );
+    } catch {
+      showSettingsToast('Save failed.', true);
+    }
+  });
+
+  settingAutoExplain.addEventListener('change', async () => {
+    try {
+      currentSettings = await saveSettings({ autoExplain: settingAutoExplain.checked });
+      applySettingsToUi();
+      if (!currentSettings.autoExplain) cancelAutoExplainTimer();
+      showSettingsToast(
+        currentSettings.autoExplain ? 'Auto-explain on.' : 'Auto-explain off.'
+      );
+    } catch {
+      showSettingsToast('Save failed.', true);
     }
   });
 
   btnSwitch08b.addEventListener('click', async () => {
     if (isDownloadingModel || isGenerating) return;
     try {
-      await switchModelSizeSetting('0.8B');
+      await switchModelSizeSetting('0.8B', true);
     } catch {
       // ignore
     }
   });
 
-  // Explicit Consent Model Download
+  // Explicit Consent Model Download + Cancel
   btnDownloadModel.addEventListener('click', async () => {
     if (isDownloadingModel) return;
     if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) return;
+    cancelLocalPreEval();
     isDownloadingModel = true;
     const targetModel = currentSettings.modelSize;
     btnDownloadModel.disabled = true;
     setDownloadButtonText('Downloading...');
+    btnCancelDownload.style.display = 'inline-flex';
+    btnCancelDownload.disabled = false;
     btnSwitch08b.disabled = true;
     downloadProgressTrack.classList.remove('is-error');
     syncActionControls();
@@ -899,36 +2051,48 @@ function setupEventListeners(): void {
       await runner.loadModel(
         targetModel,
         (p) => {
-          updateDownloadProgressUi(p.percent, p.message, p.phase);
+          updateDownloadProgressUi(p.percent, p.message, p.phase, p);
         },
         { forceReload: true }
       );
+      lastKnownModelCached = true;
+      updateSettingsModelCard(true);
       if (targetModel === currentSettings.modelSize) {
         modelBanner.style.display = 'none';
       }
       btnDownloadModel.disabled = false;
-      setDownloadButtonText('Download Model');
+      setDownloadButtonText('Download');
+      btnCancelDownload.style.display = 'none';
       downloadProgressTrack.style.display = 'none';
+      downloadProgressRow.style.display = 'none';
       downloadProgressText.style.display = 'none';
+      downloadProgressMeta.textContent = '';
       if (!isGenerating) {
         if (!currentLichessState?.isAllowed) {
           setStatusIndicator('Locked', 'locked');
         } else {
           setStatusIndicator(
-            hasMoveSelected ? 'Ready' : 'Select a move',
-            hasMoveSelected ? 'ready' : 'idle'
+            hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
+            hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
           );
         }
       }
     } catch (err: any) {
-      downloadProgressTrack.classList.add('is-error');
+      const msg = String(err?.message || err || '');
+      const wasCancelled = /abort|cancel/i.test(msg);
+      downloadProgressTrack.classList.toggle('is-error', !wasCancelled);
+      downloadProgressRow.style.display = 'flex';
       downloadProgressText.style.display = 'block';
-      downloadProgressText.textContent = `Download failed: ${err?.message || err}`;
-      setStatusIndicator('Download error', 'error');
-      setDownloadButtonText('Retry Download');
+      downloadProgressText.textContent = wasCancelled
+        ? 'Download cancelled.'
+        : `Download failed: ${msg}`;
+      downloadProgressMeta.textContent = '';
+      setStatusIndicator(wasCancelled ? 'Cancelled' : 'Download error', wasCancelled ? 'idle' : 'error');
+      setDownloadButtonText(wasCancelled ? 'Download' : 'Retry');
       btnDownloadModel.disabled = false;
     } finally {
       isDownloadingModel = false;
+      btnCancelDownload.style.display = 'none';
       btnSwitch08b.disabled = isGenerating;
       syncActionControls();
       if (targetModel !== currentSettings.modelSize) {
@@ -937,7 +2101,14 @@ function setupEventListeners(): void {
     }
   });
 
-  // Inline Delete Model Confirmation (replaces jarring native confirm/alert)
+  btnCancelDownload.addEventListener('click', () => {
+    if (!isDownloadingModel) return;
+    btnCancelDownload.disabled = true;
+    modelRunnerInstance?.cancelDownload?.();
+    modelRunnerInstance?.abortLoad?.();
+  });
+
+  // Inline Delete Model Confirmation
   btnDeleteModel.addEventListener('click', () => {
     if (isGenerating || isDownloadingModel) return;
     deleteConfirmRow.style.display = 'flex';
@@ -958,16 +2129,20 @@ function setupEventListeners(): void {
       const runner = await getModelRunner();
       runner.abortLoad?.();
       await runner.deleteModelCache();
+      lastKnownModelCached = false;
+      updateSettingsModelCard(false);
       deleteConfirmRow.style.display = 'none';
       btnDeleteModel.setAttribute('aria-expanded', 'false');
       warmupUnavailable = true;
       lastWarmupError = null;
+      cancelLocalPreEval();
+      await clearExplanationCache();
       invalidateCurrentCommentary();
       void checkModelBanner();
       setStatusIndicator('Weights deleted', 'idle');
       closeSettingsModal();
     } catch (err: any) {
-      settingsFeedback.textContent = `Failed to delete cached weights: ${err?.message || err}`;
+      showSettingsToast(`Failed to delete cached weights: ${err?.message || err}`, true);
     } finally {
       btnConfirmDeleteYes.disabled = false;
       btnConfirmDeleteNo.disabled = false;
@@ -977,6 +2152,7 @@ function setupEventListeners(): void {
   // Export ratings
   btnExportRatings.addEventListener('click', async () => {
     settingsFeedback.textContent = '';
+    settingsFeedback.classList.remove('is-error');
     try {
       const blob = await exportRatingsAsJsonBlob();
       let countLabel = '';
@@ -989,7 +2165,7 @@ function setupEventListeners(): void {
               ? parsed.ratings.length
               : 0;
           if (count === 0) {
-            settingsFeedback.textContent = 'No ratings saved yet.';
+            showSettingsToast('No ratings saved yet.', true);
             return;
           }
           countLabel = ` (${count})`;
@@ -1003,28 +2179,109 @@ function setupEventListeners(): void {
       a.download = `second_ratings_${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      settingsFeedback.textContent = `Ratings exported${countLabel}.`;
+      showSettingsToast(`Ratings exported${countLabel}.`);
     } catch (err: any) {
-      settingsFeedback.textContent = `Export failed: ${err?.message || err}`;
+      showSettingsToast(`Export failed: ${err?.message || err}`, true);
     }
   });
 
+  // Best-Move Chip Hover Highlight on Lichess Board
+  const highlightBestMoveOnBoard = () => {
+    const top = currentFormattedPvs[0];
+    if (top?.from && top?.to) {
+      highlightBoard({
+        arrows: [{ from: top.from, to: top.to, color: 'emerald', opacity: 0.95 }],
+        squares: [{ square: top.to, color: 'emerald' }],
+      });
+    }
+  };
+  bestMoveChip.addEventListener('mouseenter', highlightBestMoveOnBoard);
+  bestMoveChip.addEventListener('focus', highlightBestMoveOnBoard);
+  bestMoveChip.addEventListener('click', highlightBestMoveOnBoard);
+  bestMoveChip.addEventListener('mouseleave', () => applyDefaultBoardArrows());
+  bestMoveChip.addEventListener('blur', () => applyDefaultBoardArrows());
+
+  // Interactive Commentary Tokens (Hover & Focus -> Live Lichess Board Arrows)
+  outputText.addEventListener('mouseover', (e) => {
+    handleCommentaryTokenHover(e.target as HTMLElement | null);
+  });
+  outputText.addEventListener('mouseout', (e) => {
+    handleCommentaryTokenLeave(e.target as HTMLElement | null);
+  });
+  outputText.addEventListener('focusin', (e) => {
+    handleCommentaryTokenHover(e.target as HTMLElement | null);
+  });
+  outputText.addEventListener('focusout', (e) => {
+    handleCommentaryTokenLeave(e.target as HTMLElement | null);
+  });
+
   // Actions
-  btnExplainMove.addEventListener('click', () => runExplanation('short'));
+  btnExplainMove.addEventListener('click', () => void runExplanation('short'));
   btnStopGeneration.addEventListener('click', () => {
     modelRunnerInstance?.abortLoad?.();
     abortActiveGeneration({ userStopped: true });
   });
-  btnMoreDetail.addEventListener('click', () => runExplanation('long'));
+  btnMoreDetail.addEventListener('click', () => {
+    const nextDetail = lastExplanation?.detail === 'long' ? 'short' : 'long';
+    void runExplanation(nextDetail);
+  });
+  btnRegenerate.addEventListener('click', () =>
+    void runExplanation(lastExplanation?.detail ?? 'short', { bypassCache: true })
+  );
+  btnCopyCommentary.addEventListener('click', () => void copyCurrentCommentary('plain'));
+  btnCopyMenu?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!copyFormatMenu || btnCopyMenu.disabled) return;
+    const nextOpen = copyFormatMenu.style.display === 'none';
+    copyFormatMenu.style.display = nextOpen ? 'flex' : 'none';
+    btnCopyMenu.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  });
+  btnCopyPlain?.addEventListener('click', () => void copyCurrentCommentary('plain'));
+  btnCopyLichessStudy?.addEventListener('click', () => void copyCurrentCommentary('lichess'));
+  btnCopyDiscordCard?.addEventListener('click', () => void copyCurrentCommentary('discord'));
+  toggleShareAttribution?.addEventListener('change', () => {
+    currentSettings.shareIncludeAttribution = toggleShareAttribution.checked;
+    void saveSettings({
+      shareIncludeAttribution: toggleShareAttribution.checked,
+    }).catch(() => {});
+  });
+  document.removeEventListener('click', handleDocumentClick);
+  document.addEventListener('click', handleDocumentClick);
+
+  // Inline downvote & review prompts
+  btnReportDownvote?.addEventListener('click', () => {
+    if (!lastExplanation) return;
+    openExternalUrl(buildBadExplanationIssueUrl(lastExplanation));
+  });
+  btnDismissDownvote?.addEventListener('click', () => {
+    if (downvotePrompt) downvotePrompt.style.display = 'none';
+  });
+  btnReviewLeave?.addEventListener('click', () => {
+    openExternalUrl(CWS_REVIEW_URL);
+    if (reviewPrompt) reviewPrompt.style.display = 'none';
+    currentSettings.reviewPromptDismissed = true;
+    void saveSettings({ reviewPromptDismissed: true }).catch(() => {});
+  });
+  btnReviewBug?.addEventListener('click', () => {
+    openExternalUrl(GITHUB_NEW_ISSUE_URL);
+    if (reviewPrompt) reviewPrompt.style.display = 'none';
+    currentSettings.reviewPromptDismissed = true;
+    void saveSettings({ reviewPromptDismissed: true }).catch(() => {});
+  });
+  btnReviewDismiss?.addEventListener('click', () => {
+    if (reviewPrompt) reviewPrompt.style.display = 'none';
+    currentSettings.reviewPromptDismissed = true;
+    void saveSettings({ reviewPromptDismissed: true }).catch(() => {});
+  });
 
   // Ratings
-  btnRateUp.addEventListener('click', () => recordRating('up'));
-  btnRateDown.addEventListener('click', () => recordRating('down'));
+  btnRateUp.addEventListener('click', () => void recordRating('up'));
+  btnRateDown.addEventListener('click', () => void recordRating('down'));
 }
 
-/**
- * Query active tab in Chrome with sequence protection against out-of-order responses.
- */
+// ============================================================================
+// Tab Query & Revalidation (Prioritizing currentWindow to stop multi-window hijacking)
+// ============================================================================
 function queryActiveTab(): void {
   if (typeof chrome === 'undefined' || !chrome.tabs?.query) return;
   const seq = ++stateEvalSequenceId;
@@ -1062,8 +2319,8 @@ function queryActiveTab(): void {
     });
   };
 
-  tryQuery({ active: true, lastFocusedWindow: true }, () => {
-    tryQuery({ active: true, currentWindow: true }, () => {
+  tryQuery({ active: true, currentWindow: true }, () => {
+    tryQuery({ active: true, lastFocusedWindow: true }, () => {
       tryQuery({ active: true });
     });
   });
@@ -1122,7 +2379,6 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
     appliedInitialState = true;
   };
 
-  // Reuse game data already fetched by checkGameStatus if available, otherwise run API fetch in parallel with script injection
   const cachedApiData = evalResult.gameId ? getCachedFinishedGameData(evalResult.gameId) : undefined;
   if (cachedApiData) {
     applyApiDataState(cachedApiData);
@@ -1144,11 +2400,19 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
 
   const scriptTask =
     tabId && typeof chrome !== 'undefined' && chrome.scripting?.executeScript
-      ? chrome.scripting
-          .executeScript({
+      ? Promise.all([
+          chrome.scripting.executeScript({
             target: { tabId },
             files: ['content.js'],
-          })
+          }),
+          chrome.scripting
+            .executeScript({
+              target: { tabId },
+              files: ['lichessBridge.js'],
+              world: 'MAIN',
+            })
+            .catch(() => undefined),
+        ])
           .then(() => {
             if (activeSeq !== stateEvalSequenceId) return false;
             return new Promise<boolean>((resolve) => {
@@ -1185,13 +2449,10 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
   }
 }
 
-/**
- * Locates the active Lichess tab using the same multi-window fallback order as queryActiveTab().
- */
 async function findActiveLichessTab(): Promise<chrome.tabs.Tab | undefined> {
   const queries: chrome.tabs.QueryInfo[] = [
-    { active: true, lastFocusedWindow: true },
     { active: true, currentWindow: true },
+    { active: true, lastFocusedWindow: true },
     { active: true },
   ];
 
@@ -1204,11 +2465,6 @@ async function findActiveLichessTab(): Promise<chrome.tabs.Tab | undefined> {
   return undefined;
 }
 
-/**
- * Revalidates the active Lichess tab right before generation.
- * Strictly FAIL-CLOSED for disallowed or live pages, while recovering
- * freshly navigated allowed pages via content script injection or API fallback.
- */
 async function revalidateFreshTabState(): Promise<LichessGameState | null> {
   if (typeof chrome === 'undefined' || !chrome.tabs?.query) {
     return currentLichessState;
@@ -1246,7 +2502,6 @@ async function revalidateFreshTabState(): Promise<LichessGameState | null> {
       }
     }
 
-    // Fail-closed URL/API check when content script did not respond
     const evalResult = await evaluatePageAccess(tab.url || '');
     if (!evalResult.allowed) {
       return {
@@ -1259,7 +2514,6 @@ async function revalidateFreshTabState(): Promise<LichessGameState | null> {
       };
     }
 
-    // Attempt to inject content script once on confirmed-allowed pages if missing
     if (tab.id && chrome.scripting?.executeScript && chrome.tabs.sendMessage) {
       try {
         await chrome.scripting.executeScript({
@@ -1337,11 +2591,6 @@ async function revalidateFreshTabState(): Promise<LichessGameState | null> {
   }
 }
 
-/**
- * Builds the move context for the position currently shown on the Lichess
- * board. When the user is inside a variation, `activeLine` contains the exact
- * variation moves.
- */
 function resolveStateMoveContext(state: LichessGameState): MoveContext {
   const line =
     state.activeLine && state.activeLine.length > 0 ? state.activeLine : undefined;
@@ -1354,6 +2603,41 @@ function resolveStateMoveContext(state: LichessGameState): MoveContext {
     state.fen,
     state.initialFen
   );
+}
+
+function scheduleAutoExplain(): void {
+  cancelAutoExplainTimer();
+  if (
+    !currentSettings.autoExplain ||
+    !currentLichessState?.isAllowed ||
+    isUnsupportedVariant(currentLichessState.variant) ||
+    isGenerating ||
+    isDownloadingModel ||
+    (!hasMoveSelected && !canExplainPosition)
+  ) {
+    return;
+  }
+  if (!modelRunnerInstance?.isModelLoaded() && !lastKnownModelCached) {
+    return;
+  }
+  const targetFen = currentMoveCtx?.fenBefore;
+  const targetUci = currentMoveCtx?.moveUci;
+  autoExplainTimer = setTimeout(() => {
+    autoExplainTimer = null;
+    if (
+      !currentSettings.autoExplain ||
+      !currentLichessState?.isAllowed ||
+      isUnsupportedVariant(currentLichessState.variant) ||
+      isGenerating ||
+      isDownloadingModel ||
+      currentMoveCtx?.fenBefore !== targetFen ||
+      currentMoveCtx?.moveUci !== targetUci ||
+      lastExplanation !== null
+    ) {
+      return;
+    }
+    void runExplanation('short');
+  }, 650);
 }
 
 function updateLichessState(
@@ -1369,7 +2653,17 @@ function updateLichessState(
   currentLichessState = state;
 
   if (!state.isAllowed) {
+    cancelLocalPreEval();
+    cancelAutoExplainTimer();
+    clearBoardHighlight();
+    clearEngineIntelligence();
+    variantBanner.style.display = 'none';
+    if (!isDownloadingModel) {
+      modelRunnerInstance?.abortLoad?.();
+    }
     hasMoveSelected = false;
+    canExplainPosition = false;
+    currentMoveCtx = null;
     lastResolvedSan = undefined;
     lastResolvedPly = undefined;
     lastResolvedPath = undefined;
@@ -1385,9 +2679,35 @@ function updateLichessState(
     return;
   }
 
-  void warmUpModel();
+  // Non-standard variant guard
+  if (isUnsupportedVariant(state.variant)) {
+    cancelLocalPreEval();
+    cancelAutoExplainTimer();
+    clearBoardHighlight();
+    clearEngineIntelligence();
+    if (abortInFlight && isGenerating) {
+      abortActiveGeneration();
+    }
+    variantBannerText.textContent = `${formatVariantLabel(state.variant!)} not supported. Standard chess only.`;
+    variantBanner.style.display = 'flex';
+    hasMoveSelected = false;
+    canExplainPosition = false;
+    currentMoveCtx = null;
+    selectedMovePill.textContent = '--';
+    selectedMovePill.classList.add('is-empty');
+    applyAccessResult(true, state.lockReason, state.pageType);
+    invalidateCurrentCommentary();
+    syncActionControls();
+    setStatusIndicator('Unsupported', 'idle');
+    return;
+  }
+  variantBanner.style.display = 'none';
+
+  ensureAllowedRuntimeWarmup();
 
   const moveCtx = resolveStateMoveContext(state);
+  currentMoveCtx = moveCtx;
+
   const activePly =
     state.activeLine && state.activeLine.length > 0
       ? state.activeLine.length
@@ -1395,6 +2715,12 @@ function updateLichessState(
   const isStartPlyZero = activePly === 0 && !state.selectedMoveSan;
   const rawSan = isStartPlyZero ? undefined : moveCtx.moveSan || state.selectedMoveSan;
   hasMoveSelected = Boolean(rawSan);
+
+  // Explain Position Mode: when no move is selected (e.g. ply 0 or custom FEN), allow explaining the position if a real FEN exists
+  const hasExplicitBoardContext = Boolean(
+    state.fen || state.initialFen || (state.moves && state.moves.length > 0)
+  );
+  canExplainPosition = Boolean(!hasMoveSelected && moveCtx.fenBefore && hasExplicitBoardContext);
 
   if (rawSan) {
     selectedMovePill.textContent = formatMoveWithNumber(rawSan, activePly);
@@ -1410,8 +2736,6 @@ function updateLichessState(
   const nextLineKey =
     state.activeLine && state.activeLine.length > 0 ? state.activeLine.join(',') : undefined;
 
-  // Only treat FEN/path/line differences as a change once a previous value was known,
-  // so initial API-then-DOM hydration for the same move does not abort/invalidate commentary.
   const fenChanged =
     prevFen !== undefined && state.fen !== undefined && state.fen !== prevFen;
   const pathChanged =
@@ -1438,61 +2762,154 @@ function updateLichessState(
     if (abortInFlight && isGenerating) {
       abortActiveGeneration();
     }
+    clearEngineIntelligence();
     invalidateCurrentCommentary();
   }
 
   syncActionControls();
+
   if (!isGenerating && !isDownloadingModel && !isWarmingModel) {
     setStatusIndicator(
-      hasMoveSelected ? 'Ready' : 'Select a move',
-      hasMoveSelected ? 'ready' : 'idle'
+      hasMoveSelected ? 'Ready' : canExplainPosition ? 'Position ready' : 'Select a move',
+      hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
     );
+    if (stateChanged && (hasMoveSelected || canExplainPosition)) {
+      const expectedKey = makePreEvalKey(moveCtx);
+      void tryAutoRestoreCachedExplanation(moveCtx).then((restored) => {
+        if (!restored && !isGenerating && makePreEvalKey(currentMoveCtx) === expectedKey) {
+          scheduleLocalPreEval(moveCtx);
+          scheduleAutoExplain();
+        }
+      });
+    } else if (hasMoveSelected || canExplainPosition) {
+      scheduleLocalPreEval(moveCtx);
+    }
   }
 }
 
 function applyAccessResult(allowed: boolean, reason?: string, pageType?: string): void {
   if (allowed) {
     lockBanner.style.display = 'none';
+    lockBannerActions.style.display = 'none';
+    notifyTabBadge('ready');
     syncActionControls();
-    if (lastExplanation && lastExplanation.detail === 'short') {
-      setLongerButtonState('ready');
+    if (lastExplanation) {
+      setLongerButtonState(lastExplanation.detail === 'long' ? 'longer-complete' : 'ready');
     }
     if (!isGenerating && !isDownloadingModel && statusIndicator.textContent === 'Locked') {
       setStatusIndicator(
-        hasMoveSelected ? 'Ready' : 'Select a move',
-        hasMoveSelected ? 'ready' : 'idle'
+        hasMoveSelected ? 'Ready' : canExplainPosition ? 'Position ready' : 'Select a move',
+        hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
       );
     }
   } else {
+    cancelLocalPreEval();
     lockBanner.style.display = 'flex';
     const isLiveOrPuzzle = pageType === 'game' || pageType === 'puzzle';
     lockBannerTitle.textContent = isLiveOrPuzzle
-      ? 'Fair-Play Lock Active'
-      : 'Lichess Analysis Required';
+      ? 'Fair-Play Lock'
+      : 'Lichess Required';
     lockBannerText.textContent = reason || LOCK_OFF_MESSAGE;
+    lockBannerActions.style.display = isLiveOrPuzzle ? 'none' : 'block';
+    notifyTabBadge(isLiveOrPuzzle ? 'locked' : 'off');
     setStatusIndicator('Locked', 'locked');
     syncActionControls();
     setLongerButtonState('idle');
     setRatingVoteState(null, false);
+    setDockMode(false);
   }
 }
 
-/**
- * Evaluate position by racing Cloud Eval and local Stockfish (`multiPv: 3` default).
- */
+// ============================================================================
+// Engine Evaluation Racing (Cloud Eval + Local Stockfish)
+// ============================================================================
 async function getPositionEvaluation(
   fen: string,
   signal?: AbortSignal,
-  options: { multiPv?: number } = {}
+  options: {
+    multiPv?: number;
+    useAuxWorker?: boolean;
+    skipCloudEval?: boolean;
+    priority?: 'high' | 'low';
+    onCloudMiss?: () => void;
+    onSfAttached?: () => void;
+    onProgress?: (partial: EngineEval) => void;
+  } = {}
 ): Promise<EngineEval> {
   if (signal?.aborted) {
     throw new Error('Evaluation aborted');
   }
   const multiPv = options.multiPv ?? 3;
+  const priority = options.priority ?? 'high';
+  const useCloud = currentSettings.cloudEval && !options.skipCloudEval;
+  const runLocalSf = (sfSignal?: AbortSignal) => {
+    const p =
+      options.useAuxWorker && typeof stockfish.evaluateAux === 'function'
+        ? stockfish.evaluateAux(fen, { signal: sfSignal, multiPv, priority })
+        : stockfish.evaluate(fen, {
+            signal: sfSignal,
+            multiPv,
+            priority,
+            onProgress: options.onProgress,
+          });
+    options.onSfAttached?.();
+    return p;
+  };
 
-  if (!currentSettings.cloudEval) {
+  if (useCloud) {
+    const cachedCloud = cloudEval.getCached?.(fen);
+    if (cachedCloud) {
+      options.onSfAttached?.();
+      return { ...cachedCloud, fen };
+    }
+  }
+
+  const cachedSf = stockfish.getCached?.(fen, { multiPv });
+  const cloudUnavailable =
+    !useCloud ||
+    Boolean(cloudEval.isInCooldown?.()) ||
+    Boolean(cloudEval.isPositionNegativeCached?.(fen));
+
+  if (cloudUnavailable) {
+    if (cachedSf) {
+      options.onSfAttached?.();
+      return cachedSf;
+    }
     setStatusIndicator('Stockfish...', 'busy');
-    return await stockfish.evaluate(fen, { signal, multiPv });
+    options.onCloudMiss?.();
+    return await runLocalSf(signal);
+  }
+
+  if (cachedSf) {
+    options.onSfAttached?.();
+    setStatusIndicator('Evaluating...', 'busy');
+    const cloudController = new AbortController();
+    const onParentAbort = () => cloudController.abort();
+    signal?.addEventListener('abort', onParentAbort, { once: true });
+    let capTimer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const cloudRes = await Promise.race<EngineEval | null>([
+        cloudEval.getEvaluation(fen, { signal: cloudController.signal }).catch(() => null),
+        new Promise<null>((resolve) => {
+          capTimer = setTimeout(() => {
+            capTimer = null;
+            cloudController.abort();
+            resolve(null);
+          }, 300);
+        }),
+      ]);
+      if (signal?.aborted) {
+        throw new Error('Evaluation aborted');
+      }
+      if (cloudRes) {
+        return cloudRes;
+      }
+      options.onCloudMiss?.();
+      return cachedSf;
+    } finally {
+      if (capTimer !== null) clearTimeout(capTimer);
+      signal?.removeEventListener('abort', onParentAbort);
+    }
   }
 
   setStatusIndicator('Evaluating...', 'busy');
@@ -1504,28 +2921,58 @@ async function getPositionEvaluation(
   };
   signal?.addEventListener('abort', onParentAbort, { once: true });
 
+  let cloudMissNotified = false;
+  const notifyCloudMissOnce = () => {
+    if (!cloudMissNotified && !cloudController.signal.aborted) {
+      cloudMissNotified = true;
+      options.onCloudMiss?.();
+    }
+  };
+
   const cloudPromise = cloudEval
     .getEvaluation(fen, { signal: cloudController.signal })
-    .catch(() => null);
-  const sfPromise = stockfish.evaluate(fen, { signal: sfController.signal, multiPv });
+    .then((res) => {
+      if (!res) notifyCloudMissOnce();
+      return res;
+    })
+    .catch(() => {
+      notifyCloudMissOnce();
+      return null;
+    });
+  const sfPromise = runLocalSf(sfController.signal);
+  void sfPromise.catch(() => {});
 
   try {
-    const winner = await Promise.race([
-      cloudPromise.then((res) => (res ? { source: 'cloud' as const, res } : null)),
-      sfPromise.then((res) => ({ source: 'sf' as const, res })),
+    type RaceOutcome =
+      | { source: 'cloud'; res: EngineEval | null }
+      | { source: 'sf'; res: EngineEval }
+      | { source: 'sf_err'; err: unknown };
+
+    const winner = await Promise.race<RaceOutcome>([
+      cloudPromise.then((res) => ({ source: 'cloud' as const, res })),
+      sfPromise.then(
+        (res) => ({ source: 'sf' as const, res }),
+        (err) => ({ source: 'sf_err' as const, err })
+      ),
     ]);
 
-    if (winner?.source === 'cloud') {
-      sfController.abort();
-      void sfPromise.catch(() => {});
-      return winner.res;
+    if (winner.source === 'cloud') {
+      if (winner.res) {
+        sfController.abort();
+        return winner.res;
+      }
+      return await sfPromise;
     }
-    if (winner?.source === 'sf') {
+    if (winner.source === 'sf') {
       cloudController.abort();
       return winner.res;
     }
 
-    return await sfPromise;
+    const fallbackCloud = await cloudPromise;
+    if (fallbackCloud) {
+      return fallbackCloud;
+    }
+    throw winner.err;
   } catch (err) {
     cloudController.abort();
     sfController.abort();
@@ -1535,15 +2982,119 @@ async function getPositionEvaluation(
   }
 }
 
-/**
- * Run Move Explanation.
- * Strictly enforces:
- * 1. Synchronous re-entrancy guard (`isGenerating`) so double clicks cannot overlap.
- * 2. Fail-closed fresh tab revalidation (locks immediately if tab switched to live game).
- * 3. Explicit user consent before any network model download.
- */
-async function runExplanation(detail: 'short' | 'long'): Promise<void> {
+async function evaluateMovePair(
+  moveCtx: MoveContext,
+  signal: AbortSignal,
+  thisEpoch: number
+): Promise<{ evalBefore: EngineEval; evalAfter: EngineEval | null }> {
+  const afterController = new AbortController();
+  const onParentAbort = () => afterController.abort();
+  signal.addEventListener('abort', onParentAbort, { once: true });
+
+  const parallelAfter: { promise: Promise<EngineEval> | null } = { promise: null };
+  let graceTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearGraceTimer = () => {
+    if (graceTimer !== null) {
+      clearTimeout(graceTimer);
+      graceTimer = null;
+    }
+  };
+
+  const canUseParallelAux =
+    !stockfish.isUsingMultiThread?.() && typeof stockfish.evaluateAux === 'function';
+  let beforeMissedCloud = false;
+
+  const startParallelAfter = () => {
+    clearGraceTimer();
+    if (
+      parallelAfter.promise ||
+      !moveCtx.fenAfter ||
+      !moveCtx.moveUci ||
+      signal.aborted ||
+      !canUseParallelAux
+    ) {
+      return;
+    }
+    const p = stockfish.evaluateAux(moveCtx.fenAfter, {
+      multiPv: 1,
+      priority: 'high',
+      signal: afterController.signal,
+    });
+    void p.catch(() => {});
+    parallelAfter.promise = p;
+  };
+
+  if (canUseParallelAux && currentSettings.cloudEval && moveCtx.fenAfter && moveCtx.moveUci) {
+    graceTimer = setTimeout(() => {
+      graceTimer = null;
+      startParallelAfter();
+    }, 250);
+  }
+
+  try {
+    const evalBefore = await getPositionEvaluation(moveCtx.fenBefore, signal, {
+      multiPv: 3,
+      priority: 'high',
+      onCloudMiss: () => {
+        beforeMissedCloud = true;
+        startParallelAfter();
+      },
+      onSfAttached: () => cancelLocalPreEval(),
+      onProgress: (partial) => {
+        if (thisEpoch === generationEpoch && !signal.aborted) {
+          renderEngineIntelligence(moveCtx, partial, null, { isPartial: true });
+        }
+      },
+    });
+    clearGraceTimer();
+    if (thisEpoch !== generationEpoch || signal.aborted) {
+      afterController.abort();
+      return { evalBefore, evalAfter: null };
+    }
+
+    if (!moveCtx.fenAfter || !moveCtx.moveUci) {
+      afterController.abort();
+      return { evalBefore, evalAfter: null };
+    }
+
+    const derivedAfter = deriveEvalAfterFromPv(evalBefore, moveCtx.moveUci, moveCtx.fenAfter);
+    if (derivedAfter) {
+      afterController.abort();
+      return { evalBefore, evalAfter: derivedAfter };
+    }
+
+    if (parallelAfter.promise) {
+      const evalAfter = await parallelAfter.promise;
+      return { evalBefore, evalAfter };
+    }
+
+    const evalAfter = await getPositionEvaluation(moveCtx.fenAfter, signal, {
+      multiPv: 1,
+      priority: 'high',
+      useAuxWorker: false,
+      skipCloudEval: beforeMissedCloud,
+    });
+    return { evalBefore, evalAfter };
+  } catch (err) {
+    clearGraceTimer();
+    afterController.abort();
+    throw err;
+  } finally {
+    clearGraceTimer();
+    cancelLocalPreEval();
+    signal.removeEventListener('abort', onParentAbort);
+  }
+}
+
+// ============================================================================
+// Move & Position Explanation Pipeline
+// ============================================================================
+async function runExplanation(
+  detail: 'short' | 'long',
+  options: { bypassCache?: boolean } = {}
+): Promise<void> {
   if (isGenerating) return;
+  cancelAutoExplainTimer();
   isGenerating = true;
   syncActionControls();
   btnMoreDetail.disabled = true;
@@ -1551,14 +3102,16 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
   const thisEpoch = ++generationEpoch;
   const abortController = new AbortController();
   generationAbortController = abortController;
-  const capturedLevel = currentSettings.level;
+  const capturedLevel: CoachLevel = 'club';
+
+  const runnerPromise = getModelRunner();
+  const promptBuilderPromise = getPromptBuilderModule();
 
   try {
     // 1. Revalidate active tab state immediately (Fail-Closed)
     const fresh = await revalidateFreshTabState();
     if (thisEpoch !== generationEpoch) return;
     if (fresh) {
-      // Update to the latest board move without aborting this freshly initiated run
       updateLichessState(fresh, { abortInFlight: false });
       syncActionControls();
       btnMoreDetail.disabled = true;
@@ -1574,10 +3127,18 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
       return;
     }
 
-    const moveCtx = resolveStateMoveContext(currentLichessState);
+    if (isUnsupportedVariant(currentLichessState.variant)) {
+      renderPlaceholder(getDefaultPlaceholderText(), 'notice');
+      return;
+    }
 
-    if (!moveCtx.moveSan || !moveCtx.fenAfter) {
+    const moveCtx = resolveStateMoveContext(currentLichessState);
+    currentMoveCtx = moveCtx;
+    const isPositionMode = !moveCtx.moveSan || !moveCtx.fenAfter;
+
+    if (isPositionMode && !moveCtx.fenBefore) {
       hasMoveSelected = false;
+      canExplainPosition = false;
       setStatusIndicator('Select a move', 'idle');
       renderPlaceholder('Select a move to explain.', 'welcome');
       return;
@@ -1590,15 +3151,31 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
       return;
     }
 
-    // 2. Enforce Explicit Model Download Consent Gate
+    // 2. Check persistent explanation cache (after fail-closed revalidation!)
     const targetModel: ModelSize = currentSettings.modelSize;
+    const cacheKey = makeExplanationCacheKey(
+      moveCtx.fenBefore,
+      isPositionMode ? undefined : moveCtx.moveUci,
+      capturedLevel,
+      detail,
+      targetModel,
+      currentSettings.cloudEval
+    );
 
+    if (!options.bypassCache) {
+      const cachedExplanation = await getCachedExplanation(cacheKey);
+      if (thisEpoch !== generationEpoch) return;
+      if (cachedExplanation) {
+        cancelLocalPreEval();
+        applyCachedEntryToUi(cachedExplanation, moveCtx);
+        return;
+      }
+    }
+
+    // 3. Enforce Explicit Model Download Consent Gate
     if (isDownloadingModel) {
       if (detail === 'short' || !lastExplanation) {
-        renderPlaceholder(
-          `Second ${targetModel} weights are currently downloading. Wait for the download in the banner above to complete.`,
-          'notice'
-        );
+        renderPlaceholder(`Downloading Second ${targetModel}...`, 'notice');
       }
       const prefersReducedMotion =
         typeof window !== 'undefined' &&
@@ -1608,7 +3185,7 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
       return;
     }
 
-    const runner = await getModelRunner();
+    const runner = await runnerPromise;
     if (thisEpoch !== generationEpoch) return;
 
     const isTargetLoaded =
@@ -1619,7 +3196,6 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
       if (thisEpoch !== generationEpoch) return;
 
       if (!isCached) {
-        // Never start a 1.2 GB / 508 MB download without explicit click on "Download Model"
         if (detail === 'short' || !lastExplanation) {
           invalidateCurrentCommentary();
         }
@@ -1627,10 +3203,7 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
         setStatusIndicator('Model required', 'idle');
         const approxSize = targetModel === '0.8B' ? '~508 MB' : '~1.2 GB';
         if (detail === 'short' || !lastExplanation) {
-          renderPlaceholder(
-            `Second ${targetModel} weights (${approxSize}) are not downloaded yet. Click Download Model in the banner above to download them first.`,
-            'notice'
-          );
+          renderPlaceholder(`Download Second ${targetModel} (${approxSize}) above first.`, 'notice');
         }
         const prefersReducedMotion =
           typeof window !== 'undefined' &&
@@ -1641,18 +3214,19 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
       }
     }
 
-    // 3. Clear previous explanation & rating state immediately before evaluation/loading starts
+    cancelLocalPreEval(makePreEvalKey(moveCtx));
+
+    // 4. Clear previous explanation & rating state immediately before evaluation/loading starts
     lastExplanation = null;
     currentVote = null;
     setRatingVoteState(null, false);
-    setHeaderVerdict(null);
+    setDockMode(false);
+    if (!currentVerdictResult) {
+      setHeaderVerdict(null);
+    }
     modelBadge.textContent = `Second ${targetModel}`;
-    renderLoadingState(
-      isTargetLoaded
-        ? 'Analyzing position with Stockfish...'
-        : `Loading local Second ${targetModel} model...`
-    );
-    setStatusIndicator(isTargetLoaded ? 'Evaluating...' : 'Loading model...', 'busy');
+    renderLoadingState(isTargetLoaded ? 'Analyzing...' : `Loading ${targetModel}...`);
+    setStatusIndicator(isTargetLoaded ? 'Evaluating...' : 'Loading...', 'busy');
 
     const loadModelTask = (async () => {
       if (isTargetLoaded) return;
@@ -1671,67 +3245,88 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
             if (thisEpoch !== generationEpoch) return;
             if (p.phase === 'downloading' || p.phase === 'loading') {
               const pct = Math.max(0, Math.min(100, Math.round(p.percent)));
-              renderLoadingState(`Loading local Second ${targetModel} model (${pct}%)...`);
+              renderLoadingState(`Loading ${targetModel} (${pct}%)...`);
               setStatusIndicator(`Loading ${pct}%`, 'busy');
             }
           });
         }
         if (thisEpoch !== generationEpoch) return;
         modelBanner.style.display = 'none';
+        lastKnownModelCached = true;
+        updateSettingsModelCard(true);
       } catch (err) {
         abortController.abort();
         throw err;
       }
     })();
 
-    const evalTask = (async () => {
-      const evalBefore = await getPositionEvaluation(moveCtx.fenBefore, abortController.signal, {
-        multiPv: 3,
-      });
-      if (thisEpoch !== generationEpoch) {
-        return { evalBefore, evalAfter: null as EngineEval | null };
+    // Render instant eval bar, verdict, Multi-PV, and arrows the millisecond evalTask resolves — NEVER blocked on loadModelTask!
+    const evalTask = evaluateMovePair(moveCtx, abortController.signal, thisEpoch).then((res) => {
+      if (thisEpoch === generationEpoch && !abortController.signal.aborted) {
+        renderEngineIntelligence(moveCtx, res.evalBefore, res.evalAfter);
+        applyDefaultBoardArrows();
       }
-
-      let evalAfter: EngineEval | null = null;
-      if (moveCtx.fenAfter) {
-        evalAfter = await getPositionEvaluation(moveCtx.fenAfter, abortController.signal, {
-          multiPv: 1,
-        });
-      }
-      return { evalBefore, evalAfter };
-    })();
+      return res;
+    });
 
     const [, evalResult, promptBuilderMod] = await Promise.all([
       loadModelTask,
       evalTask,
-      getPromptBuilderModule(),
+      promptBuilderPromise,
     ]);
     if (thisEpoch !== generationEpoch) return;
 
     const { evalBefore, evalAfter } = evalResult;
 
-    // Update the center-aligned verdict in the 6A header (`24... Nd4 · Blunder`)
-    if (evalAfter && moveCtx.moveUci) {
-      const verdict = promptBuilderMod.classifyVerdict(evalBefore, evalAfter, moveCtx.moveUci);
-      setHeaderVerdict(verdict);
+    // Determine final verdict (checkmate-safe via classifyMoveVerdict, falling back cleanly)
+    let computedVerdict: Verdict | string | null = null;
+    let computedVerdictTone: VerdictTone = 'neutral';
+    let scoreBeforeText: string | undefined;
+    let scoreAfterText: string | undefined;
+
+    if (!isPositionMode && evalAfter && moveCtx.moveUci) {
+      const moverColor = moveCtx.fenBefore.trim().split(/\s+/)[1] === 'b' ? 'black' : 'white';
+      const verdictInfo = classifyMoveVerdict(
+        evalBefore,
+        evalAfter,
+        moverColor,
+        moveCtx.moveUci,
+        moveCtx.fenAfter
+      );
+      currentVerdictResult = verdictInfo;
+      computedVerdict = verdictInfo.verdict;
+      computedVerdictTone = verdictInfo.tone;
+      scoreBeforeText = verdictInfo.scoreBeforeText;
+      scoreAfterText = verdictInfo.scoreAfterText;
+      // Preserve compatibility if promptBuilderMod.classifyVerdict is mocked in unit tests and not checkmate
+      if (computedVerdict !== 'Checkmate' && typeof promptBuilderMod.classifyVerdict === 'function') {
+        const pbVerdict = promptBuilderMod.classifyVerdict(evalBefore, evalAfter, moveCtx.moveUci);
+        if (pbVerdict) {
+          computedVerdict = pbVerdict;
+          computedVerdictTone = verdictToTone(pbVerdict);
+        }
+      }
+      setHeaderVerdict(computedVerdict);
     } else {
       setHeaderVerdict(null);
     }
 
     const inferenceReq = promptBuilderMod.buildPromptForInference({
+      task: isPositionMode ? 'explain_position' : 'explain_move',
       fen: moveCtx.fenBefore,
-      moveUci: moveCtx.moveUci,
+      moveUci: isPositionMode ? undefined : moveCtx.moveUci,
       evalBefore,
-      evalAfter,
+      evalAfter: isPositionMode ? null : evalAfter,
       level: capturedLevel,
       detail,
     });
 
     setStatusIndicator('Streaming...', 'busy');
-    renderLoadingState('Generating explanation...');
+    renderLoadingState('Explaining...');
     outputText.setAttribute('aria-live', 'off');
     outputText.setAttribute('aria-busy', 'true');
     let streamedCommentary = '';
+    let lastRenderedTrimmed = '';
     let commentaryDirty = false;
     let rafPending = false;
     let rafId: number | null = null;
@@ -1750,14 +3345,20 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
     };
     activeStreamCancel = cancelPendingRaf;
 
-    const updateIncrementalCommentary = (raw: string): void => {
-      const trimmedLeading = raw.replace(/\r\n/g, '\n').trimStart();
+    const highlightOptions = getHighlightOptionsForMove(moveCtx);
+
+    const updateIncrementalCommentary = (raw: string, showCaret: boolean): void => {
+      const normalized = raw.includes('\r') ? raw.replace(/\r\n/g, '\n') : raw;
+      const trimmedLeading = normalized.trimStart();
       if (!trimmedLeading) return;
 
       if (!streamInitialized) {
         outputText.innerHTML = '';
         streamInitialized = true;
       }
+
+      // Always strip any prior streaming caret so it can never remain orphaned in an earlier paragraph
+      outputText.querySelectorAll('.streaming-caret').forEach((el) => el.remove());
 
       const rawParts = trimmedLeading.split(/\n{2,}/);
       const completedParts = rawParts
@@ -1774,9 +3375,14 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
           streamParaEls[i] = pEl;
           outputText.appendChild(pEl);
         }
-        pEl.innerHTML = formatParagraphInnerHtml(completedParts[i]);
+        pEl.innerHTML = formatParagraphInnerHtml(completedParts[i], highlightOptions);
+        enhanceInteractiveTokens(pEl);
         finalizedParaCount = i + 1;
       }
+
+      const caretHtml = showCaret
+        ? '<span class="streaming-caret" aria-hidden="true"></span>'
+        : '';
 
       if (activePart.length > 0) {
         let activeEl = streamParaEls[finalizedParaCount];
@@ -1786,12 +3392,23 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
           streamParaEls[finalizedParaCount] = activeEl;
           outputText.appendChild(activeEl);
         }
-        activeEl.innerHTML = formatParagraphInnerHtml(activePart);
+        activeEl.innerHTML = formatParagraphInnerHtml(activePart, highlightOptions) + caretHtml;
+        if (!showCaret) {
+          enhanceInteractiveTokens(activeEl);
+        }
       } else {
         while (streamParaEls.length > finalizedParaCount) {
           streamParaEls.pop()?.remove();
         }
+        if (showCaret && streamParaEls.length > 0) {
+          const lastP = streamParaEls[streamParaEls.length - 1];
+          const caret = document.createElement('span');
+          caret.className = 'streaming-caret';
+          caret.setAttribute('aria-hidden', 'true');
+          lastP.appendChild(caret);
+        }
       }
+      lastRenderedTrimmed = normalized.trim();
     };
 
     const flushStreamToDom = () => {
@@ -1802,11 +3419,10 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
       const hasCommentaryUpdate = commentaryDirty && streamedCommentary.trim().length > 0;
       if (!hasCommentaryUpdate) return;
 
-      // Batch all layout reads before DOM writes to prevent forced synchronous reflow
       const shouldStickCommentary = isNearBottom(proseScrollContainer);
 
       commentaryDirty = false;
-      updateIncrementalCommentary(streamedCommentary);
+      updateIncrementalCommentary(streamedCommentary, true);
 
       if (shouldStickCommentary) {
         proseScrollContainer.scrollTop = proseScrollContainer.scrollHeight;
@@ -1858,21 +3474,75 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
       currentVote = null;
       setRatingVoteState(null, false);
       setLongerButtonState('idle');
+      setDockMode(false);
       setStatusIndicator(
-        hasMoveSelected ? 'Ready' : 'Select a move',
-        hasMoveSelected ? 'ready' : 'idle'
+        hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
+        hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
       );
       return;
     }
 
-    renderCommentary(finalCommentary);
+    // Flush final tokens cleanly WITHOUT the streaming caret, preserving finalized <p> nodes
+    const shouldStickEnd = isNearBottom(proseScrollContainer);
+    if (streamInitialized) {
+      if (finalCommentary !== lastRenderedTrimmed) {
+        updateIncrementalCommentary(finalCommentary, false);
+      } else {
+        outputText.querySelectorAll('.streaming-caret').forEach((el) => el.remove());
+        enhanceInteractiveTokens(outputText);
+      }
+      // Guarantee zero orphaned carets remain anywhere in outputText
+      outputText.querySelectorAll('.streaming-caret').forEach((el) => el.remove());
+    } else {
+      renderCommentary(finalCommentary, moveCtx);
+    }
+    if (shouldStickEnd) {
+      proseScrollContainer.scrollTop = proseScrollContainer.scrollHeight;
+    }
+
+    const finalMetrics = (result as { text: string; metrics?: GenerationMetrics }).metrics;
+
+    const isCacheableEval = (ev?: EngineEval | null): ev is EngineEval =>
+      Boolean(
+        ev &&
+          Array.isArray(ev.pvs) &&
+          ev.pvs.every((pv) => pv && Array.isArray(pv.moves) && pv.score && typeof pv.score === 'object')
+      );
+
+    const explanationId = `exp_${Date.now()}`;
+    const cacheEntry: CachedExplanationEntry = {
+      key: cacheKey,
+      fenBefore: moveCtx.fenBefore,
+      fenAfter: moveCtx.fenAfter,
+      moveUci: isPositionMode ? undefined : moveCtx.moveUci,
+      moveSan: isPositionMode ? undefined : moveCtx.moveSan,
+      ply: lastResolvedPly,
+      gameId: currentLichessState.gameId,
+      level: capturedLevel,
+      detail,
+      modelKey: targetModel,
+      prompt: inferenceReq.prompt,
+      text: finalCommentary,
+      verdict: computedVerdict ?? undefined,
+      verdictTone: computedVerdictTone,
+      scoreBeforeText,
+      scoreAfterText,
+      evalBefore: isCacheableEval(evalBefore) ? evalBefore : undefined,
+      evalAfter: isCacheableEval(evalAfter) ? evalAfter : undefined,
+      explanationId,
+      vote: null,
+      metrics: finalMetrics,
+      timestamp: Date.now(),
+    };
+    await putCachedExplanation(cacheEntry).catch(() => {});
 
     setStatusIndicator('Ready', 'ready');
 
     lastExplanation = {
-      id: `exp_${Date.now()}`,
+      id: explanationId,
+      cacheKey,
       fen: moveCtx.fenBefore,
-      move: moveCtx.moveSan || 'position',
+      move: isPositionMode ? 'position' : moveCtx.moveSan || 'position',
       prompt: inferenceReq.prompt,
       text: finalCommentary,
       level: capturedLevel,
@@ -1881,8 +3551,17 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
     };
     currentVote = null;
 
+    setDockMode(true);
     setRatingVoteState(null, true);
     setLongerButtonState(detail === 'long' ? 'longer-complete' : 'ready');
+    if (downvotePrompt) downvotePrompt.style.display = 'none';
+
+    const nextCount = (currentSettings.completedExplanationsCount ?? 0) + 1;
+    currentSettings.completedExplanationsCount = nextCount;
+    void saveSettings({ completedExplanationsCount: nextCount }).catch(() => {});
+    if (nextCount >= 10 && !currentSettings.reviewPromptDismissed && reviewPrompt) {
+      reviewPrompt.style.display = 'flex';
+    }
   } catch (err: any) {
     if (thisEpoch !== generationEpoch) return;
     setStatusIndicator('Error', 'error');
@@ -1890,6 +3569,7 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
     currentVote = null;
     setRatingVoteState(null, false);
     setLongerButtonState('idle');
+    setDockMode(false);
     renderErrorState(`Explanation could not be completed: ${err?.message || err}`);
   } finally {
     if (thisEpoch === generationEpoch) {
@@ -1911,10 +3591,9 @@ async function runExplanation(detail: 'short' | 'long'): Promise<void> {
   }
 }
 
-/**
- * Record or toggle off user feedback rating.
- * Associates the rating with the exact model (`lastExplanation.model`) that generated the text.
- */
+// ============================================================================
+// Ratings Persistence (Synchronized with Explanation Cache)
+// ============================================================================
 async function recordRating(type: 'up' | 'down'): Promise<void> {
   if (!lastExplanation || isGenerating || isSavingRating) return;
   const targetExplanation = lastExplanation;
@@ -1923,9 +3602,11 @@ async function recordRating(type: 'up' | 'down'): Promise<void> {
   try {
     if (currentVote === type) {
       await deleteRating(targetExplanation.id);
+      await updateCachedExplanationVote(targetExplanation.cacheKey, null);
       if (lastExplanation?.id !== targetExplanation.id) return;
       currentVote = null;
       setRatingVoteState(null, true);
+      if (downvotePrompt) downvotePrompt.style.display = 'none';
       setStatusIndicator('Ready', 'ready');
       return;
     }
@@ -1944,9 +3625,13 @@ async function recordRating(type: 'up' | 'down'): Promise<void> {
     };
 
     await saveRating(ratingObj);
+    await updateCachedExplanationVote(targetExplanation.cacheKey, type);
     if (lastExplanation?.id !== targetExplanation.id) return;
     currentVote = type;
     setRatingVoteState(type, true);
+    if (downvotePrompt) {
+      downvotePrompt.style.display = type === 'down' ? 'flex' : 'none';
+    }
     setStatusIndicator('Rating saved', 'ready');
   } catch {
     if (lastExplanation?.id === targetExplanation.id) {
@@ -1957,28 +3642,65 @@ async function recordRating(type: 'up' | 'down'): Promise<void> {
   }
 }
 
+// ============================================================================
+// Testable Re-Init Entrypoint
+// ============================================================================
 export async function initSidepanel(): Promise<void> {
   appShell = document.getElementById('app-shell')!;
   lockBanner = document.getElementById('lock-banner')!;
   lockBannerTitle = document.getElementById('lock-banner-title')!;
   lockBannerText = document.getElementById('lock-banner-text')!;
+  lockBannerActions = document.getElementById('lock-banner-actions')!;
+  btnOpenLichess = document.getElementById('btn-open-lichess') as HTMLButtonElement;
+  variantBanner = document.getElementById('variant-banner')!;
+  variantBannerText = document.getElementById('variant-banner-text')!;
+
   modelBanner = document.getElementById('model-banner')!;
   modelBannerDeviceNote = document.getElementById('model-banner-device-note')!;
   modelBannerDeviceText = document.getElementById('model-banner-device-text')!;
   btnSwitch08b = document.getElementById('btn-switch-08b') as HTMLButtonElement;
   btnDownloadModel = document.getElementById('btn-download-model') as HTMLButtonElement;
+  btnCancelDownload = document.getElementById('btn-cancel-download') as HTMLButtonElement;
   downloadProgressTrack = document.getElementById('download-progress-track')!;
   downloadProgressFill = document.getElementById('download-progress-fill')!;
+  downloadProgressRow = document.getElementById('download-progress-row')!;
   downloadProgressText = document.getElementById('download-progress-text')!;
+  downloadProgressMeta = document.getElementById('download-progress-meta')!;
 
+  readingRoom = document.getElementById('reading-room')!;
   selectedMovePill = document.getElementById('selected-move-pill')!;
   verdictSep = document.getElementById('verdict-sep')!;
   selectedMoveVerdict = document.getElementById('selected-move-verdict')!;
   modelBadge = document.getElementById('model-badge')!;
 
+  engineIntelStrip = document.getElementById('engine-intel-strip')!;
+  evalScoreBadge = document.getElementById('eval-score-badge')!;
+  evalBarWhite = document.getElementById('eval-bar-white')!;
+  bestMoveChip = document.getElementById('best-move-chip') as HTMLButtonElement;
+  bestMoveSan = document.getElementById('best-move-san')!;
+
   btnExplainMove = document.getElementById('btn-explain-move') as HTMLButtonElement;
   btnStopGeneration = document.getElementById('btn-stop-generation') as HTMLButtonElement;
+
+  ratingsBar = document.getElementById('ratings-bar')!;
   btnMoreDetail = document.getElementById('btn-more-detail') as HTMLButtonElement;
+  btnRegenerate = document.getElementById('btn-regenerate') as HTMLButtonElement;
+  btnCopyCommentary = document.getElementById('btn-copy-commentary') as HTMLButtonElement;
+  btnCopyMenu = document.getElementById('btn-copy-menu') as HTMLButtonElement;
+  copyFormatMenu = document.getElementById('copy-format-menu')!;
+  btnCopyPlain = document.getElementById('btn-copy-plain') as HTMLButtonElement;
+  btnCopyLichessStudy = document.getElementById('btn-copy-lichess-study') as HTMLButtonElement;
+  btnCopyDiscordCard = document.getElementById('btn-copy-discord-card') as HTMLButtonElement;
+  toggleShareAttribution = document.getElementById('toggle-share-attribution') as HTMLInputElement;
+
+  downvotePrompt = document.getElementById('downvote-prompt')!;
+  btnReportDownvote = document.getElementById('btn-report-downvote') as HTMLButtonElement;
+  btnDismissDownvote = document.getElementById('btn-dismiss-downvote') as HTMLButtonElement;
+
+  reviewPrompt = document.getElementById('review-prompt')!;
+  btnReviewLeave = document.getElementById('btn-review-leave') as HTMLButtonElement;
+  btnReviewBug = document.getElementById('btn-review-bug') as HTMLButtonElement;
+  btnReviewDismiss = document.getElementById('btn-review-dismiss') as HTMLButtonElement;
 
   statusIndicator = document.getElementById('status-indicator')!;
   proseScrollContainer = document.getElementById('prose-scroll-container')!;
@@ -1990,9 +3712,13 @@ export async function initSidepanel(): Promise<void> {
   settingsModal = document.getElementById('settings-modal')!;
   btnSettingsOpen = document.getElementById('btn-settings-open') as HTMLButtonElement;
   btnSettingsClose = document.getElementById('btn-settings-close') as HTMLButtonElement;
-  settingLevel = document.getElementById('setting-level') as HTMLSelectElement;
+  settingsModelName = document.getElementById('settings-model-name')!;
+  settingsModelBackend = document.getElementById('settings-model-backend')!;
+  settingsModelCacheStatus = document.getElementById('settings-model-cache-status')!;
   settingModel = document.getElementById('setting-model') as HTMLSelectElement;
   settingCloudEval = document.getElementById('setting-cloud-eval') as HTMLInputElement;
+  settingBoardArrows = document.getElementById('setting-board-arrows') as HTMLInputElement;
+  settingAutoExplain = document.getElementById('setting-auto-explain') as HTMLInputElement;
   btnExportRatings = document.getElementById('btn-export-ratings') as HTMLButtonElement;
   btnDeleteModel = document.getElementById('btn-delete-model') as HTMLButtonElement;
   deleteConfirmRow = document.getElementById('delete-confirm-row')!;
@@ -2012,13 +3738,22 @@ export async function initSidepanel(): Promise<void> {
   activeStreamCancel = null;
   lastHardwareSupport = null;
   hasMoveSelected = false;
+  canExplainPosition = false;
   lastResolvedSan = undefined;
   lastResolvedPly = undefined;
   lastResolvedPath = undefined;
   lastResolvedLineKey = undefined;
   lastWarmupError = null;
+  lastKnownModelCached = false;
+  lastBadgeState = null;
+  lastBadgeTabId = null;
   lastExplanation = null;
   currentVote = null;
+  currentMoveCtx = null;
+  currentEvalBefore = null;
+  currentEvalAfter = null;
+  currentVerdictResult = null;
+  currentFormattedPvs = [];
   warmupPromise = null;
   warmupTargetModel = null;
   warmupUnavailable = false;
@@ -2028,6 +3763,12 @@ export async function initSidepanel(): Promise<void> {
   promptBuilderModulePromise = null;
   inFlightCacheCheck = null;
   inFlightCacheModel = null;
+  cancelLocalPreEval();
+  cancelAutoExplainTimer();
+  resetCopyButtonIcon();
+  if (typeof process !== 'undefined' && process.env?.VITEST) {
+    await clearExplanationCache();
+  }
 
   await init();
 }
@@ -2036,4 +3777,3 @@ export async function initSidepanel(): Promise<void> {
 if (typeof process === 'undefined' || !process.env?.VITEST) {
   void initSidepanel();
 }
-

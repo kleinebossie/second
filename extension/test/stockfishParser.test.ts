@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { parseUciInfoLine } from '../src/engine/stockfish.js';
+import {
+  parseUciInfoLine,
+  parseUciInfoLineDetailed,
+  computeStockfishThreads,
+} from '../src/engine/stockfish.js';
 
 describe('Stockfish UCI Info Line Parser', () => {
   it('parses multiPV line for White to move with cp score', () => {
@@ -330,6 +334,313 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
       'setoption name MultiPV value 1',
       'setoption name MultiPV value 3',
     ]);
+
+    engine.terminate();
+  });
+
+  it('sets 32 MB Hash table on uciok, deduplicates in-flight searches with isolated abort signals, and supports evaluateAux parallel worker', async () => {
+    const workers: any[] = [];
+    const { MockWorker, sentCommands } = createMockWorkerClass({
+      onCreate: (w) => workers.push(w),
+    });
+    (globalThis as any).Worker = MockWorker;
+    vi.stubGlobal('navigator', { ...globalThis.navigator, hardwareConcurrency: 8 });
+
+    try {
+      const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 500 });
+      const fenA = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+      const fenB = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+
+      // Two concurrent calls for the same FEN deduplicate to a single Worker search
+      const ctrl1 = new AbortController();
+      const ctrl2 = new AbortController();
+      const p1 = engine.evaluate(fenA, { multiPv: 3, signal: ctrl1.signal });
+      const p2 = engine.evaluate(fenA, { multiPv: 1, signal: ctrl2.signal });
+
+      // Launch aux search on fenB concurrently -> spawns 2nd Worker on >=4 cores
+      const pAux = engine.evaluateAux(fenB, { multiPv: 1 });
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(sentCommands).toContain('setoption name Hash value 32');
+      expect(workers).toHaveLength(2);
+      const goFenA = sentCommands.filter((c) => c === `position fen ${fenA}`);
+      expect(goFenA).toHaveLength(1);
+
+      // Aborting only waiter 1 must NOT abort waiter 2's shared search
+      ctrl1.abort();
+      const r1 = await p1;
+      expect(r1.pvs[0].moves).toEqual([]);
+
+      workers[0].emit('info depth 18 multipv 1 score cp -18 pv e7e5 g1f3');
+      workers[0].emit('info depth 18 multipv 2 score cp -24 pv c7c5 g1f3');
+      workers[0].emit('bestmove e7e5');
+
+      workers[1].emit('info depth 18 multipv 1 score cp 22 pv g1f3 b8c6');
+      workers[1].emit('bestmove g1f3');
+
+      const [r2, rAux] = await Promise.all([p2, pAux]);
+      expect(r2.pvs).toEqual([{ moves: ['e7e5', 'g1f3'], score: { type: 'cp', value: 18 } }]);
+      expect(rAux.pvs).toEqual([{ moves: ['g1f3', 'b8c6'], score: { type: 'cp', value: 22 } }]);
+
+      // Aux result is cached on primary engine (zero extra commands)
+      expect(engine.getCached(fenB, { multiPv: 1 })?.pvs).toEqual(rAux.pvs);
+
+      // Terminating primary also terminates aux worker
+      engine.terminate();
+      expect(workers[0].terminated).toBe(true);
+      expect(workers[1].terminated).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('allows a new search for the same FEN immediately after all previous waiters abort', async () => {
+    let activeWorker: any;
+    const { MockWorker } = createMockWorkerClass({
+      onCreate: (w) => {
+        activeWorker = w;
+      },
+    });
+    (globalThis as any).Worker = MockWorker;
+
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 500 });
+    const fen = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
+
+    const ctrl = new AbortController();
+    const p1 = engine.evaluate(fen, { multiPv: 3, signal: ctrl.signal });
+    await new Promise((r) => setTimeout(r, 15));
+    ctrl.abort();
+    // Immediately start a fresh search for the exact same FEN before worker emits bestmove
+    const p2 = engine.evaluate(fen, { multiPv: 3 });
+    await p1;
+    activeWorker.emit('bestmove (none)'); // finishes aborted search
+    await new Promise((r) => setTimeout(r, 15));
+    activeWorker.emit('info depth 18 multipv 1 score cp -10 pv d7d5 c2c4');
+    activeWorker.emit('bestmove d7d5');
+
+    const r2 = await p2;
+    expect(r2.pvs).toEqual([{ moves: ['d7d5', 'c2c4'], score: { type: 'cp', value: 10 } }]);
+    engine.terminate();
+  });
+
+  it('deduplicates concurrent evaluate() against an in-flight evaluateAux() search and configures Threads on multi-threaded workers', async () => {
+    const workers: any[] = [];
+    const { MockWorker, sentCommands } = createMockWorkerClass({
+      onCreate: (w) => workers.push(w),
+    });
+    (globalThis as any).Worker = MockWorker;
+    vi.stubGlobal('navigator', { ...globalThis.navigator, hardwareConcurrency: 8 });
+
+    try {
+      expect(computeStockfishThreads(1)).toBe(1);
+      expect(computeStockfishThreads(4)).toBe(2);
+      expect(computeStockfishThreads(8)).toBe(4);
+      expect(computeStockfishThreads(16)).toBe(4);
+
+      // 1. Single-threaded engine: evaluateAux registers in inFlightByFen so evaluate() joins it
+      const stEngine = new StockfishEngine({
+        workerScriptUrl: '/mock-st.js',
+        defaultTimeMs: 500,
+        multiThread: false,
+      });
+      const fen = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+      const pAux = stEngine.evaluateAux(fen, { multiPv: 1 });
+      const pJoin = stEngine.evaluate(fen, { multiPv: 1 });
+      await new Promise((r) => setTimeout(r, 20));
+
+      // Only the aux worker was spawned (primary never duplicated the search)
+      expect(workers).toHaveLength(1);
+      workers[0].emit('info depth 18 multipv 1 score cp 25 pv g1f3 b8c6');
+      workers[0].emit('bestmove g1f3');
+      const [rAux, rJoin] = await Promise.all([pAux, pJoin]);
+      expect(rAux.pvs).toEqual(rJoin.pvs);
+      stEngine.terminate();
+
+      // 2. Multi-threaded engine sends Threads option on uciok and routes evaluateAux to primary
+      const mtEngine = new StockfishEngine({
+        workerScriptUrl: '/engine/mt/worker-entry.js',
+        defaultTimeMs: 500,
+        multiThread: true,
+      });
+      expect(mtEngine.isUsingMultiThread()).toBe(true);
+      await mtEngine.init();
+      expect(sentCommands).toContain('setoption name Threads value 4');
+      expect(sentCommands).toContain('setoption name Hash value 32');
+      mtEngine.terminate();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('falls back to single-thread worker when primary worker init times out or throws synchronously', async () => {
+    let workerNum = 0;
+    const urls: string[] = [];
+
+    class HangThenOkWorker {
+      private listeners: Array<(ev: any) => void> = [];
+      terminated = false;
+      constructor(url: string) {
+        urls.push(url);
+        workerNum++;
+      }
+      addEventListener(type: string, fn: any) {
+        if (type === 'message') this.listeners.push(fn);
+      }
+      removeEventListener(type: string, fn: any) {
+        if (type === 'message') this.listeners = this.listeners.filter((l) => l !== fn);
+      }
+      postMessage(msg: string) {
+        // Worker 1 hangs forever; Worker 2 (fallback) responds cleanly
+        if (workerNum === 2) {
+          if (msg === 'uci') this.listeners.forEach((l) => l({ data: 'uciok' }));
+          if (msg === 'isready') this.listeners.forEach((l) => l({ data: 'readyok' }));
+        }
+      }
+      terminate() {
+        this.terminated = true;
+      }
+    }
+
+    (globalThis as any).Worker = HangThenOkWorker;
+    const engine = new StockfishEngine({
+      workerScriptUrl: '/engine/mt/worker-entry.js',
+      multiThread: true,
+      initTimeoutMs: 35,
+    });
+    await engine.init();
+    expect(urls).toEqual(['/engine/mt/worker-entry.js', '/engine/stockfish.wasm.js']);
+    expect(engine.isUsingMultiThread()).toBe(false);
+    // After MT->ST fallback, a subsequent crash + re-init goes straight to ST without retrying broken MT worker
+    engine.terminate();
+    workerNum = 1; // next worker is workerNum === 2 so it responds immediately
+    await engine.init();
+    expect(urls).toEqual([
+      '/engine/mt/worker-entry.js',
+      '/engine/stockfish.wasm.js',
+      '/engine/stockfish.wasm.js',
+    ]);
+    engine.terminate();
+
+    // Synchronous Worker throw rejects cleanly instead of faking readiness
+    (globalThis as any).Worker = class {
+      constructor() {
+        throw new Error('CSP blocked worker');
+      }
+    };
+    const badEngine = new StockfishEngine({ workerScriptUrl: '/engine/stockfish.wasm.js' });
+    await expect(badEngine.init()).rejects.toThrow('CSP blocked worker');
+  });
+
+  it('parses depth/nps telemetry, streams onProgress updates, validates achieved depth in cache, and preempts low-priority searches', async () => {
+    const detailed = parseUciInfoLineDetailed(
+      'info depth 18 seldepth 25 multipv 1 score cp 42 nodes 200000 nps 1500000 time 133 pv e2e4 e7e5',
+      false
+    );
+    expect(detailed).toEqual({
+      multiPvIndex: 1,
+      score: { type: 'cp', value: 42 },
+      moves: ['e2e4', 'e7e5'],
+      isBound: false,
+      depth: 18,
+      nps: 1500000,
+    });
+
+    let activeWorker: any;
+    const { MockWorker, sentCommands } = createMockWorkerClass({
+      onCreate: (w) => {
+        activeWorker = w;
+      },
+    });
+    (globalThis as any).Worker = MockWorker;
+
+    const engine = new StockfishEngine({
+      workerScriptUrl: '/mock.js',
+      defaultDepth: 18,
+      defaultTimeMs: 2000,
+    });
+
+    const fenLow = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const fenHigh = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
+    const progressDepths: number[] = [];
+
+    // 1. Start a low-priority speculative pre-eval
+    const pLow = engine.evaluate(fenLow, { priority: 'low', multiPv: 1 });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(sentCommands).toContain(`position fen ${fenLow}`);
+
+    // 2. High-priority user search arrives -> immediately preempts low-priority search with 'stop'
+    const pHigh = engine.evaluate(fenHigh, {
+      priority: 'high',
+      multiPv: 1,
+      onProgress: (partial) => {
+        if (partial.depth) progressDepths.push(partial.depth);
+      },
+    });
+    expect(sentCommands).toContain('stop');
+    // Low-priority search resolves cleanly, worker waits for bestmove before starting fenHigh
+    await pLow;
+    expect(sentCommands).not.toContain(`position fen ${fenHigh}`);
+
+    activeWorker.emit('bestmove (none)');
+    await new Promise((r) => setTimeout(r, 15));
+    expect(sentCommands).toContain(`position fen ${fenHigh}`);
+
+    activeWorker.emit('info depth 10 multipv 1 score cp -15 nps 900000 pv d7d5 c2c4');
+    activeWorker.emit('info depth 18 multipv 1 score cp -22 nps 1200000 pv d7d5 c2c4 e7e6');
+    activeWorker.emit('bestmove d7d5');
+
+    const resHigh = await pHigh;
+    expect(resHigh.depth).toBe(18);
+    expect(resHigh.nps).toBe(1200000);
+    expect(resHigh.source).toBe('local');
+    expect(progressDepths).toEqual([10, 18]);
+
+    // Achieved depth 18 satisfies cache even with larger timeMs request
+    const cmdCount = sentCommands.length;
+    const cachedHit = await engine.evaluate(fenHigh, { depth: 18, timeMs: 5000, multiPv: 1 });
+    expect(cachedHit.depth).toBe(18);
+    expect(cachedHit.source).toBe('local');
+    expect(sentCommands.length).toBe(cmdCount);
+
+    // A short search that only achieved depth 11 does NOT satisfy a deeper depth-18 + higher-timeMs lookup
+    const fenShallow = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+    const pShallow = engine.evaluate(fenShallow, { depth: 18, timeMs: 200, multiPv: 1 });
+    await new Promise((r) => setTimeout(r, 15));
+    activeWorker.emit('info depth 11 multipv 1 score cp 20 pv g1f3');
+    activeWorker.emit('bestmove g1f3');
+    const rShallow = await pShallow;
+    expect(rShallow.depth).toBe(11);
+    expect(engine.getCached(fenShallow, { depth: 18, timeMs: 2000, multiPv: 1 })).toBeNull();
+    expect(engine.getCached(fenShallow, { depth: 11, timeMs: 2000, multiPv: 1 })?.depth).toBe(11);
+
+    // Avoid -0 when inverting mate 0 / cp 0 for Black to move
+    const mateZeroBlack = parseUciInfoLineDetailed('info depth 0 score mate 0', true);
+    expect(mateZeroBlack).not.toBeNull();
+    expect(Object.is(mateZeroBlack?.score.value, 0)).toBe(true);
+    expect(Object.is(mateZeroBlack?.score.value, -0)).toBe(false);
+
+    // Re-requesting a preempted FEN synchronously in the same tick must NOT join the cancelled entry
+    const fenPreempted = 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+    const fenInterrupter = 'rnbqkbnr/pp1ppppp/8/2p5/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2';
+    const pLowVictim = engine.evaluate(fenPreempted, { priority: 'low', multiPv: 1 });
+    await new Promise((r) => setTimeout(r, 15));
+    // High-priority interrupter preempts fenPreempted synchronously
+    const pInterrupter = engine.evaluate(fenInterrupter, { priority: 'high', multiPv: 1 });
+    // Immediately re-request fenPreempted in the same tick -> must enqueue a fresh search, not join cancelled victim
+    const pReRequested = engine.evaluate(fenPreempted, { priority: 'high', multiPv: 1 });
+
+    await pLowVictim;
+    activeWorker.emit('bestmove (none)'); // finishes preempted low search
+    await new Promise((r) => setTimeout(r, 15));
+    activeWorker.emit('info depth 14 multipv 1 score cp 15 pv d4c5');
+    activeWorker.emit('bestmove d4c5');
+    await pInterrupter;
+
+    await new Promise((r) => setTimeout(r, 15));
+    activeWorker.emit('info depth 16 multipv 1 score cp 30 pv e4d5 d8d5');
+    activeWorker.emit('bestmove e4d5');
+    const resReRequested = await pReRequested;
+    expect(resReRequested.pvs).toEqual([{ moves: ['e4d5', 'd8d5'], score: { type: 'cp', value: 30 } }]);
 
     engine.terminate();
   });

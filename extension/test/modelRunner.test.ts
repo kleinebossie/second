@@ -1,5 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ModelRunner, MODEL_CONFIGS, patchGgufHeaderBlob } from '../src/runtime/modelRunner.js';
+import {
+  ModelRunner,
+  MODEL_CONFIGS,
+  computeOptimalThreads,
+  patchGgufHeaderBlob,
+  patchGgufHeaderBytes,
+  patchOpfsHeaderInPlace,
+} from '../src/runtime/modelRunner.js';
 
 describe('ModelRunner Inference Controller', () => {
   it('detects hardware support structure', async () => {
@@ -205,15 +212,18 @@ describe('ModelRunner Inference Controller', () => {
         loadModelFromUrl: vi.fn().mockImplementation(async (url, opts) => {
           expect(typeof url).toBe('string');
           expect(url.endsWith('.gguf')).toBe(true);
-          expect(opts.n_ctx).toBe(2048);
+          expect(opts.n_ctx).toBe(1536);
           expect(opts.n_batch).toBe(512);
-          expect(opts.n_ubatch).toBe(256);
+          expect(opts.n_ubatch).toBe(512);
           expect(opts.n_parallel).toBe(1);
           expect(opts.n_gpu_layers).toBe(0);
+          expect(opts.token_embd_on_gpu).toBe(false);
           expect(opts.flash_attn).toBe(true);
-          expect(opts.cache_type_k).toBe('q8_0');
-          expect(opts.cache_type_v).toBe('q8_0');
+          expect(opts.cache_type_k).toBe('f16');
+          expect(opts.cache_type_v).toBe('f16');
           expect(opts.cache_idle_slots).toBe(true);
+          expect(opts.warmup).toBe(false);
+          expect(opts.connections).toBe(4);
           opts.progressCallback({ loaded: 500, total: 1000 });
         }),
       };
@@ -559,13 +569,16 @@ describe('ModelRunner Inference Controller', () => {
 
         expect(calls).toEqual([
           { n_gpu_layers: 99999, n_ubatch: 512, n_threads: 4 },
-          { n_gpu_layers: 0, n_ubatch: 256, n_threads: 4 },
+          { n_gpu_layers: 0, n_ubatch: 512, n_threads: 4 },
         ]);
         expect(runner.isModelLoaded()).toBe(true);
 
-        // Subsequent loads remember the CPU fallback for the rest of the session
+        // Subsequent loads for the SAME model remember CPU fallback; a different model still gets WebGPU
+        await runner.loadModel('0.8B', undefined, { forceReload: true });
+        expect(calls[2]).toEqual({ n_gpu_layers: 0, n_ubatch: 512, n_threads: 4 });
+
         await runner.loadModel('2B', undefined, { forceReload: true });
-        expect(calls[2]).toEqual({ n_gpu_layers: 0, n_ubatch: 256, n_threads: 4 });
+        expect(calls[3]).toEqual({ n_gpu_layers: 99999, n_ubatch: 512, n_threads: 4 });
       } finally {
         vi.unstubAllGlobals();
       }
@@ -604,7 +617,7 @@ describe('ModelRunner Inference Controller', () => {
 
         const runner = new ModelRunner(mockWllama);
         await runner.loadModel('0.8B');
-        expect(loadCalls[0]).toEqual({ n_gpu_layers: 99999, n_ubatch: 512, n_threads: 3 });
+        expect(loadCalls[0]).toEqual({ n_gpu_layers: 99999, n_ubatch: 512, n_threads: 2 });
 
         const streamed: string[] = [];
         const res = await runner.generate(
@@ -613,7 +626,7 @@ describe('ModelRunner Inference Controller', () => {
         );
 
         expect(loadCalls).toHaveLength(2);
-        expect(loadCalls[1]).toEqual({ n_gpu_layers: 0, n_ubatch: 256, n_threads: 3 });
+        expect(loadCalls[1]).toEqual({ n_gpu_layers: 0, n_ubatch: 512, n_threads: 3 });
         expect(res.text).toBe('Fallback CPU answer.');
         expect(streamed.join('')).toBe('Fallback CPU answer.');
       } finally {
@@ -669,6 +682,617 @@ describe('ModelRunner Inference Controller', () => {
       await runner.deleteModelCache();
       await expect(runner.isModelCached('0.8B')).resolves.toBe(true);
       expect(listMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('computeOptimalThreads scales appropriately across CPU, SMT laptops, WebGPU, and >3.5GB multi-RPC models', () => {
+      expect(computeOptimalThreads(1)).toBe(1);
+      expect(computeOptimalThreads(2)).toBe(1);
+      expect(computeOptimalThreads(3)).toBe(2);
+      expect(computeOptimalThreads(4)).toBe(3);
+      expect(computeOptimalThreads(6)).toBe(4);
+      expect(computeOptimalThreads(8)).toBe(4);
+      expect(computeOptimalThreads(12)).toBe(6);
+      expect(computeOptimalThreads(16)).toBe(12);
+      expect(computeOptimalThreads(32)).toBe(12);
+      expect(computeOptimalThreads(undefined)).toBe(3);
+
+      // WebGPU mode caps threads to 2..4 so we never spawn 12 idle pthreads
+      expect(computeOptimalThreads(16, { useWebGpu: true })).toBe(4);
+      expect(computeOptimalThreads(4, { useWebGpu: true })).toBe(2);
+      expect(computeOptimalThreads(2, { useWebGpu: true })).toBe(1);
+
+      // <=3584 MB (4B Q4_K_M) fits in 1 WASM instance (0 RPC workers) -> full CPU threads
+      expect(computeOptimalThreads(16, { approxSizeMB: 2800 })).toBe(12);
+      // >3584 MB splits across ceil(size / 3584) workers
+      expect(computeOptimalThreads(16, { approxSizeMB: 4500 })).toBe(6); // 12 / 2 workers = 6
+      expect(computeOptimalThreads(16, { approxSizeMB: 9000 })).toBe(4); // 12 / 3 workers = 4
+    });
+
+    it('checkHardware requests high-performance adapter and rejects SwiftShader/fallback software GPUs', async () => {
+      const reqAdapter = vi.fn().mockResolvedValue({
+        info: {
+          vendor: 'google',
+          architecture: 'swiftshader',
+          description: 'SwiftShader Device',
+          isFallbackAdapter: true,
+        },
+        limits: { maxBufferSize: 1024 * 1024 * 1024 },
+      });
+      vi.stubGlobal('navigator', {
+        ...globalThis.navigator,
+        hardwareConcurrency: 16,
+        gpu: { requestAdapter: reqAdapter },
+      });
+
+      try {
+        const hw = await ModelRunner.checkHardware();
+        expect(reqAdapter).toHaveBeenCalledWith({ powerPreference: 'high-performance' });
+        expect(hw.webGpuSupported).toBe(false);
+        expect(hw.isWeakDevice).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('isModelCached uses fast targeted per-shard getMetadata/getSize before falling back to list()', async () => {
+      const listMock = vi.fn();
+      const getNameFromURL = vi.fn(async (url: string) => `key_${url.split('/').pop()}`);
+      const getMetadata = vi.fn(async (key: string) => {
+        const url = MODEL_CONFIGS['2B'].shards.find((s) => key.endsWith(s.split('/').pop()!));
+        return { originalURL: url, originalSize: 1000 };
+      });
+      const getSize = vi.fn(async () => 1000);
+
+      const runner = new ModelRunner({
+        cacheManager: { getNameFromURL, getMetadata, getSize, list: listMock },
+      });
+
+      await expect(runner.isModelCached('2B')).resolves.toBe(true);
+      expect(getNameFromURL).toHaveBeenCalledTimes(3);
+      expect(listMock).not.toHaveBeenCalled();
+    });
+
+    it('passes top_k: 1 greedy fast-path when temperature === 0 and omits it when temperature > 0', async () => {
+      const calls: any[] = [];
+      const mockWllama = {
+        createCompletion: vi.fn().mockImplementation(async (opts: any) => {
+          calls.push(opts);
+          opts.onData?.({ choices: [{ text: 'Ok' }] });
+        }),
+      };
+      const runner = new ModelRunner(mockWllama);
+      await runner.generate('<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n', () => {}, {
+        temperature: 0,
+      });
+      await runner.generate('<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n', () => {}, {
+        temperature: 0.7,
+      });
+
+      expect(calls[0].top_k).toBe(1);
+      expect(calls[1].top_k).toBeUndefined();
+    });
+
+    it('patches Qwen3.5 MTP GGUF header in-place via OPFS so wllama 4.x Model keeps OPFS sync handle binding', async () => {
+      // Build a minimal synthetic GGUF v3 header containing Qwen3.5 MTP keys
+      const enc = new TextEncoder();
+      const buf = new Uint8Array(256);
+      buf.set(enc.encode('GGUF'), 0);
+      const dv = new DataView(buf.buffer);
+      let off = 16;
+      const k1 = 'qwen35.block_count';
+      buf.set(enc.encode(k1), off);
+      off += k1.length;
+      dv.setUint32(off, 4, true);
+      dv.setUint32(off + 4, 25, true);
+      off += 8;
+      const k2 = 'qwen35.nextn_predict_layers';
+      buf.set(enc.encode(k2), off);
+      off += k2.length;
+      dv.setUint32(off, 4, true);
+      dv.setUint32(off + 4, 1, true);
+      off += 8;
+      const k3 = 'qwen35.attention.recurrent_layers';
+      buf.set(enc.encode(k3), off);
+
+      const writes: Array<{ position: number; data: Uint8Array }> = [];
+      const backing = new Uint8Array(buf);
+      const mockFileHandle = {
+        getFile: vi.fn(async () => new Blob([backing])),
+        createWritable: vi.fn(async () => ({
+          write: vi.fn(async (chunk: any) => {
+            writes.push({ position: chunk.position, data: new Uint8Array(chunk.data) });
+            backing.set(chunk.data, chunk.position);
+          }),
+          close: vi.fn(async () => {}),
+        })),
+      };
+      const mockCacheDir = { getFileHandle: vi.fn(async () => mockFileHandle) };
+      const mockOpfsRoot = { getDirectoryHandle: vi.fn(async () => mockCacheDir) };
+
+      vi.stubGlobal('navigator', {
+        ...globalThis.navigator,
+        storage: { getDirectory: vi.fn(async () => mockOpfsRoot) },
+      });
+
+      try {
+        const shardUrl = MODEL_CONFIGS['2B'].url;
+        const status1 = await patchOpfsHeaderInPlace(shardUrl, 'mock_shard_key');
+        expect(status1).toBe('patched');
+        expect(writes).toHaveLength(1);
+        expect(writes[0].position).toBe(0);
+        // Second call sees already-patched header and does zero writes
+        const status2 = await patchOpfsHeaderInPlace(shardUrl, 'mock_shard_key');
+        expect(status2).toBe('clean');
+        expect(writes).toHaveLength(1);
+        // Verify pure byte-level patch helper also reports no further change needed
+        expect(patchGgufHeaderBytes(backing)).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('never mutates GGUF headers for models with needsMtpHeaderPatch !== true and falls back to patchGgufHeaderBlob when OPFS write is unsupported', async () => {
+      const enc = new TextEncoder();
+      const buf = new Uint8Array(256);
+      buf.set(enc.encode('GGUF'), 0);
+      const dv = new DataView(buf.buffer);
+      let off = 16;
+      buf.set(enc.encode('qwen35.block_count'), off);
+      off += 'qwen35.block_count'.length;
+      dv.setUint32(off, 4, true);
+      dv.setUint32(off + 4, 25, true);
+      off += 8;
+      buf.set(enc.encode('qwen35.nextn_predict_layers'), off);
+      off += 'qwen35.nextn_predict_layers'.length;
+      dv.setUint32(off, 4, true);
+      dv.setUint32(off + 4, 1, true);
+
+      // 1. Model with needsMtpHeaderPatch: false passes Model object untouched without opening or patching
+      const prevNeedsPatch = MODEL_CONFIGS['0.8B'].needsMtpHeaderPatch;
+      MODEL_CONFIGS['0.8B'].needsMtpHeaderPatch = false;
+      try {
+        const open08b = vi.fn();
+        const received08b: any[] = [];
+        const mockWllama08b: any = {
+          unloadModel: vi.fn().mockResolvedValue(undefined),
+          loadModel: vi.fn(async (arg: any) => {
+            received08b.push(arg);
+          }),
+          loadModelFromUrl: vi.fn(async function (this: any) {
+            await this.loadModel({ url: MODEL_CONFIGS['0.8B'].url, open: open08b, files: [] });
+          }),
+        };
+        const runner08b = new ModelRunner(mockWllama08b);
+        await runner08b.loadModel('0.8B');
+        expect(open08b).not.toHaveBeenCalled();
+        expect(received08b[0].url).toBe(MODEL_CONFIGS['0.8B'].url);
+      } finally {
+        MODEL_CONFIGS['0.8B'].needsMtpHeaderPatch = prevNeedsPatch;
+      }
+
+      // 2. 2B (needsMtpHeaderPatch: true) falls back to model.open() + patchGgufHeaderBlob when OPFS is unavailable
+      const rawBlob = new Blob([buf]);
+      const received2b: any[] = [];
+      const mockWllama2b: any = {
+        unloadModel: vi.fn().mockResolvedValue(undefined),
+        loadModel: vi.fn(async (arg: any) => {
+          received2b.push(arg);
+        }),
+        loadModelFromUrl: vi.fn(async function (this: any) {
+          await this.loadModel({
+            url: MODEL_CONFIGS['2B'].url,
+            files: [{ name: 'missing', metadata: { originalURL: MODEL_CONFIGS['2B'].url } }],
+            open: async () => [rawBlob],
+          });
+        }),
+      };
+      const runner2b = new ModelRunner(mockWllama2b);
+      await runner2b.loadModel('2B');
+      expect(Array.isArray(received2b[0])).toBe(true);
+      const patchedBytes = new Uint8Array(await received2b[0][0].arrayBuffer());
+      expect(patchGgufHeaderBytes(patchedBytes)).toBe(false); // already patched!
+    });
+
+    it('checkHardware disables WebGPU on browsers lacking JSPI or sufficient storage binding size and does not poison cache on transient errors', async () => {
+      let attempt = 0;
+      const reqAdapter = vi.fn().mockImplementation(async () => {
+        attempt++;
+        if (attempt === 1) throw new Error('Transient GPU process restart');
+        return {
+          limits: {
+            maxBufferSize: 1024 * 1024 * 1024,
+            maxStorageBufferBindingSize: 64 * 1024 * 1024, // < 128 MiB -> rejected
+          },
+        };
+      });
+      vi.stubGlobal('navigator', {
+        ...globalThis.navigator,
+        userAgent: '',
+        hardwareConcurrency: 8,
+        gpu: { requestAdapter: reqAdapter },
+      });
+
+      try {
+        const hw1 = await ModelRunner.checkHardware();
+        expect(hw1.webGpuSupported).toBe(false);
+        // Transient error must NOT poison cache -> second call retries requestAdapter
+        const hw2 = await ModelRunner.checkHardware();
+        expect(attempt).toBe(2);
+        expect(hw2.webGpuSupported).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+
+      // Real Chrome UA without WebAssembly.Suspending (JSPI) must disable WebGPU
+      const reqAdapterChrome = vi.fn().mockResolvedValue({
+        limits: { maxBufferSize: 2 * 1024 * 1024 * 1024, maxStorageBufferBindingSize: 512 * 1024 * 1024 },
+      });
+      vi.stubGlobal('navigator', {
+        ...globalThis.navigator,
+        userAgent: 'Mozilla/5.0 Chrome/130.0.0.0',
+        hardwareConcurrency: 8,
+        gpu: { requestAdapter: reqAdapterChrome },
+      });
+      try {
+        const hwNoJspi = await ModelRunner.checkHardware();
+        expect(hwNoJspi.webGpuSupported).toBe(false);
+        expect(reqAdapterChrome).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('broadcasts load progress to concurrent loadModel() callers and honors waiter abort signal', async () => {
+      let emitProg!: (p: { loaded: number; total: number }) => void;
+      let finishLoad!: () => void;
+      const mockWllama = {
+        unloadModel: vi.fn().mockResolvedValue(undefined),
+        loadModelFromUrl: vi.fn(
+          (_url: string, opts: any) =>
+            new Promise<void>((resolve) => {
+              emitProg = opts.progressCallback;
+              finishLoad = resolve;
+            })
+        ),
+      };
+
+      const runner = new ModelRunner(mockWllama);
+      const p1Updates: number[] = [];
+      const p2Updates: number[] = [];
+      const waiterCtrl = new AbortController();
+
+      const load1 = runner.loadModel('2B', (p) => p1Updates.push(p.percent));
+      const load2 = runner.loadModel('2B', (p) => p2Updates.push(p.percent), {
+        signal: waiterCtrl.signal,
+      });
+      await new Promise((r) => setTimeout(r, 10));
+
+      emitProg({ loaded: 500, total: 1000 });
+      expect(p1Updates).toContain(48);
+      expect(p2Updates).toContain(48);
+
+      // Aborting waiter 2 rejects ONLY waiter 2 without cancelling load 1
+      waiterCtrl.abort();
+      await expect(load2).rejects.toThrow('Model loading aborted');
+      finishLoad();
+      await expect(load1).resolves.toBeUndefined();
+      expect(runner.isModelLoaded()).toBe(true);
+    });
+
+    it('recovers from n_parallel=1 slot contention after stop() by awaiting prior generation', async () => {
+      let releasePrev!: () => void;
+      let callNum = 0;
+      const mockWllama = {
+        createCompletion: vi.fn(async (opts: any) => {
+          callNum++;
+          if (callNum === 1) {
+            await new Promise<void>((r) => {
+              releasePrev = r;
+            });
+            throw new Error('Generation aborted');
+          }
+          if (callNum === 2) {
+            // Simulate llama-server busy during previous prefill teardown
+            setTimeout(() => releasePrev(), 20);
+            throw new Error('Model failed to start inference');
+          }
+          opts.onData?.({ choices: [{ text: 'Recovered cleanly.' }] });
+        }),
+      };
+
+      const runner = new ModelRunner(mockWllama);
+      const p1 = runner.generate('<|im_start|>user\nA<|im_end|>\n<|im_start|>assistant\n', () => {});
+      await new Promise((r) => setTimeout(r, 5));
+      runner.stop();
+      const res2 = await runner.generate('<|im_start|>user\nB<|im_end|>\n<|im_start|>assistant\n', () => {});
+      await p1.catch(() => {});
+
+      expect(res2.text).toBe('Recovered cleanly.');
+      expect(callNum).toBe(3);
+    });
+
+    it('passes reasoning:false + reasoning_budget_tokens:0 on loadModelFromUrl and chat_template_kwargs.enable_thinking:false on createChatCompletion', async () => {
+      let loadOpts: any = null;
+      let chatOpts: any = null;
+      const mockWllama = {
+        unloadModel: vi.fn().mockResolvedValue(undefined),
+        loadModelFromUrl: vi.fn(async (_u: string, opts: any) => {
+          loadOpts = opts;
+        }),
+        createChatCompletion: vi.fn(async (opts: any) => {
+          chatOpts = opts;
+          opts.onData?.({ choices: [{ delta: { content: 'Auto template reply.' } }] });
+        }),
+      };
+
+      const origChatFormat = MODEL_CONFIGS['0.8B'].chatFormat;
+      MODEL_CONFIGS['0.8B'].chatFormat = 'auto';
+      try {
+        const runner = new ModelRunner(mockWllama);
+        await runner.loadModel('0.8B');
+        expect(loadOpts.reasoning).toBe(false);
+        expect(loadOpts.reasoning_budget_tokens).toBe(0);
+
+        const res = await runner.generate(
+          '<|im_start|>user\nExplain Nf3<|im_end|>\n<|im_start|>assistant\n',
+          () => {},
+          { systemMessage: 'System', userMessage: 'Explain Nf3' }
+        );
+        expect(res.text).toBe('Auto template reply.');
+        expect(chatOpts.chat_template_kwargs).toEqual({ enable_thinking: false });
+        expect(chatOpts.reasoning).toBeUndefined();
+      } finally {
+        MODEL_CONFIGS['0.8B'].chatFormat = origChatFormat;
+      }
+    });
+
+    it('flags deviceMemory <= 4 GB as weak device and does not permanently cache false in isModelCached()', async () => {
+      vi.stubGlobal('navigator', {
+        ...globalThis.navigator,
+        hardwareConcurrency: 8,
+        deviceMemory: 4,
+        gpu: undefined,
+      });
+      try {
+        const hw = await ModelRunner.checkHardware();
+        expect(hw.isWeakDevice).toBe(true);
+        expect(hw.deviceMemoryGB).toBe(4);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+
+      let downloaded = false;
+      const listMock = vi.fn(async () =>
+        downloaded
+          ? [{ name: '0.8b.gguf', size: 500, metadata: { originalURL: MODEL_CONFIGS['0.8B'].url, originalSize: 500 } }]
+          : []
+      );
+      const runner = new ModelRunner({ cacheManager: { list: listMock } });
+      await expect(runner.isModelCached('0.8B')).resolves.toBe(false);
+      // Weights downloaded in another window -> next check discovers them immediately
+      downloaded = true;
+      await expect(runner.isModelCached('0.8B')).resolves.toBe(true);
+      expect(listMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('patchOpfsHeaderInPlace aborts writable swap file (never closes/commits) if write() throws', async () => {
+      const enc = new TextEncoder();
+      const buf = new Uint8Array(256);
+      buf.set(enc.encode('GGUF'), 0);
+      const dv = new DataView(buf.buffer);
+      let off = 16;
+      buf.set(enc.encode('qwen35.block_count'), off);
+      off += 'qwen35.block_count'.length;
+      dv.setUint32(off, 4, true);
+      dv.setUint32(off + 4, 25, true);
+      off += 8;
+      buf.set(enc.encode('qwen35.nextn_predict_layers'), off);
+      off += 'qwen35.nextn_predict_layers'.length;
+      dv.setUint32(off, 4, true);
+      dv.setUint32(off + 4, 1, true);
+
+      const closeFn = vi.fn(async () => {});
+      const abortFn = vi.fn(async () => {});
+      const mockFileHandle = {
+        getFile: vi.fn(async () => new Blob([buf])),
+        createWritable: vi.fn(async () => ({
+          write: vi.fn(async () => {
+            throw new Error('QuotaExceededError');
+          }),
+          close: closeFn,
+          abort: abortFn,
+        })),
+      };
+      vi.stubGlobal('navigator', {
+        ...globalThis.navigator,
+        storage: {
+          getDirectory: vi.fn(async () => ({
+            getDirectoryHandle: vi.fn(async () => ({
+              getFileHandle: vi.fn(async () => mockFileHandle),
+            })),
+          })),
+        },
+      });
+      try {
+        const res = await patchOpfsHeaderInPlace(MODEL_CONFIGS['2B'].url, 'shard1');
+        expect(res).toBe('unsupported');
+        expect(abortFn).toHaveBeenCalledTimes(1);
+        expect(closeFn).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('serializes 3-way concurrent loadModel() switching and strips custom ModelConfig.stopTokens across split chunks', async () => {
+      let inFlight = 0;
+      let maxConcurrent = 0;
+      const mockWllama = {
+        unloadModel: vi.fn().mockResolvedValue(undefined),
+        loadModelFromUrl: vi.fn(async (_u: string, opts: any) => {
+          inFlight++;
+          maxConcurrent = Math.max(maxConcurrent, inFlight);
+          await new Promise((r) => setTimeout(r, 15));
+          inFlight--;
+          if (opts.signal?.aborted) throw new Error('Model loading aborted');
+        }),
+        createCompletion: vi.fn(async (opts: any) => {
+          opts.onData?.({ choices: [{ text: 'Good move. END_' }] });
+          opts.onData?.({ choices: [{ text: 'STOP trailing' }] });
+        }),
+      };
+
+      const runner = new ModelRunner(mockWllama);
+      const p1 = runner.loadModel('2B').catch(() => {});
+      const p2 = runner.loadModel('0.8B').catch(() => {});
+      const p3 = runner.loadModel('2B', undefined, { forceReload: true });
+      await Promise.all([p1, p2, p3]);
+      expect(maxConcurrent).toBe(1);
+
+      const origStops = MODEL_CONFIGS['2B'].stopTokens;
+      MODEL_CONFIGS['2B'].stopTokens = ['END_STOP'];
+      try {
+        const tokens: string[] = [];
+        const res = await runner.generate(
+          '<|im_start|>user\nTest<|im_end|>\n<|im_start|>assistant\n',
+          (t) => tokens.push(t)
+        );
+        expect(res.text).toBe('Good move.  trailing');
+        expect(tokens.join('')).not.toContain('END_STOP');
+      } finally {
+        MODEL_CONFIGS['2B'].stopTokens = origStops;
+      }
+    });
+
+    it('probeModelCachedInOpfs verifies shard sizes directly in OPFS and delegates when crossOriginStorage is present', async () => {
+      const { probeModelCachedInOpfs, computeWllamaOpfsKey } = await import(
+        '../src/runtime/modelMetadata.js'
+      );
+      const url08b = MODEL_CONFIGS['0.8B'].url;
+      const key08b = await computeWllamaOpfsKey(url08b);
+      const files: Record<string, Blob> = {
+        [key08b]: new Blob([new Uint8Array(123)]),
+        [`__metadata__${key08b}`]: new Blob([
+          JSON.stringify({ originalURL: url08b, originalSize: 123 }),
+        ]),
+      };
+
+      vi.stubGlobal('navigator', {
+        ...globalThis.navigator,
+        storage: {
+          getDirectory: vi.fn(async () => ({
+            getDirectoryHandle: vi.fn(async () => ({
+              getFileHandle: vi.fn(async (name: string) => {
+                if (!files[name]) throw new Error('NotFoundError');
+                return { getFile: async () => files[name] };
+              }),
+            })),
+          })),
+        },
+      });
+      try {
+        await expect(probeModelCachedInOpfs('0.8B')).resolves.toBe(true);
+        await expect(probeModelCachedInOpfs('2B')).resolves.toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+
+      vi.stubGlobal('navigator', {
+        ...globalThis.navigator,
+        crossOriginStorage: {},
+      });
+      try {
+        await expect(probeModelCachedInOpfs('0.8B')).resolves.toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('exposes getRuntimeInfo(), emits live GenerationMetrics + cancelDownload(), and awaits activeGenPromise before deleteModelCache teardown', async () => {
+      const order: string[] = [];
+      let releaseActiveGen!: () => void;
+
+      const mockWllama = {
+        unloadModel: vi.fn(async () => {
+          order.push('unloadModel');
+        }),
+        loadModelFromUrl: vi.fn(async (_url: string, opts: any) => {
+          opts.progressCallback({ loaded: 0, total: 1000 });
+          await new Promise((r) => setTimeout(r, 120));
+          opts.progressCallback({ loaded: 500, total: 1000 });
+        }),
+        createCompletion: vi
+          .fn()
+          .mockImplementationOnce(async (opts: any) => {
+            opts.onData?.({ choices: [{ text: 'Strong ' }] });
+            opts.onData?.({ choices: [{ text: 'central ' }] });
+            opts.onData?.({ choices: [{ text: 'move.' }] });
+          })
+          .mockImplementationOnce(async () => {
+            await new Promise<void>((resolve) => {
+              releaseActiveGen = () => {
+                order.push('genSettled');
+                resolve();
+              };
+            });
+            throw new Error('Generation aborted');
+          }),
+        cacheManager: {
+          clear: vi.fn(async () => {
+            order.push('cacheClear');
+          }),
+        },
+      };
+
+      const runner = new ModelRunner(mockWllama);
+      const downloadUpdates: Array<{ bytesPerSec?: number; etaSeconds?: number }> = [];
+      await runner.loadModel('0.8B', (p) => {
+        if (p.phase === 'downloading') {
+          downloadUpdates.push({ bytesPerSec: p.bytesPerSec, etaSeconds: p.etaSeconds });
+        }
+      });
+
+      const info = runner.getRuntimeInfo();
+      expect(info.loaded).toBe(true);
+      expect(info.modelKey).toBe('0.8B');
+      expect(info.backend).toBe('cpu');
+      expect(info.threads).toBeGreaterThanOrEqual(1);
+      expect(downloadUpdates.some((u) => (u.bytesPerSec ?? 0) > 0)).toBe(true);
+
+      const streamedMetrics: any[] = [];
+      const genRes = await runner.generate(
+        '<|im_start|>user\nTest<|im_end|>\n<|im_start|>assistant\n',
+        () => {},
+        { onMetrics: (m) => streamedMetrics.push(m) }
+      );
+      expect(genRes.text).toBe('Strong central move.');
+      expect(genRes.metrics.tokens).toBe(3);
+      expect(genRes.metrics.backend).toBe('cpu');
+      expect(genRes.metrics.tokensPerSec).toBeGreaterThan(0);
+      expect(streamedMetrics.length).toBeGreaterThanOrEqual(1);
+
+      // Start an in-flight generation, then call deleteModelCache() -> must wait for activeGenPromise before unloadModel!
+      order.length = 0;
+      const hangingGen = runner.generate('<|im_start|>user\nHang<|im_end|>\n<|im_start|>assistant\n', () => {});
+      await new Promise((r) => setTimeout(r, 10));
+      const deletePromise = runner.deleteModelCache();
+      await new Promise((r) => setTimeout(r, 15));
+      expect(order).not.toContain('unloadModel');
+      releaseActiveGen();
+      await hangingGen.catch(() => {});
+      await deletePromise;
+      expect(order.indexOf('genSettled')).toBeLessThan(order.indexOf('unloadModel'));
+      expect(order).toContain('cacheClear');
+
+      // cancelDownload() aborts an in-flight load cleanly
+      mockWllama.loadModelFromUrl.mockImplementationOnce(async (_url: string, opts: any) => {
+        await new Promise<void>((resolve) => {
+          opts.signal?.addEventListener('abort', () => resolve(), { once: true });
+        });
+      });
+      const cancelledLoad = runner.loadModel('0.8B', undefined, { forceReload: true });
+      await Promise.resolve();
+      runner.cancelDownload();
+      await expect(cancelledLoad).rejects.toThrow('Model loading aborted');
     });
   });
 });

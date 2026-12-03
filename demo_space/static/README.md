@@ -1,5 +1,5 @@
 ---
-title: Second — Local Chess Coach
+title: Second — Local Chess Move Explainer
 emoji: ♟️
 colorFrom: gray
 colorTo: yellow
@@ -7,10 +7,9 @@ sdk: static
 app_file: index.html
 pinned: false
 license: apache-2.0
-short_description: Local browser chess coach powered by Second-1.0-2B
+short_description: Local Stockfish + Second-1.1-2B chess explainer in WASM
 ---
 
-# Second Demo Space (Static / In-Browser)
+# Second Demo
 
-Runs **Second-1.0-2B** (`Q4_K_M` via `wllama`) and Stockfish completely inside your browser.
-Zero server inference cost; prompts and chess games never leave your device.
+Pre-computed `Second-1.1-2B` examples plus optional in-browser inference (`wllama` + Stockfish WASM) for any PGN or FEN. Zero telemetry.

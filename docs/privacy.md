@@ -1,30 +1,29 @@
-# Privacy Policy for Second — Chess Assistant
+# Privacy Policy — Second
 
-**Last updated:** November 15, 2026
+**Last updated:** December 3, 2026
 
-Second is a client-side chess assistant built to help players understand their games through local AI commentary without sacrificing fair play or privacy.
+## 1. No Data Collection
 
-## 1. No Personal Data Collection
+Second does not collect, store remotely, or sell personal data, browsing history, or user credentials. There is no telemetry or analytics.
 
-Second does not collect, sell, or transmit any personal identifying information, browsing history, or user credentials.
+## 2. Local Processing
 
-## 2. On-Device Local Inference
-
-All chess position analysis, fact extraction, and language model inference run **100% locally on your computer** using WebAssembly inside your browser. No move text, board states, or explanations are sent to external AI servers.
+Board analysis, fact extraction, and language model inference run locally in WebAssembly inside your browser. Chess games and generated commentary are never sent to external AI servers.
 
 ## 3. External Network Requests
 
-Second makes only three types of external network requests:
-1. **Model Download from Hugging Face (`https://huggingface.co` and CDN hosts)**: When you explicitly consent to download model weights (~1.2 GB for Second-1.0-2B), the extension downloads the quantized weights directly from the verified Hugging Face repository and caches them in your browser.
-2. **Lichess Game Verification (`https://lichess.org/game/export/...`)**: When you open a Lichess game URL, Second checks the game status to confirm the game has ended, and fetches the move list and opening metadata for finished games.
-3. **Lichess Cloud Evaluation (`https://lichess.org/api/cloud-eval`)**: If enabled in settings (default on), when you request an explanation for a position, Second may query Lichess's public cloud evaluation database for the position's FEN. If Lichess has no cached eval or returns HTTP 429, or if you disable this toggle in settings, Second uses the built-in local Stockfish WASM engine instead.
+Second makes only three types of network requests:
 
-## 4. Local Storage and Ratings
+1. **Model weights (`huggingface.co` / `hf.co`):** After you click Download, the extension fetches quantized `Second-1.1` GGUF weights (~1.2 GB for `2B`, ~508 MB for `0.8B`) and caches them in browser storage.
+2. **Lichess game check (`lichess.org/game/export/...`):** Confirms a game has ended before unlocking, and fetches finished game moves and opening metadata.
+3. **Lichess Cloud Eval (`lichess.org/api/cloud-eval`):** Optional (on by default). Sends only the board FEN to check for a cached Lichess evaluation; falls back to local Stockfish if unavailable or disabled in Settings.
 
-- Your preferences (coach style, model size, cloud eval toggle) and feedback ratings (thumbs up/down) are stored locally on your device via `chrome.storage.local`.
-- You can export your ratings as a JSON file at any time using the "Export Ratings" button in Settings.
-- You can delete all downloaded model weights and cached files at any time via the "Delete Downloaded Model Weights" button in Settings.
+## 4. Local Storage
+
+- Settings and thumbs-up/down ratings are stored locally via `chrome.storage.local`.
+- Export ratings anytime via **Settings -> Export Ratings**.
+- Remove cached model weights anytime via **Settings -> Delete Weights**.
 
 ## 5. Fair Play
 
-Second enforces strict fail-closed fair-play rules. It works only on analysis boards, studies, and games that have already ended. It will never provide analysis during active live games or puzzles.
+Second works only on `/analysis`, `/study`, and finished Lichess games. Live games and puzzles are locked.

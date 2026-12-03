@@ -3,16 +3,17 @@
  * Persists user configuration in chrome.storage.local with localStorage fallback.
  */
 
-export interface ExtensionSettings {
-  level: 'beginner' | 'club';
-  modelSize: '2B' | '0.8B';
-  cloudEval: boolean;
-}
+import type { ExtensionSettings } from '../types.js';
+
+export type { ExtensionSettings };
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   level: 'club',
   modelSize: '2B',
   cloudEval: true,
+  autoExplain: false,
+  showBoardArrows: true,
+  density: 'comfortable',
 };
 
 const SETTINGS_KEY = 'second_settings';
@@ -58,14 +59,41 @@ function sanitizeSettings(raw: unknown): ExtensionSettings {
   const obj = raw && typeof raw === 'object' && !Array.isArray(raw)
     ? (raw as Record<string, unknown>)
     : {};
-  return {
+  const result: ExtensionSettings = {
     level: obj.level === 'beginner' || obj.level === 'club' ? obj.level : DEFAULT_SETTINGS.level,
     modelSize:
       obj.modelSize === '2B' || obj.modelSize === '0.8B'
         ? obj.modelSize
         : DEFAULT_SETTINGS.modelSize,
     cloudEval: typeof obj.cloudEval === 'boolean' ? obj.cloudEval : DEFAULT_SETTINGS.cloudEval,
+    autoExplain:
+      typeof obj.autoExplain === 'boolean' ? obj.autoExplain : DEFAULT_SETTINGS.autoExplain,
+    showBoardArrows:
+      typeof obj.showBoardArrows === 'boolean'
+        ? obj.showBoardArrows
+        : DEFAULT_SETTINGS.showBoardArrows,
+    density:
+      obj.density === 'comfortable' || obj.density === 'compact'
+        ? obj.density
+        : DEFAULT_SETTINGS.density,
   };
+  if (typeof obj.modelSizeExplicit === 'boolean') {
+    result.modelSizeExplicit = obj.modelSizeExplicit;
+  }
+  if (
+    typeof obj.completedExplanationsCount === 'number' &&
+    Number.isFinite(obj.completedExplanationsCount) &&
+    obj.completedExplanationsCount >= 0
+  ) {
+    result.completedExplanationsCount = Math.floor(obj.completedExplanationsCount);
+  }
+  if (typeof obj.reviewPromptDismissed === 'boolean') {
+    result.reviewPromptDismissed = obj.reviewPromptDismissed;
+  }
+  if (typeof obj.shareIncludeAttribution === 'boolean') {
+    result.shareIncludeAttribution = obj.shareIncludeAttribution;
+  }
+  return result;
 }
 
 export async function loadSettings(): Promise<ExtensionSettings> {

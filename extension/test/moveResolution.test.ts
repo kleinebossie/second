@@ -144,4 +144,32 @@ describe('Move/ply consistency', () => {
     expect(ctx.moveUci).toBe('e7e8n');
     expect(ctx.fenAfter).toContain('4N3');
   });
+
+  it('reuses prefix replay checkpoints accurately across forward stepping, backward scrubbing, and variations', () => {
+    const mainLine = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7'];
+    // Step forward through the game
+    const step4 = resolveMoveContext(mainLine, 4);
+    const step10 = resolveMoveContext(mainLine, 10);
+    // Scrub backward to ply 5 (hits cached checkpoint)
+    const step5 = resolveMoveContext(mainLine, 5);
+    expect(step4.moveUci).toBe('b8c6');
+    expect(step5.moveUci).toBe('f1b5');
+    expect(step10.moveUci).toBe('f8e7');
+
+    // Branch into a variation sharing the first 4 plies (Italian Game Bc4 instead of Bb5)
+    const variation = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5'];
+    const varStep6 = resolveMoveContext(variation, 6);
+    expect(varStep6.moveSan).toBe('Bc5');
+    expect(varStep6.moveUci).toBe('f8c5');
+    expect(varStep6.fenBefore).toContain('2B1P3');
+
+    // A broken variation extending a cached prefix must NOT corrupt the cached mainline entry
+    const brokenExt = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6', 'O-O', 'Be7', 'Re1', 'INVALID_MOVE', 'd4'];
+    resolveMoveContext(brokenExt, 13, 'd4');
+    // Extending the valid mainline cleanly from ply 10 -> 12 must still succeed accurately
+    const validExt = [...mainLine, 'Re1', 'b5'];
+    const step12 = resolveMoveContext(validExt, 12);
+    expect(step12.moveSan).toBe('b5');
+    expect(step12.moveUci).toBe('b7b5');
+  });
 });

@@ -47,22 +47,29 @@ function extractInitialFenFromApiJson(data: any): string | undefined {
   return undefined;
 }
 
+export interface FetchLichessGameOptions {
+  bypassCache?: boolean;
+}
+
 /**
  * Query Lichess API for official game move list and metadata.
  */
 export async function fetchLichessGameApi(
   gameId: string,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  options: FetchLichessGameOptions = {}
 ): Promise<ApiGameData | null> {
   if (!gameId || !/^[a-zA-Z0-9]{8}$/.test(gameId)) {
     return null;
   }
 
-  const cached = apiGameCache.get(gameId);
-  if (cached) {
-    apiGameCache.delete(gameId);
-    apiGameCache.set(gameId, cached);
-    return cached;
+  if (!options.bypassCache) {
+    const cached = apiGameCache.get(gameId);
+    if (cached) {
+      apiGameCache.delete(gameId);
+      apiGameCache.set(gameId, cached);
+      return cached;
+    }
   }
 
   if (Date.now() < apiCooldownUntil) {

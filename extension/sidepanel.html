@@ -20,13 +20,12 @@
         </svg>
         <div class="brand-wordmark">
           <h1 class="brand-title">Second</h1>
-          <span class="brand-subtitle">Local second</span>
         </div>
         <span id="status-indicator" class="status-text" data-tone="busy" aria-live="polite">Checking...</span>
       </div>
       <div class="header-actions">
-        <button id="btn-explain-move" class="btn-explain" title="Explain the selected move on the board" disabled><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path></svg><span>Explain Move</span></button>
-        <button id="btn-stop-generation" class="btn-stop" style="display: none;" title="Stop generating explanation"><svg class="btn-icon" viewBox="0 0 24 24" width="10" height="10" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"></rect></svg><span>Stop</span></button>
+        <button id="btn-explain-move" class="btn-explain" title="Explain the selected move on the board (E)" disabled><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path></svg><span>Explain Move</span></button>
+        <button id="btn-stop-generation" class="btn-stop" style="display: none;" title="Stop generating explanation (Esc)"><svg class="btn-icon" viewBox="0 0 24 24" width="10" height="10" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"></rect></svg><span>Stop</span></button>
         <button id="btn-settings-open" class="icon-btn" title="Settings" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
@@ -46,15 +45,37 @@
           </svg>
         </div>
         <div class="lock-banner-body">
-          <div id="lock-banner-title" class="lock-banner-title">Fair-Play Lock Active</div>
+          <div id="lock-banner-title" class="lock-banner-title">Fair-Play Lock</div>
           <div id="lock-banner-text" class="lock-banner-text">
-            Second is off during live games. Open the game after it ends.
+            Off during live games.
+          </div>
+          <div id="lock-banner-actions" class="lock-banner-actions" style="display: none;">
+            <button id="btn-open-lichess" type="button" class="btn-secondary btn-compact">
+              <svg class="btn-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <line x1="10" y1="14" x2="21" y2="3"></line>
+              </svg>
+              <span>Open Lichess Analysis</span>
+            </button>
           </div>
         </div>
       </div>
 
+      <!-- Non-Standard Variant Notice Banner -->
+      <div id="variant-banner" class="variant-banner" style="display: none;" role="status">
+        <svg class="variant-banner-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+        <span id="variant-banner-text" class="variant-banner-text">
+          Standard chess only.
+        </span>
+      </div>
+
       <!-- First-Time Model Download Banner (Explicit User Consent Gate) -->
-      <div id="model-banner" class="model-banner" style="display: none;" role="region" aria-label="Local AI model download">
+      <div id="model-banner" class="model-banner" style="display: none;" role="region" aria-label="Model download">
         <div class="model-banner-header">
           <span class="model-banner-title-wrap">
             <svg class="model-banner-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -62,12 +83,11 @@
               <rect x="9" y="9" width="6" height="6"></rect>
               <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path>
             </svg>
-            <span class="model-banner-title">Local AI Model Required</span>
+            <span class="model-banner-title">Model Required</span>
           </span>
-          <span id="model-banner-size-hint" class="model-banner-hint">Runs 100% in-browser</span>
         </div>
         <div id="model-banner-desc" class="model-banner-desc">
-          Download the local Second 2B coaching weights (~1.2 GB) to generate move explanations offline.
+          Download Second 2B (~1.2 GB) to run offline.
         </div>
         <div id="model-banner-device-note" class="model-banner-device-note" style="display: none;" role="status">
           <span id="model-banner-device-text" class="model-banner-device-text"></span>
@@ -87,86 +107,171 @@
         >
           <div id="download-progress-fill" class="progress-fill"></div>
         </div>
-        <div id="download-progress-text" class="download-progress-text" style="display: none;">
-          Connecting...
+        <div id="download-progress-row" class="download-progress-row" style="display: none;">
+          <div id="download-progress-text" class="download-progress-text" style="display: none;">
+            Connecting...
+          </div>
+          <div id="download-progress-meta" class="download-progress-meta"></div>
         </div>
         <div class="button-row">
-          <button id="btn-download-model" class="btn-primary"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Download Model</span></button>
+          <button id="btn-download-model" class="btn-primary"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>Download</span></button>
+          <button id="btn-cancel-download" type="button" class="btn-secondary btn-compact" style="display: none;">Cancel</button>
         </div>
       </div>
 
       <!-- Monograph Focused Reading Room -->
-      <main class="reading-room">
-      <!-- Persistent Variation 6A Header: Move · Verdict & Model Label -->
-      <div class="panel-header-clean">
-        <h2 class="panel-move-title">
-          <span id="selected-move-pill" class="move-display is-empty">--</span>
-          <span id="verdict-sep" class="verdict-sep" style="display: none;" aria-hidden="true">·</span>
-          <span id="selected-move-verdict" class="verdict-label" style="display: none;"></span>
-        </h2>
-        <span id="model-badge" class="panel-model-label">Second 2B</span>
-      </div>
+      <main id="reading-room" class="reading-room is-idle">
+        <!-- Clean Variation 6A Move Header -->
+        <div class="panel-header-clean">
+          <h2 class="panel-move-title">
+            <span id="selected-move-pill" class="move-display is-empty">--</span>
+            <span id="verdict-sep" class="verdict-sep" style="display: none;" aria-hidden="true">·</span>
+            <span id="selected-move-verdict" class="verdict-label" style="display: none;"></span>
+          </h2>
+          <span id="model-badge" class="panel-model-label">Second 2B</span>
+        </div>
 
-      <div id="prose-scroll-container" class="prose-scroll-container" tabindex="0" role="region" aria-label="Commentary reading area">
-        <!-- Coach Commentary Stream -->
-        <div id="output-text" class="commentary-body" aria-live="polite" aria-busy="false">
-          <div class="welcome-card">
-            <div class="welcome-emblem" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-                <path fill="#e5c07b" d="M 11.2 2.2 L 12.8 3.9 C 16.8 4.4, 19.2 7.2, 18.8 11.0 C 18.4 13.9, 16.0 15.9, 11.8 17.5 L 6.1 17.5 C 7.0 15.0, 10.4 12.9, 12.9 10.4 C 14.0 9.3, 13.5 7.6, 11.8 7.3 C 10.5 7.1, 9.4 7.9, 8.7 9.2 L 6.3 10.7 C 5.1 11.1, 4.1 10.1, 4.7 8.8 L 7.0 5.8 C 7.8 4.7, 9.0 4.0, 10.4 3.8 Z"/>
-                <circle cx="8.5" cy="6.8" r="0.65" fill="#16181e"/>
-                <rect x="5.7" y="18.8" width="10.1" height="2.2" rx="0.7" fill="#f1ebd9"/>
-                <rect x="16.7" y="18.8" width="2.2" height="2.2" rx="0.7" fill="#34d399"/>
-              </svg>
-            </div>
-            <div class="welcome-tagline">Your local chess second.</div>
-            <p class="commentary-placeholder">Select any move on a finished Lichess game or analysis board, then click Explain Move.</p>
-            <div class="welcome-pills" aria-hidden="true">
-              <span class="welcome-pill"><span class="welcome-dot is-emerald"></span>On-device AI</span>
-              <span class="welcome-pill"><span class="welcome-dot is-gold"></span>Post-game only</span>
+        <!-- Single Razor-Thin Zero-Wait Eval Line -->
+        <section id="engine-intel-strip" class="engine-intel-strip" style="display: none;" aria-label="Position evaluation">
+          <span id="eval-score-badge" class="eval-score-badge">0.0</span>
+          <div class="eval-bar-track" role="img" aria-label="Position evaluation bar">
+            <div id="eval-bar-white" class="eval-bar-white" style="width: 50%;"></div>
+            <div class="eval-bar-midline" aria-hidden="true"></div>
+          </div>
+          <button id="best-move-chip" type="button" class="best-move-chip" style="display: none;" title="Hover to highlight best move on board">
+            <span class="best-move-kicker">Best</span>
+            <span id="best-move-san" class="best-move-san">--</span>
+          </button>
+        </section>
+
+        <div id="prose-scroll-container" class="prose-scroll-container" tabindex="0" role="region" aria-label="Commentary reading area">
+          <!-- Coach Commentary Stream -->
+          <div id="output-text" class="commentary-body" aria-live="polite" aria-busy="false">
+            <div class="welcome-card">
+              <div class="welcome-emblem" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                  <path fill="#e5c07b" d="M 11.2 2.2 L 12.8 3.9 C 16.8 4.4, 19.2 7.2, 18.8 11.0 C 18.4 13.9, 16.0 15.9, 11.8 17.5 L 6.1 17.5 C 7.0 15.0, 10.4 12.9, 12.9 10.4 C 14.0 9.3, 13.5 7.6, 11.8 7.3 C 10.5 7.1, 9.4 7.9, 8.7 9.2 L 6.3 10.7 C 5.1 11.1, 4.1 10.1, 4.7 8.8 L 7.0 5.8 C 7.8 4.7, 9.0 4.0, 10.4 3.8 Z"/>
+                  <circle cx="8.5" cy="6.8" r="0.65" fill="#16181e"/>
+                  <rect x="5.7" y="18.8" width="10.1" height="2.2" rx="0.7" fill="#f1ebd9"/>
+                  <rect x="16.7" y="18.8" width="2.2" height="2.2" rx="0.7" fill="#34d399"/>
+                </svg>
+              </div>
+              <p class="commentary-placeholder">Select a move, then click Explain Move.</p>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Floating Island Dock (Restored 4B Base + Sized-Up Naked Outline Thumbs & Ghost Longer Button) -->
-      <div id="ratings-bar" class="island-dock">
-        <button
-          id="btn-more-detail"
-          class="btn-longer"
-          title="Generate a longer, deeper explanation for this move"
-          disabled
-        >
-          Longer
-        </button>
-        <div class="vote-group" role="group" aria-label="Rate this explanation">
-          <button
-            id="btn-rate-up"
-            class="btn-thumb up"
-            title="Helpful explanation"
-            aria-label="Helpful explanation"
-            aria-pressed="false"
-            disabled
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path>
-            </svg>
-          </button>
-          <button
-            id="btn-rate-down"
-            class="btn-thumb down"
-            title="Unhelpful explanation"
-            aria-label="Unhelpful explanation"
-            aria-pressed="false"
-            disabled
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"></path>
-            </svg>
-          </button>
+        <!-- Inline Thumbs-Down Report & Non-Gated Review Prompts -->
+        <div id="downvote-prompt" class="inline-feedback-prompt" style="display: none;" role="status">
+          <span>Saved.</span>
+          <button id="btn-report-downvote" type="button" class="inline-link-btn">Report on GitHub &rarr;</button>
+          <button id="btn-dismiss-downvote" type="button" class="inline-dismiss-btn" aria-label="Dismiss">&times;</button>
         </div>
-      </div>
-    </main>
+
+        <div id="review-prompt" class="inline-feedback-prompt review-prompt" style="display: none;" role="region" aria-label="Feedback">
+          <span class="review-prompt-text">10 explanations generated.</span>
+          <div class="review-prompt-actions">
+            <button id="btn-review-leave" type="button" class="btn-secondary btn-compact">Review</button>
+            <button id="btn-review-bug" type="button" class="btn-secondary btn-compact">Bug</button>
+            <button id="btn-review-dismiss" type="button" class="btn-secondary btn-compact">Dismiss</button>
+          </div>
+        </div>
+
+        <!-- Minimal Floating Island Dock (Shown only when commentary is active) -->
+        <div id="ratings-bar" class="island-dock is-idle">
+          <div class="dock-active-controls">
+            <div class="dock-left-group">
+              <button
+                id="btn-more-detail"
+                class="btn-longer"
+                title="Generate a longer, deeper explanation for this move (L)"
+                disabled
+              >
+                Longer
+              </button>
+              <button
+                id="btn-regenerate"
+                type="button"
+                class="dock-icon-btn"
+                title="Regenerate fresh explanation"
+                aria-label="Regenerate explanation"
+                disabled
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+              </button>
+              <div class="copy-menu-wrap">
+                <button
+                  id="btn-copy-commentary"
+                  type="button"
+                  class="dock-icon-btn"
+                  title="Copy commentary (C)"
+                  aria-label="Copy commentary"
+                  disabled
+                >
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                </button>
+                <button
+                  id="btn-copy-menu"
+                  type="button"
+                  class="dock-icon-btn copy-menu-trigger"
+                  title="Copy format options"
+                  aria-label="Copy format options"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                  aria-controls="copy-format-menu"
+                  disabled
+                >
+                  <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="18 15 12 9 6 15"></polyline>
+                  </svg>
+                </button>
+                <div id="copy-format-menu" class="copy-format-menu" role="menu" style="display: none;">
+                  <button id="btn-copy-plain" type="button" class="copy-menu-item" role="menuitem">Plain text</button>
+                  <button id="btn-copy-lichess-study" type="button" class="copy-menu-item" role="menuitem">Lichess Study ({ ... })</button>
+                  <button id="btn-copy-discord-card" type="button" class="copy-menu-item" role="menuitem">Discord card</button>
+                  <div class="copy-menu-divider" role="separator"></div>
+                  <label class="copy-menu-toggle">
+                    <input type="checkbox" id="toggle-share-attribution" checked />
+                    <span>Include Second link</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="vote-group" role="group" aria-label="Rate this explanation">
+              <button
+                id="btn-rate-up"
+                class="btn-thumb up"
+                title="Helpful explanation"
+                aria-label="Helpful explanation"
+                aria-pressed="false"
+                disabled
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path>
+                </svg>
+              </button>
+              <button
+                id="btn-rate-down"
+                class="btn-thumb down"
+                title="Unhelpful explanation"
+                aria-label="Unhelpful explanation"
+                aria-pressed="false"
+                disabled
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
     </div>
   </div>
 
@@ -183,36 +288,45 @@
         </button>
       </div>
 
-      <div class="form-group">
-        <label for="setting-level">Coach Style</label>
-        <select id="setting-level">
-          <option value="club">Club (Tactical &amp; Concrete)</option>
-          <option value="beginner">Beginner (Simple &amp; Conceptual)</option>
+      <!-- Model Card -->
+      <div class="model-status-card" aria-label="Model">
+        <div class="model-status-top">
+          <span id="settings-model-name" class="model-status-name">Second 1.1 2B</span>
+          <span id="settings-model-backend" class="model-status-pill">Checking...</span>
+        </div>
+        <div id="settings-model-cache-status" class="model-status-sub">
+          ~1.2 GB
+        </div>
+        <select id="setting-model" aria-label="Model">
+          <option value="2B">Second 1.1 2B (~1.2 GB)</option>
+          <option value="0.8B">Second 1.1 0.8B (~508 MB)</option>
         </select>
       </div>
 
-      <div class="form-group">
-        <label for="setting-model">Model Size</label>
-        <select id="setting-model">
-          <option value="2B">Second 2B (Default, ~1.2 GB)</option>
-          <!-- Re-enable 0.8B option after Second-1.1-0.8B GGUF weights are published on Hugging Face:
-          <option value="0.8B">Second 0.8B (Fast / Low Memory, ~508 MB)</option>
-          -->
-        </select>
-      </div>
+      <div class="settings-toggles">
+        <label class="checkbox-row">
+          <input type="checkbox" id="setting-cloud-eval" checked />
+          <span>Lichess Cloud Eval</span>
+        </label>
 
-      <label class="checkbox-row">
-        <input type="checkbox" id="setting-cloud-eval" checked />
-        <span>Use Lichess Cloud Eval (falls back to local Stockfish)</span>
-      </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="setting-board-arrows" checked />
+          <span>Board arrows</span>
+        </label>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="setting-auto-explain" />
+          <span>Auto-explain</span>
+        </label>
+      </div>
 
       <div class="modal-divider"></div>
 
       <div class="modal-actions">
-        <button id="btn-export-ratings" class="btn-secondary"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg><span>Export Ratings (JSON)</span></button>
-        <button id="btn-delete-model" class="btn-danger" aria-expanded="false" aria-controls="delete-confirm-row"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg><span>Delete Downloaded Model Weights</span></button>
+        <button id="btn-export-ratings" class="btn-secondary"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg><span>Export Ratings</span></button>
+        <button id="btn-delete-model" class="btn-danger" aria-expanded="false" aria-controls="delete-confirm-row"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg><span>Delete Weights</span></button>
         <div id="delete-confirm-row" class="confirm-row" style="display: none;" role="region" aria-label="Confirm weight deletion">
-          <span class="confirm-prompt">Remove cached weights?</span>
+          <span class="confirm-prompt">Delete weights?</span>
           <div class="confirm-buttons">
             <button id="btn-confirm-delete-yes" class="btn-danger btn-compact">Confirm</button>
             <button id="btn-confirm-delete-no" class="btn-secondary btn-compact">Cancel</button>
@@ -222,7 +336,7 @@
       </div>
 
       <div id="hw-status-info" class="hw-status-info">
-        Hardware: Checking...
+        Checking...
       </div>
     </div>
   </div>

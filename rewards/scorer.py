@@ -350,6 +350,15 @@ def _extract_prompt_field(prompt_text: str, field_prefix: str) -> str:
     return ""
 
 
+def _extract_prompt_line(prompt_text: str, field_prefix: str) -> str:
+    """Extract a full header line value from a formatted prompt."""
+    if not prompt_text:
+        return ""
+    pattern = rf"^{re.escape(field_prefix)}\s*(.+)$"
+    match = re.search(pattern, prompt_text, re.MULTILINE)
+    return match.group(1).strip() if match else ""
+
+
 def _names_best_move(text: str, best_move_san: str) -> bool:
     """Return true when the text names the best move SAN."""
     if not best_move_san:
@@ -766,6 +775,8 @@ def compute_reward(
     When reward_version is v3, enforce boilerplate and positional grounding checks.
     """
     resolved_best_san = best_move_san or _extract_prompt_field(prompt_text, "Best move:")
+    best_line_str = _extract_prompt_line(prompt_text, "Best line:")
+    extra_lines = [best_line_str] if best_line_str else None
 
     # Combine prompt_text, facts, played move, and best move for grounding
     grounding_parts: list[str] = []
@@ -792,6 +803,7 @@ def compute_reward(
             fen=fen,
             move_uci=move_uci,
             facts=facts,
+            extra_lines=extra_lines,
         ),
         "grounded_moves": check_grounded_moves(
             text=text,
@@ -801,6 +813,9 @@ def compute_reward(
             text=text,
             fen=fen,
             move_uci=move_uci,
+            best_move_san=resolved_best_san,
+            facts=facts,
+            extra_lines=extra_lines,
         ),
         "verdict_tone": check_verdict_tone(
             text=text,

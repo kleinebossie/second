@@ -15,6 +15,9 @@ export interface EnginePv {
 export interface EngineEval {
   fen: string;
   pvs: EnginePv[];
+  depth?: number;
+  nps?: number;
+  source?: 'cloud' | 'local';
 }
 
 export type Verdict =
@@ -26,6 +29,41 @@ export type Verdict =
   | 'Blunder';
 
 export type PageType = 'analysis' | 'study' | 'game' | 'puzzle' | 'other';
+
+export interface ExtensionSettings {
+  level: 'beginner' | 'club';
+  modelSize: '2B' | '0.8B';
+  cloudEval: boolean;
+  autoExplain: boolean;
+  showBoardArrows: boolean;
+  density: 'comfortable' | 'compact';
+  modelSizeExplicit?: boolean;
+  completedExplanationsCount?: number;
+  reviewPromptDismissed?: boolean;
+  shareIncludeAttribution?: boolean;
+}
+
+export type BoardArrowColor = 'gold' | 'emerald' | 'coral' | 'slate';
+
+export interface BoardArrow {
+  from: string;
+  to: string;
+  color?: BoardArrowColor;
+  opacity?: number;
+}
+
+export interface BoardSquareHighlight {
+  square: string;
+  color?: BoardArrowColor;
+}
+
+export interface BoardHighlightPayload {
+  arrows?: BoardArrow[];
+  squares?: BoardSquareHighlight[];
+}
+
+export type NavigateMoveDirection = 'prev' | 'next' | 'first' | 'last' | 'ply';
+export type TabBadgeState = 'ready' | 'locked' | 'off';
 
 export interface ApiGameData {
   moves: string[];
@@ -68,8 +106,8 @@ export interface LichessGameState {
 export type ExtensionMessage =
   | { type: 'GET_PAGE_STATE' }
   | { type: 'LICHESS_STATE_UPDATE'; payload: LichessGameState }
-  | { type: 'PING' };
-
-export interface PingResponse {
-  status: 'ok';
-}
+  | { type: 'HIGHLIGHT_BOARD'; payload: BoardHighlightPayload }
+  | { type: 'CLEAR_BOARD_HIGHLIGHT' }
+  | { type: 'NAVIGATE_MOVE'; direction: NavigateMoveDirection; ply?: number }
+  | { type: 'UPDATE_TAB_BADGE'; tabId?: number; state: TabBadgeState }
+  | { type: 'COMMAND_EXPLAIN_MOVE'; tabId?: number };

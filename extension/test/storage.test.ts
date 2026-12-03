@@ -35,25 +35,59 @@ describe('Settings Storage Controller', () => {
     expect(settings).toEqual(DEFAULT_SETTINGS);
   });
 
-  it('saves and updates partial settings', async () => {
-    await saveSettings({ level: 'beginner', modelSize: '0.8B' });
+  it('saves and updates partial settings including new UX/overlay preferences', async () => {
+    await saveSettings({
+      level: 'beginner',
+      modelSize: '0.8B',
+      autoExplain: true,
+      showBoardArrows: false,
+      density: 'compact',
+    });
     const settings = await loadSettings();
 
     expect(settings.level).toBe('beginner');
     expect(settings.modelSize).toBe('0.8B');
     expect(settings.cloudEval).toBe(true); // preserved default
+    expect(settings.autoExplain).toBe(true);
+    expect(settings.showBoardArrows).toBe(false);
+    expect(settings.density).toBe('compact');
+  });
+
+  it('persists and sanitizes v1.1 onboarding, attribution, and review prompt settings', async () => {
+    await saveSettings({
+      modelSizeExplicit: true,
+      completedExplanationsCount: 10,
+      reviewPromptDismissed: true,
+      shareIncludeAttribution: false,
+    });
+    const settings = await loadSettings();
+    expect(settings.modelSizeExplicit).toBe(true);
+    expect(settings.completedExplanationsCount).toBe(10);
+    expect(settings.reviewPromptDismissed).toBe(true);
+    expect(settings.shareIncludeAttribution).toBe(false);
   });
 
   it('sanitizes corrupted stored settings values back to defaults', async () => {
     localStorage.setItem(
       'second_settings',
-      JSON.stringify({ level: 'grandmaster', reasoningMode: 'thinking', modelSize: '0.8B', cloudEval: 'yes' })
+      JSON.stringify({
+        level: 'grandmaster',
+        reasoningMode: 'thinking',
+        modelSize: '0.8B',
+        cloudEval: 'yes',
+        autoExplain: 1,
+        showBoardArrows: 'nope',
+        density: 'spacious',
+      })
     );
     const settings = await loadSettings();
     expect(settings).toEqual({
       level: 'club',
       modelSize: '0.8B',
       cloudEval: true,
+      autoExplain: false,
+      showBoardArrows: true,
+      density: 'comfortable',
     });
   });
 
@@ -80,6 +114,7 @@ describe('Settings Storage Controller', () => {
       saveSettings({ level: 'beginner' }),
       saveSettings({ modelSize: '0.8B' }),
       saveSettings({ cloudEval: false }),
+      saveSettings({ autoExplain: true, density: 'compact' }),
     ]);
 
     const final = await loadSettings();
@@ -87,6 +122,9 @@ describe('Settings Storage Controller', () => {
       level: 'beginner',
       modelSize: '0.8B',
       cloudEval: false,
+      autoExplain: true,
+      showBoardArrows: true,
+      density: 'compact',
     });
   });
 
@@ -304,6 +342,72 @@ describe('User Ratings Storage & JSON Export', () => {
       expect(store['second_rating_r_legacy']).toMatchObject({ id: 'r_legacy' });
       expect(store['second_user_ratings_index']).toEqual(['r_legacy']);
       expect(store['second_user_ratings']).toBeUndefined();
+    } finally {
+      (globalThis as any).chrome = originalChrome;
+    }
+  });
+
+  it('does not poison cachedIndex when legacy migration chrome.storage.set fails', async () => {
+    const originalChrome = (globalThis as any).chrome;
+    const store: Record<string, any> = {
+      second_user_ratings: [
+        {
+          id: 'r_unwritten',
+          timestamp: 500,
+          fen: 'fen_legacy',
+          move: 'e4',
+          rating: 'up',
+          prompt: 'p',
+          output: 'o',
+          level: 'club',
+          detail: 'short',
+          model: '2B',
+        },
+      ],
+    };
+
+    let shouldFailSet = true;
+    const runtimeObj: { lastError?: { message: string } } = {};
+    (globalThis as any).chrome = {
+      runtime: runtimeObj,
+      storage: {
+        local: {
+          get: vi.fn((keys, cb) => {
+            runtimeObj.lastError = undefined;
+            const out: Record<string, any> = {};
+            for (const k of keys) if (k in store) out[k] = store[k];
+            cb(out);
+          }),
+          set: vi.fn((obj, cb) => {
+            if (shouldFailSet) {
+              runtimeObj.lastError = { message: 'QUOTA_BYTES quota exceeded' };
+              cb();
+              return;
+            }
+            runtimeObj.lastError = undefined;
+            Object.assign(store, obj);
+            cb();
+          }),
+          remove: vi.fn((keys, cb) => {
+            runtimeObj.lastError = undefined;
+            for (const k of keys) delete store[k];
+            cb();
+          }),
+        },
+      },
+    };
+
+    try {
+      // First call fails migration write -> does not poison cache or drop legacy data
+      const first = await getRatings();
+      expect(first).toEqual([]);
+      expect(store['second_user_ratings']).toBeDefined();
+
+      // Second call once storage recovers succeeds in migrating cleanly
+      shouldFailSet = false;
+      const second = await getRatings();
+      expect(second).toHaveLength(1);
+      expect(second[0].id).toBe('r_unwritten');
     } finally {
       (globalThis as any).chrome = originalChrome;
     }

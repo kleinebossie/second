@@ -244,6 +244,7 @@ class GeminiClient:
         cache: JudgeCache | None = None,
         max_retries: int = 5,
         base_delay: float = 1.0,
+        thinking_budget: int | None = None,
     ) -> None:
         """Initialize Gemini client parameters."""
         self.api_key = api_key or get_gemini_api_key(required=False)
@@ -251,6 +252,25 @@ class GeminiClient:
         self.cache = cache or JudgeCache()
         self.max_retries = max_retries
         self.base_delay = base_delay
+        self.thinking_budget = thinking_budget
+        self._usage_lock = threading.Lock()
+        self.total_prompt_tokens = 0
+        self.total_output_tokens = 0
+        self.total_thinking_tokens = 0
+        self.api_calls = 0
+        self.cache_hits = 0
+
+    def get_usage(self) -> dict[str, Any]:
+        """Return cumulative API token usage and cache hit counts."""
+        with self._usage_lock:
+            return {
+                "prompt_tokens": self.total_prompt_tokens,
+                "output_tokens": self.total_output_tokens,
+                "thinking_tokens": self.total_thinking_tokens,
+                "api_calls": self.api_calls,
+                "cache_hits": self.cache_hits,
+                "thinking_budget": self.thinking_budget,
+            }
 
     def generate_json(
         self,
@@ -264,11 +284,15 @@ class GeminiClient:
         Retry on status 429 and 5xx with exponential backoff.
         Write new results to cache.
         """
-        payload_data = {"prompt": prompt}
+        payload_data: dict[str, Any] = {"prompt": prompt}
+        if self.thinking_budget is not None:
+            payload_data["thinking_budget"] = int(self.thinking_budget)
         cache_key = compute_cache_key(self.model, task_type, payload_data)
 
         cached_response = self.cache.get(cache_key)
         if cached_response is not None:
+            with self._usage_lock:
+                self.cache_hits += 1
             return cached_response
 
         if not self.api_key:
@@ -282,16 +306,21 @@ class GeminiClient:
             "Content-Type": "application/json",
             "x-goog-api-key": self.api_key,
         }
+        generation_config: dict[str, Any] = {
+            "temperature": 0.0,
+            "responseMimeType": "application/json",
+        }
+        if self.thinking_budget is not None:
+            generation_config["thinkingConfig"] = {
+                "thinkingBudget": int(self.thinking_budget),
+            }
         body = {
             "contents": [
                 {
                     "parts": [{"text": prompt}],
                 }
             ],
-            "generationConfig": {
-                "temperature": 0.0,
-                "responseMimeType": "application/json",
-            },
+            "generationConfig": generation_config,
         }
 
         last_error: Exception | None = None
@@ -300,6 +329,12 @@ class GeminiClient:
                 resp = requests.post(url, headers=headers, json=body, timeout=60)
                 if resp.status_code == 200:
                     resp_json = resp.json()
+                    usage = resp_json.get("usageMetadata", {})
+                    with self._usage_lock:
+                        self.api_calls += 1
+                        self.total_prompt_tokens += int(usage.get("promptTokenCount", 0) or 0)
+                        self.total_output_tokens += int(usage.get("candidatesTokenCount", 0) or 0)
+                        self.total_thinking_tokens += int(usage.get("thoughtsTokenCount", 0) or 0)
                     candidates = resp_json.get("candidates", [])
                     if not candidates:
                         raise ValueError(f"No candidates returned by Gemini: {resp_json}")
@@ -722,6 +757,7 @@ def run_judge_eval(
     cache_path: Path | str = DEFAULT_CACHE_PATH,
     api_key: str | None = None,
     max_workers: int = 5,
+    thinking_budget: int | None = None,
 ) -> dict[str, Any]:
     """Execute complete judge evaluation for a model.
 
@@ -729,8 +765,14 @@ def run_judge_eval(
     Run blind pairwise comparisons against all supplied baseline opponents.
     Return full evaluation dictionary.
     """
+    client = GeminiClient(
+        api_key=api_key,
+        model=judge_model,
+        cache=JudgeCache(cache_path),
+        thinking_budget=thinking_budget,
+    )
     judge = GeminiJudge(
-        client=GeminiClient(api_key=api_key, model=judge_model, cache=JudgeCache(cache_path)),
+        client=client,
         model=judge_model,
         cache_path=cache_path,
     )
@@ -766,6 +808,7 @@ def run_judge_eval(
 
     return {
         "model": judge_model,
+        "usage": client.get_usage(),
         "rubric": {
             "summary": rubric_summary.to_dict(),
             "items": rubric_items,

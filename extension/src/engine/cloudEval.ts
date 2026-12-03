@@ -97,6 +97,10 @@ export class CloudEvalClient {
     return this.getCacheEntry(this.normalizeFen(fen));
   }
 
+  public isPositionNegativeCached(fen: string): boolean {
+    return this.isNegativeCached(this.normalizeFen(fen));
+  }
+
   private isNegativeCached(normFen: string): boolean {
     const expiresAt = this.negativeCache.get(normFen);
     if (expiresAt === undefined) return false;
@@ -381,9 +385,16 @@ export class CloudEvalClient {
           return null;
         }
 
+        const parsedDepth =
+          typeof data.depth === 'number' && Number.isFinite(data.depth) && data.depth > 0
+            ? Math.trunc(data.depth)
+            : undefined;
+
         const result: EngineEval = {
           fen: normFen,
           pvs,
+          ...(parsedDepth !== undefined ? { depth: parsedDepth } : {}),
+          source: 'cloud',
         };
 
         this.setCacheEntry(normFen, result);

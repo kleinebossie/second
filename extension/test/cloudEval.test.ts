@@ -37,6 +37,8 @@ describe('Polite Lichess Cloud Eval Client', () => {
     const res = await client.getEvaluation(fen);
 
     expect(res).not.toBeNull();
+    expect(res?.depth).toBe(35);
+    expect(res?.source).toBe('cloud');
     expect(res?.pvs).toHaveLength(2);
     expect(res?.pvs[0].score).toEqual({ type: 'cp', value: 25 });
     expect(res?.pvs[0].moves).toEqual(['e2e4', 'e7e5', 'g1f3']);

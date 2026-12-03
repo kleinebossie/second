@@ -31,7 +31,7 @@ describe('Live-Game Lock: URL & Page Type Detection', () => {
     });
   });
 
-  it('identifies studies as allowed', () => {
+  it('identifies studies with valid 8-char study IDs as allowed and rejects study lobby pages', () => {
     expect(detectPageType('https://lichess.org/study/abcd1234')).toEqual({
       pageType: 'study',
       isAllowedType: true,
@@ -40,6 +40,20 @@ describe('Live-Game Lock: URL & Page Type Detection', () => {
       pageType: 'study',
       isAllowedType: true,
     });
+
+    const studyLobbyUrls = [
+      'https://lichess.org/study',
+      'https://lichess.org/study/my-studies',
+      'https://lichess.org/study/all/hot',
+      'https://lichess.org/study/topic/Endgame',
+      'https://lichess.org/study/search',
+    ];
+    for (const url of studyLobbyUrls) {
+      expect(detectPageType(url)).toEqual({
+        pageType: 'other',
+        isAllowedType: false,
+      });
+    }
   });
 
   it('identifies game URLs and extracts 8-character game ID', () => {
@@ -120,6 +134,12 @@ describe('Live-Game Lock: URL & Page Type Detection', () => {
       'https://lichess.org/calendar',
       'https://lichess.org/marathon',
       'https://lichess.org/feedback',
+      'https://lichess.org/openings',
+      'https://lichess.org/trophies',
+      'https://lichess.org/sponsors',
+      'https://lichess.org/patterns',
+      'https://lichess.org/settings',
+      'https://lichess.org/practice',
       'https://lichess.org/@/magnuscarlsen',
       'https://chess.com/game/live/123',
       'invalid-url',
@@ -316,5 +336,35 @@ describe('Live-Game Lock: evaluatePageAccess End-to-End', () => {
       moves: ['e4', 'e5', 'Nf3', 'Nc6'],
       opening: "King's Knight Opening",
     });
+  });
+
+  it('bypasses cached live-game status when bypassLiveCache is true while preserving finished-game cache', async () => {
+    let finished = false;
+    const mockFetch = vi.fn().mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: finished ? 'resign' : 'started', moves: 'e4 e5' }),
+    }));
+
+    const liveRes = await checkGameStatus('LiveToFn', mockFetch as any);
+    expect(liveRes.isFinished).toBe(false);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    // Normal call within 5s TTL uses live cache
+    finished = true;
+    const cachedLiveRes = await checkGameStatus('LiveToFn', mockFetch as any);
+    expect(cachedLiveRes.isFinished).toBe(false);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    // bypassLiveCache re-queries API and detects finished game immediately
+    const unlockedRes = await checkGameStatus('LiveToFn', mockFetch as any, { bypassLiveCache: true });
+    expect(unlockedRes.isFinished).toBe(true);
+    expect(unlockedRes.status).toBe('resign');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    // Once confirmed finished, even bypassLiveCache preserves the 24h finished cache
+    const cachedFinishedRes = await checkGameStatus('LiveToFn', mockFetch as any, { bypassLiveCache: true });
+    expect(cachedFinishedRes.isFinished).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 });

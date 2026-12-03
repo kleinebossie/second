@@ -1,6 +1,6 @@
 # Second — Full Project Plan
 
-**Second** is an open-source line of small language models that explain chess clearly. It is based on Qwen 3.5. It comes with a browser extension that runs the model fully on the user's GPU (WebGPU) on Lichess.
+**Second** is an open-source line of small language models that explain chess clearly. It is based on Qwen 3.5. It comes with a browser extension that runs the model locally in the browser via WebAssembly (`wllama`) on Lichess.
 
 > [!IMPORTANT]
 > This plan uses **ordered phases only**. It has no dates. Do each phase after the phases it depends on.
@@ -17,7 +17,7 @@
 | Language | English only. |
 | Output | Short prose, 2–4 sentences, ≤ ~80 words. A "more detail" mode gives a longer answer. |
 | Base | Qwen 3.5 **instruct**, text only. `v1.0` uses **Fast** (`non-thinking`) mode only. Thinking mode was removed from the extension. |
-| Model order | `v1.0`: `2B` only (soft release). `v1.1`: train the flagship (`27B` or `9B`) first, then distill smaller browser models (`2B`, `0.8B`, `4B`). |
+| Model order | `v1.0`: `2B` only (soft release). `v1.1`: train `27B` flagship first (on 80 GB A100), then distill `2B`, then `0.8B`, then `4B` (`9B` optional). |
 | Data | Filtered human commentary + engine-grounded synthetic explanations from Apache 2.0 open-weight models or verified self-training (`RFT`), checked by rule checks. |
 | Training | LoRA (or full-parameter) SFT warm-up, then token-level GRPO RL (DAPO / GDPO) with graded rewards and multiplicative length rescaling. |
 | RL reward | Rule checks only. No LLM judge inside the RL loop. |
@@ -28,7 +28,7 @@
 | Engine in extension | Stockfish WASM locally + Lichess cloud eval, with polite use of the API. |
 | Fair play | Works only after a game ends. Fail closed: if the status is unclear, it stays off. |
 | Buttons | "Explain this move" and "Review game". (Thinking switch removed.) |
-| No WebGPU | Show a clear message. `0.8B` is planned for `v1.1` as the fallback for weak GPUs. |
+| Runtime / Weak devices | Runs locally via WebAssembly (`wllama`) on CPU. `0.8B` is planned for `v1.1` as the fast fallback for weak laptops. |
 | Privacy | No telemetry. Thumbs up/down ratings stay local. The user can export them. |
 | Open source | Models, data, training code, and reward code: Apache 2.0. The **extension**: GPLv3, because it bundles Stockfish (GPLv3). Everything is published. Unclear-license data: train on it, publish only the rebuild script. |
 | Hosting | GitHub (code). Hugging Face (weights, datasets, demo, rating site). |
@@ -348,7 +348,7 @@ Generate the explanations of base Qwen 3.5 (each size) and Gemini Flash once, wi
 - The votes go to a private HF dataset.
 - Sets: Second vs base Qwen, Second vs Gemini Flash, Second vs chess.com coach.
 - **Chess.com coach set:** analyse ~30 of your own games with chess.com Game Review. Copy the coach text by hand for 30 positions. Use these **only** for private rating. **Do not publish** the chess.com text.
-- Recruit raters on r/chess, the Lichess forum, chess Discord servers, and local clubs. Target: 5–10 raters, ~50 votes each.
+- Recruit raters via local clubs, chess Discord servers, and rule-compliant channels (see [`docs/RELEASE_PLAN.md`](docs/RELEASE_PLAN.md)). Target: 5–10 raters, ~50 votes each.
 
 **Phase 4 is done when:** one command produces a full report (automatic metrics + judge results) for any model checkpoint.
 
@@ -513,7 +513,7 @@ Goal: ship `Second-1.0-2B` quietly as a preview release without broad public pro
 4. [x] Packaged `extension/release/second-extension-v1.0.0.zip` and published GitHub release `v1.0.0`, without broad public promotion.
 5. [x] Chrome Web Store listing published and live.
 6. [x] Edge Add-ons skipped. Partner Center account verification failed, and Edge users install directly from the Chrome Web Store.
-7. [ ] Share quietly with trusted testers to collect exported thumbs-up and thumbs-down ratings (ongoing). **Hold r/chess and Lichess forum announcements until `v1.1` ships.**
+7. [ ] Share quietly with trusted testers to collect exported thumbs-up and thumbs-down ratings (ongoing). **Follow the rule-compliant `v1.1` launch sequence in [`docs/RELEASE_PLAN.md`](docs/RELEASE_PLAN.md) (never cold-post to `r/chess` or Lichess main subforums).**
 
 ---
 
@@ -555,15 +555,25 @@ flowchart LR
 - All fact-extractor, reward, and data improvements go into **1.1** (`Second-1.1-*`).
 
 ### Order of the `v1.1` and later releases
-1. **Run a Colab `A100` `Unsloth` + `vLLM` test for the `v1.1` flagship (`27B` vs `9B`):**
-   - `vLLM` (`v0.17.0+`) now supports `Qwen 3.5` and `Gated DeltaNet`.
-   - Do not use plain TRL with `bitsandbytes` 4-bit + `use_vllm=True` on one GPU, because LoRA weight sync triggers shape mismatches. Also avoid 4-bit QLoRA on dense `Qwen 3.5` models if `bfloat16` fits, because Unsloth notes higher quantization divergence.
-   - Run a 10-step `Unsloth` (`fast_inference=True`, `bfloat16`) timing and VRAM check on Colab `A100`:
-     - **If Colab gives an `80 GB` A100:** test `27B` (`bfloat16`) with `Unsloth` + `vLLM`. If step time and Colab units fit the monthly budget, train `Second-1.1-27B` first.
-     - **If Colab gives a `40 GB` A100 (or `27B` GRPO runs out of memory or units):** use **standalone `vLLM` on `27B`** for fast offline `RFT` candidate synthesis, and train **`Second-1.1-9B` (`bfloat16`)** with `Unsloth` + `vLLM` (`fast_inference=True`) as the full `SFT + GRPO` flagship.
-2. **Distill and RL smaller `v1.1` browser models:** run rule-checked distillation (`RFT`) from verified flagship outputs + `GRPO` down the chain (`9B → 4B → 2B → 0.8B`). Release **`Second-1.1-2B`** first for the extension, followed by **`Second-1.1-0.8B`** for weak devices (and **`4B`** if browser performance allows).
+1. **Prepare `v1.1` datasets and run the Colab `A100-80GB` smoke test for `Qwen3.5-27B`:**
+   - Rebuild zero-contamination `v1.1` datasets locally with `data/pipeline/build_v1_1_datasets.py`.
+   - This creates `rft_prompts_v1_1.jsonl` (8,000), `rl_prompts_v1_1.jsonl` (~4,685 game-disjoint), `sft_v1_1_val.jsonl`, and `sft_human_v1_1_train.jsonl`.
+   - Run `training/phase12_27b_smoke.ipynb` on Colab `A100-80GB` (`bfloat16`, no 4-bit QLoRA):
+     - **Check A:** 10-prompt × 4-sample standalone `vLLM` RFT generation + `Reward v3` filtering.
+     - **Check B:** 10-step `27B` `SFT` LoRA (`r=32`, `alpha=64`) VRAM and speed check.
+     - **Check C:** 10-step `27B` `GRPO` (`loss_type="dapo"`, 3-stream GDPO, `Reward v3`) VRAM, speed, and cold-reload resume check.
+     - **Check D:** 2-prompt `vLLM` native LoRA check (`--lora-path`, `--prompt-style trained`) to verify zero-merge distillation.
+   - If `27B` passes the smoke test, train **`Second-1.1-27B`** (`RFT → SFT → GRPO`) first as the flagship and teacher.
+   - If `27B` GRPO hits hardware limits, fall back to `27B` standalone `vLLM` RFT plus `Second-1.1-9B`.
+2. **Distill and RL smaller `v1.1` models directly from `Second-1.1-27B`:**
+   - Run trained `Second-1.1-27B` with `Reward v3` filtering (`RFT`) on `rft_prompts_v1_1.jsonl`.
+   - This creates a chess-trained distillation dataset for all smaller models.
+   - Train in this priority order: **`Second-1.1-2B`** (primary browser model), then **`Second-1.1-0.8B`** (fast weak-laptop model), then **`Second-1.1-4B`** (desktop and future WebGPU).
+   - Keep **`Second-1.1-9B`** optional for mid-range desktop GPUs.
+   - Each size runs `SFT` on verified `Second-1.1-27B` outputs plus `GRPO` (`Reward v3`).
+   - If `0.8B` struggles to match `27B` phrasing, distill `0.8B` from `Second-1.1-2B`.
 3. **Update the extension when `Second-1.1-0.8B` ships:** when `Second-1.1-0.8B-GGUF` is published on Hugging Face and passes browser checks, update `MODEL_CONFIGS['0.8B']` in `extension/src/runtime/modelRunner.ts` with the real Hugging Face URL, re-enable the `0.8B` option and weak-device switch in `extension/sidepanel.html` and `extension/src/sidepanel/main.ts`, and restore `0.8B` in `extension/store/description.txt`.
-4. **Public Launch (`v1.1`):** once `Second-1.1-2B` passes the frozen `1.1` test gates and handles quiet positional moves reliably, announce publicly on r/chess, the Lichess forum, and Hugging Face.
+4. **Public Launch (`v1.1`):** once `Second-1.1-2B` passes the frozen `1.1` test gates and handles quiet positional moves reliably, execute the sequenced launch in [`docs/RELEASE_PLAN.md`](docs/RELEASE_PLAN.md) (`Show HN`, `r/LocalLLaMA`, Hugging Face, `r/lichess`, dedicated Lichess Team Forum, and modmail-gated `r/chess`).
 5. **Extension expansion:** add `chess.com` support (DOM reading, with the same fail-closed lock rules), then Firefox. These can start at any point after Phase 10.
 6. **Later ideas, not planned:** a model-written game summary, more levels, more languages, a small local judge in RL, board highlights.
 
@@ -676,5 +686,5 @@ These points were decided during and after the `v1.0` `2B` milestone:
 
 1. **Extension license: GPLv3.** The extension bundles Stockfish, which is GPLv3. So the `extension/` folder uses GPLv3. Models, data, training code, and reward code stay Apache 2.0.
 2. **Version 1.0 ships `2B` Fast mode only.** Thinking mode was removed from the extension because `Fast` mode already hit the hard-fail target without slow `<think>` output. `0.8B`, `4B`, and `9B` are skipped for `v1.0`.
-3. **Soft launch first, public launch on `v1.1`.** `Second-1.0-2B` releases quietly to gather real user ratings. Broad public announcements (r/chess, Lichess) wait until `v1.1` fixes fact-extractor check noise and adds positional facts.
+3. **Soft launch first, public launch on `v1.1`.** `Second-1.0-2B` releases quietly to gather real user ratings. Public promotion follows [`docs/RELEASE_PLAN.md`](docs/RELEASE_PLAN.md) once `v1.1` fixes fact-extractor check noise and adds positional facts.
 4. **Top-down distillation for `v1.1`:** `v1.1` trains a verified flagship model first (`27B` or `9B`, offline/local only) using Stockfish facts and rule checks, then distills smaller browser models (`2B`, `0.8B`, `4B`) from it.

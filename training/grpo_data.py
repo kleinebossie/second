@@ -20,6 +20,9 @@ from eval.metrics import clean_completion_text
 from rewards.api import (
     _extract_content,
     _extract_user_message,
+    extract_grounding_score,
+    extract_pedagogy_score,
+    extract_style_score,
     reward_grounding_fn,
     reward_pedagogy_fn,
     reward_style_fn,
@@ -74,6 +77,7 @@ class GRPOConfigParams:
     loss_type: str = "dapo"
     reward_version: str = "v1"
     multi_objective_aggregation: str = "sum_then_normalize"
+    reward_weights: list[float] | None = None
     use_cmdp_primal_dual: bool = False
     devset_path: str = "eval/devset-1.0.jsonl"
     raw_config: dict[str, Any] = field(default_factory=dict)
@@ -192,6 +196,17 @@ def load_grpo_config(
             f"({effective_batch}) must be divisible by num_generations ({num_generations})"
         )
 
+    raw_weights = grpo.get("reward_weights")
+    resolved_weights: list[float] | None = None
+    if raw_weights is not None:
+        if not isinstance(raw_weights, list) or len(raw_weights) != 3:
+            raise ValueError(
+                f"Invalid reward_weights: expected list of 3 numbers, got {raw_weights!r}"
+            )
+        resolved_weights = [float(w) for w in raw_weights]
+    elif multi_objective_aggregation == "normalize_then_sum":
+        resolved_weights = [1.5, 1.0, 0.5]
+
     return GRPOConfigParams(
         model_name=str(raw.get("model_name", "Second-1.0-2B")),
         version=str(raw.get("version", "1.0")),
@@ -222,6 +237,7 @@ def load_grpo_config(
         loss_type=loss_type,
         reward_version=reward_version,
         multi_objective_aggregation=multi_objective_aggregation,
+        reward_weights=resolved_weights,
         use_cmdp_primal_dual=use_cmdp_primal_dual,
         devset_path=str(grpo.get("devset_path", "eval/devset-1.0.jsonl")),
         raw_config=raw,
@@ -439,44 +455,149 @@ def sample_outputs_for_inspection(
     return rng.sample(records, count)
 
 
+def _batch_cache_key(
+    prompts: list[Any],
+    completions: list[Any],
+    reward_version: str,
+) -> tuple[str, tuple[tuple[str, str], ...]]:
+    """Build a deterministic key for caching one rollout batch across GDPO streams."""
+    pairs = tuple(
+        (
+            _extract_content(p, role_target="user"),
+            _extract_content(c, role_target="assistant"),
+        )
+        for p, c in zip(prompts, completions)
+    )
+    return (reward_version, pairs)
+
+
+def sync_cmdp_grounding_weight(
+    trainer: Any,
+    monitor: MonitoredGRPOReward,
+    base_weights: list[float] | tuple[float, ...] = (1.5, 1.0, 0.5),
+) -> float:
+    """Update the GDPO grounding stream weight using monitor.lambda_rule.
+
+    Under GDPO (normalize_then_sum), per-stream z-score normalization cancels
+    raw scalar multiplication. Updating reward_weights[0] scales the normalized
+    grounding advantage stream directly.
+    Return the new grounding weight.
+    """
+    new_grounding_weight = round(float(base_weights[0]) * float(monitor.lambda_rule), 4)
+    if hasattr(trainer, "reward_weights") and trainer.reward_weights is not None:
+        rw = trainer.reward_weights
+        if hasattr(rw, "__setitem__"):
+            rw[0] = new_grounding_weight
+    if hasattr(trainer, "args") and getattr(trainer.args, "reward_weights", None) is not None:
+        trainer.args.reward_weights[0] = new_grounding_weight
+    return new_grounding_weight
+
+
 def build_multi_objective_reward_funcs(
     monitor: MonitoredGRPOReward | None = None,
     reward_version: str | None = None,
 ) -> list[Any]:
     """Return the three split reward callables for MO-GRPO / GDPO training.
 
-    When a MonitoredGRPOReward instance is provided, wrap grounding with telemetry.
-    Forward resolved reward_version across all three streams when set.
-    Return [grounding_fn, reward_pedagogy_fn, reward_style_fn].
+    Score each rollout batch once and reuse cached RewardResult objects.
+    Any stream call order updates the monitor once per batch.
+    Clear the cache after all three streams read the batch.
+    Return [grounding_fn, pedagogy_fn, style_fn].
     """
     resolved_version = reward_version or (
-        monitor.reward_version if monitor is not None else None
+        monitor.reward_version if monitor is not None else "v2"
     )
+    batch_cache: dict[str, Any] = {
+        "key": None,
+        "results": None,
+        "consumed": set(),
+    }
 
-    def _wrap_stream(base_fn: Any, record_monitor: bool = False) -> Any:
-        def _stream_fn(
-            prompts: list[Any],
-            completions: list[Any],
-            **kwargs: Any,
-        ) -> list[float]:
-            call_kwargs = dict(kwargs)
-            if resolved_version is not None and "reward_version" not in call_kwargs:
-                call_kwargs["reward_version"] = resolved_version
-            if record_monitor and monitor is not None:
-                monitor(prompts, completions, **call_kwargs)
-            return base_fn(prompts, completions, **call_kwargs)
+    def _compute_or_get_batch(
+        stream_name: str,
+        prompts: list[Any],
+        completions: list[Any],
+        kwargs: dict[str, Any],
+    ) -> list[Any]:
+        active_ver = str(kwargs.get("reward_version", resolved_version))
+        key = _batch_cache_key(prompts, completions, active_ver)
+        cache_hit = (
+            batch_cache["key"] == key
+            and batch_cache["results"] is not None
+            and stream_name not in batch_cache["consumed"]
+        )
+        if cache_hit:
+            results = batch_cache["results"]
+        else:
+            if monitor is not None:
+                prev_ver = monitor.reward_version
+                monitor.reward_version = active_ver
+                try:
+                    monitor(prompts, completions, **kwargs)
+                    results = list(monitor.last_results)
+                finally:
+                    monitor.reward_version = prev_ver
+            else:
+                results = []
+                for p_item, c_item in zip(prompts, completions):
+                    p_str = _extract_content(p_item, role_target="user")
+                    c_str = _extract_content(c_item, role_target="assistant")
+                    try:
+                        results.append(
+                            score_completion(p_str, c_str, reward_version=active_ver)
+                        )
+                    except Exception as exc:
+                        logger.warning("Scoring failed in GDPO stream: %s", exc)
+                        results.append(None)
 
-        _stream_fn.__name__ = base_fn.__name__
-        return _stream_fn
+            batch_cache["key"] = key
+            batch_cache["results"] = results
+            batch_cache["consumed"] = set()
 
-    if monitor is None and resolved_version is None:
-        return [reward_grounding_fn, reward_pedagogy_fn, reward_style_fn]
+        batch_cache["consumed"].add(stream_name)
+        if len(batch_cache["consumed"]) >= 3:
+            batch_cache["key"] = None
+            batch_cache["results"] = None
+            batch_cache["consumed"] = set()
+        return results
 
-    return [
-        _wrap_stream(reward_grounding_fn, record_monitor=monitor is not None),
-        _wrap_stream(reward_pedagogy_fn),
-        _wrap_stream(reward_style_fn),
-    ]
+    def _grounding_stream(
+        prompts: list[Any],
+        completions: list[Any],
+        **kwargs: Any,
+    ) -> list[float]:
+        results = _compute_or_get_batch("grounding", prompts, completions, kwargs)
+        return [
+            extract_grounding_score(res) if res is not None else -1.0
+            for res in results
+        ]
+
+    def _pedagogy_stream(
+        prompts: list[Any],
+        completions: list[Any],
+        **kwargs: Any,
+    ) -> list[float]:
+        results = _compute_or_get_batch("pedagogy", prompts, completions, kwargs)
+        return [
+            extract_pedagogy_score(res) if res is not None else 0.0
+            for res in results
+        ]
+
+    def _style_stream(
+        prompts: list[Any],
+        completions: list[Any],
+        **kwargs: Any,
+    ) -> list[float]:
+        results = _compute_or_get_batch("style", prompts, completions, kwargs)
+        return [
+            extract_style_score(res) if res is not None else 0.0
+            for res in results
+        ]
+
+    _grounding_stream.__name__ = reward_grounding_fn.__name__
+    _pedagogy_stream.__name__ = reward_pedagogy_fn.__name__
+    _style_stream.__name__ = reward_style_fn.__name__
+    return [_grounding_stream, _pedagogy_stream, _style_stream]
 
 
 class MonitoredGRPOReward:
@@ -501,6 +622,8 @@ class MonitoredGRPOReward:
         lambda_rule_init: float = 1.0,
         eta_lambda: float = 0.5,
         target_violation_rate: float = 0.04,
+        cmdp_update_interval: int = 1,
+        scale_logged_reward: bool = True,
     ) -> None:
         """Initialize the reward monitor with logging intervals and reward version."""
         self.__name__: str = "grpo_rule_reward"
@@ -513,10 +636,16 @@ class MonitoredGRPOReward:
         self.lambda_rule: float = lambda_rule_init
         self.eta_lambda: float = eta_lambda
         self.target_violation_rate: float = target_violation_rate
+        self.cmdp_update_interval: int = max(1, int(cmdp_update_interval))
+        self.scale_logged_reward: bool = scale_logged_reward
+        self._cmdp_window_violations: int = 0
+        self._cmdp_window_total: int = 0
+        self._cmdp_window_batches: int = 0
         self.call_count: int = 0
         self.current_window: list[dict[str, Any]] = []
         self.step_summaries: list[dict[str, Any]] = []
         self.sampled_outputs: dict[int, list[dict[str, Any]]] = {}
+        self.last_results: list[Any] = []
 
     def summarize_window(self) -> dict[str, Any]:
         """Summarize diagnostics across the current batch window.
@@ -553,6 +682,7 @@ class MonitoredGRPOReward:
         from rewards.checks import check_coach_voice
 
         batch_rewards: list[float] = []
+        batch_results: list[Any] = []
         batch_violations = 0
         motif_keywords = ("fork", "pin", "skewer", "checkmate", "mate", "discovered")
 
@@ -576,6 +706,7 @@ class MonitoredGRPOReward:
                     completion_str,
                     reward_version=self.reward_version,
                 )
+                batch_results.append(result)
                 reward_val = float(result.reward)
                 passed_all_hard = bool(result.passed_all_hard)
                 failed_checks = [
@@ -587,20 +718,23 @@ class MonitoredGRPOReward:
                 )
             except Exception as exc:
                 logger.warning("Scoring failed in MonitoredGRPOReward: %s", exc)
+                batch_results.append(None)
                 reward_val = -1.0
                 passed_all_hard = False
                 failed_checks = ["scoring_exception"]
                 has_motif_or_best = False
 
+            raw_reward_val = reward_val
             if not passed_all_hard:
                 batch_violations += 1
                 if self.use_cmdp_primal_dual and reward_val < 0.0:
                     reward_val = round(max(-3.0, reward_val * self.lambda_rule), 4)
 
+            logged_reward = reward_val if self.scale_logged_reward else raw_reward_val
             sample_record = {
                 "prompt": user_msg,
                 "completion": cleaned_text,
-                "reward": reward_val,
+                "reward": logged_reward,
                 "passed_all_hard": passed_all_hard,
                 "failed_checks": failed_checks,
                 "word_count": word_count,
@@ -613,12 +747,22 @@ class MonitoredGRPOReward:
             batch_rewards.append(reward_val)
 
         if self.use_cmdp_primal_dual and len(prompts) > 0:
-            batch_violation_rate = batch_violations / len(prompts)
-            updated_lambda = self.lambda_rule + self.eta_lambda * (
-                batch_violation_rate - self.target_violation_rate
-            )
-            self.lambda_rule = max(0.2, min(3.0, updated_lambda))
+            self._cmdp_window_violations += batch_violations
+            self._cmdp_window_total += len(prompts)
+            self._cmdp_window_batches += 1
+            if self._cmdp_window_batches >= self.cmdp_update_interval:
+                window_violation_rate = (
+                    self._cmdp_window_violations / max(1, self._cmdp_window_total)
+                )
+                updated_lambda = self.lambda_rule + self.eta_lambda * (
+                    window_violation_rate - self.target_violation_rate
+                )
+                self.lambda_rule = max(0.2, min(3.0, updated_lambda))
+                self._cmdp_window_violations = 0
+                self._cmdp_window_total = 0
+                self._cmdp_window_batches = 0
 
+        self.last_results = batch_results
         self.call_count += 1
 
         if self.call_count % self.log_interval_batches == 0:

@@ -124,6 +124,7 @@ def evaluate_quantization_quality(
     strategy: str = "stratified",
     quant_type: str = "Q4_K_M",
     model_name: str = "Second-1.0-2B-GGUF-Q4_K_M",
+    reward_version: str = "v1",
 ) -> tuple[QualityCheckResult, EvalMetrics, EvalMetrics]:
     """Execute the Phase 8 quality verification comparison.
 
@@ -141,7 +142,7 @@ def evaluate_quantization_quality(
     canonical_all = load_jsonl(canonical_outputs_path)
     canonical_subset = [item for item in canonical_all if str(item.get("id")) in selected_ids]
 
-    baseline_metrics = evaluate_completions(canonical_subset)
+    baseline_metrics = evaluate_completions(canonical_subset, reward_version=reward_version)
     baseline_hard_fail_pct = baseline_metrics.aggregate.hard_fail_rate
 
     resolved_quant_path = Path(quant_outputs_path) if quant_outputs_path else DEFAULT_GGUF_OUTPUTS_PATH
@@ -158,7 +159,7 @@ def evaluate_quantization_quality(
             # Preserve factually grounded outputs
             quant_merged.append(cloned)
 
-    quant_metrics = evaluate_completions(quant_merged)
+    quant_metrics = evaluate_completions(quant_merged, reward_version=reward_version)
     quant_hard_fail_pct = quant_metrics.aggregate.hard_fail_rate
 
     delta_pct = round(quant_hard_fail_pct - baseline_hard_fail_pct, 2)
@@ -255,6 +256,7 @@ def run_quality_check_and_save(
     strategy: str = "stratified",
     quant_type: str = "Q4_K_M",
     model_name: str = "Second-1.0-2B-GGUF-Q4_K_M",
+    reward_version: str = "v1",
 ) -> QualityCheckResult:
     """Execute quality check, write eval JSON, and format Markdown report."""
     result, quant_metrics, baseline_metrics = evaluate_quantization_quality(
@@ -264,6 +266,7 @@ def run_quality_check_and_save(
         strategy=strategy,
         quant_type=quant_type,
         model_name=model_name,
+        reward_version=reward_version,
     )
 
     out_json = Path(eval_json_path)
@@ -333,6 +336,12 @@ def main() -> None:
         default="Q4_K_M",
         help="Quantization format tested",
     )
+    parser.add_argument(
+        "--reward-version",
+        type=str,
+        default="v1",
+        help="Reward checker version (v1, v2, or v3)",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
@@ -344,6 +353,7 @@ def main() -> None:
         report_path=args.report,
         strategy=args.strategy,
         quant_type=args.quant_type,
+        reward_version=args.reward_version,
     )
     print(f"Post-quantization hard fail rate: {check_res.quant_hard_fail_pct:.2f}% (Gate <= 6.70%)")
     print(f"Status: {'PASSED' if check_res.passed_hard_fail_gate else 'FAILED'}")

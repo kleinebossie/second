@@ -28,7 +28,7 @@ Commercial platforms lock chess coaching behind monthly subscriptions and cloud 
 
 I'm building an open alternative: **Second**.
 
-- **Open Weights and Open Source:** Fine-tuned and reinforcement-learned (GRPO) Qwen 3.5 models (`Second-1.0-2B`, plus `0.8B`, `4B`, and `9B`).
+- **Open Weights and Open Source:** Fine-tuned and reinforcement-learned (GRPO) Qwen 3.5 models (`Second-1.0-2B` shipped, with `Second-1.1` `27B`, `2B`, and `0.8B` in training and `4B` planned).
 - **Private and On-Device:** Runs language models locally via WebAssembly (`wllama`) and Stockfish WebAssembly in a Chrome side panel. Turn off optional Lichess Cloud Eval in Settings for offline position evaluation.
 - **Fair Play First:** Active only on finished games, analysis boards, and studies — never during live games or puzzles.
 - **Zero Subscriptions:** Free under Apache 2.0 and GPLv3.
@@ -42,9 +42,9 @@ We publish everything freely for the chess and open-source AI community.
 
 Training and evaluating language models still requires compute:
 
-1. **GPU Compute:** LoRA SFT and token-level GRPO training runs require rented GPU compute (RunPod, Lambda, Colab Pro). Training and scaling `0.8B`, `4B`, and `9B` models needs dedicated GPU hours.
-2. **Automated Evaluation:** Automated judge runs on our 300-position benchmark use API tokens.
-3. **Packaging and Distribution:** Covers Chrome Web Store fees, Edge Add-ons, and Hugging Face hosting.
+1. **GPU Compute:** LoRA SFT and token-level GRPO training runs require rented GPU compute (RunPod, Lambda, Colab Pro). Training and scaling `Second-1.1` and `v1.2` (`0.8B`, `2B`, `4B`, `27B`) models needs dedicated GPU hours.
+2. **Automated Evaluation:** Automated judge runs on our benchmark test sets (`testset-1.0`, `testset-1.1`) use API tokens.
+3. **Packaging and Distribution:** Covers Chrome Web Store fees, domain registration, and hosting.
 
 Every dollar goes directly into compute, training runs, and keeping Second free for all players.
 
@@ -121,8 +121,8 @@ Thank you for supporting independent, open-source AI.
 
 - **Goal 1: $50 / month — Evaluation and Infrastructure Baseline**
   > Covers monthly automated judge calls on our 300-item benchmark and domain/store fees.
-- **Goal 2: $200 / month — Dedicated Training Compute for 0.8B and 4B**
-  > Funds regular cloud GPU compute to train and evaluate `Second-1.0-0.8B` and `Second-1.0-4B`.
+- **Goal 2: $200 / month — Dedicated Training Compute for `Second-1.1` / `v1.2` (`4B` & `0.8B`)**
+  > Funds regular cloud GPU compute to train and evaluate `Second-1.1-0.8B` and `Second-1.2-4B` alongside Chess.com and Firefox support.
 - **Goal 3: $500 / month — Continuous Release Loop and Multi-Platform**
   > Funds automated retraining pipelines and Firefox / Safari extension research.
 
@@ -141,7 +141,7 @@ Here is what your sponsorship funded this month:
 - **Compute Spend:** [e.g. 45 GPU hours on RunPod for GRPO v2 token-level DAPO training]
 
 Next steps:
-- [Next milestone, e.g. Second-1.0-0.8B lightweight model training]
+- [Next milestone, e.g. `Second-1.1-0.8B` / `Second-1.2-4B` training and Chess.com/Firefox support]
 
 Thank you for making this possible.
 ```

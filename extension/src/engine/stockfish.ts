@@ -2,7 +2,8 @@
  * Stockfish WASM Web Worker Controller for Second.
  *
  * Implements local engine analysis per PLAN.md Section 9.4:
- * - Stockfish WASM in a Web Worker (multi-threaded or single-threaded fallback).
+ * - Prefers multi-threaded Stockfish 11 WASM (stockfish.wasm, SharedArrayBuffer pthreads)
+ *   when crossOriginIsolated, falling back automatically to single-threaded Stockfish WASM.
  * - Default: depth 18 or 2 seconds per position, whichever comes first. MultiPV 3.
  * - Score normalization: UCI scores from side-to-move perspective are converted to White perspective
  *   to match the shared core fact extractor expectations.
@@ -16,44 +17,138 @@ export interface StockfishOptions {
   defaultTimeMs?: number;
   multiPv?: number;
   maxCacheSize?: number;
+  multiThread?: boolean;
+  initTimeoutMs?: number;
+  safetyGraceMs?: number;
+  stopTimeoutMs?: number;
+}
+
+export type StockfishPriority = 'high' | 'low';
+
+export interface StockfishEvaluateOptions {
+  depth?: number;
+  timeMs?: number;
+  multiPv?: number;
+  signal?: AbortSignal;
+  priority?: StockfishPriority;
+  onProgress?: (partial: EngineEval) => void;
+}
+
+/**
+ * Computes optimal Stockfish pthread count for multi-threaded WASM.
+ * Scales up to 4 threads (empirically optimal for depth-18 interactive eval: ~8–12M NPS)
+ * while staying within physical core count on SMT laptops.
+ */
+export function computeStockfishThreads(hardwareConcurrency?: number): number {
+  const hc =
+    Number.isFinite(hardwareConcurrency) && (hardwareConcurrency as number) > 0
+      ? Math.floor(hardwareConcurrency as number)
+      : 4;
+  if (hc <= 2) return 1;
+  return Math.min(4, Math.max(2, Math.floor(hc / 2)));
+}
+
+function canUseMultiThreadedStockfish(): boolean {
+  const hc = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1;
+  return (
+    hc >= 2 &&
+    typeof SharedArrayBuffer === 'function' &&
+    Boolean((globalThis as any).crossOriginIsolated)
+  );
+}
+
+function resolveExtensionAssetUrl(relPath: string): string {
+  if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
+    return chrome.runtime.getURL(relPath);
+  }
+  return `/${relPath}`;
 }
 
 interface CachedStockfishEval {
   evalResult: EngineEval;
   multiPv: number;
   depth: number;
+  achievedDepth: number;
   timeMs: number;
+}
+
+interface InFlightStockfishEntry {
+  promise: Promise<EngineEval>;
+  multiPv: number;
+  depth: number;
+  timeMs: number;
+  priority: StockfishPriority;
+  waiters: number;
+  cancelled: boolean;
+  cancel: () => void;
+  promotePriority: () => void;
+  progressListeners: Set<(partial: EngineEval) => void>;
+}
+
+interface QueuedSearchTask {
+  priority: StockfishPriority;
+  run: (releaseQueue: () => void) => void;
 }
 
 export class StockfishEngine {
   private worker: Worker | null = null;
   private isReady: boolean = false;
-  private readonly workerScriptUrl: string;
+  private workerScriptUrl: string;
+  private fallbackWorkerUrl: string | null;
+  private usingMultiThread: boolean;
+  private readonly engineThreads: number;
   private readonly defaultDepth: number;
   private readonly defaultTimeMs: number;
   private readonly multiPv: number;
   private readonly maxCacheSize: number;
+  private readonly initTimeoutMs: number;
+  private readonly safetyGraceMs: number;
+  private readonly stopTimeoutMs: number;
   private currentMultiPv: number | null = null;
   private evalCache: Map<string, CachedStockfishEval> = new Map();
+  private inFlightByFen: Map<string, InFlightStockfishEntry> = new Map();
+  private auxEngine: StockfishEngine | null = null;
   private readyPromise: Promise<void> | null = null;
   private rejectPendingInit: ((err: Error) => void) | null = null;
   private abortActiveSearch: (() => void) | null = null;
-  private evalQueue: Promise<void> = Promise.resolve();
+  private activeSearchPriority: StockfishPriority | null = null;
+  private activeSearchEntry: InFlightStockfishEntry | null = null;
+  private preemptActiveSearch: (() => void) | null = null;
+  private isSearchRunning: boolean = false;
+  private pendingTasks: QueuedSearchTask[] = [];
 
   constructor(options: StockfishOptions = {}) {
     this.defaultDepth = options.defaultDepth ?? 18;
     this.defaultTimeMs = options.defaultTimeMs ?? 2000;
     this.multiPv = options.multiPv ?? 3;
     this.maxCacheSize = options.maxCacheSize ?? 500;
+    this.initTimeoutMs = options.initTimeoutMs ?? 5000;
+    this.safetyGraceMs = options.safetyGraceMs ?? 400;
+    this.stopTimeoutMs = options.stopTimeoutMs ?? 1200;
+    const rawCores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+    this.engineThreads = computeStockfishThreads(rawCores);
 
-    // Detect browser extension path vs standalone
+    const singleThreadWasmUrl = resolveExtensionAssetUrl('engine/stockfish.wasm.js');
+    const mtEntryUrl = resolveExtensionAssetUrl('engine/mt/worker-entry.js');
+
     if (options.workerScriptUrl) {
       this.workerScriptUrl = options.workerScriptUrl;
-    } else if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
-      this.workerScriptUrl = chrome.runtime.getURL('engine/stockfish.wasm.js');
+      this.usingMultiThread = Boolean(options.multiThread);
+      this.fallbackWorkerUrl =
+        options.workerScriptUrl !== singleThreadWasmUrl ? singleThreadWasmUrl : null;
+    } else if (options.multiThread !== false && canUseMultiThreadedStockfish()) {
+      this.workerScriptUrl = mtEntryUrl;
+      this.usingMultiThread = true;
+      this.fallbackWorkerUrl = singleThreadWasmUrl;
     } else {
-      this.workerScriptUrl = '/engine/stockfish.wasm.js';
+      this.workerScriptUrl = singleThreadWasmUrl;
+      this.usingMultiThread = false;
+      this.fallbackWorkerUrl = null;
     }
+  }
+
+  public isUsingMultiThread(): boolean {
+    return this.usingMultiThread;
   }
 
   /**
@@ -66,10 +161,19 @@ export class StockfishEngine {
     this.readyPromise = new Promise<void>((resolve, reject) => {
       let settled = false;
       let activeWorker: Worker | null = null;
+      let initTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const clearInitTimer = () => {
+        if (initTimer !== null) {
+          clearTimeout(initTimer);
+          initTimer = null;
+        }
+      };
 
       const finishReject = (err: unknown) => {
         if (settled) return;
         settled = true;
+        clearInitTimer();
         this.rejectPendingInit = null;
         if (activeWorker) {
           activeWorker.removeEventListener('message', onInitMessage);
@@ -88,6 +192,7 @@ export class StockfishEngine {
       const finishResolve = () => {
         if (settled) return;
         settled = true;
+        clearInitTimer();
         this.rejectPendingInit = null;
         if (activeWorker) {
           activeWorker.removeEventListener('message', onInitMessage);
@@ -104,6 +209,10 @@ export class StockfishEngine {
         if (settled || this.worker !== activeWorker) return;
         const line = typeof event.data === 'string' ? event.data : '';
         if (line.includes('uciok')) {
+          if (this.usingMultiThread && this.engineThreads > 1) {
+            activeWorker?.postMessage(`setoption name Threads value ${this.engineThreads}`);
+          }
+          activeWorker?.postMessage('setoption name Hash value 32');
           activeWorker?.postMessage('isready');
         } else if (line.includes('readyok')) {
           finishResolve();
@@ -118,28 +227,40 @@ export class StockfishEngine {
         );
       };
 
+      const armInitTimer = (onTimeout: (err: Error) => void, label: string) => {
+        clearInitTimer();
+        if (this.initTimeoutMs > 0) {
+          initTimer = setTimeout(() => {
+            initTimer = null;
+            onTimeout(new Error(`${label} timed out after ${this.initTimeoutMs}ms`));
+          }, this.initTimeoutMs);
+        }
+      };
+
       const onPrimaryError = (err: unknown) => {
         console.warn('Stockfish worker failed to load, trying single-thread fallback:', err);
         if (settled) return;
+        clearInitTimer();
         if (activeWorker) {
           activeWorker.removeEventListener('message', onInitMessage);
           activeWorker.removeEventListener('error', onPrimaryError);
           activeWorker.terminate();
+          activeWorker = null;
         }
 
-        const fallbackUrl =
-          typeof chrome !== 'undefined' && chrome.runtime?.getURL
-            ? chrome.runtime.getURL('engine/stockfish.js')
-            : '/engine/stockfish.js';
-
-        if (fallbackUrl && fallbackUrl !== this.workerScriptUrl) {
+        if (this.fallbackWorkerUrl && this.fallbackWorkerUrl !== this.workerScriptUrl) {
           try {
-            const fallbackWorker = new Worker(fallbackUrl);
+            const nextUrl = this.fallbackWorkerUrl;
+            this.usingMultiThread = false;
+            this.workerScriptUrl = nextUrl;
+            this.fallbackWorkerUrl = null;
+            const fallbackWorker = new Worker(nextUrl);
             activeWorker = fallbackWorker;
             this.worker = fallbackWorker;
             this.currentMultiPv = null;
             fallbackWorker.addEventListener('message', onInitMessage);
             fallbackWorker.addEventListener('error', onFallbackError, { once: true });
+            armInitTimer(onFallbackError, 'Stockfish fallback worker init');
             fallbackWorker.postMessage('uci');
             return;
           } catch (fallbackErr) {
@@ -150,30 +271,26 @@ export class StockfishEngine {
         finishReject(err instanceof Error ? err : new Error('Stockfish worker failed to load'));
       };
 
-      try {
-        if (typeof Worker === 'undefined') {
-          // In Node test environment, mark ready to allow mock or graceful fallback
-          this.isReady = true;
-          this.rejectPendingInit = null;
-          settled = true;
-          resolve();
-          return;
-        }
+      if (typeof Worker === 'undefined') {
+        // In Node test environment without Worker global, allow mock/graceful fallback
+        this.isReady = true;
+        this.rejectPendingInit = null;
+        settled = true;
+        resolve();
+        return;
+      }
 
+      try {
         const primaryWorker = new Worker(this.workerScriptUrl);
         activeWorker = primaryWorker;
         this.worker = primaryWorker;
         this.currentMultiPv = null;
         primaryWorker.addEventListener('message', onInitMessage);
         primaryWorker.addEventListener('error', onPrimaryError, { once: true });
+        armInitTimer(onPrimaryError, 'Stockfish primary worker init');
         primaryWorker.postMessage('uci');
       } catch (err) {
-        console.warn('Worker initialization error:', err);
-        // Allow fallback in test environments where Worker constructor throws
-        this.isReady = true;
-        this.rejectPendingInit = null;
-        settled = true;
-        resolve();
+        onPrimaryError(err);
       }
     });
 
@@ -182,6 +299,31 @@ export class StockfishEngine {
 
   public clearCache(): void {
     this.evalCache.clear();
+    this.auxEngine?.clearCache();
+  }
+
+  public getCached(
+    fen: string,
+    options: { depth?: number; timeMs?: number; multiPv?: number } = {}
+  ): EngineEval | null {
+    const depth = options.depth ?? this.defaultDepth;
+    const timeMs = options.timeMs ?? this.defaultTimeMs;
+    const multiPv = options.multiPv ?? this.multiPv;
+    return this.getCachedEval(this.normalizeFen(fen), fen, multiPv, depth, timeMs);
+  }
+
+  /**
+   * Seeds the local cache with an evaluation (e.g., from Lichess Cloud Eval or PV derivation).
+   */
+  public seedCache(
+    fen: string,
+    evalResult: EngineEval,
+    options: { depth?: number; timeMs?: number; multiPv?: number } = {}
+  ): void {
+    const depth = options.depth ?? this.defaultDepth;
+    const timeMs = options.timeMs ?? this.defaultTimeMs;
+    const multiPv = options.multiPv ?? evalResult.pvs.length;
+    this.setCachedEval(this.normalizeFen(fen), evalResult, multiPv, depth, timeMs);
   }
 
   private normalizeFen(fen: string): string {
@@ -198,7 +340,14 @@ export class StockfishEngine {
   ): EngineEval | null {
     const cached = this.evalCache.get(normFen);
     if (!cached) return null;
-    if (cached.multiPv < multiPv || cached.depth < depth || cached.timeMs < timeMs) {
+    if (cached.multiPv < multiPv) {
+      return null;
+    }
+    const depthSatisfied =
+      cached.achievedDepth > 0
+        ? cached.achievedDepth >= depth || (cached.depth >= depth && cached.timeMs >= timeMs)
+        : cached.depth >= depth && cached.timeMs >= timeMs;
+    if (!depthSatisfied) {
       return null;
     }
     this.evalCache.delete(normFen);
@@ -207,7 +356,13 @@ export class StockfishEngine {
       cached.evalResult.pvs.length > multiPv
         ? cached.evalResult.pvs.slice(0, multiPv)
         : cached.evalResult.pvs;
-    return { fen, pvs };
+    return {
+      fen,
+      pvs,
+      ...(cached.evalResult.depth !== undefined ? { depth: cached.evalResult.depth } : {}),
+      ...(cached.evalResult.nps !== undefined ? { nps: cached.evalResult.nps } : {}),
+      source: cached.evalResult.source ?? 'local',
+    };
   }
 
   private setCachedEval(
@@ -218,12 +373,20 @@ export class StockfishEngine {
     timeMs: number
   ): void {
     if (this.maxCacheSize <= 0) return;
+    const achievedDepth =
+      typeof evalResult.depth === 'number' && Number.isFinite(evalResult.depth) && evalResult.depth > 0
+        ? Math.trunc(evalResult.depth)
+        : 0;
     const existing = this.evalCache.get(normFen);
     if (existing) {
       this.evalCache.delete(normFen);
+      const existingStrongerDepth =
+        existing.achievedDepth > 0 || achievedDepth > 0
+          ? existing.achievedDepth >= achievedDepth
+          : existing.depth >= depth;
       if (
         existing.multiPv > multiPv &&
-        existing.depth >= depth &&
+        existingStrongerDepth &&
         existing.timeMs >= timeMs
       ) {
         this.evalCache.set(normFen, existing);
@@ -235,51 +398,366 @@ export class StockfishEngine {
         this.evalCache.delete(oldestKey);
       }
     }
-    this.evalCache.set(normFen, { evalResult, multiPv, depth, timeMs });
+    this.evalCache.set(normFen, { evalResult, multiPv, depth, achievedDepth, timeMs });
+  }
+
+  private drainQueue(): void {
+    if (this.isSearchRunning) return;
+    const next = this.pendingTasks.shift();
+    if (!next) return;
+    this.isSearchRunning = true;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      this.isSearchRunning = false;
+      this.activeSearchPriority = null;
+      this.activeSearchEntry = null;
+      this.preemptActiveSearch = null;
+      this.drainQueue();
+    };
+    next.run(release);
+  }
+
+  private awaitInFlight(
+    entry: InFlightStockfishEntry,
+    fen: string,
+    multiPv: number,
+    signal?: AbortSignal,
+    onProgress?: (partial: EngineEval) => void
+  ): Promise<EngineEval> {
+    if (signal?.aborted) {
+      return Promise.resolve({
+        fen,
+        pvs: [{ moves: [], score: { type: 'cp', value: 0 } }],
+        source: 'local',
+      });
+    }
+    entry.waiters++;
+    const wrappedProgress = onProgress
+      ? (partial: EngineEval) => {
+          const pvs =
+            partial.pvs.length > multiPv ? partial.pvs.slice(0, multiPv) : partial.pvs;
+          try {
+            onProgress({ ...partial, fen, pvs });
+          } catch {
+            // isolate listener errors
+          }
+        }
+      : null;
+    if (wrappedProgress) {
+      entry.progressListeners.add(wrappedProgress);
+    }
+
+    return new Promise<EngineEval>((resolve, reject) => {
+      let settled = false;
+      const cleanupProgress = () => {
+        if (wrappedProgress) {
+          entry.progressListeners.delete(wrappedProgress);
+        }
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanupProgress();
+        entry.waiters--;
+        if (entry.waiters <= 0) {
+          entry.cancel();
+        }
+        resolve({
+          fen,
+          pvs: [{ moves: [], score: { type: 'cp', value: 0 } }],
+          source: 'local',
+        });
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      entry.promise.then(
+        (res) => {
+          if (settled) return;
+          settled = true;
+          cleanupProgress();
+          signal?.removeEventListener('abort', onAbort);
+          entry.waiters--;
+          const pvs = res.pvs.length > multiPv ? res.pvs.slice(0, multiPv) : res.pvs;
+          resolve({ ...res, fen, pvs });
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          cleanupProgress();
+          signal?.removeEventListener('abort', onAbort);
+          entry.waiters--;
+          reject(err);
+        }
+      );
+    });
   }
 
   /**
    * Evaluates a chess position given a FEN.
-   * Serialized on the single Web Worker so overlapping requests never interleave UCI output.
+   * Deduplicates identical in-flight searches, prioritizes high-priority user requests
+   * over speculative background pre-evals, and serializes distinct searches on the Web Worker
+   * so overlapping requests never interleave UCI output.
    * Stops when depth is reached, movetime expires (default 2s), or cancellation is triggered.
    */
   public evaluate(
     fen: string,
-    options: { depth?: number; timeMs?: number; multiPv?: number; signal?: AbortSignal } = {}
+    options: StockfishEvaluateOptions = {}
   ): Promise<EngineEval> {
     if (options.signal?.aborted) {
       return Promise.resolve({
         fen,
         pvs: [{ moves: [], score: { type: 'cp', value: 0 } }],
+        source: 'local',
       });
     }
 
     const depth = options.depth ?? this.defaultDepth;
     const timeMs = options.timeMs ?? this.defaultTimeMs;
     const multiPv = options.multiPv ?? this.multiPv;
+    const priority: StockfishPriority = options.priority ?? 'high';
     const normFen = this.normalizeFen(fen);
     const cached = this.getCachedEval(normFen, fen, multiPv, depth, timeMs);
     if (cached) {
       return Promise.resolve(cached);
     }
 
-    let releaseQueue!: () => void;
-    const queueBarrier = new Promise<void>((resolve) => {
-      releaseQueue = resolve;
+    const existing = this.inFlightByFen.get(normFen);
+    if (
+      existing &&
+      !existing.cancelled &&
+      existing.multiPv >= multiPv &&
+      existing.depth >= depth &&
+      existing.timeMs >= timeMs
+    ) {
+      if (priority === 'high' && existing.priority === 'low') {
+        existing.promotePriority();
+      }
+      return this.awaitInFlight(existing, fen, multiPv, options.signal, options.onProgress);
+    }
+
+    const entryController = new AbortController();
+    const progressListeners = new Set<(partial: EngineEval) => void>();
+    let queuedTaskRef: QueuedSearchTask | null = null;
+
+    const entry: InFlightStockfishEntry = {
+      promise: Promise.resolve({ fen, pvs: [], source: 'local' }),
+      multiPv,
+      depth,
+      timeMs,
+      priority,
+      waiters: 0,
+      cancelled: false,
+      progressListeners,
+      cancel: () => {
+        entry.cancelled = true;
+        if (this.inFlightByFen.get(normFen) === entry) {
+          this.inFlightByFen.delete(normFen);
+        }
+        entryController.abort();
+      },
+      promotePriority: () => {
+        entry.priority = 'high';
+        if (this.activeSearchEntry === entry) {
+          this.activeSearchPriority = 'high';
+        }
+        if (queuedTaskRef && queuedTaskRef.priority === 'low') {
+          queuedTaskRef.priority = 'high';
+          const idx = this.pendingTasks.indexOf(queuedTaskRef);
+          if (idx > 0) {
+            this.pendingTasks.splice(idx, 1);
+            const firstLowIdx = this.pendingTasks.findIndex((t) => t.priority === 'low');
+            if (firstLowIdx === -1) {
+              this.pendingTasks.push(queuedTaskRef);
+            } else {
+              this.pendingTasks.splice(firstLowIdx, 0, queuedTaskRef);
+            }
+          }
+          if (
+            this.isSearchRunning &&
+            this.activeSearchPriority === 'low' &&
+            this.activeSearchEntry !== entry &&
+            this.preemptActiveSearch
+          ) {
+            this.preemptActiveSearch();
+          }
+        }
+      },
+    };
+
+    const runOptions = {
+      depth,
+      timeMs,
+      multiPv,
+      signal: entryController.signal,
+      entry,
+    };
+
+    entry.promise = new Promise<EngineEval>((resolve, reject) => {
+      const task: QueuedSearchTask = {
+        priority,
+        run: (releaseQueue) => {
+          queuedTaskRef = null;
+          this.activeSearchPriority = entry.priority;
+          this.activeSearchEntry = entry;
+          this.evaluateSerialized(fen, runOptions, releaseQueue).then(resolve, reject);
+        },
+      };
+      queuedTaskRef = task;
+      if (priority === 'high') {
+        const firstLowIdx = this.pendingTasks.findIndex((t) => t.priority === 'low');
+        if (firstLowIdx === -1) {
+          this.pendingTasks.push(task);
+        } else {
+          this.pendingTasks.splice(firstLowIdx, 0, task);
+        }
+        if (
+          this.isSearchRunning &&
+          this.activeSearchPriority === 'low' &&
+          this.preemptActiveSearch
+        ) {
+          this.preemptActiveSearch();
+        }
+      } else {
+        this.pendingTasks.push(task);
+      }
+      this.drainQueue();
+    }).finally(() => {
+      if (this.inFlightByFen.get(normFen) === entry) {
+        this.inFlightByFen.delete(normFen);
+      }
     });
 
-    const prevQueue = this.evalQueue;
-    this.evalQueue = prevQueue.then(() => queueBarrier, () => queueBarrier);
+    this.inFlightByFen.set(normFen, entry);
+    return this.awaitInFlight(entry, fen, multiPv, options.signal, options.onProgress);
+  }
 
-    return prevQueue.then(
-      () => this.evaluateSerialized(fen, options, releaseQueue),
-      () => this.evaluateSerialized(fen, options, releaseQueue)
-    );
+  /**
+   * Evaluates a secondary position (e.g. `fenAfter`).
+   * - When the primary worker is already multi-threaded (Threads=2..4 with shared 32 MB Hash),
+   *   routes through the warm primary worker so `evalAfter` finishes in ~120–210 ms reusing
+   *   the transposition table without spawning a competing thread pool.
+   * - When running single-threaded WASM on >=4-core devices, runs in parallel on a lazily-spawned
+   *   second worker and registers in `inFlightByFen` so concurrent calls deduplicate cleanly.
+   */
+  public evaluateAux(
+    fen: string,
+    options: StockfishEvaluateOptions = {}
+  ): Promise<EngineEval> {
+    if (options.signal?.aborted) {
+      return Promise.resolve({
+        fen,
+        pvs: [{ moves: [], score: { type: 'cp', value: 0 } }],
+        source: 'local',
+      });
+    }
+
+    const depth = options.depth ?? this.defaultDepth;
+    const timeMs = options.timeMs ?? this.defaultTimeMs;
+    const multiPv = options.multiPv ?? 1;
+    const priority: StockfishPriority = options.priority ?? 'high';
+    const normFen = this.normalizeFen(fen);
+
+    const cached = this.getCachedEval(normFen, fen, multiPv, depth, timeMs);
+    if (cached) return Promise.resolve(cached);
+
+    const existing = this.inFlightByFen.get(normFen);
+    if (
+      existing &&
+      !existing.cancelled &&
+      existing.multiPv >= multiPv &&
+      existing.depth >= depth &&
+      existing.timeMs >= timeMs
+    ) {
+      if (priority === 'high' && existing.priority === 'low') {
+        existing.promotePriority();
+      }
+      return this.awaitInFlight(existing, fen, multiPv, options.signal, options.onProgress);
+    }
+
+    const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1;
+    if (this.usingMultiThread || typeof Worker === 'undefined' || cores < 4) {
+      return this.evaluate(fen, { ...options, multiPv });
+    }
+
+    if (!this.auxEngine) {
+      this.auxEngine = new StockfishEngine({
+        workerScriptUrl: this.workerScriptUrl,
+        defaultDepth: this.defaultDepth,
+        defaultTimeMs: this.defaultTimeMs,
+        multiPv: 1,
+        maxCacheSize: 0, // Cache is shared on the primary engine
+        multiThread: false,
+        safetyGraceMs: this.safetyGraceMs,
+        stopTimeoutMs: this.stopTimeoutMs,
+      });
+    }
+
+    const entryController = new AbortController();
+    const progressListeners = new Set<(partial: EngineEval) => void>();
+    const entry: InFlightStockfishEntry = {
+      promise: Promise.resolve({ fen, pvs: [], source: 'local' }),
+      multiPv,
+      depth,
+      timeMs,
+      priority,
+      waiters: 0,
+      cancelled: false,
+      progressListeners,
+      cancel: () => {
+        entry.cancelled = true;
+        if (this.inFlightByFen.get(normFen) === entry) {
+          this.inFlightByFen.delete(normFen);
+        }
+        entryController.abort();
+      },
+      promotePriority: () => {
+        entry.priority = 'high';
+      },
+    };
+
+    entry.promise = this.auxEngine
+      .evaluate(fen, {
+        depth,
+        timeMs,
+        multiPv,
+        priority,
+        signal: entryController.signal,
+        onProgress: (partial) => {
+          for (const listener of progressListeners) {
+            listener(partial);
+          }
+        },
+      })
+      .then((result) => {
+        const hasCacheablePv =
+          result.pvs.length > 0 &&
+          (result.pvs[0].moves.length > 0 || result.pvs[0].score.type === 'mate');
+        if (!entryController.signal.aborted && hasCacheablePv) {
+          this.setCachedEval(normFen, result, multiPv, depth, timeMs);
+        }
+        return result;
+      })
+      .finally(() => {
+        if (this.inFlightByFen.get(normFen) === entry) {
+          this.inFlightByFen.delete(normFen);
+        }
+      });
+
+    this.inFlightByFen.set(normFen, entry);
+    return this.awaitInFlight(entry, fen, multiPv, options.signal, options.onProgress);
   }
 
   private async evaluateSerialized(
     fen: string,
-    options: { depth?: number; timeMs?: number; multiPv?: number; signal?: AbortSignal } = {},
+    options: {
+      depth?: number;
+      timeMs?: number;
+      multiPv?: number;
+      signal?: AbortSignal;
+      entry?: InFlightStockfishEntry;
+    } = {},
     releaseQueue: () => void = () => {}
   ): Promise<EngineEval> {
     if (options.signal?.aborted) {
@@ -287,6 +765,7 @@ export class StockfishEngine {
       return {
         fen,
         pvs: [{ moves: [], score: { type: 'cp', value: 0 } }],
+        source: 'local',
       };
     }
 
@@ -313,6 +792,7 @@ export class StockfishEngine {
       return {
         fen,
         pvs: [{ moves: [], score: { type: 'cp', value: 0 } }],
+        source: 'local',
       };
     }
 
@@ -338,12 +818,16 @@ export class StockfishEngine {
             score: { type: 'cp', value: 20 },
           },
         ],
+        depth: 18,
+        source: 'local',
       };
     }
 
     return new Promise<EngineEval>((resolve) => {
       const pvsMap = new Map<number, EnginePv>();
       const exactPvIndices = new Set<number>();
+      let achievedDepth = 0;
+      let lastNps: number | undefined = undefined;
       let bestMove = '';
       let timer: any = null;
       let stopTimer: any = null;
@@ -366,6 +850,9 @@ export class StockfishEngine {
         return {
           fen,
           pvs: sortedPvs,
+          ...(achievedDepth > 0 ? { depth: achievedDepth } : {}),
+          ...(lastNps !== undefined ? { nps: lastNps } : {}),
+          source: 'local',
         };
       };
 
@@ -378,6 +865,9 @@ export class StockfishEngine {
         }
         if (this.abortActiveSearch === onTerminate) {
           this.abortActiveSearch = null;
+        }
+        if (this.preemptActiveSearch === onAbort) {
+          this.preemptActiveSearch = null;
         }
         currentWorker.removeEventListener('message', onMessage);
         currentWorker.removeEventListener('error', onWorkerError);
@@ -410,7 +900,7 @@ export class StockfishEngine {
             resolveCallerOnce();
             releaseOnce();
           }
-        }, 500);
+        }, this.stopTimeoutMs);
       };
 
       const onTerminate = () => {
@@ -431,7 +921,13 @@ export class StockfishEngine {
       const onAbort = () => {
         if (aborted || callerSettled) return;
         aborted = true;
-        // Let the aborted caller resume immediately, while keeping the worker
+        if (options.entry) {
+          options.entry.cancelled = true;
+          if (this.inFlightByFen.get(normFen) === options.entry) {
+            this.inFlightByFen.delete(normFen);
+          }
+        }
+        // Let the aborted/preempted caller resume immediately, while keeping the worker
         // queue locked until Stockfish emits bestmove (or the stop timeout resets the worker).
         resolveCallerOnce();
         try {
@@ -447,13 +943,24 @@ export class StockfishEngine {
         const line = typeof event.data === 'string' ? event.data.trim() : '';
 
         if (!aborted && line.startsWith('info')) {
+          if (!line.includes(' score ')) {
+            return;
+          }
           const parsed = parseUciInfoLineDetailed(line, isBlackToMove);
           if (parsed) {
+            if (parsed.nps !== undefined) {
+              lastNps = parsed.nps;
+            }
             if (parsed.isBound && exactPvIndices.has(parsed.multiPvIndex)) {
               return;
             }
             if (!parsed.isBound) {
               exactPvIndices.add(parsed.multiPvIndex);
+              if (parsed.depth !== undefined && parsed.depth > achievedDepth) {
+                achievedDepth = parsed.depth;
+              }
+            } else if (achievedDepth === 0 && parsed.depth !== undefined) {
+              achievedDepth = parsed.depth;
             }
             const existing = pvsMap.get(parsed.multiPvIndex);
             const moves =
@@ -462,6 +969,17 @@ export class StockfishEngine {
               moves,
               score: parsed.score,
             });
+
+            if (
+              !parsed.isBound &&
+              options.entry &&
+              options.entry.progressListeners.size > 0
+            ) {
+              const snapshot = buildResult();
+              for (const listener of options.entry.progressListeners) {
+                listener(snapshot);
+              }
+            }
           }
         } else if (line.startsWith('bestmove')) {
           const parts = line.split(/\s+/);
@@ -488,6 +1006,7 @@ export class StockfishEngine {
       };
 
       this.abortActiveSearch = onTerminate;
+      this.preemptActiveSearch = onAbort;
       currentWorker.addEventListener('message', onMessage);
       currentWorker.addEventListener('error', onWorkerError);
       currentWorker.addEventListener('messageerror', onWorkerError);
@@ -506,7 +1025,7 @@ export class StockfishEngine {
           resolveCallerOnce();
           releaseOnce();
         }
-      }, timeMs + 100);
+      }, timeMs + this.safetyGraceMs);
 
       // Send UCI commands
       try {
@@ -539,20 +1058,36 @@ export class StockfishEngine {
     if (this.rejectPendingInit) {
       this.rejectPendingInit(new Error('Stockfish engine terminated'));
     }
+    this.pendingTasks.length = 0;
     if (this.abortActiveSearch) {
       this.abortActiveSearch();
     }
+    this.auxEngine?.terminate();
+    this.auxEngine = null;
+    this.inFlightByFen.clear();
     this.terminateWorkerOnly();
-    this.evalQueue = Promise.resolve();
+    this.isSearchRunning = false;
+    this.activeSearchPriority = null;
+    this.activeSearchEntry = null;
+    this.preemptActiveSearch = null;
   }
 }
 
 const UCI_MOVE_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 
-function parseUciInfoLineDetailed(
+export interface ParsedUciInfoLine {
+  multiPvIndex: number;
+  score: EngineScore;
+  moves: string[];
+  isBound: boolean;
+  depth?: number;
+  nps?: number;
+}
+
+export function parseUciInfoLineDetailed(
   line: string,
   isBlackToMove: boolean
-): { multiPvIndex: number; score: EngineScore; moves: string[]; isBound: boolean } | null {
+): ParsedUciInfoLine | null {
   const parts = line.split(/\s+/);
 
   let multiPvIndex = 1;
@@ -560,10 +1095,22 @@ function parseUciInfoLineDetailed(
   let rawScoreVal = NaN;
   let pvIdx = -1;
   let isBound = false;
+  let depth: number | undefined;
+  let nps: number | undefined;
 
   for (let i = 0; i < parts.length; i++) {
     const tok = parts[i];
-    if (tok === 'multipv' && i + 1 < parts.length) {
+    if (tok === 'depth' && i + 1 < parts.length) {
+      const parsedDepth = parseInt(parts[++i], 10);
+      if (!isNaN(parsedDepth) && parsedDepth >= 0) {
+        depth = parsedDepth;
+      }
+    } else if (tok === 'nps' && i + 1 < parts.length) {
+      const parsedNps = parseInt(parts[++i], 10);
+      if (!isNaN(parsedNps) && parsedNps >= 0) {
+        nps = parsedNps;
+      }
+    } else if (tok === 'multipv' && i + 1 < parts.length) {
       multiPvIndex = parseInt(parts[++i], 10);
       if (isNaN(multiPvIndex)) return null;
     } else if (tok === 'score' && i + 2 < parts.length) {
@@ -583,8 +1130,8 @@ function parseUciInfoLineDetailed(
     return null;
   }
 
-  // Convert side-to-move score to White score
-  const scoreValue = isBlackToMove ? -rawScoreVal : rawScoreVal;
+  // Convert side-to-move score to White score (avoiding -0 on cp 0 / mate 0)
+  const scoreValue = isBlackToMove && rawScoreVal !== 0 ? -rawScoreVal : rawScoreVal;
   const score: EngineScore = {
     type: scoreType === 'mate' ? 'mate' : 'cp',
     value: scoreValue,
@@ -607,6 +1154,8 @@ function parseUciInfoLineDetailed(
     score,
     moves,
     isBound,
+    ...(depth !== undefined ? { depth } : {}),
+    ...(nps !== undefined ? { nps } : {}),
   };
 }
 

@@ -6,7 +6,7 @@ Second is an open-source, privacy-first local AI chess coach extension for Liche
 It runs inside the Chrome side panel.
 
 - **Product Name:** Second
-- **Extension Store Title:** Second - Local AI Chess Coach
+- **Extension Store Title:** Second - Local AI Chess Coach for Lichess
 - **Primary Tagline:** Your local chess second.
 - **Short Description:** Clear chess move explanations on your device. Active only after games end.
 

@@ -58,6 +58,7 @@ export const RESERVED_PATHS = new Set([
   'analysis',
   'bookmark',
   'broadcast',
+  'broadcasts',
   'calendar',
   'download',
   'features',
@@ -65,16 +66,40 @@ export const RESERVED_PATHS = new Set([
   'insights',
   'marathon',
   'messages',
+  'openings',
   'password',
+  'patterns',
+  'playoffs',
   'practice',
+  'rankings',
   'register',
   'security',
   'settings',
+  'sponsors',
   'streamer',
   'timeline',
   'tournament',
   'training',
+  'trophies',
   'variants',
+]);
+
+const STUDY_LOBBY_SEGMENTS = new Set([
+  'all',
+  'by',
+  'hot',
+  'likes',
+  'member-of',
+  'mine',
+  'my-studies',
+  'newest',
+  'popular',
+  'private',
+  'public',
+  'search',
+  'staff-picks',
+  'topic',
+  'updated',
 ]);
 
 /**
@@ -102,8 +127,9 @@ export function detectPageType(rawUrl: string | URL): PageDetection {
     return { pageType: 'analysis', isAllowedType: true };
   }
 
-  // 2. Studies
-  if (pathname.startsWith('/study/') || pathname === '/study') {
+  // 2. Studies (require an actual 8-char study ID; exclude /study lobby/browse pages)
+  const studyMatch = pathname.match(/^\/study\/([a-zA-Z0-9]{8})(?:\/([a-zA-Z0-9]{8}))?$/);
+  if (studyMatch && !STUDY_LOBBY_SEGMENTS.has(studyMatch[1].toLowerCase())) {
     return { pageType: 'study', isAllowedType: true };
   }
 
@@ -225,6 +251,15 @@ function parseApiGameDataFromStatusPayload(data: any): ApiGameData | undefined {
   return { moves, whitePlayer, blackPlayer, opening, initialFen, variant };
 }
 
+export interface CheckGameStatusOptions {
+  /**
+   * When true, bypasses cached non-finished (live/error) results so a game-end
+   * DOM cue can immediately re-verify termination via Lichess API.
+   * Always respects HTTP 429 rate-limit cooldowns and 24h finished-game cache.
+   */
+  bypassLiveCache?: boolean;
+}
+
 /**
  * Query Lichess API to check if a specific game has ended.
  * Fail-closed: any network failure, timeout, non-200 response, or unclear status returns isFinished: false.
@@ -233,7 +268,8 @@ function parseApiGameDataFromStatusPayload(data: any): ApiGameData | undefined {
  */
 export async function checkGameStatus(
   gameId: string,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  options: CheckGameStatusOptions = {}
 ): Promise<GameStatusResult> {
   if (!gameId || !/^[a-zA-Z0-9]{8}$/.test(gameId)) {
     return { isFinished: false, error: 'Invalid game ID' };
@@ -242,9 +278,12 @@ export async function checkGameStatus(
   const now = Date.now();
   const cached = gameStatusCache.get(gameId);
   if (cached && now < cached.expiresAt) {
+    if (cached.result.isFinished || !options.bypassLiveCache) {
+      gameStatusCache.delete(gameId);
+      gameStatusCache.set(gameId, cached);
+      return cached.result;
+    }
     gameStatusCache.delete(gameId);
-    gameStatusCache.set(gameId, cached);
-    return cached.result;
   }
 
   if (now < statusCooldownUntil) {

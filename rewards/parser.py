@@ -71,7 +71,7 @@ SQUARE_THEN_PIECE_RE: Final[re.Pattern[str]] = re.compile(
 SQUARE_CONTEXT_BEFORE_RE: Final[re.Pattern[str]] = re.compile(
     r"(?:"
     r"\b(?:"
-    r"on|onto|at|from|into|towards?|in|of|via|around|near|through|across|"
+    r"on|onto|at|from|into|towards?|in|of|via|around|near|through|across|between|against|"
     r"the|an?|this|that|its|"
     r"squares?|outposts?|pawn\s+in|"
     r"reach(?:es|ed)?|occup(?:y|ies|ied)|"
@@ -97,7 +97,7 @@ SQUARE_CONTEXT_BEFORE_RE: Final[re.Pattern[str]] = re.compile(
     r")\s+|"
     r"(?<!\bpawn )(?<!pawns )\bto\s+|"
     r"\b(?:pawn|pawns)\s+|"
-    r"\b(?:knight|bishop|rook|queen|king)s?\s+(?:to\s+)?|"
+    r"\b(?:knight|bishop|rook|queen|king)s?\s+(?:(?:to|takes|taking|captures|capturing|moves?\s+to|goes?\s+to|jumps?\s+to|slides?\s+to|retreats?\s+to|lands?\s+on)\s+)?|"
     r"\b[a-h][1-8]\s*(?:,\s*|\s+and\s+|\s+or\s+)"
     r")$",
     re.IGNORECASE,

@@ -13,6 +13,13 @@ const REQUIRED_DIST_FILES = [
   'sidepanel.js',
   'background.js',
   'content.js',
+  'wasm/wllama.wasm',
+  'engine/stockfish.wasm.js',
+  'engine/stockfish.wasm',
+  'engine/mt/worker-entry.js',
+  'engine/mt/stockfish.js',
+  'engine/mt/stockfish.wasm',
+  'engine/mt/stockfish.worker.js',
   'icons/icon16.png',
   'icons/icon32.png',
   'icons/icon48.png',
@@ -30,6 +37,22 @@ function packageExtension() {
     const fullPath = resolve(distDir, relPath);
     if (!fs.existsSync(fullPath)) {
       throw new Error(`Missing required extension build file: ${relPath}`);
+    }
+  }
+
+  // Verify no external CDN URLs slipped into built JS assets before zipping
+  const assetsDir = resolve(distDir, 'assets');
+  const jsFiles = ['sidepanel.js', 'background.js', 'content.js']
+    .map((f) => resolve(distDir, f))
+    .concat(
+      fs.existsSync(assetsDir)
+        ? fs.readdirSync(assetsDir).filter((f) => f.endsWith('.js')).map((f) => resolve(assetsDir, f))
+        : []
+    );
+  for (const jsFile of jsFiles) {
+    const src = fs.readFileSync(jsFile, 'utf8');
+    if (src.includes('cdn.jsdelivr.net')) {
+      throw new Error(`Packaging blocked: found 'cdn.jsdelivr.net' in ${jsFile}`);
     }
   }
 

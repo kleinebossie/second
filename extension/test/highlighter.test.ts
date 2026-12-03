@@ -4,6 +4,8 @@ import {
   formatCommentaryHtml,
   formatParagraphInnerHtml,
   formatMoveWithNumber,
+  extractSanFromMoveToken,
+  enhanceInteractiveTokens,
 } from '../src/sidepanel/highlighter.js';
 
 describe('Semantic Chess Token Highlighter', () => {
@@ -174,5 +176,52 @@ describe('Semantic Chess Token Highlighter', () => {
     expect(inner).toBe(
       'Play <span class="tok-move" data-move="24... Nd4">24... Nd4</span> targeting <span class="tok-square" data-square="f7">f7</span>.'
     );
+  });
+
+  it('extracts clean SAN strings from annotated and numbered move tokens', () => {
+    expect(extractSanFromMoveToken('24... Nd4')).toBe('Nd4');
+    expect(extractSanFromMoveToken('24… Bxd5!')).toBe('Bxd5');
+    expect(extractSanFromMoveToken('25. Qxc6+?')).toBe('Qxc6+');
+    expect(extractSanFromMoveToken('12. 0-0-0#')).toBe('O-O-O#');
+    expect(extractSanFromMoveToken('0-0')).toBe('O-O');
+    expect(extractSanFromMoveToken('Qd1–h5+')).toBe('Qd1-h5+');
+    expect(extractSanFromMoveToken('')).toBe('');
+  });
+
+  it('reliably disambiguates bare pawn moves (d4, e4) from square references using context and legality', () => {
+    const screenshotSample =
+      'The move d4 is a good choice that immediately challenges Black\'s central control. ' +
+      'By placing a pawn on d4, you attack the e5 pawn alongside the knight on f3, creating a direct tension in the center. ' +
+      'This setup forces Black to respond carefully, as the best reply is e4 to maintain balance.\n\n' +
+      'While Be2 is technically the best move to develop the bishop, d4 is a solid alternative that keeps the position dynamic.';
+
+    const tokens = tokenizeCommentary(screenshotSample, {
+      legalPawnMoves: new Set(['d4', 'e4', 'a3', 'h3']),
+      legalPawnMovesBefore: new Set(['d4', 'a3', 'h3']),
+      legalPawnMovesAfter: new Set(['e4']),
+    });
+
+    const moves = tokens.filter((t) => t.kind === 'move').map((t) => ({
+      value: t.value,
+      phase: t.movePhase,
+    }));
+    const squares = tokens.filter((t) => t.kind === 'square').map((t) => t.value);
+
+    expect(moves).toEqual([
+      { value: 'd4', phase: 'before' },
+      { value: 'e4', phase: 'after' },
+      { value: 'Be2', phase: undefined },
+      { value: 'd4', phase: 'before' },
+    ]);
+    expect(squares).toEqual(['d4', 'e5', 'f3']);
+
+    // Illegal bare pawn coordinates stay squares even in move-like phrasing
+    const illegalCheck = tokenizeCommentary('The move e4 is tempting, while on d4 sits a knight.', {
+      legalPawnMoves: new Set(['d4']),
+      legalPawnMovesBefore: new Set(['d4']),
+      legalPawnMovesAfter: new Set([]),
+    });
+    expect(illegalCheck.filter((t) => t.kind === 'move')).toEqual([]);
+    expect(illegalCheck.filter((t) => t.kind === 'square').map((t) => t.value)).toEqual(['e4', 'd4']);
   });
 });

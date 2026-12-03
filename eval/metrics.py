@@ -308,10 +308,11 @@ def evaluate_item(
 
     check_names = get_hard_check_names(reward_version)
 
-    # Score completion with rewards system
+    # Score completion with rewards system (prefer chat_prompt to preserve Fast-mode think guard)
+    score_prompt = str(item.get("chat_prompt") or prompt_str)
     try:
         reward_result: RewardResult = score_completion(
-            prompt_str,
+            score_prompt,
             raw_completion,
             reward_version=reward_version,
         )

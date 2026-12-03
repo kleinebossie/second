@@ -78,6 +78,18 @@ def test_strip_vision_parameters() -> None:
     _, _ = strip_vision_parameters({}, config_none)
     assert config_none["architectures"] == ["Qwen2ForCausalLM"]
 
+    # Verify Qwen3.5 architecture is preserved as Qwen3_5ForCausalLM (never downgraded to Qwen2)
+    config_q35 = {
+        "architectures": ["Qwen3_5ForConditionalGeneration"],
+        "model_type": "qwen3_5_text",
+        "mtp_num_hidden_layers": 1,
+        "visual": {"embed_dim": 768},
+    }
+    _, _ = strip_vision_parameters({}, config_q35)
+    assert "visual" not in config_q35
+    assert config_q35["architectures"] == ["Qwen3_5ForCausalLM"]
+    assert config_q35["mtp_num_hidden_layers"] == 0
+
 
 def test_merge_and_export_lora_dry_run() -> None:
     """Verify dry-run mode for merge_and_export_lora produces export manifest."""

@@ -9,10 +9,9 @@
 import { Chess } from 'chessops';
 import { parseFen, makeFen } from 'chessops/fen';
 import { makeSan, makeSanAndPlay, parseSan } from 'chessops/san';
-import type { NormalMove } from 'chessops/types';
+import type { NormalMove, Role } from 'chessops/types';
 import { isNormal } from 'chessops/types';
-import { kingCastlesTo, roleToChar } from 'chessops/util';
-import { getLegalMoves } from '../../../core/ts/src/facts.js';
+import { kingCastlesTo, roleToChar, squareRank } from 'chessops/util';
 
 export interface MoveContext {
   fenBefore: string;
@@ -23,10 +22,59 @@ export interface MoveContext {
 
 const DEFAULT_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const MAX_MOVE_CONTEXT_CACHE = 256;
+const MAX_PREFIX_LINES = 8;
 const moveContextCache = new Map<string, MoveContext>();
+
+interface PrefixReplayEntry {
+  initialFen: string;
+  moves: string[];
+  /** contexts[i] holds the resolved MoveContext for ply (i + 1). */
+  contexts: MoveContext[];
+  /** Board state after playing all `moves.length` moves. */
+  endChess: Chess;
+}
+
+const prefixReplayCache: PrefixReplayEntry[] = [];
 
 export function clearMoveContextCache(): void {
   moveContextCache.clear();
+  prefixReplayCache.length = 0;
+}
+
+function findBestPrefixEntry(
+  initialFen: string,
+  moves: string[],
+  maxNeededPly: number
+): { entry: PrefixReplayEntry; commonLen: number } | null {
+  let best: PrefixReplayEntry | null = null;
+  let bestLen = 0;
+
+  for (let idx = prefixReplayCache.length - 1; idx >= 0; idx--) {
+    const entry = prefixReplayCache[idx];
+    if (entry.initialFen !== initialFen) continue;
+    const limit = Math.min(entry.moves.length, moves.length, maxNeededPly);
+    let common = 0;
+    while (common < limit && entry.moves[common] === moves[common]) {
+      common++;
+    }
+    if (common > bestLen) {
+      bestLen = common;
+      best = entry;
+      if (bestLen >= maxNeededPly) break;
+    }
+  }
+
+  return best && bestLen > 0 ? { entry: best, commonLen: bestLen } : null;
+}
+
+function recordPrefixEntry(entry: PrefixReplayEntry): void {
+  const existingIdx = prefixReplayCache.indexOf(entry);
+  if (existingIdx !== -1) {
+    prefixReplayCache.splice(existingIdx, 1);
+  } else if (prefixReplayCache.length >= MAX_PREFIX_LINES) {
+    prefixReplayCache.shift();
+  }
+  prefixReplayCache.push(entry);
 }
 
 export function squareToString(sq: number): string {
@@ -52,6 +100,29 @@ function sanMatches(candidateSan: string, targetSan: string): boolean {
   return a.replace(/[+#]+$/, '') === b.replace(/[+#]+$/, '');
 }
 
+const PROMO_ROLES: readonly Role[] = ['queen', 'rook', 'bishop', 'knight'];
+
+function* iterateLegalMoves(pos: Chess): Generator<NormalMove> {
+  const turn = pos.turn;
+  const promoRank = turn === 'white' ? 7 : 0;
+
+  for (const [from, dests] of pos.allDests()) {
+    const piece = pos.board.get(from);
+    if (!piece) continue;
+    for (const dest of dests) {
+      if (piece.role === 'king' && pos.board[turn].has(dest)) {
+        yield { from, to: kingCastlesTo(turn, dest > from ? 'h' : 'a') };
+      } else if (piece.role === 'pawn' && squareRank(dest) === promoRank) {
+        for (const promotion of PROMO_ROLES) {
+          yield { from, to: dest, promotion };
+        }
+      } else {
+        yield { from, to: dest };
+      }
+    }
+  }
+}
+
 function resolveSanMove(chess: Chess, san: string): NormalMove | undefined {
   const normalized = normalizeSan(san);
   if (normalized) {
@@ -61,9 +132,9 @@ function resolveSanMove(chess: Chess, san: string): NormalMove | undefined {
     }
   }
   // Fallback for any non-standard SAN notation
-  for (const m of getLegalMoves(chess)) {
-    if (sanMatches(makeSan(chess, m.move), san)) {
-      return m.move;
+  for (const move of iterateLegalMoves(chess)) {
+    if (sanMatches(makeSan(chess, move), san)) {
+      return move;
     }
   }
   return undefined;
@@ -165,25 +236,86 @@ function computeMoveContext(
       );
     }
 
-    const chess = startChess;
+    const targetSan = selectedMoveSan || moves[targetPly - 1];
+    const targetMatchesListMove = sanMatches(moves[targetPly - 1], targetSan);
+
+    // Fast O(1) lookup or incremental continuation from cached prefix checkpoints
+    const prefixMatch = findBestPrefixEntry(startingFenStr, moves, targetPly);
+    if (prefixMatch && prefixMatch.commonLen >= targetPly && targetMatchesListMove) {
+      recordPrefixEntry(prefixMatch.entry);
+      return { ...prefixMatch.entry.contexts[targetPly - 1] };
+    }
+
+    let chess: Chess;
+    let startIdx = 0;
+    let extendingEntry: PrefixReplayEntry | null = null;
+    let builtMoves: string[] = [];
+    let builtContexts: MoveContext[] = [];
+
+    if (prefixMatch && prefixMatch.commonLen === prefixMatch.entry.moves.length) {
+      // Extending the tail of an existing cached game line in O(delta); clone chess so
+      // a broken variation sharing this prefix can never corrupt the cached mainline entry.
+      extendingEntry = prefixMatch.entry;
+      chess = extendingEntry.endChess.clone();
+      startIdx = extendingEntry.moves.length;
+    } else if (prefixMatch && prefixMatch.commonLen > 0) {
+      // Branching off an earlier ply of a cached line: restore board at commonLen
+      const branchFen = prefixMatch.entry.contexts[prefixMatch.commonLen - 1]?.fenAfter;
+      const parsedBranch = branchFen ? parseFen(branchFen) : null;
+      const restored = parsedBranch?.isOk ? Chess.fromSetup(parsedBranch.value) : null;
+      if (restored?.isOk) {
+        chess = restored.value;
+        startIdx = prefixMatch.commonLen;
+        builtMoves = prefixMatch.entry.moves.slice(0, startIdx);
+        builtContexts = prefixMatch.entry.contexts.slice(0, startIdx);
+      } else {
+        chess = startChess;
+      }
+    } else {
+      chess = startChess;
+    }
+
     let replayBroken = false;
-    for (let i = 0; i < targetPly - 1; i++) {
+    const pendingMoves: string[] = [];
+    const pendingContexts: MoveContext[] = [];
+    let currentFenBefore = startIdx === 0
+      ? startingFenStr
+      : (extendingEntry
+          ? extendingEntry.contexts[startIdx - 1]?.fenAfter
+          : builtContexts[startIdx - 1]?.fenAfter) || makeFen(chess.toSetup());
+
+    for (let i = startIdx; i < targetPly - 1; i++) {
       const matchedMove = resolveSanMove(chess, moves[i]);
       if (!matchedMove) {
         replayBroken = true;
         break;
       }
-      chess.play(matchedMove);
+      const stepUci = formatMoveUci(chess, matchedMove);
+      const stepSan = makeSanAndPlay(chess, matchedMove);
+      const stepFenAfter = makeFen(chess.toSetup());
+      const stepCtx: MoveContext = {
+        fenBefore: currentFenBefore,
+        fenAfter: stepFenAfter,
+        moveUci: stepUci,
+        moveSan: stepSan,
+      };
+      if (extendingEntry) {
+        pendingMoves.push(moves[i]);
+        pendingContexts.push(stepCtx);
+      } else {
+        builtMoves.push(moves[i]);
+        builtContexts.push(stepCtx);
+      }
+      currentFenBefore = stepFenAfter;
     }
 
     if (replayBroken) {
       // Moves likely start from a custom FEN not provided as initialFen;
       // fall back to currentFen resolution rather than returning a bogus default FEN.
-      return resolveCustomPosition(currentFen, selectedMoveSan || moves[targetPly - 1]);
+      return resolveCustomPosition(currentFen, targetSan);
     }
 
-    const fenBefore = makeFen(chess.toSetup());
-    const targetSan = selectedMoveSan || moves[targetPly - 1];
+    const fenBefore = currentFenBefore;
     let moveUci: string | undefined;
     let fenAfter: string | undefined;
     let canonicalSan: string = targetSan;
@@ -199,12 +331,33 @@ function computeMoveContext(
       return resolveCustomPosition(currentFen, targetSan);
     }
 
-    return {
+    const finalCtx: MoveContext = {
       fenBefore,
       fenAfter,
       moveUci,
       moveSan: canonicalSan,
     };
+
+    // Atomically persist prefix checkpoint only after full replay + target move succeed
+    if (moveUci && fenAfter && targetMatchesListMove) {
+      if (extendingEntry) {
+        extendingEntry.moves.push(...pendingMoves, moves[targetPly - 1]);
+        extendingEntry.contexts.push(...pendingContexts, finalCtx);
+        extendingEntry.endChess = chess;
+        recordPrefixEntry(extendingEntry);
+      } else {
+        builtMoves.push(moves[targetPly - 1]);
+        builtContexts.push(finalCtx);
+        recordPrefixEntry({
+          initialFen: startingFenStr,
+          moves: builtMoves,
+          contexts: builtContexts,
+          endChess: chess,
+        });
+      }
+    }
+
+    return finalCtx;
   }
 
   // Fallback for custom positions without move history

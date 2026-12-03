@@ -1,0 +1,65 @@
+name: Report Bad Explanation
+description: Share a position where Second gave a wrong or confusing explanation for the v1.2 eval set.
+title: "[Bad Explanation]: "
+labels: ["bad-explanation", "v1.2-eval"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Paste the position below, or attach your exported `second_ratings_*.json` from **Settings -> Export Ratings**.
+  - type: dropdown
+    id: model
+    attributes:
+      label: Model
+      options:
+        - Second-1.1-2B
+        - Second-1.1-0.8B
+        - Second-1.1-4B
+        - Second-1.0-2B
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: level
+    attributes:
+      label: Level
+      options:
+        - club
+        - beginner
+    validations:
+      required: false
+  - type: input
+    id: fen
+    attributes:
+      label: FEN (before move)
+      placeholder: "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+    validations:
+      required: true
+  - type: input
+    id: move
+    attributes:
+      label: Move (SAN or UCI)
+      placeholder: "6... exd4"
+    validations:
+      required: false
+  - type: textarea
+    id: output
+    attributes:
+      label: Explanation
+      placeholder: Paste the explanation...
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What was wrong?
+      placeholder: Illegal move, wrong square, missed tactic, or unclear phrasing...
+    validations:
+      required: true
+  - type: textarea
+    id: ratings_json
+    attributes:
+      label: Exported Ratings JSON (optional)
+      description: Paste or drag-and-drop `second_ratings_*.json`.
+    validations:
+      required: false

@@ -92,7 +92,10 @@ def generate_markdown_report(
     hard_policy_note = (
         "If any hard check fails in v1, the final reward is -1.0."
         if reward_version == "v1"
-        else f"Hard check failures in {reward_version} apply graded negative penalties (-0.50 per fatal hallucination check, -0.35 for one style or claim check, -0.70 for two or more, capped at -1.0)."
+        else (
+            f"Hard check failures in {reward_version} apply graded penalties up to -1.0. "
+            "Penalties are -0.50 per fatal hallucination check, -0.35 for one style fault, and -0.70 for two or more."
+        )
     )
     lines.extend([
         "",
@@ -271,6 +274,61 @@ def generate_markdown_report(
     return "\n".join(lines)
 
 
+def _merge_outputs_with_testset(
+    records: list[dict[str, Any]],
+    testset_path: str | Path,
+) -> list[dict[str, Any]]:
+    """Fill missing prompt metadata in output records from the testset file.
+
+    If a record lacks user_message, prompt, fen, or facts, match it by id.
+    Copy the missing prompt fields from the testset row and keep the completion.
+    Drop eval_before and eval_after to keep records compact.
+    """
+    needs_merge = any(
+        not (r.get("user_message") or r.get("prompt"))
+        or not r.get("chat_prompt")
+        or not r.get("fen")
+        or not r.get("facts")
+        for r in records
+    )
+    if not needs_merge:
+        return records
+
+    p_test = Path(testset_path)
+    if not p_test.is_file():
+        LOGGER.warning("Cannot enrich minimal output records: testset not found at %s", p_test)
+        return records
+
+    test_by_id: dict[str, dict[str, Any]] = {}
+    for item in load_jsonl(p_test):
+        item_id = str(item.get("id") or "")
+        if item_id:
+            test_by_id[item_id] = item
+
+    merged: list[dict[str, Any]] = []
+    enriched = 0
+    for rec in records:
+        item_id = str(rec.get("id") or "")
+        base = test_by_id.get(item_id)
+        if base is not None:
+            combined = {k: v for k, v in base.items() if k not in ("eval_before", "eval_after")}
+            for k, v in rec.items():
+                if k == "completion" or v not in (None, "", [], {}):
+                    combined[k] = v
+            merged.append(combined)
+            enriched += 1
+        else:
+            merged.append(rec)
+
+    LOGGER.info(
+        "Enriched %d/%d output records with prompt metadata from %s.",
+        enriched,
+        len(records),
+        p_test,
+    )
+    return merged
+
+
 def run_eval(
     model_name: str | None = None,
     outputs_path: str | Path | None = None,
@@ -284,6 +342,9 @@ def run_eval(
     skip_judge: bool = False,
     skip_judge_if_no_key: bool = False,
     judge_model: str = DEFAULT_JUDGE_MODEL,
+    judge_thinking_budget: int | None = None,
+    judge_max_workers: int = 5,
+    no_opponents: bool = False,
     cache_path: str | Path = DEFAULT_CACHE_PATH,
     limit: int | None = None,
     reward_version: str = "v1",
@@ -310,6 +371,7 @@ def run_eval(
         records = load_jsonl(p_outputs)
         if not records:
             raise ValueError(f"Completions file is empty: {p_outputs}")
+        records = _merge_outputs_with_testset(records, testset_path)
     elif model_path is not None:
         resolved_name = model_name or Path(model_path).stem
         target_outputs_file = res_dir / f"{resolved_name}_outputs.jsonl"
@@ -337,7 +399,9 @@ def run_eval(
     p_baselines = Path(baselines_dir)
     target_opponents: list[str] = []
 
-    if opponents:
+    if no_opponents:
+        target_opponents = []
+    elif opponents:
         target_opponents = opponents
     elif p_baselines.is_dir():
         # Discover available baselines
@@ -374,6 +438,8 @@ def run_eval(
             opponent_records=opponent_records if opponent_records else None,
             judge_model=judge_model,
             cache_path=cache_path,
+            max_workers=judge_max_workers,
+            thinking_budget=judge_thinking_budget,
         )
 
     # 5. Format and Save Outputs
@@ -444,6 +510,23 @@ def main() -> None:
         help="Skip judge automatically if GEMINI_API_KEY is not set",
     )
     parser.add_argument("--judge-model", type=str, default=DEFAULT_JUDGE_MODEL, help="Judge model name")
+    parser.add_argument(
+        "--judge-thinking-budget",
+        type=int,
+        default=None,
+        help="Optional thinkingBudget for Gemini judge (e.g. 0 to disable thinking tokens)",
+    )
+    parser.add_argument(
+        "--judge-max-workers",
+        type=int,
+        default=5,
+        help="Max concurrent worker threads for Gemini judge API calls",
+    )
+    parser.add_argument(
+        "--no-opponents",
+        action="store_true",
+        help="Disable pairwise opponent comparisons (run rubric scoring only)",
+    )
     parser.add_argument("--cache-path", type=str, default=str(DEFAULT_CACHE_PATH), help="Judge cache file path")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of test items evaluated")
     parser.add_argument(
@@ -474,6 +557,9 @@ def main() -> None:
             skip_judge=args.skip_judge,
             skip_judge_if_no_key=args.skip_judge_if_no_key,
             judge_model=args.judge_model,
+            judge_thinking_budget=args.judge_thinking_budget,
+            judge_max_workers=args.judge_max_workers,
+            no_opponents=args.no_opponents,
             cache_path=args.cache_path,
             limit=args.limit,
             reward_version=args.reward_version,
