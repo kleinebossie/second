@@ -867,9 +867,9 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
     expect(document.getElementById('selected-move-pill')!.textContent).toBe('--');
     expect(btnExplain.disabled).toBe(false);
-    expect(btnExplain.textContent).toContain('Explain Position');
+    expect(btnExplain.textContent).toContain('Explain position');
     expect(document.getElementById('status-indicator')!.textContent).toBe('Position ready');
-    expect(document.getElementById('output-text')!.textContent).toContain('Explain Position');
+    expect(document.getElementById('output-text')!.textContent).toContain('Explain position');
 
     // Selecting a move switches back to Explain Move
     for (const listener of messageListeners) {
@@ -886,7 +886,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     expect(document.getElementById('selected-move-pill')!.textContent).toBe('1. e4');
     expect(btnExplain.disabled).toBe(false);
-    expect(btnExplain.textContent).toContain('Explain Move');
+    expect(btnExplain.textContent).toContain('Explain move');
 
     // Empty board with no moves and no FEN disables Explain Move
     for (const listener of messageListeners) {

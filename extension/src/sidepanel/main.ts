@@ -464,7 +464,6 @@ let downloadProgressMeta = document.getElementById('download-progress-meta')!;
 
 let readingRoom = document.getElementById('reading-room')!;
 let selectedMovePill = document.getElementById('selected-move-pill')!;
-let verdictSep = document.getElementById('verdict-sep')!;
 let selectedMoveVerdict = document.getElementById('selected-move-verdict')!;
 let modelBadge = document.getElementById('model-badge')!;
 
@@ -637,18 +636,25 @@ function applyDefaultBoardArrows(): void {
 // ============================================================================
 function setHeaderVerdict(verdict?: Verdict | string | null): void {
   if (!verdict) {
-    verdictSep.style.display = 'none';
     selectedMoveVerdict.style.display = 'none';
     selectedMoveVerdict.textContent = '';
     selectedMoveVerdict.className = 'verdict-label';
     return;
   }
 
-  verdictSep.style.display = 'inline';
   selectedMoveVerdict.style.display = 'inline-block';
   selectedMoveVerdict.textContent = verdict;
   const slug = verdict.toLowerCase().replace(/\s+/g, '-');
   selectedMoveVerdict.className = `verdict-label verdict-${slug}`;
+}
+
+function syncShellBannerClasses(): void {
+  const hasLock = lockBanner.style.display !== 'none';
+  const hasVariant = variantBanner.style.display !== 'none';
+  const hasModel = modelBanner.style.display !== 'none';
+  appShell.classList.toggle('is-locked', hasLock);
+  appShell.classList.toggle('is-downloading', isDownloadingModel);
+  appShell.classList.toggle('has-banner', hasLock || hasVariant || hasModel);
 }
 
 function setDockMode(active: boolean): void {
@@ -720,8 +726,8 @@ function setExportButtonCount(count?: number): void {
   const span = btnExportRatings.querySelector('span');
   const label =
     typeof count === 'number' && count > 0
-      ? `Export Ratings (${count})`
-      : 'Export Ratings';
+      ? `Export ratings (${count})`
+      : 'Export ratings';
   if (span) {
     span.textContent = label;
   } else {
@@ -748,7 +754,7 @@ function showSettingsToast(message: string, isError = false): void {
 
 const BRAND_EMBLEM_SVG = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
   <path fill="#e5c07b" d="M 11.2 2.2 L 12.8 3.9 C 16.8 4.4, 19.2 7.2, 18.8 11.0 C 18.4 13.9, 16.0 15.9, 11.8 17.5 L 6.1 17.5 C 7.0 15.0, 10.4 12.9, 12.9 10.4 C 14.0 9.3, 13.5 7.6, 11.8 7.3 C 10.5 7.1, 9.4 7.9, 8.7 9.2 L 6.3 10.7 C 5.1 11.1, 4.1 10.1, 4.7 8.8 L 7.0 5.8 C 7.8 4.7, 9.0 4.0, 10.4 3.8 Z"/>
-  <circle cx="8.5" cy="6.8" r="0.65" fill="#16181e"/>
+  <circle cx="8.5" cy="6.8" r="0.65" fill="#121316"/>
   <rect x="5.7" y="18.8" width="10.1" height="2.2" rx="0.7" fill="#f1ebd9"/>
   <rect x="16.7" y="18.8" width="2.2" height="2.2" rx="0.7" fill="#34d399"/>
 </svg>`;
@@ -756,6 +762,7 @@ const BRAND_EMBLEM_SVG = `<svg viewBox="0 0 24 24" width="24" height="24" aria-h
 type StatusTone = 'ready' | 'busy' | 'locked' | 'error' | 'idle';
 
 function setStatusIndicator(text: string, tone: StatusTone = 'idle'): void {
+  statusIndicator.setAttribute('aria-live', text.startsWith('Download ') ? 'off' : 'polite');
   statusIndicator.textContent = text;
   statusIndicator.dataset.tone = tone;
 }
@@ -767,6 +774,14 @@ function setDownloadButtonText(label: string): void {
   } else {
     btnDownloadModel.textContent = label;
   }
+}
+
+function formatPlaceholderHtml(message: string): string {
+  const match = message.match(/^Explain (.+) \(E\)\.$/);
+  if (match) {
+    return `Explain <code class="welcome-move-code">${escapeHtml(match[1])}</code> with <kbd class="kbd-hint">E</kbd>`;
+  }
+  return escapeHtml(message);
 }
 
 function renderPlaceholder(
@@ -781,7 +796,7 @@ function renderPlaceholder(
   }
   outputText.innerHTML = `<div class="welcome-card">
     <div class="welcome-emblem" aria-hidden="true">${BRAND_EMBLEM_SVG}</div>
-    <p class="commentary-placeholder">${escapeHtml(message)}</p>
+    <p class="commentary-placeholder">${formatPlaceholderHtml(message)}</p>
   </div>`;
 }
 
@@ -828,6 +843,7 @@ function clearEngineIntelligence(): void {
   currentVerdictResult = null;
   currentFormattedPvs = [];
   engineIntelStrip.style.display = 'none';
+  readingRoom.classList.remove('has-engine-intel');
   bestMoveChip.style.display = 'none';
   bestMoveSan.textContent = '--';
 }
@@ -850,11 +866,13 @@ function renderEngineIntelligence(
   const displayFen = evalAfter ? moveCtx.fenAfter || moveCtx.fenBefore : moveCtx.fenBefore;
   if (!displayEval || !Array.isArray(displayEval.pvs) || displayEval.pvs.length === 0) {
     engineIntelStrip.style.display = 'none';
+    readingRoom.classList.remove('has-engine-intel');
     return;
   }
 
   try {
     engineIntelStrip.style.display = 'flex';
+    readingRoom.classList.add('has-engine-intel');
 
     // 1. Score badge & slim Monograph eval bar
     const scoreText = formatEngineScore(displayEval, displayFen);
@@ -1033,14 +1051,15 @@ function syncActionControls(): void {
   } else {
     btnStopGeneration.style.display = 'none';
     btnExplainMove.style.display = '';
-    const canRun = allowedAndSupported && (hasMoveSelected || canExplainPosition);
+    const canRun = allowedAndSupported && !isDownloadingModel && (hasMoveSelected || canExplainPosition);
     btnExplainMove.disabled = !canRun;
-    setExplainButtonLabel(hasMoveSelected ? 'Explain Move' : canExplainPosition ? 'Explain Position' : 'Explain Move');
+    setExplainButtonLabel(hasMoveSelected ? 'Explain move' : canExplainPosition ? 'Explain position' : 'Explain move');
   }
 
   const lockModelSettings = isGenerating || isDownloadingModel;
   settingModel.disabled = lockModelSettings;
-  btnDeleteModel.disabled = lockModelSettings;
+  btnDeleteModel.disabled = lockModelSettings || deleteConfirmRow.style.display !== 'none';
+  syncShellBannerClasses();
   btnRegenerate.disabled = !lastExplanation || isGenerating || !allowedAndSupported;
   const copyDisabled = !lastExplanation?.text;
   btnCopyCommentary.disabled = copyDisabled;
@@ -1060,14 +1079,14 @@ function getDefaultPlaceholderText(): string {
   }
   if (currentLichessState?.isAllowed && !hasMoveSelected) {
     if (canExplainPosition) {
-      return 'Select a move, or click Explain Position.';
+      return 'Select a move, or click Explain position.';
     }
     return 'Select a move to explain.';
   }
   if (currentLichessState?.isAllowed && hasMoveSelected && lastResolvedSan) {
     return `Explain ${formatMoveWithNumber(lastResolvedSan, lastResolvedPly)} (E).`;
   }
-  return 'Select a move, then click Explain Move.';
+  return 'Select a move, then click Explain move.';
 }
 
 function abortActiveGeneration(options: { userStopped?: boolean } = {}): void {
@@ -1168,7 +1187,7 @@ function updateDownloadProgressUi(
   downloadProgressText.style.display = 'block';
   downloadProgressText.textContent = message;
 
-  const metaParts: string[] = [];
+  const metaParts: string[] = [`${clamped}%`];
   if (extra?.loadedBytes && extra?.totalBytes && extra.totalBytes > 0) {
     metaParts.push(`${formatBytesMb(extra.loadedBytes)} / ${formatBytesMb(extra.totalBytes)}`);
   }
@@ -1181,7 +1200,7 @@ function updateDownloadProgressUi(
 
   if (clamped === 0 || clamped === 100 || Math.abs(clamped - lastAnnouncedPercent) >= 10) {
     lastAnnouncedPercent = clamped;
-    setStatusIndicator(`${phase === 'downloading' ? 'Downloading' : 'Loading'} ${clamped}%`, 'busy');
+    setStatusIndicator(`${phase === 'downloading' ? 'Download' : 'Loading'} ${clamped}%`, 'busy');
   }
 }
 
@@ -1290,6 +1309,7 @@ async function init(): Promise<void> {
       updateModelBannerDeviceNote();
       if (!hw.webAssemblySupported) {
         modelBanner.style.display = 'flex';
+        syncShellBannerClasses();
       }
     })
     .catch((err) => {
@@ -1360,20 +1380,20 @@ function updateSettingsModelCard(cached: boolean): void {
   const is08b = currentSettings.modelSize === '0.8B';
   const approxSize = is08b ? '~508 MB' : '~1.2 GB';
   if (settingsModelName) {
-    settingsModelName.textContent = is08b ? 'Second 1.1 0.8B' : 'Second 1.1 2B';
+    settingsModelName.textContent = is08b ? 'Second 0.8B' : 'Second 2B';
   }
   const runtimeInfo = modelRunnerInstance?.getRuntimeInfo?.();
   if (runtimeInfo?.loaded) {
     settingsModelBackend.textContent =
       runtimeInfo.backend === 'webgpu' ? 'WebGPU · Loaded' : `CPU ${runtimeInfo.threads}T · Loaded`;
-    settingsModelCacheStatus.textContent = `Cached · ${approxSize}`;
+    settingsModelCacheStatus.textContent = `v1.1 · Cached · ${approxSize}`;
   } else {
     if (lastHardwareSupport) {
       settingsModelBackend.textContent = lastHardwareSupport.webGpuSupported ? 'WebGPU' : 'CPU WASM';
     }
     settingsModelCacheStatus.textContent = cached
-      ? `Cached · ${approxSize}`
-      : `Not downloaded · ${approxSize}`;
+      ? `v1.1 · Cached · ${approxSize}`
+      : `v1.1 · Not downloaded · ${approxSize}`;
   }
 }
 
@@ -1405,16 +1425,23 @@ function updateModelBannerDeviceNote(): void {
 
 function checkModelBanner(): Promise<boolean> {
   const targetModel = currentSettings.modelSize;
+  const modelTitle = document.getElementById('model-banner-title');
+  if (modelTitle) {
+    modelTitle.textContent = isDownloadingModel ? 'Preparing model' : 'Model required';
+  }
   const modelDesc = document.getElementById('model-banner-desc');
   if (modelDesc) {
     const approxSize = targetModel === '0.8B' ? '~508 MB' : '~1.2 GB';
-    modelDesc.textContent = `Download Second ${targetModel} (${approxSize}) to run offline.`;
+    modelDesc.textContent = isDownloadingModel
+      ? `Saving Second ${targetModel} (${approxSize}) locally for offline use.`
+      : `Download Second ${targetModel} (${approxSize}) to run offline.`;
   }
 
   if (isDownloadingModel) {
     modelBanner.style.display = 'flex';
     btnCancelDownload.style.display = 'inline-flex';
     updateModelBannerDeviceNote();
+    syncShellBannerClasses();
     return Promise.resolve(false);
   }
 
@@ -1430,6 +1457,7 @@ function checkModelBanner(): Promise<boolean> {
 
   if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
     modelBanner.style.display = 'flex';
+    syncShellBannerClasses();
     return Promise.resolve(false);
   }
 
@@ -1438,10 +1466,12 @@ function checkModelBanner(): Promise<boolean> {
     modelRunnerInstance.getCurrentModel() === targetModel
   ) {
     modelBanner.style.display = 'none';
+    syncShellBannerClasses();
     updateSettingsModelCard(true);
     return Promise.resolve(true);
   }
   modelBanner.style.display = 'flex';
+  syncShellBannerClasses();
   return checkModelCachedDedup(targetModel)
     .then((cached) => {
       if (targetModel !== currentSettings.modelSize || isDownloadingModel) {
@@ -1457,6 +1487,7 @@ function checkModelBanner(): Promise<boolean> {
           modelRunnerInstance.getCurrentModel() === targetModel)
       ) {
         modelBanner.style.display = 'none';
+        syncShellBannerClasses();
         return true;
       }
       return false;
@@ -1552,6 +1583,7 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
       return;
     }
     modelBanner.style.display = 'none';
+    syncShellBannerClasses();
     updateSettingsModelCard(true);
     if (!isGenerating) {
       if (!currentLichessState?.isAllowed) {
@@ -1597,6 +1629,7 @@ function openSettingsModal(): void {
   previouslyFocusedElement = document.activeElement as HTMLElement | null;
   deleteConfirmRow.style.display = 'none';
   btnDeleteModel.setAttribute('aria-expanded', 'false');
+  btnDeleteModel.disabled = isGenerating || isDownloadingModel;
   settingsFeedback.textContent = '';
   settingsFeedback.classList.remove('is-error');
   syncActionControls();
@@ -1621,6 +1654,7 @@ function closeSettingsModal(): void {
   appShell.removeAttribute('aria-hidden');
   deleteConfirmRow.style.display = 'none';
   btnDeleteModel.setAttribute('aria-expanded', 'false');
+  btnDeleteModel.disabled = isGenerating || isDownloadingModel;
   if (
     previouslyFocusedElement &&
     document.contains(previouslyFocusedElement) &&
@@ -1821,6 +1855,7 @@ function closeCopyFormatMenu(): void {
   if (btnCopyMenu) {
     btnCopyMenu.setAttribute('aria-expanded', 'false');
   }
+  readingRoom.classList.remove('has-copy-menu-open');
 }
 
 async function switchModelSizeSetting(modelSize: ModelSize, explicit = true): Promise<void> {
@@ -2035,7 +2070,14 @@ function setupEventListeners(): void {
     if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) return;
     cancelLocalPreEval();
     isDownloadingModel = true;
+    const modelTitle = document.getElementById('model-banner-title');
+    if (modelTitle) modelTitle.textContent = 'Preparing model';
     const targetModel = currentSettings.modelSize;
+    const modelDesc = document.getElementById('model-banner-desc');
+    if (modelDesc) {
+      const approxSize = targetModel === '0.8B' ? '~508 MB' : '~1.2 GB';
+      modelDesc.textContent = `Saving Second ${targetModel} (${approxSize}) locally for offline use.`;
+    }
     btnDownloadModel.disabled = true;
     setDownloadButtonText('Downloading...');
     btnCancelDownload.style.display = 'inline-flex';
@@ -2059,6 +2101,7 @@ function setupEventListeners(): void {
       updateSettingsModelCard(true);
       if (targetModel === currentSettings.modelSize) {
         modelBanner.style.display = 'none';
+        syncShellBannerClasses();
       }
       btnDownloadModel.disabled = false;
       setDownloadButtonText('Download');
@@ -2092,6 +2135,13 @@ function setupEventListeners(): void {
       btnDownloadModel.disabled = false;
     } finally {
       isDownloadingModel = false;
+      const modelTitle = document.getElementById('model-banner-title');
+      if (modelTitle) modelTitle.textContent = 'Model required';
+      const modelDesc = document.getElementById('model-banner-desc');
+      if (modelDesc) {
+        const approxSize = currentSettings.modelSize === '0.8B' ? '~508 MB' : '~1.2 GB';
+        modelDesc.textContent = `Download Second ${currentSettings.modelSize} (${approxSize}) to run offline.`;
+      }
       btnCancelDownload.style.display = 'none';
       btnSwitch08b.disabled = isGenerating;
       syncActionControls();
@@ -2113,12 +2163,14 @@ function setupEventListeners(): void {
     if (isGenerating || isDownloadingModel) return;
     deleteConfirmRow.style.display = 'flex';
     btnDeleteModel.setAttribute('aria-expanded', 'true');
+    btnDeleteModel.disabled = true;
     btnConfirmDeleteNo.focus();
   });
 
   btnConfirmDeleteNo.addEventListener('click', () => {
     deleteConfirmRow.style.display = 'none';
     btnDeleteModel.setAttribute('aria-expanded', 'false');
+    btnDeleteModel.disabled = isGenerating || isDownloadingModel;
     btnDeleteModel.focus();
   });
 
@@ -2133,6 +2185,7 @@ function setupEventListeners(): void {
       updateSettingsModelCard(false);
       deleteConfirmRow.style.display = 'none';
       btnDeleteModel.setAttribute('aria-expanded', 'false');
+      btnDeleteModel.disabled = isGenerating || isDownloadingModel;
       warmupUnavailable = true;
       lastWarmupError = null;
       cancelLocalPreEval();
@@ -2233,8 +2286,20 @@ function setupEventListeners(): void {
     e.stopPropagation();
     if (!copyFormatMenu || btnCopyMenu.disabled) return;
     const nextOpen = copyFormatMenu.style.display === 'none';
+    if (nextOpen) {
+      const wrap = btnCopyMenu.closest<HTMLElement>('.copy-menu-wrap');
+      if (wrap && ratingsBar && ratingsBar.clientWidth > 0) {
+        const menuWidth = 216;
+        const clampedLeft = Math.max(
+          0,
+          Math.min(wrap.offsetLeft, Math.max(0, ratingsBar.clientWidth - menuWidth))
+        );
+        copyFormatMenu.style.setProperty('--menu-left', `${clampedLeft}px`);
+      }
+    }
     copyFormatMenu.style.display = nextOpen ? 'flex' : 'none';
     btnCopyMenu.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    readingRoom.classList.toggle('has-copy-menu-open', nextOpen);
   });
   btnCopyPlain?.addEventListener('click', () => void copyCurrentCommentary('plain'));
   btnCopyLichessStudy?.addEventListener('click', () => void copyCurrentCommentary('lichess'));
@@ -2808,7 +2873,7 @@ function applyAccessResult(allowed: boolean, reason?: string, pageType?: string)
     const isLiveOrPuzzle = pageType === 'game' || pageType === 'puzzle';
     lockBannerTitle.textContent = isLiveOrPuzzle
       ? 'Fair-Play Lock'
-      : 'Lichess Required';
+      : 'Lichess required';
     lockBannerText.textContent = reason || LOCK_OFF_MESSAGE;
     lockBannerActions.style.display = isLiveOrPuzzle ? 'none' : 'block';
     notifyTabBadge(isLiveOrPuzzle ? 'locked' : 'off');
@@ -3669,7 +3734,6 @@ export async function initSidepanel(): Promise<void> {
 
   readingRoom = document.getElementById('reading-room')!;
   selectedMovePill = document.getElementById('selected-move-pill')!;
-  verdictSep = document.getElementById('verdict-sep')!;
   selectedMoveVerdict = document.getElementById('selected-move-verdict')!;
   modelBadge = document.getElementById('model-badge')!;
 

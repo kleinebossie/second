@@ -99,13 +99,14 @@ All brand assets share the CSS tokens defined in `extension/src/sidepanel/styles
 | Token | Hex / Value | Role |
 | :--- | :--- | :--- |
 | `--bg-canvas` | `#121316` | Primary dark canvas and reading room background. |
+| `--bg-stage` | `#14161b` | Move header and engine evaluation strip surface. |
 | `--bg-chrome` | `#16181e` | Top header bar, banners, and card surfaces. |
 | `--bg-elevated` | `#1c1f28` | Elevated badges, plaques, and interactive cards. |
 | `--bg-input` | `#0e1015` | Recessed progress tracks and deep wells. |
 | `--bg-pill-hover` | `#252834` | Secondary button fill and pill hover state. |
 | `--border-subtle` | `rgba(255, 255, 255, 0.07)` | Hairline dividers between panel sections. |
-| `--border-dock` | `rgba(255, 255, 255, 0.09)` | Borders around banners and the floating dock. |
-| `--border-hover` | `#363b4c` | Interactive control borders. |
+| `--border-dock` | `rgba(255, 255, 255, 0.1)` | Borders around banners and controls. |
+| `--border-hover` | `#383d4e` | Interactive control borders. |
 
 ### 3.2 Brand and Semantic Accents
 
@@ -113,8 +114,8 @@ All brand assets share the CSS tokens defined in `extension/src/sidepanel/styles
 | :--- | :--- | :--- |
 | `--tok-move-color` | `#e5c07b` | Warm Gold. Used for the Knight mark, move notation, and focus rings. |
 | `--text-warm-ghost` | `#f1ebd9` | Warm Parchment. Used for the Knight plinth, lead sentences, and editorial highlights. |
-| `--verdict-good` | `#34d399` | Emerald. Used for the plinth anchor, "Ready" status, and "Best move" / "Good" badges. |
-| `--verdict-best` | `#60a5fa` | Blue. Used for "Best" and "Only move" badges. |
+| `--verdict-good` | `#34d399` | Emerald. Used for the plinth anchor, "Ready" status, and "Good" badges. |
+| `--verdict-best` | `#60a5fa` | Blue. Used for "Best", "Checkmate", and "Only move" badges. |
 | `--verdict-inaccuracy` | `#fcd34d` | Soft Gold. Used for inaccuracy labels. |
 | `--verdict-mistake` | `#fbbf24` | Amber. Used for mistake labels. |
 | `--verdict-blunder` | `#f87171` | Coral Red. Used for blunders and the live-game Fair-Play Lock banner. |
@@ -123,11 +124,11 @@ All brand assets share the CSS tokens defined in `extension/src/sidepanel/styles
 
 | Token | Hex | Role |
 | :--- | :--- | :--- |
-| `--text-primary` | `#ffffff` | Wordmark, headings, move titles, and piece names. |
-| `--text-body` | `#e2e8f0` | Primary commentary prose. |
-| `--text-secondary` | `#94a3b8` | Subtitles, banner descriptions, and helper copy. |
-| `--text-muted` | `#8e8a83` | Model badges, timestamps, and quiet metadata. |
-| `--tok-square-color` | `#cbd5e1` | Chess square and file references. |
+| `--text-primary` | `#fbfaf7` | Wordmark, headings, move titles, and active controls. |
+| `--text-body` | `#e6e3dc` | Primary commentary prose. |
+| `--text-secondary` | `#a2a3ab` | Subtitles, banner descriptions, and helper copy. |
+| `--text-muted` | `#928e87` | Model badges, timestamps, and quiet metadata (WCAG AA). |
+| `--tok-square-color` | `#d6d3cb` | Chess square and file references. |
 
 ---
 
@@ -135,10 +136,10 @@ All brand assets share the CSS tokens defined in `extension/src/sidepanel/styles
 
 Second uses two font stacks to separate human commentary from chess notation.
 
-- **Sans Stack (`--font-sans`):** `'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`
-  Use for the `Second` wordmark, UI buttons, headings, and commentary paragraphs.
-- **Monospace Stack (`--font-mono`):** `ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace`
-  Use for SAN moves (`14. Nd5`), board squares (`d5`, `e-file`), status labels, and model tags.
+- **Sans Stack (`--font-sans`):** `'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, Helvetica, Arial, sans-serif` (bundled locally in `extension/public/fonts/`)
+  Use for the `Second` wordmark, UI buttons, headings, metadata pills, and commentary paragraphs.
+- **Monospace Stack (`--font-mono`):** `'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace` (bundled locally in `extension/public/fonts/`)
+  Use for SAN moves (`14. Nd5`), board squares (`d5`, `e-file`), and evaluation scores.
 
 ### Type Rules
 

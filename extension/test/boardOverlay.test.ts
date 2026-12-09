@@ -142,4 +142,47 @@ describe('Live SVG Board Overlay', () => {
     destroyBoardOverlay();
     expect(document.getElementById(OVERLAY_ELEMENT_ID)).toBeNull();
   });
+
+  it('staggers converging arrowheads, offsets opposing pairs, and restores host position on board remount', () => {
+    document.body.innerHTML = `
+      <div class="cg-wrap orientation-white">
+        <cg-container><cg-board id="board-1"></cg-board></cg-container>
+      </div>
+    `;
+    const firstBoard = document.getElementById('board-1') as HTMLElement;
+
+    renderBoardHighlight({
+      arrows: [
+        { from: 'e2', to: 'e4', color: 'emerald' },
+        { from: 'd3', to: 'e4', color: 'gold' },
+        { from: 'c2', to: 'c4', color: 'gold' },
+        { from: 'c4', to: 'c2', color: 'coral' },
+      ],
+    });
+
+    const svg = document.getElementById(OVERLAY_ELEMENT_ID)!;
+    const paths = svg.querySelectorAll('path.second-overlay-arrow-path');
+    expect(paths.length).toBe(4);
+    expect(paths[0].getAttribute('stroke')).toBe('#0e0f13');
+    expect(paths[0].getAttribute('stroke-opacity')).toBe('0.62');
+
+    // Second arrow converging on e4 pulls its tip back cleanly compared to first arrow
+    const tip1Y = Number(paths[0].getAttribute('data-tip-y'));
+    const tip2Y = Number(paths[1].getAttribute('data-tip-y'));
+    expect(tip2Y).toBeGreaterThan(tip1Y);
+
+    // Opposing arrows c2->c4 and c4->c2 separate laterally on opposite sides of the c-file center (2.5)
+    const opp1X = Number(paths[2].getAttribute('data-tip-x'));
+    const opp2X = Number(paths[3].getAttribute('data-tip-x'));
+    expect(opp1X).not.toBeCloseTo(opp2X, 2);
+
+    // Mounting onto a new board container restores static host position cleanly
+    document.body.innerHTML = `
+      <div class="cg-wrap orientation-white">
+        <cg-container><cg-board id="board-2"></cg-board></cg-container>
+      </div>
+    `;
+    renderBoardHighlight({ squares: [{ square: 'a1', color: 'gold' }] });
+    expect(firstBoard.style.position).toBe('');
+  });
 });

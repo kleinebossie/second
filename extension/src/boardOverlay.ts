@@ -21,7 +21,7 @@ export const BOARD_OVERLAY_COLORS: Record<BoardArrowColor, string> = {
   gold: '#e5c07b',
   emerald: '#34d399',
   coral: '#f87171',
-  slate: '#94a3b8',
+  slate: '#a2a3ab',
 };
 
 const SQUARE_RE = /^[a-h][1-8]$/;
@@ -110,7 +110,8 @@ function createSvgEl<K extends keyof SVGElementTagNameMap>(
 
 function renderSquareHighlightEl(
   highlight: BoardSquareHighlight,
-  isFlipped: boolean
+  isFlipped: boolean,
+  opacityOverride?: number
 ): SVGGElement | null {
   const coords = squareToBoardCoords(highlight.square, isFlipped);
   if (!coords) return null;
@@ -118,45 +119,69 @@ function renderSquareHighlightEl(
   const colorKey: BoardArrowColor =
     highlight.color && highlight.color in BOARD_OVERLAY_COLORS ? highlight.color : 'gold';
   const hex = BOARD_OVERLAY_COLORS[colorKey];
+  const opacity =
+    typeof opacityOverride === 'number' && Number.isFinite(opacityOverride)
+      ? Math.max(0.15, Math.min(1, opacityOverride))
+      : 0.92;
 
   const group = createSvgEl('g', {
     class: 'second-overlay-square',
     'data-square': normalizeSquare(highlight.square) || '',
     'data-color': colorKey,
+    opacity: opacity.toFixed(2),
   });
 
-  // Subtle translucent fill + crisp Monograph inset ring
+  // Perimeter-hugging square frame with dark contrast halo; solid ringRect prevents dark-halo color bleed
   const fillRect = createSvgEl('rect', {
-    x: (coords.x + 0.04).toFixed(3),
-    y: (coords.y + 0.04).toFixed(3),
-    width: '0.92',
-    height: '0.92',
-    rx: '0.1',
+    x: (coords.x + 0.035).toFixed(3),
+    y: (coords.y + 0.035).toFixed(3),
+    width: '0.93',
+    height: '0.93',
+    rx: '0.11',
     fill: hex,
-    'fill-opacity': '0.18',
+    'fill-opacity': '0.11',
     stroke: 'none',
   });
 
+  const haloRect = createSvgEl('rect', {
+    x: (coords.x + 0.055).toFixed(3),
+    y: (coords.y + 0.055).toFixed(3),
+    width: '0.89',
+    height: '0.89',
+    rx: '0.095',
+    fill: 'none',
+    stroke: '#0e0f13',
+    'stroke-opacity': '0.5',
+    'stroke-width': '0.088',
+  });
+
   const ringRect = createSvgEl('rect', {
-    x: (coords.x + 0.065).toFixed(3),
-    y: (coords.y + 0.065).toFixed(3),
-    width: '0.87',
-    height: '0.87',
-    rx: '0.11',
+    x: (coords.x + 0.055).toFixed(3),
+    y: (coords.y + 0.055).toFixed(3),
+    width: '0.89',
+    height: '0.89',
+    rx: '0.095',
     fill: 'none',
     stroke: hex,
-    'stroke-width': '0.075',
-    'stroke-opacity': '0.92',
+    'stroke-width': '0.052',
+    'stroke-opacity': '1',
   });
 
   group.appendChild(fillRect);
+  group.appendChild(haloRect);
   group.appendChild(ringRect);
   return group;
 }
 
+interface ArrowLayoutOptions {
+  extraEndInset?: number;
+  lateralOffset?: number;
+}
+
 function buildUnifiedArrowPath(
   from: BoardCoords,
-  to: BoardCoords
+  to: BoardCoords,
+  options: ArrowLayoutOptions = {}
 ): { d: string; tipX: number; tipY: number; tailX: number; tailY: number } | null {
   const dx = to.cx - from.cx;
   const dy = to.cy - from.cy;
@@ -169,20 +194,24 @@ function buildUnifiedArrowPath(
   const px = -uy;
   const py = ux;
 
-  // Tail starts cleanly clear of the origin piece center; tip lands cleanly at destination center.
+  // Tail starts cleanly clear of origin piece center; tip lands cleanly at destination center
+  // (or slightly pulled back when multiple arrows converge on the same square).
   const startOffset = Math.min(0.24, dist * 0.24);
-  const endInset = Math.min(0.04, dist * 0.06);
-  const tailX = from.cx + ux * startOffset;
-  const tailY = from.cy + uy * startOffset;
-  const tipX = to.cx - ux * endInset;
-  const tipY = to.cy - uy * endInset;
+  const baseEndInset = Math.min(0.04, dist * 0.06);
+  const endInset = Math.min(dist * 0.3, baseEndInset + (options.extraEndInset ?? 0));
+  const lateral = options.lateralOffset ?? 0;
+
+  const tailX = from.cx + ux * startOffset + px * lateral;
+  const tailY = from.cy + uy * startOffset + py * lateral;
+  const tipX = to.cx - ux * endInset + px * lateral;
+  const tipY = to.cy - uy * endInset + py * lateral;
 
   const visibleLen = Math.hypot(tipX - tailX, tipY - tailY);
   if (visibleLen < 0.05) return null;
 
   const shaftHalf = 0.075;
-  const headHalf = 0.225;
   const headLen = Math.min(0.38, Math.max(0.26, visibleLen * 0.42));
+  const headHalf = lateral > 0 ? Math.min(0.18, headLen * 0.56) : Math.min(0.225, headLen * 0.62);
 
   const neckX = tipX - ux * headLen;
   const neckY = tipY - uy * headLen;
@@ -219,7 +248,11 @@ function buildUnifiedArrowPath(
   return { d, tipX, tipY, tailX, tailY };
 }
 
-function renderArrowEl(arrow: BoardArrow, isFlipped: boolean): SVGGElement | null {
+function renderArrowEl(
+  arrow: BoardArrow,
+  isFlipped: boolean,
+  options: ArrowLayoutOptions = {}
+): SVGGElement | null {
   const fromCoords = squareToBoardCoords(arrow.from, isFlipped);
   const toCoords = squareToBoardCoords(arrow.to, isFlipped);
   if (!fromCoords || !toCoords) return null;
@@ -228,18 +261,18 @@ function renderArrowEl(arrow: BoardArrow, isFlipped: boolean): SVGGElement | nul
     arrow.color && arrow.color in BOARD_OVERLAY_COLORS ? arrow.color : 'gold';
   const hex = BOARD_OVERLAY_COLORS[colorKey];
 
-  // Same-square fallback renders as a square highlight
+  // Same-square fallback renders as a square highlight (preserving custom opacity if provided)
   if (fromCoords.x === toCoords.x && fromCoords.y === toCoords.y) {
-    return renderSquareHighlightEl({ square: arrow.from, color: colorKey }, isFlipped);
+    return renderSquareHighlightEl({ square: arrow.from, color: colorKey }, isFlipped, arrow.opacity);
   }
 
-  const geometry = buildUnifiedArrowPath(fromCoords, toCoords);
+  const geometry = buildUnifiedArrowPath(fromCoords, toCoords, options);
   if (!geometry) return null;
 
   const opacity =
     typeof arrow.opacity === 'number' && Number.isFinite(arrow.opacity)
       ? Math.max(0.15, Math.min(1, arrow.opacity))
-      : 0.9;
+      : 0.82;
 
   const group = createSvgEl('g', {
     class: 'second-overlay-arrow',
@@ -254,8 +287,9 @@ function renderArrowEl(arrow: BoardArrow, isFlipped: boolean): SVGGElement | nul
     class: 'second-overlay-arrow-path',
     d: geometry.d,
     fill: hex,
-    stroke: 'rgba(18, 19, 22, 0.48)',
-    'stroke-width': '0.065',
+    stroke: '#0e0f13',
+    'stroke-opacity': '0.62',
+    'stroke-width': '0.072',
     'stroke-linejoin': 'round',
     'paint-order': 'stroke fill',
     'data-tail-x': geometry.tailX.toFixed(3),
@@ -271,22 +305,27 @@ function renderArrowEl(arrow: BoardArrow, isFlipped: boolean): SVGGElement | nul
 class BoardOverlayController {
   private svgEl: SVGSVGElement | null = null;
   private hostEl: HTMLElement | null = null;
+  private hostMutatedPosition = false;
   private currentPayload: BoardHighlightPayload | null = null;
-  private resizeObserver: ResizeObserver | null = null;
   private orientationObserver: MutationObserver | null = null;
+  private lastFlipped: boolean | null = null;
 
   private ensureOverlay(host: HTMLElement): SVGSVGElement {
     if (this.svgEl && this.svgEl.isConnected && this.hostEl === host) {
-      if (!this.resizeObserver && !this.orientationObserver) {
+      if (!this.orientationObserver) {
         this.attachObservers(host);
       }
       return this.svgEl;
     }
 
-    // Remove any stale overlay attached to a previous board container
+    // Remove any stale overlay attached to a previous board container and restore its position if mutated
     this.detachObservers();
     if (this.svgEl && this.svgEl.parentNode) {
       this.svgEl.parentNode.removeChild(this.svgEl);
+    }
+    if (this.hostEl && this.hostEl !== host && this.hostMutatedPosition) {
+      this.hostEl.style.position = '';
+      this.hostMutatedPosition = false;
     }
     const existing = host.querySelector<SVGSVGElement>(`#${OVERLAY_ELEMENT_ID}`);
     if (existing) {
@@ -297,7 +336,7 @@ class BoardOverlayController {
       id: OVERLAY_ELEMENT_ID,
       class: 'second-board-overlay',
       viewBox: '0 0 8 8',
-      preserveAspectRatio: 'none',
+      preserveAspectRatio: 'xMidYMid meet',
       'aria-hidden': 'true',
     });
     svg.style.position = 'absolute';
@@ -305,14 +344,16 @@ class BoardOverlayController {
     svg.style.width = '100%';
     svg.style.height = '100%';
     svg.style.pointerEvents = 'none';
-    svg.style.zIndex = '200';
+    svg.style.zIndex = '5';
     svg.style.overflow = 'visible';
 
     // Ensure host establishes a positioning context without breaking Chessground
+    this.hostMutatedPosition = false;
     if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
       const pos = window.getComputedStyle(host).position;
       if (!pos || pos === 'static') {
         host.style.position = 'relative';
+        this.hostMutatedPosition = true;
       }
     }
 
@@ -326,24 +367,12 @@ class BoardOverlayController {
   private attachObservers(host: HTMLElement): void {
     this.detachObservers();
 
-    if (typeof ResizeObserver !== 'undefined') {
-      try {
-        this.resizeObserver = new ResizeObserver(() => {
-          if (this.currentPayload) {
-            this.render(this.currentPayload);
-          }
-        });
-        this.resizeObserver.observe(host);
-      } catch {
-        this.resizeObserver = null;
-      }
-    }
-
     const wrap = host.closest('.cg-wrap') || host;
     if (typeof MutationObserver !== 'undefined' && wrap) {
       try {
         this.orientationObserver = new MutationObserver(() => {
-          if (this.currentPayload) {
+          const flipped = isBoardFlipped(host);
+          if (this.currentPayload && flipped !== this.lastFlipped) {
             this.render(this.currentPayload);
           }
         });
@@ -358,10 +387,6 @@ class BoardOverlayController {
   }
 
   private detachObservers(): void {
-    if (this.resizeObserver) {
-      this.resizeObserver.disconnect();
-      this.resizeObserver = null;
-    }
     if (this.orientationObserver) {
       this.orientationObserver.disconnect();
       this.orientationObserver = null;
@@ -383,6 +408,7 @@ class BoardOverlayController {
 
     const svg = this.ensureOverlay(host);
     const flipped = isBoardFlipped(host);
+    this.lastFlipped = flipped;
     this.currentPayload = {
       arrows: [...arrows],
       squares: [...squares],
@@ -395,8 +421,34 @@ class BoardOverlayController {
       if (sqEl) fragment.appendChild(sqEl);
     }
 
+    // Pre-scan arrow pairs to separate opposing arrows and stagger converging arrowheads cleanly
+    const destCounts = new Map<string, number>();
+    const directedEdges = new Set<string>();
     for (const arrow of arrows) {
-      const arrowEl = renderArrowEl(arrow, flipped);
+      const fromSq = normalizeSquare(arrow.from);
+      const toSq = normalizeSquare(arrow.to);
+      if (fromSq && toSq && fromSq !== toSq) {
+        destCounts.set(toSq, (destCounts.get(toSq) ?? 0) + 1);
+        directedEdges.add(`${fromSq}->${toSq}`);
+      }
+    }
+
+    const destSeen = new Map<string, number>();
+    for (const arrow of arrows) {
+      const fromSq = normalizeSquare(arrow.from);
+      const toSq = normalizeSquare(arrow.to);
+      let options: ArrowLayoutOptions = {};
+      if (fromSq && toSq && fromSq !== toSq) {
+        const destTotal = destCounts.get(toSq) ?? 1;
+        const destIdx = destSeen.get(toSq) ?? 0;
+        destSeen.set(toSq, destIdx + 1);
+        const hasOpposite = directedEdges.has(`${toSq}->${fromSq}`);
+        options = {
+          extraEndInset: destTotal > 1 && destIdx > 0 ? Math.min(0.22, 0.15 + (destIdx - 1) * 0.06) : 0,
+          lateralOffset: hasOpposite ? 0.125 : 0,
+        };
+      }
+      const arrowEl = renderArrowEl(arrow, flipped, options);
       if (arrowEl) fragment.appendChild(arrowEl);
     }
 
@@ -419,6 +471,10 @@ class BoardOverlayController {
     if (this.svgEl && this.svgEl.parentNode) {
       this.svgEl.parentNode.removeChild(this.svgEl);
     }
+    if (this.hostEl && this.hostMutatedPosition) {
+      this.hostEl.style.position = '';
+    }
+    this.hostMutatedPosition = false;
     this.svgEl = null;
     this.hostEl = null;
   }
