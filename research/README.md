@@ -13,6 +13,6 @@ This directory holds the post-training research reports and our critical analysi
 | [04-evaluation-framework.md](04-evaluation-framework.md) | Research report on evaluation metrics, LLM judge biases, human calibration, and release gates. |
 | [analysis.md](analysis.md) | Critical analysis of all four reports against our Phase 5 and Phase 6 data, with adopt/test/defer/reject decisions. |
 
-## Implementation Plan
+## Outcomes
 
-See [TRAINING_PLAN.md](../TRAINING_PLAN.md) in the repository root for the agent execution plan that implements the accepted findings.
+Accepted findings from these reports were implemented in `Second-1.0-2B` and `Second-1.1-*`; verified metrics are recorded in [`eval/reports/`](../eval/reports/) and enforced by [`tests/`](../tests/).
