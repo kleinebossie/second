@@ -8,8 +8,28 @@ app_file: index.html
 pinned: false
 license: apache-2.0
 short_description: Local Stockfish + Second-1.1-2B chess explainer in WASM
+models:
+  - joebos/Second-1.1-2B-GGUF
+  - joebos/Second-1.1-0.8B-GGUF
+  - joebos/Second-1.1-4B-GGUF
+  - joebos/Second-1.1-2B
+  - joebos/Second-1.1-0.8B
+tags:
+  - chess
+  - lichess
+  - stockfish
+  - wllama
+  - webassembly
+  - gguf
+  - local-llm
+  - qwen3.5
+  - grpo
 ---
 
 # Second Demo
 
 Pre-computed `Second-1.1-2B` examples plus optional in-browser inference (`wllama` + Stockfish WASM) for any PGN or FEN. Zero telemetry.
+
+- **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
+- **Source Code & Chrome/Edge Extension:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
+- **Models:** [Second-1.1-2B-GGUF](https://huggingface.co/joebos/Second-1.1-2B-GGUF) (Default) · [Second-1.1-0.8B-GGUF](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) (Fast) · [Second-1.1-4B-GGUF](https://huggingface.co/joebos/Second-1.1-4B-GGUF) (Desktop)

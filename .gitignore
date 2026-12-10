@@ -75,6 +75,9 @@ data/raw/
 data/processed/
 demo_space/dist/
 demo_space/dist_static/
+site/dist/
+media/raw/
+proto_preview.json
 .cache/
 eval/rating_space/chesscom_pairs.jsonl
 eval/rating_space/votes.jsonl

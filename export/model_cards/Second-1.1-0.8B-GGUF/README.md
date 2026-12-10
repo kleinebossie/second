@@ -2,34 +2,52 @@
 license: apache-2.0
 language:
 - en
+library_name: gguf
+pipeline_tag: text-generation
+base_model: joebos/Second-1.1-0.8B
+base_model_relation: quantized
+model_name: Second-1.1-0.8B-GGUF
 tags:
 - chess
+- lichess
+- stockfish
 - gguf
 - wllama
 - llama-cpp
 - webassembly
 - quantized
 - q4_k_m
-base_model: joebos/Second-1.1-0.8B
-model_name: Second-1.1-0.8B-GGUF
-pipeline_tag: text-generation
+- local-llm
 ---
 
-# Second-1.1-0.8B-GGUF: Fast In-Browser Quantized Chess Model
+# Second-1.1-0.8B-GGUF
 
-Single-file `Q4_K_M` GGUF (`~508 MB`) for **Second-1.1-0.8B**, designed for fast browser onboarding and low-memory laptops via **[wllama](https://github.com/ngxson/wllama)** (WebAssembly) or `llama.cpp`.
+Single-file `Q4_K_M` GGUF (`~508 MB`) for **Second-1.1-0.8B**, built for fast browser onboarding and low-memory laptops via [`wllama`](https://github.com/ngxson/wllama) WebAssembly or `llama.cpp`.
 
-- **Try without installing (Static Demo Space):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
-- **Safetensors & LoRA Base:** [joebos/Second-1.1-0.8B](https://huggingface.co/joebos/Second-1.1-0.8B)
-- **Source Code & Chrome Extension:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
+- **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
+- **Landing Page & Extension:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
+- **Merged Safetensors Base:** [joebos/Second-1.1-0.8B](https://huggingface.co/joebos/Second-1.1-0.8B)
+- **Source Code & Eval Reports:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
+
+---
+
+## Quick Run (`llama.cpp`)
+
+Run directly from Hugging Face with `llama-cli`:
+
+```bash
+llama-cli -hf joebos/Second-1.1-0.8B-GGUF --hf-file Second-1.1-0.8B-Q4_K_M.gguf -c 1024 --temp 0.0
+```
+
+See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/docs/prompt_format.md) for the exact structured input prompt and non-thinking template.
 
 ---
 
 ## Model Files
 
 | File Name | Purpose |
-|---|---|
-| `Second-1.1-0.8B-Q4_K_M.gguf` | Single `Q4_K_M` file (`~508 MB`) for both in-browser `wllama` WASM and `llama.cpp` CLI. |
+| :--- | :--- |
+| `Second-1.1-0.8B-Q4_K_M.gguf` | Single `Q4_K_M` file (`~508 MB`) for in-browser `wllama` WASM and `llama.cpp` CLI. |
 
 ---
 
@@ -40,11 +58,12 @@ Single-file `Q4_K_M` GGUF (`~508 MB`) for **Second-1.1-0.8B**, designed for fast
 - **Verdict Accuracy:** `99.48%`
 - **Length in Target Band:** `100.0%`
 - **Debiased Rubric (`gemini-3.8-flash`):** `3.54 / 5.0`
+- **Full Report:** [eval/reports/Second-1.1-0.8B.md](https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.1-0.8B.md)
 
 ---
 
 ## Fair Play & License
 
-Second is strictly for post-game review and study (`extension/src/lock.ts` fails closed during live games and puzzles).
+Second is strictly for post-game review and study. The browser extension fails closed during live games and puzzles ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)).
 
 Apache License 2.0.
