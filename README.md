@@ -4,43 +4,53 @@
 
 # Second
 
-Plain-English chess move explanations in the Lichess Chrome/Edge side panel. Runs locally in WebAssembly (`wllama` + Stockfish), with zero telemetry and a fail-closed live-game lock.
+Second is a Chrome and Edge side panel for Lichess that explains moves like a coach would, using Stockfish as guidance. It runs locally on practically any device in WebAssembly (`wllama` + Stockfish) — no logins, API keys, or telemetry.
 
-[Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Models on Hugging Face](https://huggingface.co/joebos) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
+[Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Site](https://kleinebossie.github.io/second) · <!-- CWS_URL: replace href when Chrome Web Store v1.1.0 is approved -->[Install (Chrome / Edge)](#development) · [HF Collection](https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
 
-## How It Works
+<p align="center">
+  <img src="media/second-demo-12s.gif" alt="Second explaining 26. gxf4 on Lichess and locking on a live game" width="100%" />
+</p>
 
-1. **Stockfish** (local WASM, or optional Lichess Cloud Eval) computes the evaluation and best lines.
-2. **Deterministic fact extraction** (`core/python` and `core/ts`, byte-identical across 260 golden positions) computes legal checks, hanging pieces, pins, forks, and positional tension.
-3. **Second-1.1** (fine-tuned Qwen 3.5 running locally via `wllama`) turns those verified facts into 2–4 sentences.
+> **Can you cheat with this?** No, obviously not. [`extension/src/lock.ts`](extension/src/lock.ts) only turns on for `/analysis`, `/study/...`, and games confirmed as finished via Lichess. Live games, puzzles, and failed checks stay locked.
 
-## Fair-Play Lock
+## Example (`test_301`, `Second-1.1-2B`)
 
-Second disables analysis during live games and puzzles. [`extension/src/lock.ts`](extension/src/lock.ts) unlocks only on `/analysis`, `/study/...`, and finished Lichess games confirmed via `/game/export/{id}`. If verification fails or times out, it stays locked.
+- **Stockfish (`6... exd4`):** `Inaccuracy` (`53% → 44%`), best move `e4`.
+- **Second:** *"The move exd4 is an inaccuracy because it releases central tension too early. White responds with Nxd4, centralizing the knight and gaining space. This trade allows White to equalize more easily. The best move is e4. This keeps strong pawn control and attacks the white knight on f3. Playing e4 maintains the advantage and avoids giving White a comfortable setup in the center."*
 
-## `Second-1.1` Models (`testset-1.1`, 320 Items)
+## Models (`testset-1.1`, 320 Items)
+
+More parameters take more disk space and memory, and give better output in return. The extension ships with `0.8B` (older devices) and `2B` (default); `4B` is on Hugging Face for desktop runners.
 
 | Model | Size (`Q4_K_M`) | Hard-Fail (`Reward v3`) | Verdict Acc. | Rubric (`gemini-3.8-flash`) | Report |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| [`Second-1.1-0.8B`](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) (Fast) | ~508 MB | `2.81%` (9/320) | `99.48%` | `3.54 / 5.0` | [Report](eval/reports/Second-1.1-0.8B.md) |
+| [`Second-1.1-0.8B`](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) | ~508 MB | `2.81%` (9/320) | `99.48%` | `3.54 / 5.0` | [Report](eval/reports/Second-1.1-0.8B.md) |
 | [`Second-1.1-2B`](https://huggingface.co/joebos/Second-1.1-2B-GGUF) (Default) | ~1.2 GB | `2.81%` (9/320) | `100.0%` | `3.60 / 5.0` | [Report](eval/reports/Second-1.1-2B.md) |
 | [`Second-1.1-4B`](https://huggingface.co/joebos/Second-1.1-4B-GGUF) (Desktop) | ~2.5 GB | `3.75%` (12/320) | `99.44%` | `3.75 / 5.0` | [Report](eval/reports/Second-1.1-4B.md) |
 
-All three student models were distilled from [`Second-1.1-27B`](https://huggingface.co/joebos/Second-1.1-27B) and trained with SFT + GRPO under 11 deterministic chess checks.
+All three were distilled from [`Second-1.1-27B`](https://huggingface.co/joebos/Second-1.1-27B) and trained with SFT + GRPO under 11 deterministic chess checks (using byte-identical [`core/python`](core/python/) / [`core/ts`](core/ts/) fact extraction). Failure cases are public in [`eval/reports/`](eval/reports/).
+
+## Roadmap (`v1.2`)
+
+Lichess + Chrome/Edge only for now (you can still paste Chess.com PGNs into [Lichess Analysis](https://lichess.org/paste) or the [Web Demo](https://huggingface.co/spaces/joebos/second-chess-demo)). Upvote the trackers to pick what's next:
+
+- [Chess.com support (#1)](https://github.com/kleinebossie/second/issues/1)
+- [Firefox port (#2)](https://github.com/kleinebossie/second/issues/2)
 
 ## Development
 
 ```bash
-# Python tests (fact extractor, rewards, eval, export)
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest core/python data/sources data/pipeline rewards eval export
+(cd core/ts && npm ci) && (cd extension && npm ci)
+python scripts/verify.py
 
-# TypeScript core parity tests
-cd core/ts && npm ci && npm test
+# Package Chrome extension
+cd extension && npm run build && npm run package
 
-# Chrome extension build, test & package
-cd extension && npm ci && npm run build && npm test && npm run package
+# Build GitHub Pages site locally (site/dist/)
+python3 site/build.py
 ```
 
 ## Licenses

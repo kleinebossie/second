@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Second — Local chess move explanations for Lichess</title>
+  <meta name="description" content="A Chrome and Edge side panel for Lichess that explains chess moves using Stockfish as guidance. Runs locally in your browser. Locked during live games." />
+  <link rel="canonical" href="https://kleinebossie.github.io/second/" />
+  <link rel="icon" type="image/svg+xml" href="./assets/logo-mark.svg" />
+  <link rel="icon" type="image/png" href="./assets/icon128.png" />
+
+  <!-- OpenGraph / Social Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://kleinebossie.github.io/second/" />
+  <meta property="og:title" content="Second — Local chess move explanations for Lichess" />
+  <meta property="og:description" content="Explains moves on Lichess using Stockfish as guidance. Runs locally in WebAssembly with no logins, API keys, or telemetry. Locked during live games." />
+  <meta property="og:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Second — Local chess move explanations for Lichess" />
+  <meta name="twitter:description" content="Local chess move explanations in the Lichess Chrome/Edge side panel. No logins or API keys. Locked during live games." />
+  <meta name="twitter:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
+
+  <style>
+    @font-face {
+      font-family: 'Inter';
+      src: url('./assets/fonts/inter-latin-wght-normal.woff2') format('woff2');
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'JetBrains Mono';
+      src: url('./assets/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+      font-weight: 100 800;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --bg-canvas: #121316;
+      --bg-stage: #14161b;
+      --bg-chrome: #16181e;
+      --bg-raised: #1c1f28;
+      --bg-well: #0e1015;
+      --bg-hover: #252834;
+
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-dock: rgba(255, 255, 255, 0.12);
+      --border-hover: #383d4e;
+
+      --text-primary: #fbfaf7;
+      --text-body: #e6e3dc;
+      --text-parchment: #f1ebd9;
+      --text-secondary: #a2a3ab;
+      --text-muted: #928e87;
+
+      --gold: #e5c07b;
+      --emerald: #34d399;
+      --blue: #60a5fa;
+      --yellow: #fcd34d;
+      --amber: #fbbf24;
+      --coral: #f87171;
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      background: var(--bg-canvas);
+      color: var(--text-body);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 18% -8%, rgba(229, 192, 123, 0.06), transparent 70%),
+        var(--bg-canvas);
+    }
+
+    a {
+      color: var(--gold);
+      text-decoration: none;
+    }
+    a:hover { text-decoration: underline; }
+    a:focus-visible, button:focus-visible, summary:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    .site-header {
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(18, 19, 22, 0.9);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 60px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-primary);
+    }
+    .brand:hover { text-decoration: none; }
+    .brand-name {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 14px;
+    }
+    .nav-links a {
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+    .nav-links a:hover {
+      color: var(--text-primary);
+      text-decoration: none;
+    }
+    .nav-links .nav-demo {
+      color: var(--text-parchment);
+      background: var(--bg-raised);
+      border: 1px solid var(--border-dock);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .nav-links .nav-demo:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-hover);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 52px 0 36px;
+    }
+    .hero-copy {
+      max-width: 640px;
+    }
+    .hero h1 {
+      margin: 0 0 16px;
+      font-size: clamp(32px, 5vw, 46px);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .hero-lead {
+      margin: 0 0 24px;
+      font-size: 18px;
+      line-height: 1.55;
+      color: var(--text-parchment);
+      max-width: 54ch;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 18px;
+      border-radius: 8px;
+      font-size: 14.5px;
+      font-weight: 600;
+      border: 1px solid var(--border-dock);
+      background: var(--bg-raised);
+      color: var(--text-primary);
+      text-decoration: none;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-hover);
+      text-decoration: none;
+    }
+    .btn-primary {
+      background: var(--gold);
+      border-color: var(--gold);
+      color: #121316;
+    }
+    .btn-primary:hover {
+      background: #edd095;
+      border-color: #edd095;
+      color: #121316;
+    }
+    .hero-note {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    /* Demo Video */
+    .demo-figure {
+      margin: 30px 0 0;
+      background: var(--bg-chrome);
+      border: 1px solid var(--border-dock);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+    }
+    .demo-video-wrap {
+      background: var(--bg-well);
+      aspect-ratio: 16 / 9;
+      width: 100%;
+    }
+    .demo-video-wrap video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: var(--bg-well);
+    }
+    .demo-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 16px;
+      border-top: 1px solid var(--border-subtle);
+      background: var(--bg-stage);
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .demo-bar code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--gold);
+    }
+    .video-toggle {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-body);
+      background: var(--bg-raised);
+      border: 1px solid var(--border-dock);
+      border-radius: 6px;
+      padding: 5px 10px;
+      cursor: pointer;
+    }
+    .video-toggle:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-hover);
+    }
+
+    /* Sections */
+    .section {
+      padding: 48px 0;
+      border-top: 1px solid var(--border-subtle);
+    }
+    .section h2 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 3vw, 26px);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+    .section-intro {
+      margin: 0 0 24px;
+      color: var(--text-secondary);
+      max-width: 60ch;
+      font-size: 15.5px;
+    }
+
+    /* Examples */
+    .example-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .example-tab {
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 8px 13px;
+      border-radius: 7px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-chrome);
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+    }
+    .example-tab:hover {
+      border-color: var(--border-hover);
+      color: var(--text-primary);
+    }
+    .example-tab[aria-selected="true"] {
+      background: rgba(229, 192, 123, 0.12);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+    .example-tab .tab-move {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      margin-right: 6px;
+    }
+
+    .compare-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr);
+      gap: 16px;
+      align-items: stretch;
+    }
+    .pane {
+      background: var(--bg-chrome);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .pane-output {
+      border-color: var(--border-dock);
+      background: var(--bg-stage);
+    }
+    .pane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 11px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .pane-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .move-tag {
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--gold);
+    }
+    .verdict {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--bg-well);
+      border: 1px solid var(--border-dock);
+    }
+    .verdict-inaccuracy { color: var(--yellow); border-color: rgba(252, 211, 77, 0.35); }
+    .verdict-mistake { color: var(--amber); border-color: rgba(251, 191, 36, 0.4); }
+    .verdict-blunder { color: var(--coral); border-color: rgba(248, 113, 113, 0.4); }
+    .verdict-best { color: var(--blue); border-color: rgba(96, 165, 250, 0.4); }
+
+    .engine-stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+    }
+    .stat-box {
+      background: var(--bg-well);
+      border: 1px solid var(--border-subtle);
+      border-radius: 7px;
+      padding: 10px 12px;
+    }
+    .stat-k {
+      display: block;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+    .stat-v {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+    .engine-line {
+      background: var(--bg-well);
+      border: 1px solid var(--border-subtle);
+      border-radius: 7px;
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+      overflow-x: auto;
+    }
+    .engine-line strong {
+      color: var(--emerald);
+      font-weight: 600;
+    }
+    .explanation-text {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.65;
+      color: var(--text-parchment);
+      max-width: 58ch;
+    }
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .facts-details {
+      margin-top: 2px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .facts-details summary {
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .facts-details summary:hover { color: var(--text-primary); }
+    .facts-list {
+      margin: 10px 0 0;
+      padding: 12px 14px 12px 26px;
+      background: var(--bg-well);
+      border: 1px solid var(--border-subtle);
+      border-radius: 7px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-body);
+    }
+
+    /* Fair Play */
+    .lock-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .lock-column {
+      background: var(--bg-chrome);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 18px 20px;
+      border-left-width: 3px;
+    }
+    .lock-allowed { border-left-color: var(--emerald); }
+    .lock-blocked { border-left-color: var(--coral); }
+    .lock-column h3 {
+      margin: 0 0 10px;
+      font-size: 15.5px;
+      font-weight: 600;
+    }
+    .lock-allowed h3 { color: var(--emerald); }
+    .lock-blocked h3 { color: var(--coral); }
+    .lock-column ul {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text-body);
+      font-size: 14.5px;
+    }
+    .lock-column li { margin-bottom: 6px; }
+    .lock-column li:last-child { margin-bottom: 0; }
+    .lock-column code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: var(--text-parchment);
+      background: var(--bg-well);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .lock-proof {
+      margin: 14px 0 0;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    /* Models Table */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      background: var(--bg-chrome);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      text-align: left;
+    }
+    th, td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      white-space: nowrap;
+    }
+    th {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: var(--bg-stage);
+    }
+    tr:last-child td { border-bottom: none; }
+    td.num {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+    .tier-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-left: 6px;
+    }
+    .honest-note {
+      margin: 14px 0 0;
+      font-size: 14px;
+      color: var(--text-secondary);
+      max-width: 72ch;
+    }
+
+    /* Platform Strip */
+    .platform-box {
+      background: var(--bg-chrome);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 18px 20px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 18px;
+      align-items: center;
+    }
+    .platform-box h3 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      color: var(--text-primary);
+    }
+    .platform-box p {
+      margin: 0;
+      font-size: 14.5px;
+      color: var(--text-secondary);
+    }
+    .tracker-links {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tracker-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 13px;
+      border-radius: 8px;
+      background: var(--bg-well);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-parchment);
+      font-size: 13.5px;
+      font-weight: 500;
+    }
+    .tracker-link:hover {
+      border-color: var(--border-hover);
+      text-decoration: none;
+      background: var(--bg-raised);
+    }
+    .tracker-meta {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* Footer */
+    .site-footer {
+      border-top: 1px solid var(--border-subtle);
+      padding: 28px 0 44px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .footer-links a { color: var(--text-secondary); }
+    .footer-links a:hover { color: var(--text-primary); }
+
+    @media (max-width: 820px) {
+      .compare-grid,
+      .lock-grid,
+      .platform-box {
+        grid-template-columns: 1fr;
+      }
+      .nav-links a.hide-mobile { display: none; }
+      .hero { padding: 34px 0 26px; }
+      .hero-actions { flex-direction: column; align-items: stretch; }
+      .hero-actions .btn { width: 100%; }
+      .section { padding: 36px 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./">
+        <img src="./assets/logo-mark.svg" alt="Second mark" width="28" height="28" />
+        <span class="brand-name">Second</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="hide-mobile" href="#examples">Examples</a>
+        <a class="hide-mobile" href="#fair-play">Fair play</a>
+        <a class="hide-mobile" href="#models">Models</a>
+        <a href="https://github.com/kleinebossie/second">GitHub</a>
+        <a class="nav-demo" href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="hero-copy">
+          <h1>Chess move explanations in a Chrome side panel.</h1>
+          <p class="hero-lead">
+            Second explains moves on Lichess like a coach would, using Stockfish as guidance. Everything runs locally on your device — no logins, API keys, or subscriptions.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://huggingface.co/spaces/joebos/second-chess-demo">
+              Try it without installing
+            </a>
+            <!-- CWS_URL: replace href when Chrome Web Store v1.1.0 is approved -->
+            <a class="btn" href="https://github.com/kleinebossie/second#development">
+              Chrome / Edge Extension
+            </a>
+            <a class="btn" href="https://github.com/kleinebossie/second">
+              GitHub
+            </a>
+          </div>
+          <p class="hero-note">
+            Free, open source (Apache 2.0 / GPLv3), zero telemetry. Edge installs directly from the Chrome Web Store.
+          </p>
+        </div>
+
+        <figure class="demo-figure">
+          <div class="demo-video-wrap">
+            <video
+              id="demo-video"
+              autoplay
+              muted
+              loop
+              playsinline
+              preload="metadata"
+              poster="./assets/social-preview-1280x640.png"
+              aria-label="12-second recording of Second explaining 26. gxf4 on Lichess and locking on a live game"
+            >
+              <source src="./assets/second-demo-12s.webm" type="video/webm" />
+              <source src="./assets/second-demo-12s.mp4" type="video/mp4" />
+              <img src="./assets/second-demo-12s.gif" alt="Second explaining 26. gxf4 on Lichess and locking on a live game" />
+            </video>
+          </div>
+          <figcaption class="demo-bar">
+            <span><code>26. gxf4</code> explained locally in the side panel, then locked automatically on a live game.</span>
+            <button id="video-toggle" class="video-toggle" type="button" aria-pressed="false">
+              Pause
+            </button>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="examples">
+      <div class="container">
+        <h2>What it actually outputs</h2>
+        <p class="section-intro">
+          Stockfish finds the evaluation and best line, a fact extractor checks the board, and <code>Second-1.1</code> turns that into plain English. Everything below is unedited output from the frozen test set.
+        </p>
+
+        <div class="example-tabs" role="tablist" aria-label="Sample chess positions">
+          <button class="example-tab" type="button" role="tab" aria-selected="true" data-example="test_301">
+            <span class="tab-move">6... exd4?</span>Positional inaccuracy
+          </button>
+          <button class="example-tab" type="button" role="tab" aria-selected="false" data-example="test_278">
+            <span class="tab-move">21... Bxg3?</span>Missed check
+          </button>
+          <button class="example-tab" type="button" role="tab" aria-selected="false" data-example="test_294">
+            <span class="tab-move">8... f6?</span>Hanging rook
+          </button>
+          <button class="example-tab" type="button" role="tab" aria-selected="false" data-example="test_164">
+            <span class="tab-move">24. Rc7!</span>Active rook
+          </button>
+        </div>
+
+        <div class="compare-grid" id="example-panel" role="tabpanel">
+          <div class="pane">
+            <div class="pane-head">
+              <span class="pane-title">Stockfish</span>
+              <span class="move-tag" id="ex-move">6... exd4</span>
+            </div>
+            <div class="engine-stats">
+              <div class="stat-box">
+                <span class="stat-k">Win chances</span>
+                <span class="stat-v" id="ex-swing">53% &rarr; 44%</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-k">Best move</span>
+                <span class="stat-v" id="ex-best">e4</span>
+              </div>
+            </div>
+            <div class="engine-line">
+              Line: <strong id="ex-line">e4 Ng5 h6 Nh3 Bxd2+ Qxd2</strong>
+            </div>
+            <details class="facts-details">
+              <summary>Board facts sent to model</summary>
+              <ul class="facts-list" id="ex-facts"></ul>
+            </details>
+          </div>
+
+          <div class="pane pane-output">
+            <div class="pane-head">
+              <span class="pane-title">Second-1.1-2B</span>
+              <span class="verdict verdict-inaccuracy" id="ex-verdict">Inaccuracy</span>
+            </div>
+            <p class="explanation-text" id="ex-text"></p>
+            <div class="meta-row">
+              <span id="ex-meta">club · short · test_301</span>
+              <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Open board in Web Demo</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="fair-play">
+      <div class="container">
+        <h2>How can I cheat with this?</h2>
+        <p class="section-intro">
+          You can't, obviously. Both Stockfish and the model stay locked during live games and puzzles.
+        </p>
+
+        <div class="lock-grid">
+          <div class="lock-column lock-allowed">
+            <h3>Works on</h3>
+            <ul>
+              <li>Analysis boards (<code>/analysis</code>)</li>
+              <li>Studies (<code>/study/{id}</code>)</li>
+              <li>Finished games confirmed as ended by Lichess</li>
+            </ul>
+          </div>
+          <div class="lock-column lock-blocked">
+            <h3>Locked on</h3>
+            <ul>
+              <li>Live and correspondence games</li>
+              <li>Puzzles (<code>/training</code>), Storm, Racer, Streak, and TV</li>
+              <li>Any page where the check fails or times out</li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="lock-proof">
+          Check the lock yourself in <a href="https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts">lock.ts</a> or read the <a href="https://github.com/kleinebossie/second/blob/main/docs/privacy.md">privacy policy</a>.
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="models">
+      <div class="container">
+        <h2>Which model should I pick?</h2>
+        <p class="section-intro">
+          More parameters mean more disk space and memory, and better explanations in return. The extension includes <code>0.8B</code> and <code>2B</code> (cached once, removable anytime in Settings); <code>4B</code> is available on Hugging Face for desktop runners.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Size (Q4_K_M)</th>
+                <th>Hard-Fail (320 items)</th>
+                <th>Verdict Acc.</th>
+                <th>Rubric</th>
+                <th>Report</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <a href="https://huggingface.co/joebos/Second-1.1-0.8B-GGUF">Second-1.1-0.8B</a>
+                  <span class="tier-badge">Older devices</span>
+                </td>
+                <td class="num">~508 MB</td>
+                <td class="num">2.81% (9/320)</td>
+                <td class="num">99.48%</td>
+                <td class="num">3.54 / 5.0</td>
+                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.1-0.8B.md">Report</a></td>
+              </tr>
+              <tr>
+                <td>
+                  <a href="https://huggingface.co/joebos/Second-1.1-2B-GGUF">Second-1.1-2B</a>
+                  <span class="tier-badge">Default</span>
+                </td>
+                <td class="num">~1.2 GB</td>
+                <td class="num">2.81% (9/320)</td>
+                <td class="num">100.0%</td>
+                <td class="num">3.60 / 5.0</td>
+                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.1-2B.md">Report</a></td>
+              </tr>
+              <tr>
+                <td>
+                  <a href="https://huggingface.co/joebos/Second-1.1-4B-GGUF">Second-1.1-4B</a>
+                  <span class="tier-badge">Desktop / llama.cpp</span>
+                </td>
+                <td class="num">~2.5 GB</td>
+                <td class="num">3.75% (12/320)</td>
+                <td class="num">99.44%</td>
+                <td class="num">3.75 / 5.0</td>
+                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.1-4B.md">Report</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p class="honest-note">
+          It still makes mistakes sometimes (for example, even the <a href="https://huggingface.co/joebos/Second-1.1-27B">27B teacher</a> mixed up a pawn square on <code>dev_101</code>). All eval reports and failure logs are in <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="platforms">
+      <div class="container">
+        <div class="platform-box">
+          <div>
+            <h3>On Chess.com or Firefox?</h3>
+            <p>
+              Lichess + Chrome/Edge only for now. You can still paste any Chess.com PGN into <a href="https://lichess.org/paste">Lichess Analysis</a> or the <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a>. Upvote the tracker you want first for <code>v1.2</code>.
+            </p>
+          </div>
+          <div class="tracker-links">
+            <a class="tracker-link" href="https://github.com/kleinebossie/second/issues/1">
+              <span>Chess.com support</span>
+              <span class="tracker-meta">Issue #1</span>
+            </a>
+            <a class="tracker-link" href="https://github.com/kleinebossie/second/issues/2">
+              <span>Firefox port</span>
+              <span class="tracker-meta">Issue #2</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Joe Bos (<code>kleinebossie</code>) · Apache 2.0 / GPLv3</span>
+      <div class="footer-links">
+        <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a>
+        <a href="https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec">HF Collection</a>
+        <a href="https://github.com/kleinebossie/second">GitHub</a>
+        <a href="https://github.com/kleinebossie/second/blob/main/docs/privacy.md">Privacy</a>
+        <a href="https://github.com/sponsors/kleinebossie">Sponsor</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var EXAMPLES = {
+        test_301: {
+          move: '6... exd4',
+          verdict: 'Inaccuracy',
+          verdictClass: 'verdict-inaccuracy',
+          swing: '53% \u2192 44%',
+          best: 'e4',
+          line: 'e4 Ng5 h6 Nh3 Bxd2+ Qxd2',
+          meta: 'club \u00b7 short \u00b7 test_301',
+          text: 'The move exd4 is an inaccuracy because it releases central tension too early. White responds with Nxd4, centralizing the knight and gaining space. This trade allows White to equalize more easily. The best move is e4. This keeps strong pawn control and attacks the white knight on f3. Playing e4 maintains the advantage and avoids giving White a comfortable setup in the center.',
+          facts: [
+            'After exd4, White\'s best reply is Nxd4.',
+            'After exd4, White\'s recapture Nxd4 centralizes the knight.',
+            'Best move e4 gains space and attacks the knight on f3 instead of trading in the center.',
+            'Unlike exd4, e4 keeps stronger central pawn control.',
+            'exd4 releases central tension on d4.'
+          ]
+        },
+        test_278: {
+          move: '21... Bxg3',
+          verdict: 'Blunder',
+          verdictClass: 'verdict-blunder',
+          swing: '85% \u2192 26%',
+          best: 'Rxf3+',
+          line: 'Rxf3+ Kg1 Rxg3+ Kh1 e5 d4',
+          meta: 'beginner \u00b7 short \u00b7 test_278',
+          text: 'The move Bxg3 is a blunder because it lets White escape easily. Black should play Rxf3+ instead. This check forces the king to move and wins the knight. After Rxf3+, Black keeps the extra piece and stays winning. Playing Bxg3 only attacks the rook but fails to win material. White can simply reply with Kg2 to stay safe. Always look for checks that win pieces first.',
+          facts: [
+            'Bxg3 attacks the rook on e1.',
+            'After Bxg3, White\'s best reply is Kg2.',
+            'Best move Rxf3+ captures the knight on f3.',
+            'Unlike Bxg3, the best line with Rxf3+ wins material.'
+          ]
+        },
+        test_294: {
+          move: '8... f6',
+          verdict: 'Mistake',
+          verdictClass: 'verdict-mistake',
+          swing: '23% \u2192 4%',
+          best: 'c6',
+          line: 'c6 Nbd2 d5 exd6 Nf6 Bc2',
+          meta: 'beginner \u00b7 short \u00b7 test_294',
+          text: 'The move f6 is a mistake because it leaves the rook on a8 undefended. White simply plays Bxa8 to capture the piece for free. This loses material and hurts Black\'s position. The best move is c6. This move keeps the rook safe and avoids losing pieces. Playing c6 helps Black develop without giving White an easy advantage.',
+          facts: [
+            'After f6, White\'s best reply is Bxa8.',
+            'After f6, White captures the rook on a8 with Bxa8.',
+            'Unlike f6, the best line with c6 avoids losing material.',
+            'The rook on a8 is not defended.'
+          ]
+        },
+        test_164: {
+          move: '24. Rc7',
+          verdict: 'Best',
+          verdictClass: 'verdict-best',
+          swing: '93% \u2192 93%',
+          best: 'Rc7',
+          line: 'Rc7 Qf8 Rxb7 Rb8 Rbc7 Rf5',
+          meta: 'beginner \u00b7 short \u00b7 test_164',
+          text: 'The move Rc7 is the best choice here. It attacks the black queen on e7 directly. This move also threatens to win the g7 pawn. Black must move the queen to f8 to stay safe. White keeps a strong attack while keeping equal material. This strong move helps White control the game.',
+          facts: [
+            'Rc7 attacks the queen on e7.',
+            'After Rc7, Black\'s best reply is Qf8.',
+            'Rc7 skewers the queen on e7 and the pawn on g7.',
+            'The queen on e7 is not defended.'
+          ]
+        }
+      };
+
+      var tabs = document.querySelectorAll('.example-tab');
+      var elMove = document.getElementById('ex-move');
+      var elSwing = document.getElementById('ex-swing');
+      var elBest = document.getElementById('ex-best');
+      var elLine = document.getElementById('ex-line');
+      var elVerdict = document.getElementById('ex-verdict');
+      var elText = document.getElementById('ex-text');
+      var elMeta = document.getElementById('ex-meta');
+      var elFacts = document.getElementById('ex-facts');
+
+      function renderExample(id) {
+        var ex = EXAMPLES[id];
+        if (!ex) return;
+        elMove.textContent = ex.move;
+        elSwing.textContent = ex.swing;
+        elBest.textContent = ex.best;
+        elLine.textContent = ex.line;
+        elVerdict.textContent = ex.verdict;
+        elVerdict.className = 'verdict ' + ex.verdictClass;
+        elText.textContent = ex.text;
+        elMeta.textContent = ex.meta;
+        elFacts.innerHTML = '';
+        ex.facts.forEach(function (f) {
+          var li = document.createElement('li');
+          li.textContent = f;
+          elFacts.appendChild(li);
+        });
+        tabs.forEach(function (t) {
+          t.setAttribute('aria-selected', t.getAttribute('data-example') === id ? 'true' : 'false');
+        });
+      }
+
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          renderExample(tab.getAttribute('data-example'));
+        });
+      });
+      renderExample('test_301');
+
+      var video = document.getElementById('demo-video');
+      var toggle = document.getElementById('video-toggle');
+      if (video && toggle) {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          video.pause();
+          toggle.textContent = 'Play';
+          toggle.setAttribute('aria-pressed', 'true');
+        }
+        toggle.addEventListener('click', function () {
+          if (video.paused) {
+            video.play();
+            toggle.textContent = 'Pause';
+            toggle.setAttribute('aria-pressed', 'false');
+          } else {
+            video.pause();
+            toggle.textContent = 'Play';
+            toggle.setAttribute('aria-pressed', 'true');
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
