@@ -91,6 +91,10 @@ jobs:
           cache: npm
           cache-dependency-path: extension/package-lock.json
 
+      - name: Install TypeScript core dependencies
+        working-directory: core/ts
+        run: npm ci
+
       - name: Install extension dependencies
         working-directory: extension
         run: npm ci
