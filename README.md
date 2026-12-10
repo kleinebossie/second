@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/brand/banner.svg" alt="Second — Local chess move explainer" width="100%" />
+  <img src="docs/brand/banner.svg" alt="Second: Local chess move explainer" width="100%" />
 </p>
 
 # Second
 
-Second is a Chrome and Edge side panel for Lichess that explains moves like a coach would, using Stockfish as guidance. It runs locally on practically any device in WebAssembly (`wllama` + Stockfish) — no logins, API keys, or telemetry.
+Second is a Chrome and Edge side panel for Lichess that explains moves like a coach would, using Stockfish as guidance. It runs locally on practically any device in WebAssembly (`wllama` + Stockfish), with no logins, API keys, or telemetry.
 
 [Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Site](https://kleinebossie.github.io/second) · <!-- CWS_URL: replace href when Chrome Web Store v1.1.0 is approved -->[Install (Chrome / Edge)](#development) · [HF Collection](https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
 

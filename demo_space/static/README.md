@@ -1,5 +1,5 @@
 ---
-title: Second — Local Chess Move Explainer
+title: Second - Local Chess Move Explainer
 emoji: ♟️
 colorFrom: gray
 colorTo: yellow

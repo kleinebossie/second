@@ -1,4 +1,4 @@
-# Privacy Policy — Second
+# Privacy Policy (Second)
 
 **Last updated:** December 3, 2026
 
