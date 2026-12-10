@@ -227,6 +227,8 @@ def test_build_non_thinking_chat_prompt() -> None:
 def test_load_real_sft_train_records() -> None:
     """Test loading first 50 records from processed SFT train dataset."""
     train_path = Path("data/processed/sft_train.jsonl")
+    if not train_path.is_file():
+        pytest.skip("Local gitignored data/processed/sft_train.jsonl not present")
     records = load_sft_records(train_path, max_examples=50)
 
     assert len(records) == 50
@@ -241,6 +243,8 @@ def test_load_real_sft_train_records() -> None:
 def test_load_real_sft_val_records() -> None:
     """Test loading all 137 records from processed SFT validation dataset."""
     val_path = Path("data/processed/sft_val.jsonl")
+    if not val_path.is_file():
+        pytest.skip("Local gitignored data/processed/sft_val.jsonl not present")
     records = load_sft_records(val_path, max_examples=20000)
 
     assert len(records) == 137

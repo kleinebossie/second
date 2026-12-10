@@ -245,7 +245,8 @@ def test_evaluate_grpo_v2_runner_and_bundle(tmp_path: Path) -> None:
     assert built.is_file()
     with zipfile.ZipFile(built, "r") as zf:
         names = set(zf.namelist())
-        assert "data/processed/rl_prompts_v2.jsonl" in names
+        if Path("data/processed/rl_prompts_v2.jsonl").is_file():
+            assert "data/processed/rl_prompts_v2.jsonl" in names
         assert "training/configs/grpo_v2_b2_dapo.yaml" in names
         assert "training/grpo_v2.ipynb" in names
         assert "training/evaluate_grpo_v2.py" in names

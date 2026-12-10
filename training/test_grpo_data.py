@@ -115,6 +115,8 @@ def test_load_grpo_config_validations(
 def test_load_real_rl_prompt_records() -> None:
     """Test loading first 50 records from processed RL prompts file."""
     path = Path("data/processed/rl_prompts.jsonl")
+    if not path.is_file():
+        pytest.skip("Local gitignored data/processed/rl_prompts.jsonl not present")
     records = load_rl_prompt_records(path, max_prompts=50, shuffle=False)
 
     assert len(records) == 50
@@ -132,6 +134,8 @@ def test_load_real_rl_prompt_records() -> None:
 def test_load_rl_prompt_records_deterministic_shuffling() -> None:
     """Test deterministic shuffling with fixed random seeds."""
     path = Path("data/processed/rl_prompts.jsonl")
+    if not path.is_file():
+        pytest.skip("Local gitignored data/processed/rl_prompts.jsonl not present")
     records_seed42_a = load_rl_prompt_records(path, max_prompts=20, seed=42, shuffle=True)
     records_seed42_b = load_rl_prompt_records(path, max_prompts=20, seed=42, shuffle=True)
     records_seed99 = load_rl_prompt_records(path, max_prompts=20, seed=99, shuffle=True)
@@ -401,8 +405,10 @@ def test_grpo_notebook_syntax_and_bundle_contents(tmp_path: Path) -> None:
     assert built.is_file()
     with zipfile.ZipFile(built, "r") as zf:
         archive_names = set(zf.namelist())
-        assert "data/processed/rl_prompts.jsonl" in archive_names
-        assert "data/processed/sft_val.jsonl" in archive_names
+        if Path("data/processed/rl_prompts.jsonl").is_file():
+            assert "data/processed/rl_prompts.jsonl" in archive_names
+        if Path("data/processed/sft_val.jsonl").is_file():
+            assert "data/processed/sft_val.jsonl" in archive_names
         assert "eval/testset-1.0.jsonl" in archive_names
         assert "eval/results/sft-1.0-2b_outputs.jsonl" in archive_names
         assert "eval/results/baselines/base-qwen-2b.jsonl" in archive_names

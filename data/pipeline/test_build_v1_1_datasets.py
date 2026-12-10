@@ -156,6 +156,8 @@ def test_build_all_v1_1_datasets_enforces_zero_contamination_and_strict_exclusio
 
 def test_real_generated_v1_1_datasets_have_zero_contamination() -> None:
     """Audit the real generated data/processed/*_v1_1.jsonl files on disk."""
+    if not Path("data/processed/sft_val.jsonl").is_file() or not Path("data/processed/rft_prompts_v1_1.jsonl").is_file():
+        pytest.skip("Local gitignored data/processed/ files not present in clean checkout")
     excl_games, excl_fens = load_v1_1_exclusion_sets(
         exclusion_files=DEFAULT_EXCLUSION_FILES,
         strict=True,
@@ -700,16 +702,15 @@ def test_all_five_v1_1_configs_notebooks_and_phase12_bundle() -> None:
                 cleaned_lines.append(raw_line)
             ast.parse("".join(cleaned_lines), filename=f"{nb_file}:cell_{idx}")
 
-    val_records = load_sft_v2_records("data/processed/sft_v1_1_val.jsonl", max_examples=20)
-    assert len(val_records) == 20
-    assert all("user_message" in r and "assistant_response" in r for r in val_records)
+    has_local_v1_1_data = Path("data/processed/sft_v1_1_val.jsonl").is_file()
+    if has_local_v1_1_data:
+        val_records = load_sft_v2_records("data/processed/sft_v1_1_val.jsonl", max_examples=20)
+        assert len(val_records) == 20
+        assert all("user_message" in r and "assistant_response" in r for r in val_records)
 
     entries = collect_bundle_files(Path.cwd(), phase=12)
     arc_names = {arc for _, arc in entries}
-    for required in (
-        "data/processed/rft_prompts_v1_1.jsonl",
-        "data/processed/rl_prompts_v1_1.jsonl",
-        "data/processed/sft_v1_1_val.jsonl",
+    required_tracked = (
         "training/configs/second-1.1-27b.yaml",
         "training/configs/second-1.1-2b.yaml",
         "training/configs/second-1.1-0.8b.yaml",
@@ -721,7 +722,13 @@ def test_all_five_v1_1_configs_notebooks_and_phase12_bundle() -> None:
         "training/phase12_3_grpo_v1_1.ipynb",
         "data/pipeline/build_v1_1_sft_mix.py",
         "training/phase12_utils.py",
-    ):
+    )
+    required_local_data = (
+        "data/processed/rft_prompts_v1_1.jsonl",
+        "data/processed/rl_prompts_v1_1.jsonl",
+        "data/processed/sft_v1_1_val.jsonl",
+    )
+    for required in required_tracked + (required_local_data if has_local_v1_1_data else ()):
         assert required in arc_names, f"Missing {required} from Phase 12 bundle"
 
     # Verify ALL files in the on-disk Phase 12 zip match current source tree byte-for-byte

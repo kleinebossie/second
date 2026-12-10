@@ -604,13 +604,14 @@ def test_validate_trl_grpo_kwargs_bounds_generation_and_checks_support() -> None
             multi_objective_aggregation="normalize_then_sum",
         )
 
-    smoke_rows = make_realistic_smoke_sft_records("data/processed/rft_prompts_v1_1.jsonl", count=20)
-    assert len(smoke_rows) == 20
-    long_rows = [r for r in smoke_rows if r.get("detail") == "long"]
-    short_rows = [r for r in smoke_rows if r.get("detail") != "long"]
-    assert len(long_rows) == 10
-    assert len(short_rows) == 10
-    assert all(len(r["explanation"].split()) >= 90 for r in long_rows)
+    if Path("data/processed/rft_prompts_v1_1.jsonl").is_file():
+        smoke_rows = make_realistic_smoke_sft_records("data/processed/rft_prompts_v1_1.jsonl", count=20)
+        assert len(smoke_rows) == 20
+        long_rows = [r for r in smoke_rows if r.get("detail") == "long"]
+        short_rows = [r for r in smoke_rows if r.get("detail") != "long"]
+        assert len(long_rows) == 10
+        assert len(short_rows) == 10
+        assert all(len(r["explanation"].split()) >= 90 for r in long_rows)
 
     preflight = check_ram_and_disk_for_merge(required_ram_gb=0.01, required_disk_gb=0.01, target_dir=".")
     assert preflight["free_disk_gb"] > 0.0

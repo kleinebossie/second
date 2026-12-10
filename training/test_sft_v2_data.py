@@ -86,7 +86,10 @@ def test_build_sft_v2_prompt() -> None:
 
 def test_load_sft_v2_records() -> None:
     """Test loading records from sft_v2_train.jsonl."""
-    records = load_sft_v2_records("data/processed/sft_v2_train.jsonl", max_examples=10)
+    path = Path("data/processed/sft_v2_train.jsonl")
+    if not path.is_file():
+        pytest.skip("Local gitignored data/processed/sft_v2_train.jsonl not present")
+    records = load_sft_v2_records(path, max_examples=10)
     assert len(records) == 10
     for r in records:
         assert "chat_prompt" in r

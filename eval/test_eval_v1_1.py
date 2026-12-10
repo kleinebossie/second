@@ -334,32 +334,33 @@ def test_ratings_ingestion_from_exported_json(tmp_path: Path) -> None:
     from data.pipeline.rl_prompts import load_excluded_keys
 
     excl_games, _ = load_excluded_keys(DEFAULT_SPLIT_DIR, split_names=ALL_TRAINING_SPLITS)
-    leaked_gid = next(iter(excl_games))
-    fresh_gid_file = tmp_path / "excluded_gid_ratings.json"
-    fresh_gid_file.write_text(
-        json.dumps({
-            "ratings": [
-                {
-                    "id": "leaked_1",
-                    "game_id": leaked_gid,
-                    "fen": "r1bqk2r/1pp2ppp/p1np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R w KQkq - 0 7",
-                    "move": "position",
-                    "rating": "down",
-                }
-            ]
-        }),
-        encoding="utf-8",
-    )
-    ex_dev, ex_test = build_eval_v1_1(
-        dev_in_path=sample_dev_in,
-        test_in_path=sample_test_in,
-        dev_out_path=tmp_path / "ex_dev.jsonl",
-        test_out_path=tmp_path / "ex_test.jsonl",
-        split_dir=DEFAULT_SPLIT_DIR,
-        ratings_files=[fresh_gid_file],
-        analyzer=mock_analyzer,
-    )
-    assert all(r.get("source") != "soft_launch_ratings" for r in ex_dev + ex_test)
+    if excl_games:
+        leaked_gid = next(iter(excl_games))
+        fresh_gid_file = tmp_path / "excluded_gid_ratings.json"
+        fresh_gid_file.write_text(
+            json.dumps({
+                "ratings": [
+                    {
+                        "id": "leaked_1",
+                        "game_id": leaked_gid,
+                        "fen": "r1bqk2r/1pp2ppp/p1np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R w KQkq - 0 7",
+                        "move": "position",
+                        "rating": "down",
+                    }
+                ]
+            }),
+            encoding="utf-8",
+        )
+        ex_dev, ex_test = build_eval_v1_1(
+            dev_in_path=sample_dev_in,
+            test_in_path=sample_test_in,
+            dev_out_path=tmp_path / "ex_dev.jsonl",
+            test_out_path=tmp_path / "ex_test.jsonl",
+            split_dir=DEFAULT_SPLIT_DIR,
+            ratings_files=[fresh_gid_file],
+            analyzer=mock_analyzer,
+        )
+        assert all(r.get("source") != "soft_launch_ratings" for r in ex_dev + ex_test)
 
     with pytest.raises(ValueError, match="Game ID contamination"):
         verify_v1_1_zero_contamination(
