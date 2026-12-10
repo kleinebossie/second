@@ -13,8 +13,14 @@
     "skipLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "chessops": ["../../extension/node_modules/chessops/dist/types/index.d.ts"],
-      "chessops/*": ["../../extension/node_modules/chessops/dist/types/*.d.ts"]
+      "chessops": [
+        "../../extension/node_modules/chessops/dist/index.d.ts",
+        "../../extension/node_modules/chessops/dist/types/index.d.ts"
+      ],
+      "chessops/*": [
+        "../../extension/node_modules/chessops/dist/*.d.ts",
+        "../../extension/node_modules/chessops/dist/types/*.d.ts"
+      ]
     },
     "types": ["chrome"],
     "typeRoots": ["../../extension/node_modules/@types"]

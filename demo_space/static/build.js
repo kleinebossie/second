@@ -10,6 +10,9 @@ const requireFromExt = createRequire(resolve(extNodeModules, 'package.json'));
 const { build } = requireFromExt('vite');
 
 const outDir = resolve(repoRoot, 'demo_space/dist_static');
+const chessopsDistDir = fs.existsSync(resolve(extNodeModules, 'chessops/dist/esm/index.js'))
+  ? resolve(extNodeModules, 'chessops/dist/esm')
+  : resolve(extNodeModules, 'chessops/dist');
 
 async function buildStaticSpace() {
   await build({
@@ -21,11 +24,11 @@ async function buildStaticSpace() {
       alias: [
         {
           find: /^chessops$/,
-          replacement: resolve(extNodeModules, 'chessops/dist/esm/index.js'),
+          replacement: resolve(chessopsDistDir, 'index.js'),
         },
         {
           find: /^chessops\/(.+)$/,
-          replacement: resolve(extNodeModules, 'chessops/dist/esm/$1.js'),
+          replacement: resolve(chessopsDistDir, '$1.js'),
         },
       ],
     },

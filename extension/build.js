@@ -90,16 +90,21 @@ async function runBuild() {
     ],
     resolve: {
       dedupe: ['chessops'],
-      alias: [
-        {
-          find: /^chessops$/,
-          replacement: resolve(__dirname, 'node_modules/chessops/dist/esm/index.js'),
-        },
-        {
-          find: /^chessops\/(.+)$/,
-          replacement: resolve(__dirname, 'node_modules/chessops/dist/esm/$1.js'),
-        },
-      ],
+      alias: (() => {
+        const chessopsDistDir = fs.existsSync(resolve(__dirname, 'node_modules/chessops/dist/esm/index.js'))
+          ? resolve(__dirname, 'node_modules/chessops/dist/esm')
+          : resolve(__dirname, 'node_modules/chessops/dist');
+        return [
+          {
+            find: /^chessops$/,
+            replacement: resolve(chessopsDistDir, 'index.js'),
+          },
+          {
+            find: /^chessops\/(.+)$/,
+            replacement: resolve(chessopsDistDir, '$1.js'),
+          },
+        ];
+      })(),
     },
     esbuild: {
       legalComments: 'none',
