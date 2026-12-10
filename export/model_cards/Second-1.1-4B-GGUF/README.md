@@ -24,7 +24,8 @@ tags:
 `Q4_K_M` GGUF (`~2.5 GB`) and `< 500 MB` browser shards for **Second-1.1-4B**, built for desktop local inference with `llama.cpp` and high-RAM environments.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
-- **Landing Page & Extension:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
+- **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
+- **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
 - **Merged Safetensors Base:** [joebos/Second-1.1-4B](https://huggingface.co/joebos/Second-1.1-4B)
 - **Source Code & Eval Reports:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
 

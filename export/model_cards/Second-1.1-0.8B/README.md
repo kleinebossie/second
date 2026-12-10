@@ -25,7 +25,8 @@ tags:
 Fast, lightweight browser-tier model for **Second**, based on `Qwen/Qwen3.5-0.8B`. Stockfish computes the evaluation and best lines; `Second-1.1-0.8B` turns those verified facts into 2 to 4 plain-English sentences while fitting in a single `~508 MB` `Q4_K_M` download.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
-- **Landing Page & Extension:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
+- **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
+- **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
 - **Quantized GGUF (`wllama` / `llama.cpp`):** [joebos/Second-1.1-0.8B-GGUF](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF)
 - **Source Code & Eval Reports:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
 

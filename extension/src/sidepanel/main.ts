@@ -1824,7 +1824,8 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
 }
 
 // TODO(Dec 8): replace with exact CWS listing /reviews URL once assigned
-const CWS_REVIEW_URL = 'https://chromewebstore.google.com/';
+const CWS_REVIEW_URL =
+  'https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb/reviews';
 const GITHUB_NEW_ISSUE_URL = 'https://github.com/kleinebossie/second/issues/new';
 
 function openExternalUrl(url: string): void {

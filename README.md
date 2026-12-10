@@ -6,7 +6,7 @@
 
 Second is a Chrome and Edge side panel for Lichess that explains moves like a coach would, using Stockfish as guidance. It runs locally on practically any device in WebAssembly (`wllama` + Stockfish), with no logins, API keys, or telemetry.
 
-[Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Site](https://kleinebossie.github.io/second) · <!-- CWS_URL: replace href when Chrome Web Store v1.1.0 is approved -->[Install (Chrome / Edge)](#development) · [HF Collection](https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
+[Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Site](https://kleinebossie.github.io/second) · [Install (Chrome / Edge)](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb) · [HF Collection](https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
 
 <p align="center">
   <img src="media/second-demo-12s.gif" alt="Second explaining 26. gxf4 on Lichess and locking on a live game" width="100%" />

@@ -25,7 +25,8 @@ tags:
 Default browser-tier model for **Second**, a local post-game chess move explainer for Lichess. Stockfish computes the evaluation and best lines; `Second-1.1-2B` turns those verified facts into 2 to 4 plain-English sentences.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
-- **Landing Page & Extension:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
+- **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
+- **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
 - **Quantized GGUF & Browser Shards (`wllama`):** [joebos/Second-1.1-2B-GGUF](https://huggingface.co/joebos/Second-1.1-2B-GGUF)
 - **Source Code & Eval Reports:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
 

@@ -25,7 +25,8 @@ tags:
 Desktop performance tier of **Second**, based on `Qwen/Qwen3.5-4B`. Distilled from [`Second-1.1-27B`](https://huggingface.co/joebos/Second-1.1-27B) and trained with SFT + 3-stream GDPO GRPO under 11 deterministic `Reward v3` checks.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
-- **Landing Page & Extension:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
+- **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
+- **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
 - **Quantized GGUF (`llama.cpp`):** [joebos/Second-1.1-4B-GGUF](https://huggingface.co/joebos/Second-1.1-4B-GGUF)
 - **Source Code & Eval Reports:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
 

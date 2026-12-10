@@ -26,7 +26,8 @@ tags:
 Flagship LoRA teacher adapter for the **Second `v1.1`** family, trained from `Qwen/Qwen3.5-27B` with SFT + GRPO under `Reward v3` on Colab A100. It generated the `6,087` verified distillation rows (`91.4%` prompt pass rate, `0.28%` illegal moves) used to train `Second-1.1-0.8B`, `Second-1.1-2B`, and `Second-1.1-4B`.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
-- **Landing Page & Extension:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
+- **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
+- **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
 - **Distilled GGUF Student Models:** [Second-1.1-2B-GGUF](https://huggingface.co/joebos/Second-1.1-2B-GGUF) · [Second-1.1-0.8B-GGUF](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) · [Second-1.1-4B-GGUF](https://huggingface.co/joebos/Second-1.1-4B-GGUF)
 - **Source Code & Eval Reports:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
 
