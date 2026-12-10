@@ -183,4 +183,76 @@ describe('Persistent Bounded LRU Explanation Cache', () => {
       (globalThis as any).localStorage = originalLs;
     }
   });
+
+  it('migrates legacy v1 monolithic storage seamlessly and avoids self-invalidation on chrome.storage.onChanged', async () => {
+    const store: Record<string, any> = {
+      second_explanation_cache_v1: [
+        makeEntry({ key: 'legacy_k1', text: 'Migrated explanation', vote: 'up', timestamp: 500 }),
+      ],
+    };
+    const onChangedListeners: Array<(changes: Record<string, any>, area: string) => void> = [];
+    const getSpy = vi.fn((keys: string[], cb: (res: Record<string, any>) => void) => {
+      const out: Record<string, any> = {};
+      for (const k of keys) {
+        if (k in store) out[k] = structuredClone(store[k]);
+      }
+      cb(out);
+    });
+    const setSpy = vi.fn((items: Record<string, any>, cb: () => void) => {
+      const changes: Record<string, any> = {};
+      for (const [k, v] of Object.entries(items)) {
+        changes[k] = { oldValue: store[k], newValue: structuredClone(v) };
+        store[k] = structuredClone(v);
+      }
+      cb();
+      for (const fn of onChangedListeners) fn(changes, 'local');
+    });
+    const removeSpy = vi.fn((keys: string[], cb: () => void) => {
+      const changes: Record<string, any> = {};
+      for (const k of keys) {
+        changes[k] = { oldValue: store[k], newValue: undefined };
+        delete store[k];
+      }
+      cb();
+      for (const fn of onChangedListeners) fn(changes, 'local');
+    });
+
+    (globalThis as any).chrome = {
+      runtime: { lastError: undefined },
+      storage: {
+        local: { get: getSpy, set: setSpy, remove: removeSpy },
+        onChanged: {
+          addListener: vi.fn((fn: any) => onChangedListeners.push(fn)),
+        },
+      },
+    };
+
+    // First read migrates legacy v1 -> per-entry v2 and removes legacy key
+    const migrated = await getCachedExplanation('legacy_k1');
+    expect(migrated?.text).toBe('Migrated explanation');
+    expect(migrated?.vote).toBe('up');
+    expect(store.second_explanation_cache_v1).toBeUndefined();
+    expect(store.second_explanation_cache_index_v2).toBeDefined();
+
+    // Subsequent self-writes firing onChanged must NOT invalidate in-memory cache (0 extra storage.get calls)
+    getSpy.mockClear();
+    await putCachedExplanation(makeEntry({ key: 'fresh_k2', text: 'Fresh entry', timestamp: 600 }));
+    await updateCachedExplanationVote('fresh_k2', 'down');
+    const fetched = await getCachedExplanation('fresh_k2');
+    expect(fetched?.vote).toBe('down');
+    expect(getSpy).not.toHaveBeenCalled();
+
+    // External update from another window (different rev) MUST invalidate memory cache
+    const externalEntry = makeEntry({ key: 'fresh_k2', text: 'Updated by other tab', vote: 'up', timestamp: 700 });
+    const entryKey = Object.keys(store).find((k) => k.startsWith('second_exp_v2_') && store[k]?.key === 'fresh_k2')!;
+    store[entryKey] = externalEntry;
+    for (const fn of onChangedListeners) {
+      fn({ [entryKey]: { oldValue: fetched, newValue: externalEntry } }, 'local');
+    }
+
+    const afterExternal = await getCachedExplanation('fresh_k2');
+    expect(afterExternal?.text).toBe('Updated by other tab');
+    expect(afterExternal?.vote).toBe('up');
+    expect(getSpy).toHaveBeenCalled();
+  });
 });

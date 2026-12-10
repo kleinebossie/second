@@ -76,6 +76,7 @@ export function getBridgeStateForUrl(url: string): BridgeObservedState | null {
 export function resetBridgeState(): void {
   latestBridgeState = null;
   onBridgeStateUpdated = null;
+  invalidateMoveCaches();
   if (activeMutationObserver) {
     activeMutationObserver.disconnect();
     activeMutationObserver = null;
@@ -133,6 +134,34 @@ export function isLikelyFen(candidate: string): boolean {
   );
 }
 
+let cachedFenInput: HTMLInputElement | null = null;
+let cachedPgnNode: (HTMLInputElement | HTMLTextAreaElement | HTMLElement) | null = null;
+let cachedBoardWrap: Element | null = null;
+let cachedWhitePlayerEl: Element | null = null;
+let cachedBlackPlayerEl: Element | null = null;
+let cachedOpeningEl: Element | null = null;
+let cachedPlayerOrientation: boolean | null = null;
+const pgnInitialFenCache = new WeakMap<Element, { text: string; fen: string | undefined }>();
+
+function extractInitialFenFromPgnNode(
+  node: HTMLInputElement | HTMLTextAreaElement | HTMLElement
+): string | undefined {
+  const raw = 'value' in node && typeof node.value === 'string' ? node.value : node.textContent || '';
+  const cached = pgnInitialFenCache.get(node);
+  if (cached && cached.text === raw) {
+    return cached.fen;
+  }
+  let fen: string | undefined;
+  if (raw.includes('[FEN')) {
+    const match = raw.match(/\[FEN\s+"([^"]+)"\]/);
+    if (match && isLikelyFen(match[1])) {
+      fen = match[1].trim();
+    }
+  }
+  pgnInitialFenCache.set(node, { text: raw, fen });
+  return fen;
+}
+
 /**
  * Extracts a custom starting FEN for `/analysis/fromPosition/...`,
  * `/analysis/standard/<FEN>`, `/analysis/<FEN>`, or PGN `[FEN "..."]` headers
@@ -160,14 +189,21 @@ export function extractInitialFenFromUrlAndDom(url?: string): string | undefined
   }
 
   if (typeof document !== 'undefined') {
+    if (cachedPgnNode && cachedPgnNode.isConnected) {
+      return extractInitialFenFromPgnNode(cachedPgnNode);
+    }
     const pgnNodes = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLElement>(
       'textarea.pgn, .pgn textarea, .analyse__underboard textarea, .study__share textarea, .pgn .copyable'
     );
+    if (pgnNodes.length === 1) {
+      cachedPgnNode = pgnNodes[0];
+      return extractInitialFenFromPgnNode(pgnNodes[0]);
+    }
     for (const node of pgnNodes) {
-      const raw = 'value' in node && typeof node.value === 'string' ? node.value : node.textContent || '';
-      const match = raw.match(/\[FEN\s+"([^"]+)"\]/);
-      if (match && isLikelyFen(match[1])) {
-        return match[1].trim();
+      const fen = extractInitialFenFromPgnNode(node);
+      if (fen) {
+        cachedPgnNode = node;
+        return fen;
       }
     }
   }
@@ -185,12 +221,19 @@ export function extractFenFromDom(): string | undefined {
     return undefined;
   }
 
+  if (cachedFenInput && cachedFenInput.isConnected) {
+    if (cachedFenInput.value && isLikelyFen(cachedFenInput.value)) {
+      return cachedFenInput.value.trim();
+    }
+  }
+
   // 1. Try explicit FEN inputs before generic copyable inputs (which also hold share URLs)
   const fenInputs = document.querySelectorAll<HTMLInputElement>(
     '.analyse__fen input, .study__fen input, input.fen, input.copyable'
   );
   for (const input of fenInputs) {
     if (input.value && isLikelyFen(input.value)) {
+      cachedFenInput = input;
       return input.value.trim();
     }
   }
@@ -211,6 +254,7 @@ interface DomMoveNode {
   path?: string;
   inVariation: boolean;
   isMainline: boolean;
+  mainlineIndex: number;
   isActive: boolean;
   isCurrent: boolean;
 }
@@ -285,13 +329,25 @@ function collectDirectSanText(node: Element): string {
   return out;
 }
 
+function findSanChildElement(node: Element): Element | null {
+  const children = node.children;
+  for (let i = 0; i < children.length; i++) {
+    if (children[i].tagName === 'SAN') return children[i];
+  }
+  if (children.length > 0 && 'getElementsByTagName' in node) {
+    const nested = node.getElementsByTagName('san');
+    if (nested.length > 0) return nested[0];
+  }
+  return null;
+}
+
 /**
  * Extracts clean SAN from a Lichess move node. Lichess nests `<index>`,
  * `<glyph>` and `<eval>` inside each `<move>`, so reading textContent directly
  * would contaminate the move list.
  */
 function extractSanFromNode(node: Element): string {
-  const sanEl = node.querySelector('san');
+  const sanEl = findSanChildElement(node);
   if (sanEl) {
     const sanText = sanEl.textContent || '';
     const cached = sanExtractionCache.get(node);
@@ -332,16 +388,18 @@ function extractSanFromNode(node: Element): string {
 interface ParsedMoveCache {
   scope: ParentNode;
   elements: HTMLElement[];
+  liveMoveCollection: HTMLCollectionOf<Element> | null;
   hasMainlineClass: boolean;
   nodes: DomMoveNode[];
   mainlineNodes: DomMoveNode[];
   moves: string[];
   nodeByEl: Map<HTMLElement, DomMoveNode>;
+  byPath: Map<string, DomMoveNode>;
 }
 
 let lastParsedMoveCache: ParsedMoveCache | null = null;
 
-function elementsMatchCache(elements: HTMLElement[], cached: HTMLElement[]): boolean {
+function elementsMatchCache(elements: ArrayLike<Element>, cached: HTMLElement[]): boolean {
   if (elements.length !== cached.length) return false;
   for (let i = 0; i < elements.length; i++) {
     if (elements[i] !== cached[i]) return false;
@@ -349,17 +407,34 @@ function elementsMatchCache(elements: HTMLElement[], cached: HTMLElement[]): boo
   return true;
 }
 
-function collectMoveElements(scope: ParentNode): HTMLElement[] {
-  const moveEls = scope.querySelectorAll<HTMLElement>('move');
-  if (moveEls.length > 0) {
-    return Array.from(moveEls);
+function collectMoveElements(scope: ParentNode): {
+  elements: HTMLElement[];
+  liveMoveCollection: HTMLCollectionOf<Element> | null;
+} {
+  if ('getElementsByTagName' in scope) {
+    const live = (scope as Element).getElementsByTagName('move');
+    if (live.length > 0) {
+      const elements = new Array<HTMLElement>(live.length);
+      for (let i = 0; i < live.length; i++) {
+        elements[i] = live[i] as HTMLElement;
+      }
+      return { elements, liveMoveCollection: live };
+    }
+  } else {
+    const moveEls = scope.querySelectorAll<HTMLElement>('move');
+    if (moveEls.length > 0) {
+      return { elements: Array.from(moveEls), liveMoveCollection: null };
+    }
   }
   // Older markup / round-view variants still used on some Lichess surfaces.
-  return Array.from(
-    scope.querySelectorAll<HTMLElement>(
-      ':scope > kwdb, :scope > m2, :scope > u5i, l4x > kwdb, rm6 > m2, u8t > u5i'
-    )
-  );
+  return {
+    elements: Array.from(
+      scope.querySelectorAll<HTMLElement>(
+        ':scope > kwdb, :scope > m2, :scope > u5i, l4x > kwdb, rm6 > m2, u8t > u5i'
+      )
+    ),
+    liveMoveCollection: null,
+  };
 }
 
 const ACTIVE_MOVE_SELECTOR =
@@ -369,48 +444,113 @@ const CURRENT_MOVE_SELECTOR =
 const MOVE_CONTAINER_SELECTOR =
   '.tview2, .analyse__moves, .rm6, .game__moves, l4x, .analyse__fen, .study__fen';
 
+function findActiveCachedNode(
+  scope: ParentNode,
+  cache: ParsedMoveCache
+): { activeEl: HTMLElement | null; activeNode: DomMoveNode | undefined } {
+  if ('getElementsByClassName' in scope) {
+    const elScope = scope as Element;
+    const actives = elScope.getElementsByClassName('active');
+    for (let i = 0; i < actives.length; i++) {
+      const el = actives[i] as HTMLElement;
+      const node = cache.nodeByEl.get(el);
+      if (node) return { activeEl: el, activeNode: node };
+    }
+    const a1ts = elScope.getElementsByClassName('a1t');
+    for (let i = 0; i < a1ts.length; i++) {
+      const el = a1ts[i] as HTMLElement;
+      const node = cache.nodeByEl.get(el);
+      if (node) return { activeEl: el, activeNode: node };
+    }
+    const currents = elScope.getElementsByClassName('current');
+    for (let i = 0; i < currents.length; i++) {
+      const el = currents[i] as HTMLElement;
+      const node = cache.nodeByEl.get(el);
+      if (node) return { activeEl: el, activeNode: node };
+    }
+    return { activeEl: null, activeNode: undefined };
+  }
+
+  const activeEl =
+    scope.querySelector<HTMLElement>(ACTIVE_MOVE_SELECTOR) ||
+    scope.querySelector<HTMLElement>(CURRENT_MOVE_SELECTOR);
+  return {
+    activeEl,
+    activeNode: activeEl ? cache.nodeByEl.get(activeEl) : undefined,
+  };
+}
+
 function getMoveNodesWithFastPath(scope: ParentNode): {
   nodes: DomMoveNode[];
   mainlineNodes: DomMoveNode[];
   moves: string[];
+  byPath: Map<string, DomMoveNode>;
   activeNode?: DomMoveNode;
 } {
-  const elements = collectMoveElements(scope);
-  const firstEl = elements[0] ?? null;
+  let collectedElements: HTMLElement[] | null = null;
+  let collectedLive: HTMLCollectionOf<Element> | null = null;
 
-  if (
-    lastParsedMoveCache &&
-    lastParsedMoveCache.scope === scope &&
-    (!firstEl || firstEl.isConnected) &&
-    elementsMatchCache(elements, lastParsedMoveCache.elements)
-  ) {
-    // O(1) native selector fast path strictly scoped to move tags (never bare .active)
-    const activeEl =
-      scope.querySelector<HTMLElement>(ACTIVE_MOVE_SELECTOR) ||
-      scope.querySelector<HTMLElement>(CURRENT_MOVE_SELECTOR);
-    const activeNode = activeEl ? lastParsedMoveCache.nodeByEl.get(activeEl) : undefined;
-    // Verify Snabbdom didn't reuse this active element in-place with mutated path, SAN, or mainline class
-    const activeIntact =
-      !activeEl ||
-      Boolean(
-        activeNode &&
-          activeNode.path === (activeEl.getAttribute('p') || activeEl.dataset.path || undefined) &&
-          activeNode.san === extractSanFromNode(activeEl) &&
-          (!lastParsedMoveCache.hasMainlineClass ||
-            activeNode.isMainline === activeEl.classList.contains('mainline'))
-      );
-    if (activeIntact) {
-      return {
-        nodes: lastParsedMoveCache.nodes,
-        mainlineNodes: lastParsedMoveCache.mainlineNodes,
-        moves: lastParsedMoveCache.moves,
-        activeNode,
-      };
+  if (lastParsedMoveCache && lastParsedMoveCache.scope === scope) {
+    const firstEl = lastParsedMoveCache.elements[0] ?? null;
+    const connected = !firstEl || firstEl.isConnected;
+    let matches = false;
+
+    if (connected && lastParsedMoveCache.liveMoveCollection) {
+      const cachedEls = lastParsedMoveCache.elements;
+      if (lastParsedMoveCache.liveMoveCollection.length === cachedEls.length) {
+        matches = true;
+        for (let i = 0; i < cachedEls.length; i++) {
+          if (!cachedEls[i].isConnected) {
+            matches = false;
+            break;
+          }
+        }
+      }
+    } else if (connected) {
+      const collected = collectMoveElements(scope);
+      collectedElements = collected.elements;
+      collectedLive = collected.liveMoveCollection;
+      matches = elementsMatchCache(collectedElements, lastParsedMoveCache.elements);
+    }
+
+    if (matches) {
+      const { activeEl, activeNode } = findActiveCachedNode(scope, lastParsedMoveCache);
+      // Verify Snabbdom didn't reuse this active element in-place with mutated path, SAN, or mainline class
+      const activeIntact =
+        !activeEl ||
+        Boolean(
+          activeNode &&
+            activeNode.path === (activeEl.getAttribute('p') || activeEl.dataset.path || undefined) &&
+            activeNode.san === extractSanFromNode(activeEl) &&
+            (!lastParsedMoveCache.hasMainlineClass ||
+              activeNode.isMainline === activeEl.classList.contains('mainline'))
+        );
+      if (activeIntact) {
+        return {
+          nodes: lastParsedMoveCache.nodes,
+          mainlineNodes: lastParsedMoveCache.mainlineNodes,
+          moves: lastParsedMoveCache.moves,
+          byPath: lastParsedMoveCache.byPath,
+          activeNode,
+        };
+      }
     }
   }
 
+  let elements: HTMLElement[];
+  let liveMoveCollection: HTMLCollectionOf<Element> | null;
+  if (collectedElements !== null) {
+    elements = collectedElements;
+    liveMoveCollection = collectedLive;
+  } else {
+    const collected = collectMoveElements(scope);
+    elements = collected.elements;
+    liveMoveCollection = collected.liveMoveCollection;
+  }
+
   let hasMainlineClass = false;
-  for (const el of elements) {
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i];
     if (el.tagName === 'MOVE' && el.classList.contains('mainline')) {
       hasMainlineClass = true;
       break;
@@ -421,10 +561,12 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
   const mainlineNodes: DomMoveNode[] = [];
   const moves: string[] = [];
   const nodeByEl = new Map<HTMLElement, DomMoveNode>();
+  const byPath = new Map<string, DomMoveNode>();
   let firstActive: DomMoveNode | undefined;
   let firstCurrent: DomMoveNode | undefined;
 
-  for (const el of elements) {
+  for (let i = 0; i < elements.length; i++) {
+    const el = elements[i];
     if (el.classList.contains('empty')) continue;
 
     const san = extractSanFromNode(el);
@@ -436,18 +578,26 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
     const isMainline = hasMainlineClass ? el.classList.contains('mainline') : !inVariation;
     const isActive = el.classList.contains('active') || el.classList.contains('a1t');
     const isCurrent = el.classList.contains('current');
+    const path = el.getAttribute('p') || el.dataset.path || undefined;
 
     const node: DomMoveNode = {
       el,
       san,
-      path: el.getAttribute('p') || el.dataset.path || undefined,
+      path,
       inVariation,
       isMainline,
+      mainlineIndex: isMainline ? mainlineNodes.length : -1,
       isActive,
       isCurrent,
     };
     nodes.push(node);
     nodeByEl.set(el, node);
+    if (path) {
+      const existing = byPath.get(path);
+      if (!existing || (node.isMainline && !existing.isMainline)) {
+        byPath.set(path, node);
+      }
+    }
     if (isActive && !firstActive) firstActive = node;
     if (isCurrent && !firstCurrent) firstCurrent = node;
     if (isMainline) {
@@ -459,35 +609,24 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
   lastParsedMoveCache = {
     scope,
     elements,
+    liveMoveCollection,
     hasMainlineClass,
     nodes,
     mainlineNodes,
     moves,
     nodeByEl,
+    byPath,
   };
 
-  return { nodes, mainlineNodes, moves, activeNode: firstActive || firstCurrent };
+  return { nodes, mainlineNodes, moves, byPath, activeNode: firstActive || firstCurrent };
 }
 
 /**
- * Rebuilds the full move sequence leading to `activePath` from Lichess tree
- * paths. Each path segment is two characters, one per ply. Collecting every
- * move whose path is a prefix of the active path gives the exact line the
- * board is showing, including user-explored variations.
+ * Rebuilds the full move sequence leading to `activePath` from pre-indexed Lichess tree
+ * paths in O(depth). Each path segment is two characters, one per ply.
  */
-function buildLineFromPath(nodes: DomMoveNode[], activePath: string): string[] | undefined {
+function buildLineFromPath(byPath: Map<string, DomMoveNode>, activePath: string): string[] | undefined {
   if (!activePath || activePath.length % 2 !== 0) return undefined;
-
-  const byPath = new Map<string, DomMoveNode>();
-  for (const node of nodes) {
-    if (!node.path || node.path.length > activePath.length) continue;
-    if (!activePath.startsWith(node.path)) continue;
-    const existing = byPath.get(node.path);
-    // Prefer the mainline occurrence if the same path is rendered twice.
-    if (!existing || (node.isMainline && !existing.isMainline)) {
-      byPath.set(node.path, node);
-    }
-  }
 
   const line: string[] = [];
   for (let length = 2; length <= activePath.length; length += 2) {
@@ -524,7 +663,7 @@ export function extractMovesFromDom(): {
     return { moves: [] };
   }
 
-  const { nodes, mainlineNodes, moves, activeNode } = getMoveNodesWithFastPath(scope);
+  const { moves, byPath, activeNode } = getMoveNodesWithFastPath(scope);
 
   let selectedMoveSan: string | undefined;
   let activePly: number | undefined;
@@ -538,7 +677,7 @@ export function extractMovesFromDom(): {
     activeIsVariation = !activeNode.isMainline;
 
     if (activePath) {
-      activeLine = buildLineFromPath(nodes, activePath);
+      activeLine = buildLineFromPath(byPath, activePath);
       if (activeLine && activeLine.length > 0) {
         activePly = activeLine.length;
       } else {
@@ -550,10 +689,10 @@ export function extractMovesFromDom(): {
     }
 
     if (!activePly && activeNode.isMainline) {
-      const index = mainlineNodes.indexOf(activeNode);
+      const index = activeNode.mainlineIndex;
       if (index >= 0) {
         activePly = index + 1;
-        activeLine = mainlineNodes.slice(0, activePly).map((node) => node.san);
+        activeLine = moves.slice(0, activePly);
       }
     }
   }
@@ -825,31 +964,52 @@ export async function getLichessGameState(
 
   // Fallback to DOM player extraction if API did not provide them.
   if (typeof document !== 'undefined') {
-    const isFlipped = Boolean(document.querySelector('.cg-wrap.orientation-black'));
+    if (!cachedBoardWrap || !cachedBoardWrap.isConnected) {
+      cachedBoardWrap = document.querySelector('.cg-wrap');
+    }
+    const isFlipped = Boolean(cachedBoardWrap?.classList.contains('orientation-black'));
+    if (cachedPlayerOrientation !== isFlipped) {
+      cachedWhitePlayerEl = null;
+      cachedBlackPlayerEl = null;
+      cachedPlayerOrientation = isFlipped;
+    }
+
     if (!whitePlayer) {
-      const explicitWhite = document.querySelector(
-        '.game__meta .user-link.white, .game__meta .player.white .user-link, .player.white .username'
-      );
-      const positionalWhite = isFlipped
-        ? document.querySelector('.ruser-top .user-link')
-        : document.querySelector('.ruser-bottom .user-link');
-      const pWhite = explicitWhite || positionalWhite;
+      let pWhite = cachedWhitePlayerEl?.isConnected ? cachedWhitePlayerEl : null;
+      if (!pWhite) {
+        pWhite =
+          document.querySelector(
+            '.game__meta .user-link.white, .game__meta .player.white .user-link, .player.white .username'
+          ) ||
+          document.querySelector(
+            isFlipped ? '.ruser-top .user-link' : '.ruser-bottom .user-link'
+          );
+        if (pWhite) cachedWhitePlayerEl = pWhite;
+      }
       if (pWhite) whitePlayer = pWhite.textContent?.trim();
     }
     if (!blackPlayer) {
-      const explicitBlack = document.querySelector(
-        '.game__meta .user-link.black, .game__meta .player.black .user-link, .player.black .username'
-      );
-      const positionalBlack = isFlipped
-        ? document.querySelector('.ruser-bottom .user-link')
-        : document.querySelector('.ruser-top .user-link');
-      const pBlack = explicitBlack || positionalBlack;
+      let pBlack = cachedBlackPlayerEl?.isConnected ? cachedBlackPlayerEl : null;
+      if (!pBlack) {
+        pBlack =
+          document.querySelector(
+            '.game__meta .user-link.black, .game__meta .player.black .user-link, .player.black .username'
+          ) ||
+          document.querySelector(
+            isFlipped ? '.ruser-bottom .user-link' : '.ruser-top .user-link'
+          );
+        if (pBlack) cachedBlackPlayerEl = pBlack;
+      }
       if (pBlack) blackPlayer = pBlack.textContent?.trim();
     }
     if (!opening) {
-      const domOpening = document.querySelector(
-        '.game__meta .opening, .analyse__wiki .title, .copyables .opening'
-      );
+      let domOpening = cachedOpeningEl?.isConnected ? cachedOpeningEl : null;
+      if (!domOpening) {
+        domOpening = document.querySelector(
+          '.game__meta .opening, .analyse__wiki .title, .copyables .opening'
+        );
+        if (domOpening) cachedOpeningEl = domOpening;
+      }
       if (domOpening) opening = domOpening.textContent?.trim();
     }
   }
@@ -927,7 +1087,7 @@ export async function getLichessGameState(
   return {
     url,
     pageType: detection.pageType,
-    gameId: detection.gameId,
+    gameId: detection.pageType === 'game' ? detection.gameId : undefined,
     isAllowed,
     lockReason,
     fen,
@@ -1069,27 +1229,47 @@ export async function broadcastState(
   }
 }
 
+const IGNORED_MUTATION_TAGS = new Set(['EVAL', 'COORDS', 'CG-BOARD']);
+const IGNORED_MUTATION_CLASSES = new Set([
+  'second-board-overlay',
+  'rclock',
+  'clock',
+  'mchat',
+  'ceval-box',
+  'ceval',
+  'eval-gauge',
+  'chat__members',
+  'cg-board',
+]);
+
 function isIgnoredMutationTarget(target: Node | null): boolean {
-  const el = target instanceof Element ? target : target?.parentElement;
-  if (!el) return false;
-  if (
-    el.id === OVERLAY_ELEMENT_ID ||
-    el.classList.contains('second-board-overlay') ||
-    el.closest(`#${OVERLAY_ELEMENT_ID}, .second-board-overlay`)
-  ) {
-    return true;
+  let el: Element | null = target instanceof Element ? target : target?.parentElement ?? null;
+  while (el) {
+    if (el.id === OVERLAY_ELEMENT_ID || IGNORED_MUTATION_TAGS.has(el.tagName)) {
+      return true;
+    }
+    const cls = el.classList;
+    for (let i = 0; i < cls.length; i++) {
+      if (IGNORED_MUTATION_CLASSES.has(cls[i])) {
+        return true;
+      }
+    }
+    if (el === document.body || el === document.documentElement) break;
+    el = el.parentElement;
   }
-  if (el.tagName === 'EVAL' || el.tagName === 'COORDS' || el.tagName === 'CG-BOARD') {
-    return true;
-  }
-  return Boolean(
-    el.closest('.rclock, .clock, .mchat, .ceval-box, .ceval, .eval-gauge, .chat__members, .cg-board, cg-board, coords')
-  );
+  return false;
 }
 
 function invalidateMoveCaches(): void {
   cachedMoveScope = null;
   lastParsedMoveCache = null;
+  cachedFenInput = null;
+  cachedPgnNode = null;
+  cachedBoardWrap = null;
+  cachedWhitePlayerEl = null;
+  cachedBlackPlayerEl = null;
+  cachedOpeningEl = null;
+  cachedPlayerOrientation = null;
 }
 
 function isRelevantMutation(mutation: MutationRecord, moveScope: ParentNode | null): boolean {

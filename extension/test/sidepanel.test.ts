@@ -581,7 +581,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const confirmRow = document.getElementById('delete-confirm-row')!;
     const btnNo = document.getElementById('btn-confirm-delete-no') as HTMLButtonElement;
     const btnYes = document.getElementById('btn-confirm-delete-yes') as HTMLButtonElement;
-    const settingLevel = document.getElementById('setting-level') as HTMLSelectElement;
 
     btnOpen.click();
     expect(modal.classList.contains('open')).toBe(true);
@@ -1158,6 +1157,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       reason: 'Finished game.',
       pageType: 'game',
       gameId: 'race1234',
+      status: 'resign',
     });
     vi.mocked(fetchLichessGameApi).mockImplementationOnce(
       () =>
@@ -1358,7 +1358,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     mockAbortLoad.mockClear();
     const ackResponses: any[] = [];
-    messageListeners.forEach((fn) =>
+    messageListeners.forEach((fn) => {
       (fn as any)(
         {
           type: 'LICHESS_STATE_UPDATE',
@@ -1373,8 +1373,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         },
         { tab: { id: 1 } },
         (resp: any) => ackResponses.push(resp)
-      )
-    );
+      );
+    });
     expect(ackResponses.length).toBeGreaterThan(0);
     expect(ackResponses.every((r) => r?.ack === true)).toBe(true);
     expect(sfSignals[0].aborted).toBe(true);

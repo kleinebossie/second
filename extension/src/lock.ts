@@ -7,29 +7,26 @@
  * - Fail closed: if the API request fails, times out, or returns an ambiguous status -> LOCKED.
  */
 
-import type { ApiGameData, PageType } from './types.js';
+import type { ApiGameData } from './types.js';
 
-export type { PageType, ApiGameData };
+export type { ApiGameData };
 
-export interface PageDetection {
-  pageType: PageType;
-  gameId?: string;
-  isAllowedType: boolean;
-}
+export type PageDetection =
+  | { pageType: 'analysis'; isAllowedType: true }
+  | { pageType: 'study'; isAllowedType: true }
+  | { pageType: 'game'; gameId: string; isAllowedType: true }
+  | { pageType: 'puzzle'; isAllowedType: false }
+  | { pageType: 'other'; isAllowedType: false };
 
-export interface GameStatusResult {
-  isFinished: boolean;
-  status?: string;
-  error?: string;
-}
+export type GameStatusResult =
+  | { isFinished: true; status: string }
+  | { isFinished: false; status?: string; error?: string };
 
-export interface AccessEvaluation {
-  allowed: boolean;
-  reason: string;
-  pageType: PageType;
-  gameId?: string;
-  status?: string;
-}
+export type AccessEvaluation =
+  | { allowed: true; reason: string; pageType: 'analysis' | 'study' }
+  | { allowed: true; reason: string; pageType: 'game'; gameId: string; status: string }
+  | { allowed: false; reason: string; pageType: 'game'; gameId?: string; status?: string }
+  | { allowed: false; reason: string; pageType: 'puzzle' | 'other' };
 
 export const LOCK_OFF_MESSAGE = 'Second is off during live games. Open the game after it ends.';
 export const PUZZLE_OFF_MESSAGE = 'Second is off during puzzles and tactical challenges.';
@@ -52,7 +49,7 @@ export const FINISHED_GAME_STATUSES = new Set([
   'variantend',
 ]);
 
-export const RESERVED_PATHS = new Set([
+const RESERVED_PATHS = new Set([
   'accounts',
   'activity',
   'analysis',
@@ -344,7 +341,9 @@ export async function checkGameStatus(
       }
 
       const isFinished = FINISHED_GAME_STATUSES.has(status);
-      const result: GameStatusResult = { isFinished, status };
+      const result: GameStatusResult = isFinished
+        ? { isFinished: true, status }
+        : { isFinished: false, status };
 
       // Finished games cached for 24h; live games cached for 5s.
       const ttlMs = isFinished ? 86_400_000 : 5_000;

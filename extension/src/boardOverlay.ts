@@ -24,8 +24,6 @@ export const BOARD_OVERLAY_COLORS: Record<BoardArrowColor, string> = {
   slate: '#a2a3ab',
 };
 
-const SQUARE_RE = /^[a-h][1-8]$/;
-
 export interface BoardCoords {
   /** Top-left X in 0..7 board units */
   x: number;
@@ -42,8 +40,28 @@ export interface BoardCoords {
  */
 export function normalizeSquare(raw: string | undefined): string | null {
   if (!raw) return null;
+  if (raw.length === 2) {
+    const f = raw.charCodeAt(0);
+    const r = raw.charCodeAt(1);
+    if (f >= 97 && f <= 104 && r >= 49 && r <= 56) return raw;
+    if (f >= 65 && f <= 72 && r >= 49 && r <= 56) {
+      return String.fromCharCode(f + 32, r);
+    }
+    return null;
+  }
   const sq = raw.trim().toLowerCase();
-  return SQUARE_RE.test(sq) ? sq : null;
+  if (sq.length !== 2) return null;
+  const f = sq.charCodeAt(0);
+  const r = sq.charCodeAt(1);
+  return f >= 97 && f <= 104 && r >= 49 && r <= 56 ? sq : null;
+}
+
+function normalizedSquareToBoardCoords(sq: string, isFlipped: boolean): BoardCoords {
+  const fileIdx = sq.charCodeAt(0) - 97; // 0..7
+  const rankIdx = sq.charCodeAt(1) - 49; // 0..7
+  const x = isFlipped ? 7 - fileIdx : fileIdx;
+  const y = isFlipped ? rankIdx : 7 - rankIdx;
+  return { x, y, cx: x + 0.5, cy: y + 0.5 };
 }
 
 /**
@@ -53,25 +71,13 @@ export function normalizeSquare(raw: string | undefined): string | null {
 export function squareToBoardCoords(square: string, isFlipped: boolean): BoardCoords | null {
   const sq = normalizeSquare(square);
   if (!sq) return null;
-
-  const fileIdx = sq.charCodeAt(0) - 'a'.charCodeAt(0); // 0..7
-  const rankIdx = sq.charCodeAt(1) - '1'.charCodeAt(0); // 0..7
-
-  const x = isFlipped ? 7 - fileIdx : fileIdx;
-  const y = isFlipped ? rankIdx : 7 - rankIdx;
-
-  return {
-    x,
-    y,
-    cx: x + 0.5,
-    cy: y + 0.5,
-  };
+  return normalizedSquareToBoardCoords(sq, isFlipped);
 }
 
 /**
  * Finds the Lichess board container element suitable for hosting the SVG overlay.
  */
-export function findBoardHost(root: ParentNode = document): HTMLElement | null {
+function findBoardHost(root: ParentNode = document): HTMLElement | null {
   if (typeof document === 'undefined') return null;
   return (
     root.querySelector<HTMLElement>('.cg-wrap cg-container') ||
@@ -84,11 +90,18 @@ export function findBoardHost(root: ParentNode = document): HTMLElement | null {
 /**
  * Returns true when the Lichess board is oriented with Black at the bottom.
  */
-export function isBoardFlipped(host?: HTMLElement | null, root: ParentNode = document): boolean {
+function isBoardFlipped(
+  host?: HTMLElement | null,
+  wrap?: Element | null,
+  root: ParentNode = document
+): boolean {
+  if (wrap && wrap.isConnected) {
+    return wrap.classList.contains('orientation-black');
+  }
   if (host) {
-    const wrap = host.closest('.cg-wrap');
-    if (wrap) {
-      return wrap.classList.contains('orientation-black');
+    const foundWrap = host.closest('.cg-wrap');
+    if (foundWrap) {
+      return foundWrap.classList.contains('orientation-black');
     }
     if (host.classList.contains('orientation-black')) {
       return true;
@@ -97,75 +110,64 @@ export function isBoardFlipped(host?: HTMLElement | null, root: ParentNode = doc
   return Boolean(root.querySelector('.cg-wrap.orientation-black'));
 }
 
-function createSvgEl<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string | number> = {}
-): SVGElementTagNameMap[K] {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    el.setAttribute(k, String(v));
-  }
-  return el;
-}
-
-function renderSquareHighlightEl(
-  highlight: BoardSquareHighlight,
+function renderSquareHighlightNormalized(
+  sq: string,
+  color: BoardArrowColor | undefined,
   isFlipped: boolean,
   opacityOverride?: number
-): SVGGElement | null {
-  const coords = squareToBoardCoords(highlight.square, isFlipped);
-  if (!coords) return null;
-
+): SVGGElement {
+  const coords = normalizedSquareToBoardCoords(sq, isFlipped);
   const colorKey: BoardArrowColor =
-    highlight.color && highlight.color in BOARD_OVERLAY_COLORS ? highlight.color : 'gold';
+    color && color in BOARD_OVERLAY_COLORS ? color : 'gold';
   const hex = BOARD_OVERLAY_COLORS[colorKey];
   const opacity =
     typeof opacityOverride === 'number' && Number.isFinite(opacityOverride)
       ? Math.max(0.15, Math.min(1, opacityOverride))
       : 0.92;
 
-  const group = createSvgEl('g', {
-    class: 'second-overlay-square',
-    'data-square': normalizeSquare(highlight.square) || '',
-    'data-color': colorKey,
-    opacity: opacity.toFixed(2),
-  });
+  const group = document.createElementNS(SVG_NS, 'g');
+  group.setAttribute('class', 'second-overlay-square');
+  group.setAttribute('data-square', sq);
+  group.setAttribute('data-color', colorKey);
+  group.setAttribute('opacity', opacity.toFixed(2));
+
+  const xFill = (coords.x + 0.035).toFixed(3);
+  const yFill = (coords.y + 0.035).toFixed(3);
+  const xRing = (coords.x + 0.055).toFixed(3);
+  const yRing = (coords.y + 0.055).toFixed(3);
 
   // Perimeter-hugging square frame with dark contrast halo; solid ringRect prevents dark-halo color bleed
-  const fillRect = createSvgEl('rect', {
-    x: (coords.x + 0.035).toFixed(3),
-    y: (coords.y + 0.035).toFixed(3),
-    width: '0.93',
-    height: '0.93',
-    rx: '0.11',
-    fill: hex,
-    'fill-opacity': '0.11',
-    stroke: 'none',
-  });
+  const fillRect = document.createElementNS(SVG_NS, 'rect');
+  fillRect.setAttribute('x', xFill);
+  fillRect.setAttribute('y', yFill);
+  fillRect.setAttribute('width', '0.93');
+  fillRect.setAttribute('height', '0.93');
+  fillRect.setAttribute('rx', '0.11');
+  fillRect.setAttribute('fill', hex);
+  fillRect.setAttribute('fill-opacity', '0.11');
+  fillRect.setAttribute('stroke', 'none');
 
-  const haloRect = createSvgEl('rect', {
-    x: (coords.x + 0.055).toFixed(3),
-    y: (coords.y + 0.055).toFixed(3),
-    width: '0.89',
-    height: '0.89',
-    rx: '0.095',
-    fill: 'none',
-    stroke: '#0e0f13',
-    'stroke-opacity': '0.5',
-    'stroke-width': '0.088',
-  });
+  const haloRect = document.createElementNS(SVG_NS, 'rect');
+  haloRect.setAttribute('x', xRing);
+  haloRect.setAttribute('y', yRing);
+  haloRect.setAttribute('width', '0.89');
+  haloRect.setAttribute('height', '0.89');
+  haloRect.setAttribute('rx', '0.095');
+  haloRect.setAttribute('fill', 'none');
+  haloRect.setAttribute('stroke', '#0e0f13');
+  haloRect.setAttribute('stroke-opacity', '0.5');
+  haloRect.setAttribute('stroke-width', '0.088');
 
-  const ringRect = createSvgEl('rect', {
-    x: (coords.x + 0.055).toFixed(3),
-    y: (coords.y + 0.055).toFixed(3),
-    width: '0.89',
-    height: '0.89',
-    rx: '0.095',
-    fill: 'none',
-    stroke: hex,
-    'stroke-width': '0.052',
-    'stroke-opacity': '1',
-  });
+  const ringRect = document.createElementNS(SVG_NS, 'rect');
+  ringRect.setAttribute('x', xRing);
+  ringRect.setAttribute('y', yRing);
+  ringRect.setAttribute('width', '0.89');
+  ringRect.setAttribute('height', '0.89');
+  ringRect.setAttribute('rx', '0.095');
+  ringRect.setAttribute('fill', 'none');
+  ringRect.setAttribute('stroke', hex);
+  ringRect.setAttribute('stroke-width', '0.052');
+  ringRect.setAttribute('stroke-opacity', '1');
 
   group.appendChild(fillRect);
   group.appendChild(haloRect);
@@ -216,8 +218,6 @@ function buildUnifiedArrowPath(
   const neckX = tipX - ux * headLen;
   const neckY = tipY - uy * headLen;
 
-  const fmt = (n: number) => n.toFixed(3);
-
   const tailNegX = tailX - px * shaftHalf;
   const tailNegY = tailY - py * shaftHalf;
   const tailPosX = tailX + px * shaftHalf;
@@ -234,77 +234,101 @@ function buildUnifiedArrowPath(
   const neckNegY = neckY - py * shaftHalf;
 
   // Single unified closed arrow polygon: semicircular rounded tail + shaft + flared triangular head
-  const d = [
-    `M ${fmt(tailNegX)} ${fmt(tailNegY)}`,
-    `A ${fmt(shaftHalf)} ${fmt(shaftHalf)} 0 0 0 ${fmt(tailPosX)} ${fmt(tailPosY)}`,
-    `L ${fmt(neckPosX)} ${fmt(neckPosY)}`,
-    `L ${fmt(wingPosX)} ${fmt(wingPosY)}`,
-    `L ${fmt(tipX)} ${fmt(tipY)}`,
-    `L ${fmt(wingNegX)} ${fmt(wingNegY)}`,
-    `L ${fmt(neckNegX)} ${fmt(neckNegY)}`,
-    'Z',
-  ].join(' ');
+  const d =
+    `M ${tailNegX.toFixed(3)} ${tailNegY.toFixed(3)} ` +
+    `A 0.075 0.075 0 0 0 ${tailPosX.toFixed(3)} ${tailPosY.toFixed(3)} ` +
+    `L ${neckPosX.toFixed(3)} ${neckPosY.toFixed(3)} ` +
+    `L ${wingPosX.toFixed(3)} ${wingPosY.toFixed(3)} ` +
+    `L ${tipX.toFixed(3)} ${tipY.toFixed(3)} ` +
+    `L ${wingNegX.toFixed(3)} ${wingNegY.toFixed(3)} ` +
+    `L ${neckNegX.toFixed(3)} ${neckNegY.toFixed(3)} Z`;
 
   return { d, tipX, tipY, tailX, tailY };
 }
 
-function renderArrowEl(
-  arrow: BoardArrow,
+function renderArrowNormalized(
+  fromSq: string,
+  toSq: string,
+  color: BoardArrowColor | undefined,
+  arrowOpacity: number | undefined,
   isFlipped: boolean,
-  options: ArrowLayoutOptions = {}
+  options: ArrowLayoutOptions
 ): SVGGElement | null {
-  const fromCoords = squareToBoardCoords(arrow.from, isFlipped);
-  const toCoords = squareToBoardCoords(arrow.to, isFlipped);
-  if (!fromCoords || !toCoords) return null;
-
   const colorKey: BoardArrowColor =
-    arrow.color && arrow.color in BOARD_OVERLAY_COLORS ? arrow.color : 'gold';
-  const hex = BOARD_OVERLAY_COLORS[colorKey];
+    color && color in BOARD_OVERLAY_COLORS ? color : 'gold';
 
   // Same-square fallback renders as a square highlight (preserving custom opacity if provided)
-  if (fromCoords.x === toCoords.x && fromCoords.y === toCoords.y) {
-    return renderSquareHighlightEl({ square: arrow.from, color: colorKey }, isFlipped, arrow.opacity);
+  if (fromSq === toSq) {
+    return renderSquareHighlightNormalized(fromSq, colorKey, isFlipped, arrowOpacity);
   }
 
+  const fromCoords = normalizedSquareToBoardCoords(fromSq, isFlipped);
+  const toCoords = normalizedSquareToBoardCoords(toSq, isFlipped);
   const geometry = buildUnifiedArrowPath(fromCoords, toCoords, options);
   if (!geometry) return null;
 
+  const hex = BOARD_OVERLAY_COLORS[colorKey];
   const opacity =
-    typeof arrow.opacity === 'number' && Number.isFinite(arrow.opacity)
-      ? Math.max(0.15, Math.min(1, arrow.opacity))
+    typeof arrowOpacity === 'number' && Number.isFinite(arrowOpacity)
+      ? Math.max(0.15, Math.min(1, arrowOpacity))
       : 0.82;
 
-  const group = createSvgEl('g', {
-    class: 'second-overlay-arrow',
-    'data-from': normalizeSquare(arrow.from) || '',
-    'data-to': normalizeSquare(arrow.to) || '',
-    'data-color': colorKey,
-    opacity: opacity.toFixed(2),
-  });
+  const group = document.createElementNS(SVG_NS, 'g');
+  group.setAttribute('class', 'second-overlay-arrow');
+  group.setAttribute('data-from', fromSq);
+  group.setAttribute('data-to', toSq);
+  group.setAttribute('data-color', colorKey);
+  group.setAttribute('opacity', opacity.toFixed(2));
 
   // Single unified polygon with paint-order="stroke fill" eliminates any seam or protruding halo cap
-  const arrowPath = createSvgEl('path', {
-    class: 'second-overlay-arrow-path',
-    d: geometry.d,
-    fill: hex,
-    stroke: '#0e0f13',
-    'stroke-opacity': '0.62',
-    'stroke-width': '0.072',
-    'stroke-linejoin': 'round',
-    'paint-order': 'stroke fill',
-    'data-tail-x': geometry.tailX.toFixed(3),
-    'data-tail-y': geometry.tailY.toFixed(3),
-    'data-tip-x': geometry.tipX.toFixed(3),
-    'data-tip-y': geometry.tipY.toFixed(3),
-  });
+  const arrowPath = document.createElementNS(SVG_NS, 'path');
+  arrowPath.setAttribute('class', 'second-overlay-arrow-path');
+  arrowPath.setAttribute('d', geometry.d);
+  arrowPath.setAttribute('fill', hex);
+  arrowPath.setAttribute('stroke', '#0e0f13');
+  arrowPath.setAttribute('stroke-opacity', '0.62');
+  arrowPath.setAttribute('stroke-width', '0.072');
+  arrowPath.setAttribute('stroke-linejoin', 'round');
+  arrowPath.setAttribute('paint-order', 'stroke fill');
+  arrowPath.setAttribute('data-tail-x', geometry.tailX.toFixed(3));
+  arrowPath.setAttribute('data-tail-y', geometry.tailY.toFixed(3));
+  arrowPath.setAttribute('data-tip-x', geometry.tipX.toFixed(3));
+  arrowPath.setAttribute('data-tip-y', geometry.tipY.toFixed(3));
 
   group.appendChild(arrowPath);
   return group;
 }
 
+function payloadsEqual(
+  a: BoardHighlightPayload | null,
+  arrows: BoardArrow[],
+  squares: BoardSquareHighlight[]
+): boolean {
+  if (!a) return false;
+  const aArrows = a.arrows ?? [];
+  const aSquares = a.squares ?? [];
+  if (aArrows.length !== arrows.length || aSquares.length !== squares.length) return false;
+  for (let i = 0; i < arrows.length; i++) {
+    const x = aArrows[i];
+    const y = arrows[i];
+    if (x.from !== y.from || x.to !== y.to || x.color !== y.color || x.opacity !== y.opacity) {
+      return false;
+    }
+  }
+  for (let i = 0; i < squares.length; i++) {
+    const x = aSquares[i];
+    const y = squares[i];
+    if (x.square !== y.square || x.color !== y.color) {
+      return false;
+    }
+  }
+  return true;
+}
+
 class BoardOverlayController {
   private svgEl: SVGSVGElement | null = null;
   private hostEl: HTMLElement | null = null;
+  private wrapEl: Element | null = null;
   private hostMutatedPosition = false;
   private currentPayload: BoardHighlightPayload | null = null;
   private orientationObserver: MutationObserver | null = null;
@@ -332,13 +356,12 @@ class BoardOverlayController {
       existing.remove();
     }
 
-    const svg = createSvgEl('svg', {
-      id: OVERLAY_ELEMENT_ID,
-      class: 'second-board-overlay',
-      viewBox: '0 0 8 8',
-      preserveAspectRatio: 'xMidYMid meet',
-      'aria-hidden': 'true',
-    });
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('id', OVERLAY_ELEMENT_ID);
+    svg.setAttribute('class', 'second-board-overlay');
+    svg.setAttribute('viewBox', '0 0 8 8');
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.setAttribute('aria-hidden', 'true');
     svg.style.position = 'absolute';
     svg.style.inset = '0';
     svg.style.width = '100%';
@@ -360,6 +383,7 @@ class BoardOverlayController {
     host.appendChild(svg);
     this.svgEl = svg;
     this.hostEl = host;
+    this.wrapEl = host.closest('.cg-wrap') || host;
     this.attachObservers(host);
     return svg;
   }
@@ -368,10 +392,11 @@ class BoardOverlayController {
     this.detachObservers();
 
     const wrap = host.closest('.cg-wrap') || host;
+    this.wrapEl = wrap;
     if (typeof MutationObserver !== 'undefined' && wrap) {
       try {
         this.orientationObserver = new MutationObserver(() => {
-          const flipped = isBoardFlipped(host);
+          const flipped = isBoardFlipped(host, this.wrapEl);
           if (this.currentPayload && flipped !== this.lastFlipped) {
             this.render(this.currentPayload);
           }
@@ -403,53 +428,96 @@ class BoardOverlayController {
       return true;
     }
 
-    const host = findBoardHost();
+    const host =
+      this.hostEl && this.hostEl.isConnected ? this.hostEl : findBoardHost();
     if (!host) return false;
 
     const svg = this.ensureOverlay(host);
-    const flipped = isBoardFlipped(host);
+    const flipped = isBoardFlipped(host, this.wrapEl);
+
+    // Skip DOM rebuild when identical arrows, squares, and board orientation are already displayed
+    if (
+      this.lastFlipped === flipped &&
+      svg.style.display === 'block' &&
+      payloadsEqual(this.currentPayload, arrows, squares)
+    ) {
+      return true;
+    }
+
     this.lastFlipped = flipped;
     this.currentPayload = {
-      arrows: [...arrows],
-      squares: [...squares],
+      arrows: arrows.map((a) => ({ ...a })),
+      squares: squares.map((s) => ({ ...s })),
     };
 
     const fragment = document.createDocumentFragment();
 
-    for (const sq of squares) {
-      const sqEl = renderSquareHighlightEl(sq, flipped);
-      if (sqEl) fragment.appendChild(sqEl);
-    }
-
-    // Pre-scan arrow pairs to separate opposing arrows and stagger converging arrowheads cleanly
-    const destCounts = new Map<string, number>();
-    const directedEdges = new Set<string>();
-    for (const arrow of arrows) {
-      const fromSq = normalizeSquare(arrow.from);
-      const toSq = normalizeSquare(arrow.to);
-      if (fromSq && toSq && fromSq !== toSq) {
-        destCounts.set(toSq, (destCounts.get(toSq) ?? 0) + 1);
-        directedEdges.add(`${fromSq}->${toSq}`);
+    for (let i = 0; i < squares.length; i++) {
+      const sq = squares[i];
+      const normSq = normalizeSquare(sq.square);
+      if (normSq) {
+        fragment.appendChild(renderSquareHighlightNormalized(normSq, sq.color, flipped));
       }
     }
 
-    const destSeen = new Map<string, number>();
-    for (const arrow of arrows) {
+    if (arrows.length === 1) {
+      const arrow = arrows[0];
       const fromSq = normalizeSquare(arrow.from);
       const toSq = normalizeSquare(arrow.to);
-      let options: ArrowLayoutOptions = {};
-      if (fromSq && toSq && fromSq !== toSq) {
-        const destTotal = destCounts.get(toSq) ?? 1;
-        const destIdx = destSeen.get(toSq) ?? 0;
-        destSeen.set(toSq, destIdx + 1);
-        const hasOpposite = directedEdges.has(`${toSq}->${fromSq}`);
-        options = {
-          extraEndInset: destTotal > 1 && destIdx > 0 ? Math.min(0.22, 0.15 + (destIdx - 1) * 0.06) : 0,
-          lateralOffset: hasOpposite ? 0.125 : 0,
-        };
+      if (fromSq && toSq) {
+        const arrowEl = renderArrowNormalized(fromSq, toSq, arrow.color, arrow.opacity, flipped, {});
+        if (arrowEl) fragment.appendChild(arrowEl);
       }
-      const arrowEl = renderArrowEl(arrow, flipped, options);
-      if (arrowEl) fragment.appendChild(arrowEl);
+    } else if (arrows.length > 1) {
+      // Pre-scan arrow pairs once to normalize squares, separate opposing arrows, and stagger converging arrowheads
+      const normalizedArrows: Array<{
+        fromSq: string;
+        toSq: string;
+        color?: BoardArrowColor;
+        opacity?: number;
+      }> = [];
+      const destCounts = new Map<string, number>();
+      const directedEdges = new Set<string>();
+
+      for (let i = 0; i < arrows.length; i++) {
+        const arrow = arrows[i];
+        const fromSq = normalizeSquare(arrow.from);
+        const toSq = normalizeSquare(arrow.to);
+        if (!fromSq || !toSq) continue;
+        normalizedArrows.push({ fromSq, toSq, color: arrow.color, opacity: arrow.opacity });
+        if (fromSq !== toSq) {
+          destCounts.set(toSq, (destCounts.get(toSq) ?? 0) + 1);
+          directedEdges.add(`${fromSq}->${toSq}`);
+        }
+      }
+
+      const destSeen = new Map<string, number>();
+      for (let i = 0; i < normalizedArrows.length; i++) {
+        const arrow = normalizedArrows[i];
+        let options: ArrowLayoutOptions = {};
+        if (arrow.fromSq !== arrow.toSq) {
+          const destTotal = destCounts.get(arrow.toSq) ?? 1;
+          const destIdx = destSeen.get(arrow.toSq) ?? 0;
+          destSeen.set(arrow.toSq, destIdx + 1);
+          const hasOpposite = directedEdges.has(`${arrow.toSq}->${arrow.fromSq}`);
+          if ((destTotal > 1 && destIdx > 0) || hasOpposite) {
+            options = {
+              extraEndInset:
+                destTotal > 1 && destIdx > 0 ? Math.min(0.22, 0.15 + (destIdx - 1) * 0.06) : 0,
+              lateralOffset: hasOpposite ? 0.125 : 0,
+            };
+          }
+        }
+        const arrowEl = renderArrowNormalized(
+          arrow.fromSq,
+          arrow.toSq,
+          arrow.color,
+          arrow.opacity,
+          flipped,
+          options
+        );
+        if (arrowEl) fragment.appendChild(arrowEl);
+      }
     }
 
     svg.replaceChildren(fragment);
@@ -461,8 +529,12 @@ class BoardOverlayController {
     this.currentPayload = null;
     this.detachObservers();
     if (this.svgEl) {
-      this.svgEl.replaceChildren();
-      this.svgEl.style.display = 'none';
+      if (this.svgEl.childNodes.length > 0) {
+        this.svgEl.replaceChildren();
+      }
+      if (this.svgEl.style.display !== 'none') {
+        this.svgEl.style.display = 'none';
+      }
     }
   }
 
@@ -477,6 +549,8 @@ class BoardOverlayController {
     this.hostMutatedPosition = false;
     this.svgEl = null;
     this.hostEl = null;
+    this.wrapEl = null;
+    this.lastFlipped = null;
   }
 
   public hasActiveHighlight(): boolean {

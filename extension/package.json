@@ -17,10 +17,13 @@
     "stockfish.wasm": "0.10.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@types/chrome": "^0.0.308",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^22.13.1",
+    "fast-check": "^4.11.0",
     "jsdom": "^29.1.1",
+    "knip": "^6.53.0",
     "typescript": "^5.7.3",
     "vite": "^6.2.0",
     "vitest": "^3.0.5"

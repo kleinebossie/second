@@ -15,7 +15,7 @@
  * Also provides pure helper functions for Variation 6A header formatting.
  */
 
-export type TokenKind = 'text' | 'move' | 'square' | 'piece';
+type TokenKind = 'text' | 'move' | 'square' | 'piece';
 
 export interface CommentaryToken {
   kind: TokenKind;
@@ -30,6 +30,8 @@ export interface HighlightOptions {
   legalPawnMovesBefore?: ReadonlySet<string>;
   /** Legal bare pawn pushes in fenAfter (opponent replies). */
   legalPawnMovesAfter?: ReadonlySet<string>;
+  /** When true, emit interactive keyboard/tooltip attributes directly in rendered HTML. */
+  interactive?: boolean;
 }
 
 const HTML_ESCAPE_TEST_RE = /[&<>"']/;
@@ -114,10 +116,12 @@ const OPENING_TRAIL = '(?:Indian|Gambit|Defense|Defence|Attack|Opening|Game|Vari
 const OPENING_PHRASE =
   `${CAPITALIZED_PIECE_WORD}(?:\\s*['\\u2019]s)?\\s+(?:${OPENING_CORE_NOUN}|${CAPITALIZED_PIECE_WORD}(?:\\s*['\\u2019]s)?\\s+${OPENING_TRAIL})(?:\\s+${OPENING_TRAIL})*`;
 
+// Capture group indices: 1=move, 2=square, 3=opening, 4=piece
+// Using indexed capture groups avoids allocating a match.groups object on every regex match.
 const TOKEN_REGEX = new RegExp(
   '(?<![A-Za-z0-9_])(?:' +
-    // Group: Chess Moves (White move with optional Black reply, Black ellipsis single move, or unnumbered move)
-    '(?<move>' +
+    // Group 1: Chess Moves (White move with optional Black reply, Black ellipsis single move, or unnumbered move)
+    '(' +
       WHITE_MOVE_NUM_PREFIX +
       ANY_MOVE_BODY +
       '(?:\\s+' + BLACK_REPLY_BODY + ')?' +
@@ -134,14 +138,14 @@ const TOKEN_REGEX = new RegExp(
       ')' +
     ')(?![A-Za-z0-9_])' +
     '|' +
-    // Group: Board Squares (e.g. f7, a8, d4; allows f7-pawn, f7-square, a1-h8)
-    '(?<square>[a-h][1-8])(?![A-Za-z0-9_+#!?=])' +
+    // Group 2: Board Squares (e.g. f7, a8, d4; allows f7-pawn, f7-square, a1-h8)
+    '([a-h][1-8])(?![A-Za-z0-9_+#!?=])' +
     '|' +
-    // Group: Capitalized opening names consumed as plain text so trailing piece words don't leak
-    `(?<opening>${OPENING_PHRASE})(?![A-Za-z0-9_])` +
+    // Group 3: Capitalized opening names consumed as plain text so trailing piece words don't leak
+    `(${OPENING_PHRASE})(?![A-Za-z0-9_])` +
     '|' +
-    // Group: Chess Pieces
-    `(?<piece>${PIECE_WORD})(?![A-Za-z0-9_])` +
+    // Group 4: Chess Pieces
+    `(${PIECE_WORD})(?![A-Za-z0-9_])` +
   ')',
   'g'
 );
@@ -152,7 +156,7 @@ const WHITE_PAIR_SPLIT_REGEX = /^(\d+\.(?!\.)\s*\S+)(\s+)(\S+)$/;
  * Strips simple inline Markdown delimiters (`**bold**`, `__bold__`, `` `code` ``)
  * that small local models occasionally emit, keeping commentary strictly unboxed.
  */
-export function stripInlineMarkdown(text: string): string {
+function stripInlineMarkdown(text: string): string {
   if (!text.includes('`') && !text.includes('**') && !text.includes('__')) {
     return text;
   }
@@ -162,7 +166,12 @@ export function stripInlineMarkdown(text: string): string {
     .replace(/__([^_\n]+)__/g, '$1');
 }
 
-const BARE_PAWN_CANDIDATE_RE = /^[a-h][2-7]$/;
+function isBarePawnCandidate(val: string): boolean {
+  if (val.length !== 2) return false;
+  const f = val.charCodeAt(0);
+  const r = val.charCodeAt(1);
+  return f >= 97 && f <= 104 && r >= 50 && r <= 55; // [a-h][2-7]
+}
 
 // Explicit move-introducing phrases immediately before a bare coordinate (checked BEFORE square rules
 // so phrases like "the move d4" or "the best reply is e4" are not rejected by the leading article "the").
@@ -189,14 +198,37 @@ const MOVE_PREDICATE_AFTER_RE =
 const MOVE_VERB_AFTER_RE =
   /^\s+(?:(?:immediately|directly|cleanly|safely|quickly|effectively|actually|simply|just|instead|also|still|only|merely)\s+)?(?:challenges?|opens?|grabs?|claims?|seizes?|strikes?|creates?|generates?|forces?|allows?|lets?|permits?|threatens?|develops?|gains?|wins?|loses?|blunders?|hangs?|misses?|keeps?|maintains?|preserves?|gives?|prepares?|sets?\s+up|initiates?|launches?|provokes?|prevents?|stops?|blocks?|avoids?|trades?|exchanges?|pushes?|advances?|captures?|takes?|undermines?|destroys?|breaks?|fights?|contests?|solves?|improves?|activates?|frees?|liberates?|cedes?|surrenders?|abandons?|neglects?|ignores?|overlooks?|walks?\s+into|runs?\s+into|invites?|falls?\s+into|meets?)\b/i;
 
+function findLastSentenceBreak(str: string): number {
+  for (let i = str.length - 1; i >= 0; i--) {
+    const c = str.charCodeAt(i);
+    if (c === 46 || c === 33 || c === 63 || c === 10) { // . ! ? \n
+      return i;
+    }
+  }
+  return -1;
+}
+
+function findFirstSentenceBreak(str: string): number {
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    if (c === 46 || c === 33 || c === 63 || c === 10) { // . ! ? \n
+      return i;
+    }
+  }
+  return -1;
+}
+
 function sliceNearbyBefore(tokens: CommentaryToken[], index: number, maxChars = 72): string {
   let acc = '';
   for (let i = index - 1; i >= 0 && acc.length < maxChars; i--) {
-    const val = tokens[i].value;
-    const stopIdx = Math.max(val.lastIndexOf('.'), val.lastIndexOf('!'), val.lastIndexOf('?'), val.lastIndexOf('\n'));
-    if (stopIdx !== -1 && tokens[i].kind === 'text') {
-      acc = val.slice(stopIdx + 1) + acc;
-      break;
+    const tok = tokens[i];
+    const val = tok.value;
+    if (tok.kind === 'text') {
+      const stopIdx = findLastSentenceBreak(val);
+      if (stopIdx !== -1) {
+        acc = val.slice(stopIdx + 1) + acc;
+        break;
+      }
     }
     acc = val + acc;
   }
@@ -206,11 +238,12 @@ function sliceNearbyBefore(tokens: CommentaryToken[], index: number, maxChars = 
 function sliceNearbyAfter(tokens: CommentaryToken[], index: number, maxChars = 72): string {
   let acc = '';
   for (let i = index + 1; i < tokens.length && acc.length < maxChars; i++) {
-    const val = tokens[i].value;
-    if (tokens[i].kind === 'text') {
-      const stopMatch = val.search(/[.!?\n]/);
-      if (stopMatch !== -1) {
-        acc += val.slice(0, stopMatch);
+    const tok = tokens[i];
+    const val = tok.value;
+    if (tok.kind === 'text') {
+      const stopIdx = findFirstSentenceBreak(val);
+      if (stopIdx !== -1) {
+        acc += val.slice(0, stopIdx);
         break;
       }
     }
@@ -237,7 +270,7 @@ function disambiguateBarePawnTokens(
 
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
-    if (tok.kind !== 'square' || !BARE_PAWN_CANDIDATE_RE.test(tok.value)) {
+    if (tok.kind !== 'square' || !isBarePawnCandidate(tok.value)) {
       continue;
     }
 
@@ -294,11 +327,12 @@ function tokenizeCleanCommentary(
 
   const tokens: CommentaryToken[] = [];
   let lastIndex = 0;
+  let hasBarePawnCandidate = false;
 
   TOKEN_REGEX.lastIndex = 0;
-  let match: RegExpExecArray | null;
+  let match = TOKEN_REGEX.exec(cleanText);
 
-  while ((match = TOKEN_REGEX.exec(cleanText)) !== null) {
+  while (match !== null) {
     const matchIndex = match.index;
     if (matchIndex > lastIndex) {
       tokens.push({
@@ -307,9 +341,8 @@ function tokenizeCleanCommentary(
       });
     }
 
-    const groups = match.groups;
-    if (groups?.move !== undefined) {
-      const moveMatch = groups.move;
+    const moveMatch = match[1];
+    if (moveMatch !== undefined) {
       // Split White move pairs (`1. e4 e5`, `12. 0-0 Nf6`, `1. e4\ne5`) while preserving whitespace
       const pairMatch = moveMatch.match(WHITE_PAIR_SPLIT_REGEX);
       if (pairMatch) {
@@ -319,15 +352,20 @@ function tokenizeCleanCommentary(
       } else {
         tokens.push({ kind: 'move', value: moveMatch });
       }
-    } else if (groups?.square !== undefined) {
-      tokens.push({ kind: 'square', value: groups.square });
-    } else if (groups?.opening !== undefined) {
-      tokens.push({ kind: 'text', value: groups.opening });
-    } else if (groups?.piece !== undefined) {
-      tokens.push({ kind: 'piece', value: groups.piece });
+    } else if (match[2] !== undefined) {
+      const sq = match[2];
+      if (!hasBarePawnCandidate && isBarePawnCandidate(sq)) {
+        hasBarePawnCandidate = true;
+      }
+      tokens.push({ kind: 'square', value: sq });
+    } else if (match[3] !== undefined) {
+      tokens.push({ kind: 'text', value: match[3] });
+    } else if (match[4] !== undefined) {
+      tokens.push({ kind: 'piece', value: match[4] });
     }
 
     lastIndex = TOKEN_REGEX.lastIndex;
+    match = TOKEN_REGEX.exec(cleanText);
   }
 
   if (lastIndex < cleanText.length) {
@@ -337,7 +375,7 @@ function tokenizeCleanCommentary(
     });
   }
 
-  return disambiguateBarePawnTokens(tokens, options);
+  return hasBarePawnCandidate ? disambiguateBarePawnTokens(tokens, options) : tokens;
 }
 
 /**
@@ -348,7 +386,12 @@ export function tokenizeCommentary(text: string, options?: HighlightOptions): Co
   return tokenizeCleanCommentary(stripInlineMarkdown(text), options);
 }
 
-function renderTokensToHtml(tokens: CommentaryToken[]): string {
+const MOVE_INTERACTIVE_ATTRS =
+  ' tabindex="0" role="button" title="Hover or focus to highlight on board"';
+const SQUARE_INTERACTIVE_ATTRS =
+  ' tabindex="0" role="button" title="Hover or focus to highlight square on board"';
+
+function renderTokensToHtml(tokens: CommentaryToken[], interactive = false): string {
   let html = '';
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
@@ -357,12 +400,15 @@ function renderTokensToHtml(tokens: CommentaryToken[]): string {
     switch (tok.kind) {
       case 'move': {
         const phaseAttr = tok.movePhase ? ` data-move-phase="${tok.movePhase}"` : '';
-        html += `<span class="tok-move" data-move="${escapedRaw}"${phaseAttr}>${escaped}</span>`;
+        const interAttr = interactive ? MOVE_INTERACTIVE_ATTRS : '';
+        html += `<span class="tok-move" data-move="${escapedRaw}"${phaseAttr}${interAttr}>${escaped}</span>`;
         break;
       }
-      case 'square':
-        html += `<span class="tok-square" data-square="${escapedRaw}">${escaped}</span>`;
+      case 'square': {
+        const interAttr = interactive ? SQUARE_INTERACTIVE_ATTRS : '';
+        html += `<span class="tok-square" data-square="${escapedRaw}"${interAttr}>${escaped}</span>`;
         break;
+      }
       case 'piece':
         html += `<span class="tok-piece">${escaped}</span>`;
         break;
@@ -381,9 +427,14 @@ export function formatParagraphInnerHtml(
   rawParagraph: string,
   options?: HighlightOptions
 ): string {
-  const cleaned = stripInlineMarkdown(rawParagraph).replace(/\r\n/g, '\n').trim();
-  if (!cleaned) return '';
-  return renderTokensToHtml(tokenizeCleanCommentary(cleaned, options));
+  const cleaned = stripInlineMarkdown(rawParagraph);
+  const normalized = cleaned.includes('\r') ? cleaned.replace(/\r\n/g, '\n') : cleaned;
+  const trimmed = normalized.trim();
+  if (!trimmed) return '';
+  return renderTokensToHtml(
+    tokenizeCleanCommentary(trimmed, options),
+    Boolean(options?.interactive)
+  );
 }
 
 /**
@@ -393,18 +444,18 @@ export function formatParagraphInnerHtml(
 export function formatCommentaryHtml(text: string, options?: HighlightOptions): string {
   if (!text || !text.trim()) return '';
 
-  const normalized = stripInlineMarkdown(text).replace(/\r\n/g, '\n');
-  const paragraphs = normalized
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
+  const stripped = stripInlineMarkdown(text);
+  const normalized = stripped.includes('\r') ? stripped.replace(/\r\n/g, '\n') : stripped;
+  const paragraphs = normalized.split(/\n{2,}/);
+  const interactive = Boolean(options?.interactive);
 
-  return paragraphs
-    .map(
-      (para) =>
-        `<p class="commentary-para">${renderTokensToHtml(tokenizeCleanCommentary(para, options))}</p>`
-    )
-    .join('');
+  let html = '';
+  for (let i = 0; i < paragraphs.length; i++) {
+    const para = paragraphs[i].trim();
+    if (para.length === 0) continue;
+    html += `<p class="commentary-para">${renderTokensToHtml(tokenizeCleanCommentary(para, options), interactive)}</p>`;
+  }
+  return html;
 }
 
 /**
@@ -424,37 +475,4 @@ export function extractSanFromMoveToken(rawMove: string): string {
   // Strip trailing annotation symbols (`!?`) while keeping check/mate if needed (or strip all)
   cleaned = cleaned.replace(/[!?]+$/, '');
   return cleaned.trim();
-}
-
-/**
- * Enhances `.tok-move` and `.tok-square` elements inside a rendered commentary container
- * so they are keyboard-focusable and clearly indicate board-hover interactivity.
- */
-export function enhanceInteractiveTokens(container: ParentNode): void {
-  const moves = container.querySelectorAll<HTMLElement>('.tok-move[data-move]');
-  for (let i = 0; i < moves.length; i++) {
-    const el = moves[i];
-    if (!el.hasAttribute('tabindex')) {
-      el.setAttribute('tabindex', '0');
-    }
-    if (!el.hasAttribute('role')) {
-      el.setAttribute('role', 'button');
-    }
-    if (!el.hasAttribute('title')) {
-      el.setAttribute('title', 'Hover or focus to highlight on board');
-    }
-  }
-  const squares = container.querySelectorAll<HTMLElement>('.tok-square[data-square]');
-  for (let i = 0; i < squares.length; i++) {
-    const el = squares[i];
-    if (!el.hasAttribute('tabindex')) {
-      el.setAttribute('tabindex', '0');
-    }
-    if (!el.hasAttribute('role')) {
-      el.setAttribute('role', 'button');
-    }
-    if (!el.hasAttribute('title')) {
-      el.setAttribute('title', 'Hover or focus to highlight square on board');
-    }
-  }
 }

@@ -81,7 +81,6 @@ import {
   formatParagraphInnerHtml,
   formatMoveWithNumber,
   extractSanFromMoveToken,
-  enhanceInteractiveTokens,
   escapeHtml,
   type HighlightOptions,
 } from './highlighter.js';
@@ -188,9 +187,52 @@ let lastBadgeTabId: number | null = null;
 // Engine Intelligence State
 let currentMoveCtx: MoveContext | null = null;
 let currentEvalBefore: EngineEval | null = null;
-let currentEvalAfter: EngineEval | null = null;
 let currentVerdictResult: MoveVerdictResult | null = null;
 let currentFormattedPvs: FormattedPvLine[] = [];
+let lastHoveredTokenEl: HTMLElement | null = null;
+
+/**
+ * Coalesces rapid bursts of Stockfish UCI `info` progress callbacks (50+ lines per search)
+ * into at most one DOM update per animation frame, while guaranteeing clean cancellation
+ * before the final evaluation renders.
+ */
+function createProgressCoalescer(
+  renderFn: (partial: EngineEval) => void
+): { push: (partial: EngineEval) => void; cancel: () => void } {
+  let pendingPartial: EngineEval | null = null;
+  let rafId: number | null = null;
+  let cancelled = false;
+
+  const flush = () => {
+    rafId = null;
+    if (cancelled || !pendingPartial) return;
+    const next = pendingPartial;
+    pendingPartial = null;
+    renderFn(next);
+  };
+
+  return {
+    push: (partial: EngineEval) => {
+      if (cancelled) return;
+      if (typeof requestAnimationFrame !== 'function') {
+        renderFn(partial);
+        return;
+      }
+      pendingPartial = partial;
+      if (rafId === null) {
+        rafId = requestAnimationFrame(flush);
+      }
+    },
+    cancel: () => {
+      cancelled = true;
+      pendingPartial = null;
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    },
+  };
+}
 
 // Timers
 let autoExplainTimer: ReturnType<typeof setTimeout> | null = null;
@@ -368,6 +410,17 @@ function scheduleLocalPreEval(moveCtx: MoveContext): void {
     preEvalAbortController = ctrl;
     preEvalKey = targetKey;
     void (async () => {
+      const progressCoalescer = createProgressCoalescer((partial) => {
+        if (
+          ctrl.signal.aborted ||
+          isGenerating ||
+          makePreEvalKey(currentMoveCtx) !== targetKey ||
+          (lastExplanation && currentEvalBefore)
+        ) {
+          return;
+        }
+        renderEngineIntelligence(latestCtx, partial, null, { isPartial: true });
+      });
       try {
         const evalBefore =
           stockfish.getCached?.(targetFen, { multiPv: 3 }) ??
@@ -375,18 +428,9 @@ function scheduleLocalPreEval(moveCtx: MoveContext): void {
             multiPv: 3,
             priority: 'low',
             signal: ctrl.signal,
-            onProgress: (partial) => {
-              if (
-                ctrl.signal.aborted ||
-                isGenerating ||
-                makePreEvalKey(currentMoveCtx) !== targetKey ||
-                (lastExplanation && currentEvalBefore)
-              ) {
-                return;
-              }
-              renderEngineIntelligence(latestCtx, partial, null, { isPartial: true });
-            },
+            onProgress: progressCoalescer.push,
           }));
+        progressCoalescer.cancel();
         if (
           ctrl.signal.aborted ||
           !currentLichessState?.isAllowed ||
@@ -429,6 +473,7 @@ function scheduleLocalPreEval(moveCtx: MoveContext): void {
       } catch {
         // ignore aborted or failed speculative pre-eval
       } finally {
+        progressCoalescer.cancel();
         if (preEvalAbortController === ctrl) {
           preEvalAbortController = null;
           preEvalKey = null;
@@ -812,18 +857,20 @@ function renderErrorState(message: string): void {
   outputText.innerHTML = `<div class="commentary-error" role="alert">${escapeHtml(message)}</div>`;
 }
 
-function getHighlightOptionsForMove(moveCtx?: MoveContext | null): HighlightOptions | undefined {
+function getHighlightOptionsForMove(moveCtx?: MoveContext | null): HighlightOptions {
   const ctx = moveCtx ?? currentMoveCtx;
-  if (!ctx?.fenBefore) return undefined;
+  if (!ctx?.fenBefore) return { interactive: true };
   const pushes = collectLegalPawnPushes(ctx.fenBefore, ctx.fenAfter, ctx.moveSan);
   return {
     legalPawnMoves: pushes.all,
     legalPawnMovesBefore: pushes.before,
     legalPawnMovesAfter: pushes.after,
+    interactive: true,
   };
 }
 
 function renderCommentary(rawText: string, moveCtx?: MoveContext | null): void {
+  lastHoveredTokenEl = null;
   if (!rawText || !rawText.trim()) {
     const variant =
       currentLichessState && !currentLichessState.isAllowed ? 'notice' : 'welcome';
@@ -831,7 +878,6 @@ function renderCommentary(rawText: string, moveCtx?: MoveContext | null): void {
     return;
   }
   outputText.innerHTML = formatCommentaryHtml(rawText, getHighlightOptionsForMove(moveCtx));
-  enhanceInteractiveTokens(outputText);
 }
 
 // ============================================================================
@@ -839,9 +885,9 @@ function renderCommentary(rawText: string, moveCtx?: MoveContext | null): void {
 // ============================================================================
 function clearEngineIntelligence(): void {
   currentEvalBefore = null;
-  currentEvalAfter = null;
   currentVerdictResult = null;
   currentFormattedPvs = [];
+  lastHoveredTokenEl = null;
   engineIntelStrip.style.display = 'none';
   readingRoom.classList.remove('has-engine-intel');
   bestMoveChip.style.display = 'none';
@@ -860,7 +906,6 @@ function renderEngineIntelligence(
   }
 
   currentEvalBefore = evalBefore;
-  currentEvalAfter = evalAfter;
 
   const displayEval = evalAfter || evalBefore;
   const displayFen = evalAfter ? moveCtx.fenAfter || moveCtx.fenBefore : moveCtx.fenBefore;
@@ -1134,6 +1179,7 @@ function abortActiveGeneration(options: { userStopped?: boolean } = {}): void {
 }
 
 function invalidateCurrentCommentary(): void {
+  lastHoveredTokenEl = null;
   lastExplanation = null;
   currentVote = null;
   if (downvotePrompt) downvotePrompt.style.display = 'none';
@@ -1947,6 +1993,8 @@ function handleCommentaryTokenHover(target: HTMLElement | null): void {
 
   const moveEl = target.closest<HTMLElement>('.tok-move[data-move]');
   if (moveEl) {
+    if (moveEl === lastHoveredTokenEl) return;
+    lastHoveredTokenEl = moveEl;
     const rawMove = moveEl.dataset.move || '';
     const san = extractSanFromMoveToken(rawMove);
     if (!san) return;
@@ -1968,6 +2016,8 @@ function handleCommentaryTokenHover(target: HTMLElement | null): void {
 
   const sqEl = target.closest<HTMLElement>('.tok-square[data-square]');
   if (sqEl) {
+    if (sqEl === lastHoveredTokenEl) return;
+    lastHoveredTokenEl = sqEl;
     const sq = (sqEl.dataset.square || '').trim().toLowerCase();
     if (/^[a-h][1-8]$/.test(sq)) {
       sqEl.classList.add('is-hovered');
@@ -1980,6 +2030,9 @@ function handleCommentaryTokenLeave(target: HTMLElement | null): void {
   if (!target) return;
   const tokenEl = target.closest<HTMLElement>('.tok-move, .tok-square');
   if (!tokenEl) return;
+  if (lastHoveredTokenEl === tokenEl) {
+    lastHoveredTokenEl = null;
+  }
   tokenEl.classList.remove('is-hovered');
   applyDefaultBoardArrows();
 }
@@ -2400,13 +2453,15 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
     updateLichessState({
       url,
       pageType: evalResult.pageType,
-      gameId: evalResult.gameId,
+      gameId: evalResult.pageType === 'game' ? evalResult.gameId : undefined,
       isAllowed: false,
       lockReason: evalResult.reason,
       timestamp: Date.now(),
     });
     return;
   }
+
+  const evalGameId = evalResult.pageType === 'game' ? evalResult.gameId : undefined;
 
   let appliedInitialState = false;
   const applyApiDataState = (apiData: Awaited<ReturnType<typeof fetchLichessGameApi>>) => {
@@ -2428,7 +2483,7 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
     const state: LichessGameState = {
       url,
       pageType: evalResult.pageType,
-      gameId: evalResult.gameId,
+      gameId: evalGameId,
       isAllowed: true,
       moves,
       selectedMoveSan: activePly > 0 ? moves[activePly - 1] : undefined,
@@ -2444,7 +2499,7 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
     appliedInitialState = true;
   };
 
-  const cachedApiData = evalResult.gameId ? getCachedFinishedGameData(evalResult.gameId) : undefined;
+  const cachedApiData = evalGameId ? getCachedFinishedGameData(evalGameId) : undefined;
   if (cachedApiData) {
     applyApiDataState(cachedApiData);
   }
@@ -2452,8 +2507,8 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
   let gotScriptState = false;
 
   const apiTask =
-    evalResult.gameId && !cachedApiData
-      ? fetchLichessGameApi(evalResult.gameId)
+    evalGameId && !cachedApiData
+      ? fetchLichessGameApi(evalGameId)
           .then((apiData) => {
             if (gotScriptState || activeSeq !== stateEvalSequenceId) return;
             applyApiDataState(apiData);
@@ -2506,7 +2561,7 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
     updateLichessState({
       url,
       pageType: evalResult.pageType,
-      gameId: evalResult.gameId,
+      gameId: evalGameId,
       isAllowed: true,
       moves: [],
       timestamp: Date.now(),
@@ -2572,7 +2627,7 @@ async function revalidateFreshTabState(): Promise<LichessGameState | null> {
       return {
         url: tab.url || '',
         pageType: evalResult.pageType,
-        gameId: evalResult.gameId,
+        gameId: evalResult.pageType === 'game' ? evalResult.gameId : undefined,
         isAllowed: false,
         lockReason: evalResult.reason,
         timestamp: Date.now(),
@@ -2596,7 +2651,7 @@ async function revalidateFreshTabState(): Promise<LichessGameState | null> {
       }
     }
 
-    if (evalResult.gameId) {
+    if (evalResult.pageType === 'game') {
       try {
         const apiData =
           getCachedFinishedGameData(evalResult.gameId) ??
@@ -2640,7 +2695,7 @@ async function revalidateFreshTabState(): Promise<LichessGameState | null> {
     return {
       url: tab.url,
       pageType: evalResult.pageType,
-      gameId: evalResult.gameId,
+      gameId: evalResult.pageType === 'game' ? evalResult.gameId : undefined,
       isAllowed: true,
       moves: [],
       timestamp: Date.now(),
@@ -3096,6 +3151,12 @@ async function evaluateMovePair(
     }, 250);
   }
 
+  const progressCoalescer = createProgressCoalescer((partial) => {
+    if (thisEpoch === generationEpoch && !signal.aborted) {
+      renderEngineIntelligence(moveCtx, partial, null, { isPartial: true });
+    }
+  });
+
   try {
     const evalBefore = await getPositionEvaluation(moveCtx.fenBefore, signal, {
       multiPv: 3,
@@ -3105,12 +3166,9 @@ async function evaluateMovePair(
         startParallelAfter();
       },
       onSfAttached: () => cancelLocalPreEval(),
-      onProgress: (partial) => {
-        if (thisEpoch === generationEpoch && !signal.aborted) {
-          renderEngineIntelligence(moveCtx, partial, null, { isPartial: true });
-        }
-      },
+      onProgress: progressCoalescer.push,
     });
+    progressCoalescer.cancel();
     clearGraceTimer();
     if (thisEpoch !== generationEpoch || signal.aborted) {
       afterController.abort();
@@ -3141,10 +3199,12 @@ async function evaluateMovePair(
     });
     return { evalBefore, evalAfter };
   } catch (err) {
+    progressCoalescer.cancel();
     clearGraceTimer();
     afterController.abort();
     throw err;
   } finally {
+    progressCoalescer.cancel();
     clearGraceTimer();
     cancelLocalPreEval();
     signal.removeEventListener('abort', onParentAbort);
@@ -3398,6 +3458,8 @@ async function runExplanation(
     let streamFinished = false;
     let streamInitialized = false;
     let finalizedParaCount = 0;
+    let finalizedSourceOffset = 0;
+    let activeCaretEl: HTMLSpanElement | null = null;
     const streamParaEls: HTMLParagraphElement[] = [];
 
     const cancelPendingRaf = () => {
@@ -3412,6 +3474,23 @@ async function runExplanation(
 
     const highlightOptions = getHighlightOptionsForMove(moveCtx);
 
+    const removeTrackedCaret = () => {
+      if (activeCaretEl) {
+        activeCaretEl.remove();
+        activeCaretEl = null;
+      }
+    };
+
+    const appendTrackedCaret = (parent: HTMLElement) => {
+      const caret = document.createElement('span');
+      caret.className = 'streaming-caret';
+      caret.setAttribute('aria-hidden', 'true');
+      parent.appendChild(caret);
+      activeCaretEl = caret;
+    };
+
+    const PARA_BREAK_RE = /\n{2,}/g;
+
     const updateIncrementalCommentary = (raw: string, showCaret: boolean): void => {
       const normalized = raw.includes('\r') ? raw.replace(/\r\n/g, '\n') : raw;
       const trimmedLeading = normalized.trimStart();
@@ -3420,34 +3499,50 @@ async function runExplanation(
       if (!streamInitialized) {
         outputText.innerHTML = '';
         streamInitialized = true;
+        finalizedSourceOffset = 0;
       }
 
-      // Always strip any prior streaming caret so it can never remain orphaned in an earlier paragraph
-      outputText.querySelectorAll('.streaming-caret').forEach((el) => el.remove());
+      // If final text diverged in length from streamed prefix, reset cleanly
+      if (finalizedSourceOffset > trimmedLeading.length) {
+        outputText.innerHTML = '';
+        streamParaEls.length = 0;
+        finalizedParaCount = 0;
+        finalizedSourceOffset = 0;
+      }
 
-      const rawParts = trimmedLeading.split(/\n{2,}/);
-      const completedParts = rawParts
-        .slice(0, -1)
-        .map((p) => p.trim())
-        .filter(Boolean);
-      const activePart = rawParts[rawParts.length - 1].trim();
+      // Remove prior tracked caret in O(1) instead of scanning the DOM
+      removeTrackedCaret();
 
-      for (let i = finalizedParaCount; i < completedParts.length; i++) {
-        let pEl = streamParaEls[i];
-        if (!pEl) {
-          pEl = document.createElement('p');
-          pEl.className = 'commentary-para';
-          streamParaEls[i] = pEl;
-          outputText.appendChild(pEl);
+      const tail =
+        finalizedSourceOffset === 0
+          ? trimmedLeading
+          : trimmedLeading.slice(finalizedSourceOffset);
+      PARA_BREAK_RE.lastIndex = 0;
+      let cursor = 0;
+      let breakMatch = PARA_BREAK_RE.exec(tail);
+
+      while (breakMatch !== null) {
+        const completedPart = tail.slice(cursor, breakMatch.index).trim();
+        if (completedPart.length > 0) {
+          let pEl = streamParaEls[finalizedParaCount];
+          if (!pEl) {
+            pEl = document.createElement('p');
+            pEl.className = 'commentary-para';
+            streamParaEls[finalizedParaCount] = pEl;
+            outputText.appendChild(pEl);
+          }
+          pEl.innerHTML = formatParagraphInnerHtml(completedPart, highlightOptions);
+          finalizedParaCount++;
         }
-        pEl.innerHTML = formatParagraphInnerHtml(completedParts[i], highlightOptions);
-        enhanceInteractiveTokens(pEl);
-        finalizedParaCount = i + 1;
+        cursor = breakMatch.index + breakMatch[0].length;
+        breakMatch = PARA_BREAK_RE.exec(tail);
       }
 
-      const caretHtml = showCaret
-        ? '<span class="streaming-caret" aria-hidden="true"></span>'
-        : '';
+      if (cursor > 0) {
+        finalizedSourceOffset += cursor;
+      }
+
+      const activePart = tail.slice(cursor).trim();
 
       if (activePart.length > 0) {
         let activeEl = streamParaEls[finalizedParaCount];
@@ -3457,23 +3552,19 @@ async function runExplanation(
           streamParaEls[finalizedParaCount] = activeEl;
           outputText.appendChild(activeEl);
         }
-        activeEl.innerHTML = formatParagraphInnerHtml(activePart, highlightOptions) + caretHtml;
-        if (!showCaret) {
-          enhanceInteractiveTokens(activeEl);
+        activeEl.innerHTML = formatParagraphInnerHtml(activePart, highlightOptions);
+        if (showCaret) {
+          appendTrackedCaret(activeEl);
         }
       } else {
         while (streamParaEls.length > finalizedParaCount) {
           streamParaEls.pop()?.remove();
         }
         if (showCaret && streamParaEls.length > 0) {
-          const lastP = streamParaEls[streamParaEls.length - 1];
-          const caret = document.createElement('span');
-          caret.className = 'streaming-caret';
-          caret.setAttribute('aria-hidden', 'true');
-          lastP.appendChild(caret);
+          appendTrackedCaret(streamParaEls[streamParaEls.length - 1]);
         }
       }
-      lastRenderedTrimmed = normalized.trim();
+      lastRenderedTrimmed = trimmedLeading.trimEnd();
     };
 
     const flushStreamToDom = () => {
@@ -3553,11 +3644,10 @@ async function runExplanation(
       if (finalCommentary !== lastRenderedTrimmed) {
         updateIncrementalCommentary(finalCommentary, false);
       } else {
-        outputText.querySelectorAll('.streaming-caret').forEach((el) => el.remove());
-        enhanceInteractiveTokens(outputText);
+        removeTrackedCaret();
       }
       // Guarantee zero orphaned carets remain anywhere in outputText
-      outputText.querySelectorAll('.streaming-caret').forEach((el) => el.remove());
+      removeTrackedCaret();
     } else {
       renderCommentary(finalCommentary, moveCtx);
     }
@@ -3815,9 +3905,9 @@ export async function initSidepanel(): Promise<void> {
   currentVote = null;
   currentMoveCtx = null;
   currentEvalBefore = null;
-  currentEvalAfter = null;
   currentVerdictResult = null;
   currentFormattedPvs = [];
+  lastHoveredTokenEl = null;
   warmupPromise = null;
   warmupTargetModel = null;
   warmupUnavailable = false;

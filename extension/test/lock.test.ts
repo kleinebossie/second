@@ -195,7 +195,7 @@ describe('Live-Game Lock: Fail-Closed Game Status Verification', () => {
       const res1 = await checkGameStatus(gameId, mockFetch as any);
       const res2 = await checkGameStatus(gameId, mockFetch as any);
       expect(res1.isFinished).toBe(false);
-      expect(res1.error).toContain(`${statusCode}`);
+      if (!res1.isFinished) expect(res1.error).toContain(`${statusCode}`);
       expect(res2.isFinished).toBe(false);
       expect(mockFetch).toHaveBeenCalledTimes(1);
     }
@@ -211,7 +211,7 @@ describe('Live-Game Lock: Fail-Closed Game Status Verification', () => {
     const res1 = await checkGameStatus('RateLim1', mockFetch as any);
     const res2 = await checkGameStatus('RateLim2', mockFetch as any);
     expect(res1.isFinished).toBe(false);
-    expect(res1.error).toContain('429');
+    if (!res1.isFinished) expect(res1.error).toContain('429');
     expect(res2.isFinished).toBe(false);
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
@@ -220,7 +220,7 @@ describe('Live-Game Lock: Fail-Closed Game Status Verification', () => {
     const mockFetch = vi.fn().mockRejectedValue(new Error('Network failure'));
     const res = await checkGameStatus('aBcD1234', mockFetch as any);
     expect(res.isFinished).toBe(false);
-    expect(res.error).toBe('Network failure');
+    if (!res.isFinished) expect(res.error).toBe('Network failure');
   });
 
   it('fails closed when API returns malformed or empty json', async () => {
@@ -283,7 +283,8 @@ describe('Live-Game Lock: evaluatePageAccess End-to-End', () => {
 
     const evalRes = await evaluatePageAccess('https://lichess.org/AbCd1234', mockFetch as any);
     expect(evalRes.allowed).toBe(true);
-    expect(evalRes.status).toBe('mate');
+    expect(evalRes.pageType).toBe('game');
+    if (evalRes.pageType === 'game') expect(evalRes.status).toBe('mate');
   });
 
   it('locks live game with exact fair-play message', async () => {

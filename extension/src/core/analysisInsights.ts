@@ -17,7 +17,7 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan, makeSanAndPlay, parseSan } from 'chessops/san';
 import type { Color, NormalMove, Role } from 'chessops/types';
 import { isNormal } from 'chessops/types';
-import { kingCastlesTo, parseUci, roleToChar, squareRank } from 'chessops/util';
+import { kingCastlesTo, parseUci, roleToChar, squareFile, squareRank } from 'chessops/util';
 import { lookupOpening } from '../../../core/ts/src/openings.js';
 import type { EngineEval, EngineScore } from '../types.js';
 
@@ -33,7 +33,7 @@ export interface MoveVerdictResult {
   scoreAfterText: string;
 }
 
-export interface PvStep {
+interface PvStep {
   san: string;
   uci: string;
   from: string;
@@ -64,6 +64,10 @@ export interface ResolvedSanMove {
 
 const PROMO_ROLES: readonly Role[] = ['queen', 'rook', 'bishop', 'knight'];
 
+const SQUARE_NAMES: readonly string[] = Array.from({ length: 64 }, (_, sq) =>
+  String.fromCharCode(97 + (sq & 7), 49 + (sq >> 3))
+);
+
 const STANDARD_CASTLING_ROOK_TO_KING: Record<string, { standard: string; right: string }> = {
   e1h1: { standard: 'e1g1', right: 'K' },
   e1a1: { standard: 'e1c1', right: 'Q' },
@@ -71,30 +75,144 @@ const STANDARD_CASTLING_ROOK_TO_KING: Record<string, { standard: string; right: 
   e8a8: { standard: 'e8c8', right: 'q' },
 };
 
-function squareToString(sq: number): string {
-  const file = String.fromCharCode('a'.charCodeAt(0) + (sq % 8));
-  const rank = String.fromCharCode('1'.charCodeAt(0) + Math.floor(sq / 8));
-  return file + rank;
+interface FenAnalysisEntry {
+  pos: Chess | null;
+  turn: Color | null;
+  isCheck?: boolean;
+  isCheckmate?: boolean;
+  isStalemate?: boolean;
+  isInsufficientMaterial?: boolean;
+  hasSingleLegalMove?: boolean;
+  occupiedSize?: number;
+  quietPawnPushes?: readonly string[];
+  firstMoveSteps?: Map<string, PvStep | null>;
 }
 
-function parseChessPosition(fen?: string | null): Chess | null {
-  if (!fen) return null;
-  try {
-    const setup = parseFen(fen);
-    if (setup.isErr) return null;
-    const chess = Chess.fromSetup(setup.value);
-    return chess.isOk ? chess.value : null;
-  } catch {
-    return null;
-  }
+const MAX_FEN_ANALYSIS_CACHE = 64;
+const MAX_SAN_RESOLVE_CACHE = 128;
+const fenAnalysisCache = new Map<string, FenAnalysisEntry>();
+const sanResolveCache = new Map<string, ResolvedSanMove | null>();
+
+function squareToString(sq: number): string {
+  return SQUARE_NAMES[sq];
 }
 
 function getFenTurn(fen?: string | null): Color | null {
   if (!fen) return null;
-  const parts = fen.trim().split(/\s+/);
-  if (parts[1] === 'w') return 'white';
-  if (parts[1] === 'b') return 'black';
+  const trimmed = fen.trim();
+  const sp = trimmed.indexOf(' ');
+  if (sp === -1) return null;
+  let i = sp + 1;
+  while (i < trimmed.length && trimmed.charCodeAt(i) <= 32) i++;
+  const ch = trimmed.charCodeAt(i);
+  if (ch === 119) return 'white'; // 'w'
+  if (ch === 98) return 'black'; // 'b'
   return null;
+}
+
+function getFenEntry(fen?: string | null): FenAnalysisEntry | null {
+  if (!fen) return null;
+  const cached = fenAnalysisCache.get(fen);
+  if (cached) {
+    fenAnalysisCache.delete(fen);
+    fenAnalysisCache.set(fen, cached);
+    return cached;
+  }
+
+  let pos: Chess | null = null;
+  try {
+    const setup = parseFen(fen);
+    if (setup.isOk) {
+      const chess = Chess.fromSetup(setup.value);
+      if (chess.isOk) {
+        pos = chess.value;
+      }
+    }
+  } catch {
+    pos = null;
+  }
+
+  const entry: FenAnalysisEntry = {
+    pos,
+    turn: pos ? pos.turn : getFenTurn(fen),
+  };
+
+  if (fenAnalysisCache.size >= MAX_FEN_ANALYSIS_CACHE) {
+    const oldest = fenAnalysisCache.keys().next().value;
+    if (oldest !== undefined) fenAnalysisCache.delete(oldest);
+  }
+  fenAnalysisCache.set(fen, entry);
+  return entry;
+}
+
+function entryIsCheck(entry: FenAnalysisEntry | null): boolean {
+  if (!entry?.pos) return false;
+  if (entry.isCheck === undefined) {
+    entry.isCheck = entry.pos.isCheck();
+  }
+  return entry.isCheck;
+}
+
+function entryIsCheckmate(entry: FenAnalysisEntry | null): boolean {
+  if (!entry?.pos) return false;
+  if (entry.isCheckmate === undefined) {
+    entry.isCheckmate = entryIsCheck(entry) ? entry.pos.isCheckmate() : false;
+  }
+  return entry.isCheckmate;
+}
+
+function entryIsStalemate(entry: FenAnalysisEntry | null): boolean {
+  if (!entry?.pos) return false;
+  if (entry.isStalemate === undefined) {
+    entry.isStalemate = entryIsCheck(entry) ? false : entry.pos.isStalemate();
+  }
+  return entry.isStalemate;
+}
+
+function entryIsInsufficientMaterial(entry: FenAnalysisEntry | null): boolean {
+  if (!entry?.pos) return false;
+  if (entry.isInsufficientMaterial === undefined) {
+    entry.isInsufficientMaterial = entry.pos.isInsufficientMaterial();
+  }
+  return entry.isInsufficientMaterial;
+}
+
+function entryOccupiedSize(entry: FenAnalysisEntry | null): number {
+  if (!entry?.pos) return 0;
+  if (entry.occupiedSize === undefined) {
+    entry.occupiedSize = entry.pos.board.occupied.size();
+  }
+  return entry.occupiedSize;
+}
+
+function entryHasSingleLegalMove(entry: FenAnalysisEntry | null): boolean {
+  if (!entry?.pos) return false;
+  if (entry.hasSingleLegalMove === undefined) {
+    entry.hasSingleLegalMove = hasSingleLegalMove(entry.pos);
+  }
+  return entry.hasSingleLegalMove;
+}
+
+function entryQuietPawnPushes(entry: FenAnalysisEntry | null): readonly string[] {
+  if (!entry?.pos) return [];
+  if (entry.quietPawnPushes === undefined) {
+    const pos = entry.pos;
+    const turn = pos.turn;
+    const promoRank = turn === 'white' ? 7 : 0;
+    const pawns = pos.board.pawn.intersect(pos.board[turn]);
+    const pushes: string[] = [];
+    for (const from of pawns) {
+      const fromFile = squareFile(from);
+      const dests = pos.dests(from);
+      for (const dest of dests) {
+        if (squareFile(dest) === fromFile && squareRank(dest) !== promoRank) {
+          pushes.push(SQUARE_NAMES[dest]);
+        }
+      }
+    }
+    entry.quietPawnPushes = pushes;
+  }
+  return entry.quietPawnPushes;
 }
 
 function normalizeCastlingUci(uci: string, fenBefore?: string): string {
@@ -180,59 +298,43 @@ function hasSingleLegalMove(pos: Chess): boolean {
   return count === 1;
 }
 
-/**
- * Computes White's winning chance percentage (0..100) from an `EngineEval`.
- * Properly handles checkmate positions (`pos.isCheckmate()` and `score mate 0`):
- * the side to move is checkmated, so the opponent has 100% win chance.
- */
-export function evalToWhiteWinChance(
-  evalObj: EngineEval | null | undefined,
-  fen?: string
+function winChanceFromScoreAndEntry(
+  score: EngineScore | undefined,
+  entry: FenAnalysisEntry | null
 ): number {
-  const effectiveFen = fen || evalObj?.fen;
-  const pos = parseChessPosition(effectiveFen);
-  if (pos) {
-    if (pos.isCheckmate()) {
-      return pos.turn === 'white' ? 0 : 100;
+  if (entry?.pos) {
+    if (entryIsCheckmate(entry)) {
+      return entry.turn === 'white' ? 0 : 100;
     }
-    if (pos.isStalemate() || pos.isInsufficientMaterial()) {
+    if (entryIsStalemate(entry) || entryIsInsufficientMaterial(entry)) {
       return 50;
     }
   }
 
-  const score = evalObj?.pvs?.[0]?.score;
   if (!score) return 50;
 
   if (score.type === 'mate') {
     const m = Math.trunc(Number(score.value ?? 0));
     if (m > 0) return 100;
     if (m < 0) return 0;
-    // mate 0 -> side to move is checkmated
-    const turn = pos?.turn ?? getFenTurn(effectiveFen);
+    const turn = entry?.turn ?? null;
     if (turn === 'white') return 0;
     if (turn === 'black') return 100;
     return 50;
   }
 
-  return cpToWhiteWinChance(scoreToWhiteCpSafe(score, pos?.turn ?? getFenTurn(effectiveFen)));
+  return cpToWhiteWinChance(scoreToWhiteCpSafe(score, entry?.turn ?? null));
 }
 
-/**
- * Formats an `EngineEval`'s primary score into a concise human-readable string
- * from White's perspective (`+1.4`, `-0.8`, `+M3`, `-M2`, `#`, `0.0`).
- */
-export function formatEngineScore(
-  evalObj: EngineEval | null | undefined,
-  fen?: string
+function formatScoreFromScoreAndEntry(
+  score: EngineScore | undefined,
+  entry: FenAnalysisEntry | null
 ): string {
-  const effectiveFen = fen || evalObj?.fen;
-  const pos = parseChessPosition(effectiveFen);
-  if (pos) {
-    if (pos.isCheckmate()) return '#';
-    if (pos.isStalemate() || pos.isInsufficientMaterial()) return '0.0';
+  if (entry?.pos) {
+    if (entryIsCheckmate(entry)) return '#';
+    if (entryIsStalemate(entry) || entryIsInsufficientMaterial(entry)) return '0.0';
   }
 
-  const score = evalObj?.pvs?.[0]?.score;
   if (!score) return '0.0';
 
   if (score.type === 'mate') {
@@ -249,6 +351,33 @@ export function formatEngineScore(
 }
 
 /**
+ * Computes White's winning chance percentage (0..100) from an `EngineEval`.
+ * Properly handles checkmate positions (`pos.isCheckmate()` and `score mate 0`):
+ * the side to move is checkmated, so the opponent has 100% win chance.
+ */
+export function evalToWhiteWinChance(
+  evalObj: EngineEval | null | undefined,
+  fen?: string
+): number {
+  const effectiveFen = fen || evalObj?.fen;
+  const entry = getFenEntry(effectiveFen);
+  return winChanceFromScoreAndEntry(evalObj?.pvs?.[0]?.score, entry);
+}
+
+/**
+ * Formats an `EngineEval`'s primary score into a concise human-readable string
+ * from White's perspective (`+1.4`, `-0.8`, `+M3`, `-M2`, `#`, `0.0`).
+ */
+export function formatEngineScore(
+  evalObj: EngineEval | null | undefined,
+  fen?: string
+): string {
+  const effectiveFen = fen || evalObj?.fen;
+  const entry = getFenEntry(effectiveFen);
+  return formatScoreFromScoreAndEntry(evalObj?.pvs?.[0]?.score, entry);
+}
+
+/**
  * Classifies move quality with win-chance swing, estimated centipawn loss, and formatted scores.
  * Explicitly detects checkmate on `fenAfter` / `score mate 0` so delivering checkmate is never
  * misclassified as a Blunder.
@@ -262,16 +391,17 @@ export function classifyMoveVerdict(
 ): MoveVerdictResult {
   const isWhite = moverColor === 'white';
   const effectiveFenAfter = fenAfter || evalAfter?.fen;
-  const posBefore = parseChessPosition(evalBefore.fen);
-  const posAfter = parseChessPosition(effectiveFenAfter);
+  const entryBefore = getFenEntry(evalBefore.fen);
+  const entryAfter = getFenEntry(effectiveFenAfter);
 
-  const scoreBeforeText = formatEngineScore(evalBefore, evalBefore.fen);
-  const whiteWcBefore = evalToWhiteWinChance(evalBefore, evalBefore.fen);
+  const scoreBefore = evalBefore.pvs?.[0]?.score;
+  const scoreBeforeText = formatScoreFromScoreAndEntry(scoreBefore, entryBefore);
+  const whiteWcBefore = winChanceFromScoreAndEntry(scoreBefore, entryBefore);
   const winChanceBefore = isWhite ? whiteWcBefore : 100 - whiteWcBefore;
 
   const evalAfterScore = evalAfter?.pvs?.[0]?.score;
   const isDeliveredCheckmate = Boolean(
-    posAfter?.isCheckmate() ||
+    entryIsCheckmate(entryAfter) ||
       (evalAfterScore?.type === 'mate' && Math.trunc(evalAfterScore.value) === 0)
   );
 
@@ -288,19 +418,19 @@ export function classifyMoveVerdict(
   }
 
   const scoreAfterText = evalAfter
-    ? formatEngineScore(evalAfter, effectiveFenAfter)
+    ? formatScoreFromScoreAndEntry(evalAfterScore, entryAfter)
     : scoreBeforeText;
   const whiteWcAfter = evalAfter
-    ? evalToWhiteWinChance(evalAfter, effectiveFenAfter)
+    ? winChanceFromScoreAndEntry(evalAfterScore, entryAfter)
     : whiteWcBefore;
   const winChanceAfter = isWhite ? whiteWcAfter : 100 - whiteWcAfter;
 
   const sideSign = isWhite ? 1 : -1;
-  const cpBefore = evalBefore.pvs?.[0]?.score
-    ? Math.max(-1500, Math.min(1500, scoreToWhiteCpSafe(evalBefore.pvs[0].score, posBefore?.turn ?? getFenTurn(evalBefore.fen)))) * sideSign
+  const cpBefore = scoreBefore
+    ? Math.max(-1500, Math.min(1500, scoreToWhiteCpSafe(scoreBefore, entryBefore?.turn))) * sideSign
     : 0;
-  const cpAfter = evalAfter?.pvs?.[0]?.score
-    ? Math.max(-1500, Math.min(1500, scoreToWhiteCpSafe(evalAfter.pvs[0].score, posAfter?.turn ?? getFenTurn(effectiveFenAfter)))) * sideSign
+  const cpAfter = evalAfterScore
+    ? Math.max(-1500, Math.min(1500, scoreToWhiteCpSafe(evalAfterScore, entryAfter?.turn))) * sideSign
     : cpBefore;
   const cpLossEstimate = Math.max(0, Math.round(cpBefore - cpAfter));
 
@@ -311,7 +441,7 @@ export function classifyMoveVerdict(
   const isBestMove = Boolean(normPlayed && normBest && normPlayed === normBest);
 
   if (isBestMove) {
-    if (posBefore && hasSingleLegalMove(posBefore)) {
+    if (entryHasSingleLegalMove(entryBefore)) {
       return {
         verdict: 'Only move',
         tone: 'best',
@@ -323,10 +453,7 @@ export function classifyMoveVerdict(
       };
     }
     if (pvs.length >= 2 && pvs[1]?.score) {
-      const whiteWcSecond = evalToWhiteWinChance(
-        { fen: evalBefore.fen, pvs: [pvs[1]] },
-        evalBefore.fen
-      );
+      const whiteWcSecond = winChanceFromScoreAndEntry(pvs[1].score, entryBefore);
       const wcSecond = isWhite ? whiteWcSecond : 100 - whiteWcSecond;
       if (winChanceBefore - wcSecond >= 15.0) {
         return {
@@ -413,7 +540,8 @@ export function formatMultiPvLines(
   if (!evalObj || !Array.isArray(evalObj.pvs) || evalObj.pvs.length === 0) {
     return [];
   }
-  const basePos = parseChessPosition(fen);
+  const entry = getFenEntry(fen);
+  const basePos = entry?.pos;
   if (!basePos) return [];
 
   const result: FormattedPvLine[] = [];
@@ -423,12 +551,53 @@ export function formatMultiPvLines(
     const pv = evalObj.pvs[idx];
     if (!pv || !Array.isArray(pv.moves) || pv.moves.length === 0) continue;
 
+    const stepsToReplay = Math.min(pv.moves.length, limitPlies);
+
+    // Fast path for single-ply PV formatting (used on every Stockfish progress tick):
+    // memoize (fen, firstUci) -> PvStep on FenAnalysisEntry to skip clone + makeSan + makeFen.
+    if (stepsToReplay === 1) {
+      const rawFirst = pv.moves[0];
+      let firstSteps = entry.firstMoveSteps;
+      if (!firstSteps) {
+        firstSteps = new Map();
+        entry.firstMoveSteps = firstSteps;
+      }
+      let step = firstSteps.get(rawFirst);
+      if (step === undefined) {
+        const pos = basePos.clone();
+        const move = parseUciOnBoard(pos, rawFirst);
+        if (move) {
+          const { from, to, uci } = formatNormalizedMove(pos, move);
+          const san = makeSanAndPlay(pos, move);
+          const fenAfter = makeFen(pos.toSetup());
+          step = { san, uci, from, to, fenAfter };
+        } else {
+          step = null;
+        }
+        firstSteps.set(rawFirst, step);
+      }
+      if (!step) continue;
+
+      result.push({
+        rank: idx + 1,
+        firstUci: step.uci,
+        firstSan: step.san,
+        from: step.from,
+        to: step.to,
+        scoreText: formatScoreFromScoreAndEntry(pv.score, entry),
+        whiteWinChance: winChanceFromScoreAndEntry(pv.score, entry),
+        pvSans: [step.san],
+        pvUcis: [step.uci],
+        pvSteps: [step],
+      });
+      continue;
+    }
+
     const pos = basePos.clone();
     const pvSteps: PvStep[] = [];
     const pvSans: string[] = [];
     const pvUcis: string[] = [];
 
-    const stepsToReplay = Math.min(pv.moves.length, limitPlies);
     for (let i = 0; i < stepsToReplay; i++) {
       const move = parseUciOnBoard(pos, pv.moves[i]);
       if (!move) break;
@@ -442,15 +611,14 @@ export function formatMultiPvLines(
 
     if (pvSteps.length === 0) continue;
 
-    const singleEval: EngineEval = { fen, pvs: [pv] };
     result.push({
       rank: idx + 1,
       firstUci: pvSteps[0].uci,
       firstSan: pvSteps[0].san,
       from: pvSteps[0].from,
       to: pvSteps[0].to,
-      scoreText: formatEngineScore(singleEval, fen),
-      whiteWinChance: evalToWhiteWinChance(singleEval, fen),
+      scoreText: formatScoreFromScoreAndEntry(pv.score, entry),
+      whiteWinChance: winChanceFromScoreAndEntry(pv.score, entry),
       pvSans,
       pvUcis,
       pvSteps,
@@ -503,11 +671,20 @@ function* iterateLegalNormalMoves(pos: Chess): Generator<NormalMove> {
  */
 export function resolveSanToSquares(fen: string, san: string): ResolvedSanMove | null {
   const trimmed = san.trim();
-  if (!trimmed) return null;
+  if (!trimmed || !fen) return null;
 
-  const pos = parseChessPosition(fen);
-  if (!pos) return null;
+  const cacheKey = `${fen}\0${trimmed}`;
+  if (sanResolveCache.has(cacheKey)) {
+    const cached = sanResolveCache.get(cacheKey) ?? null;
+    sanResolveCache.delete(cacheKey);
+    sanResolveCache.set(cacheKey, cached);
+    return cached ? { ...cached } : null;
+  }
 
+  const entry = getFenEntry(fen);
+  if (!entry?.pos) return null;
+
+  const pos = entry.pos.clone();
   let matched: NormalMove | null = null;
   const normalized = normalizeSanToken(trimmed);
   if (normalized) {
@@ -526,12 +703,20 @@ export function resolveSanToSquares(fen: string, san: string): ResolvedSanMove |
     }
   }
 
-  if (!matched) return null;
+  let resolved: ResolvedSanMove | null = null;
+  if (matched) {
+    const { from, to, uci } = formatNormalizedMove(pos, matched);
+    const canonicalSan = makeSanAndPlay(pos, matched);
+    const fenAfter = makeFen(pos.toSetup());
+    resolved = { from, to, uci, san: canonicalSan, fenAfter };
+  }
 
-  const { from, to, uci } = formatNormalizedMove(pos, matched);
-  const canonicalSan = makeSanAndPlay(pos, matched);
-  const fenAfter = makeFen(pos.toSetup());
-  return { from, to, uci, san: canonicalSan, fenAfter };
+  if (sanResolveCache.size >= MAX_SAN_RESOLVE_CACHE) {
+    const oldest = sanResolveCache.keys().next().value;
+    if (oldest !== undefined) sanResolveCache.delete(oldest);
+  }
+  sanResolveCache.set(cacheKey, resolved);
+  return resolved ? { ...resolved } : null;
 }
 
 export interface LegalPawnPushSets {
@@ -544,15 +729,9 @@ const BARE_PAWN_PUSH_RE = /^[a-h][2-7]$/;
 
 function collectQuietPawnPushesForFen(fen: string | undefined, target: Set<string>): void {
   if (!fen) return;
-  const pos = parseChessPosition(fen);
-  if (!pos) return;
-  for (const move of iterateLegalNormalMoves(pos)) {
-    if (move.promotion) continue;
-    if (pos.board.get(move.from)?.role !== 'pawn') continue;
-    const san = makeSan(pos, move).replace(/[+#!?]+$/, '');
-    if (BARE_PAWN_PUSH_RE.test(san)) {
-      target.add(san);
-    }
+  const pushes = entryQuietPawnPushes(getFenEntry(fen));
+  for (let i = 0; i < pushes.length; i++) {
+    target.add(pushes[i]);
   }
 }
 
@@ -582,7 +761,8 @@ export function collectLegalPawnPushes(
     }
   }
 
-  const all = new Set<string>([...before, ...after]);
+  const all = new Set<string>(before);
+  for (const sq of after) all.add(sq);
   return { before, after, all };
 }
 
@@ -605,10 +785,10 @@ export function deriveEvalAfterSafe(
   const effectiveFenBefore = fenBefore || evalBefore.fen;
   const target = normalizeCastlingUci(moveUci, effectiveFenBefore);
   const isBlackToMove = getFenTurn(effectiveFenBefore) === 'black';
-  const posAfter = parseChessPosition(fenAfter);
+  const entryAfter = getFenEntry(fenAfter);
 
   // If the resulting position is already checkmate, we know the exact eval in 0ms
-  if (posAfter?.isCheckmate()) {
+  if (entryIsCheckmate(entryAfter)) {
     return {
       fen: fenAfter,
       pvs: [{ moves: [], score: { type: 'mate', value: 0 } }],
@@ -680,16 +860,16 @@ export function extractQuickTags(
     }
   };
 
-  const posBefore = parseChessPosition(fenBefore);
-  const posAfter = parseChessPosition(fenAfter);
+  const entryBefore = getFenEntry(fenBefore);
+  const entryAfter = getFenEntry(fenAfter);
   const cleanSan = (moveSan || '').trim();
 
-  if (posAfter) {
-    if (posAfter.isCheckmate()) {
+  if (entryAfter?.pos) {
+    if (entryIsCheckmate(entryAfter)) {
       addTag('Checkmate');
-    } else if (posAfter.isStalemate()) {
+    } else if (entryIsStalemate(entryAfter)) {
       addTag('Stalemate');
-    } else if (posAfter.isCheck()) {
+    } else if (entryIsCheck(entryAfter)) {
       addTag('Check');
     }
   } else if (cleanSan.endsWith('#')) {
@@ -708,7 +888,9 @@ export function extractQuickTags(
 
   const sanCapture = cleanSan.includes('x');
   const boardCapture =
-    posBefore && posAfter && posAfter.board.occupied.size() < posBefore.board.occupied.size();
+    entryBefore?.pos &&
+    entryAfter?.pos &&
+    entryOccupiedSize(entryAfter) < entryOccupiedSize(entryBefore);
   if (sanCapture || boardCapture) {
     addTag('Capture');
   }

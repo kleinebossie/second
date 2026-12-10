@@ -20,14 +20,6 @@ export interface EngineEval {
   source?: 'cloud' | 'local';
 }
 
-export type Verdict =
-  | 'Best'
-  | 'Only move'
-  | 'Good'
-  | 'Inaccuracy'
-  | 'Mistake'
-  | 'Blunder';
-
 export type PageType = 'analysis' | 'study' | 'game' | 'puzzle' | 'other';
 
 export interface ExtensionSettings {

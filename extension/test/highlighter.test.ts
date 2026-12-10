@@ -5,7 +5,6 @@ import {
   formatParagraphInnerHtml,
   formatMoveWithNumber,
   extractSanFromMoveToken,
-  enhanceInteractiveTokens,
 } from '../src/sidepanel/highlighter.js';
 
 describe('Semantic Chess Token Highlighter', () => {
@@ -223,5 +222,15 @@ describe('Semantic Chess Token Highlighter', () => {
     });
     expect(illegalCheck.filter((t) => t.kind === 'move')).toEqual([]);
     expect(illegalCheck.filter((t) => t.kind === 'square').map((t) => t.value)).toEqual(['e4', 'd4']);
+  });
+
+  it('emits interactive keyboard accessibility attributes inline when interactive option is enabled', () => {
+    const html = formatCommentaryHtml('Play 25. Bxd5! targeting f7.', { interactive: true });
+    expect(html).toContain(
+      '<span class="tok-move" data-move="25. Bxd5!" tabindex="0" role="button" title="Hover or focus to highlight on board">25. Bxd5!</span>'
+    );
+    expect(html).toContain(
+      '<span class="tok-square" data-square="f7" tabindex="0" role="button" title="Hover or focus to highlight square on board">f7</span>'
+    );
   });
 });

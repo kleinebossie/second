@@ -2,9 +2,13 @@
  * Persistent Bounded LRU Explanation Cache for Second Chrome Extension.
  *
  * Persists up to 120 move/position explanations in `chrome.storage.local`
- * (with `localStorage` fallback for non-extension / test environments) using
- * a serialized write queue so stepping back/forth through a game or reopening
- * the side panel restores commentary, verdict, eval, and vote state in 0ms.
+ * using per-entry keys + a compact LRU index (with one-time seamless migration
+ * from the legacy v1 monolithic array, and `localStorage` fallback for tests).
+ *
+ * Writing an explanation or updating a vote serializes ONLY the single entry
+ * and the compact index instead of rewriting all 120 entries (~30x less I/O),
+ * and revision-tagged self-writes avoid self-invalidating the in-memory cache
+ * on `chrome.storage.onChanged`.
  */
 
 import type { EngineEval } from '../types.js';
@@ -35,16 +39,52 @@ export interface CachedExplanationEntry {
   timestamp: number;
 }
 
-const STORAGE_KEY = 'second_explanation_cache_v1';
+const LEGACY_STORAGE_KEY = 'second_explanation_cache_v1';
+const INDEX_KEY = 'second_explanation_cache_index_v2';
+const ENTRY_KEY_PREFIX = 'second_exp_v2_';
 export const MAX_EXPLANATION_CACHE_ENTRIES = 120;
 
+interface StoredCacheIndex {
+  /** LRU-ordered [cacheKey, storageId] pairs (oldest first, most-recently-used last). */
+  entries: Array<[string, string]>;
+  /** Monotonic ID counter for generating unique entry storage keys. */
+  nextId: number;
+  /** Writer revision token to distinguish self-writes from external window updates. */
+  rev?: string;
+}
+
+const INSTANCE_ID = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+let writeSeq = 0;
+
 let writeQueue: Promise<void> = Promise.resolve();
-let memoryCache: Map<string, CachedExplanationEntry> | null = null;
+let memoryIndex: StoredCacheIndex | null = null;
+let memoryIdByKey: Map<string, string> | null = null;
+let memoryEntries: Map<string, CachedExplanationEntry> | null = null;
+let allEntriesHydrated = false;
+let lastWrittenRev: string | null = null;
+let lastWrittenEntryKey: string | null = null;
+let lastWrittenEntryTimestamp: number | null = null;
+let lastWrittenEntryVote: 'up' | 'down' | null | undefined = undefined;
 let hydratedStorageRef: unknown = undefined;
 let attachedOnChangedRef: unknown = undefined;
 
+function entryStorageKey(id: string): string {
+  return `${ENTRY_KEY_PREFIX}${id}`;
+}
+
+function nextRevision(): string {
+  return `${INSTANCE_ID}:${++writeSeq}`;
+}
+
 function getChromeStorageLocal(): chrome.storage.LocalStorageArea | undefined {
   return typeof chrome !== 'undefined' ? chrome.storage?.local : undefined;
+}
+
+function invalidateMemoryState(): void {
+  memoryIndex = null;
+  memoryIdByKey = null;
+  memoryEntries = null;
+  allEntriesHydrated = false;
 }
 
 function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
@@ -59,15 +99,53 @@ function enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
 function ensureStorageBinding(): chrome.storage.LocalStorageArea | undefined {
   const storageApi = getChromeStorageLocal();
   if (storageApi !== hydratedStorageRef) {
-    memoryCache = null;
+    invalidateMemoryState();
+    lastWrittenRev = null;
+    lastWrittenEntryKey = null;
+    lastWrittenEntryTimestamp = null;
+    lastWrittenEntryVote = undefined;
     hydratedStorageRef = storageApi;
   }
   const onChanged = typeof chrome !== 'undefined' ? chrome.storage?.onChanged : undefined;
   if (onChanged && typeof onChanged.addListener === 'function' && onChanged !== attachedOnChangedRef) {
     attachedOnChangedRef = onChanged;
     onChanged.addListener((changes, areaName) => {
-      if (areaName === 'local' && STORAGE_KEY in changes) {
-        memoryCache = null;
+      if (areaName !== 'local') return;
+      const idxChange = changes[INDEX_KEY];
+      if (idxChange) {
+        const incomingRev = idxChange.newValue?.rev;
+        if (lastWrittenRev && incomingRev === lastWrittenRev) {
+          return;
+        }
+        // If we just cleared the cache and index was removed, keep empty state warm
+        if (idxChange.newValue === undefined && memoryIndex && memoryIndex.entries.length === 0) {
+          return;
+        }
+        invalidateMemoryState();
+        return;
+      }
+      if (LEGACY_STORAGE_KEY in changes) {
+        // Ignore our own cleanup removal of legacy key after migration
+        if (changes[LEGACY_STORAGE_KEY]?.newValue === undefined && memoryIndex !== null) {
+          return;
+        }
+        invalidateMemoryState();
+        return;
+      }
+      for (const k in changes) {
+        if (k.startsWith(ENTRY_KEY_PREFIX)) {
+          const newVal = changes[k]?.newValue;
+          if (
+            k === lastWrittenEntryKey &&
+            newVal &&
+            newVal.timestamp === lastWrittenEntryTimestamp &&
+            newVal.vote === lastWrittenEntryVote
+          ) {
+            continue;
+          }
+          invalidateMemoryState();
+          return;
+        }
       }
     });
   }
@@ -112,22 +190,127 @@ function isValidEntry(raw: unknown): raw is CachedExplanationEntry {
   );
 }
 
+function normalizeEntry(item: CachedExplanationEntry): CachedExplanationEntry {
+  return {
+    ...item,
+    vote: item.vote === 'up' || item.vote === 'down' ? item.vote : null,
+  };
+}
+
+function sanitizeStoredIndex(raw: unknown): {
+  index: StoredCacheIndex;
+  idByKey: Map<string, string>;
+} | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+
+  const entries: Array<[string, string]> = [];
+  const idByKey = new Map<string, string>();
+
+  if (Array.isArray(obj.entries)) {
+    for (const pair of obj.entries) {
+      if (!Array.isArray(pair) || pair.length < 2) continue;
+      const [key, id] = pair;
+      if (typeof key !== 'string' || !key || typeof id !== 'string' || !id) continue;
+      if (idByKey.has(key)) continue;
+      idByKey.set(key, id);
+      entries.push([key, id]);
+    }
+  } else if (Array.isArray(obj.order) && obj.ids && typeof obj.ids === 'object') {
+    const rawIds = obj.ids as Record<string, unknown>;
+    for (const key of obj.order) {
+      if (typeof key !== 'string' || !key || idByKey.has(key)) continue;
+      const id = rawIds[key];
+      if (typeof id !== 'string' || !id) continue;
+      idByKey.set(key, id);
+      entries.push([key, id]);
+    }
+  } else {
+    return null;
+  }
+
+  while (entries.length > MAX_EXPLANATION_CACHE_ENTRIES) {
+    const oldest = entries.shift();
+    if (oldest) idByKey.delete(oldest[0]);
+  }
+
+  const nextId =
+    typeof obj.nextId === 'number' && Number.isFinite(obj.nextId) && obj.nextId > 0
+      ? Math.trunc(obj.nextId)
+      : entries.length + 1;
+
+  return {
+    index: {
+      entries,
+      nextId,
+      rev: typeof obj.rev === 'string' ? obj.rev : undefined,
+    },
+    idByKey,
+  };
+}
+
+function chromeGet(
+  storageApi: chrome.storage.LocalStorageArea,
+  keys: string[]
+): Promise<Record<string, unknown> | null> {
+  return new Promise((resolve) => {
+    storageApi.get(keys, (result) => {
+      const lastError = chrome.runtime?.lastError;
+      if (lastError) {
+        console.warn('Failed to load explanation cache from chrome.storage.local:', lastError.message);
+        resolve(null);
+        return;
+      }
+      resolve((result as Record<string, unknown>) ?? {});
+    });
+  });
+}
+
+function chromeSet(
+  storageApi: chrome.storage.LocalStorageArea,
+  items: Record<string, unknown>
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    storageApi.set(items, () => {
+      const lastError = chrome.runtime?.lastError;
+      if (lastError) {
+        reject(new Error(lastError.message || 'Failed to persist explanation cache'));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+function chromeRemove(
+  storageApi: chrome.storage.LocalStorageArea,
+  keys: string[]
+): Promise<void> {
+  if (keys.length === 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    storageApi.remove(keys, () => {
+      const lastError = chrome.runtime?.lastError;
+      if (lastError) {
+        reject(new Error(lastError.message || 'Failed to remove explanation cache keys'));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
 function buildMapFromRaw(rawList: unknown): Map<string, CachedExplanationEntry> {
   const map = new Map<string, CachedExplanationEntry>();
   if (!Array.isArray(rawList)) return map;
   for (const item of rawList) {
     if (isValidEntry(item)) {
-      const normalized: CachedExplanationEntry = {
-        ...item,
-        vote: item.vote === 'up' || item.vote === 'down' ? item.vote : null,
-      };
+      const normalized = normalizeEntry(item);
       if (map.has(normalized.key)) {
         map.delete(normalized.key);
       }
       map.set(normalized.key, normalized);
     }
   }
-  // Enforce cap keeping the most recently used entries (tail of Map)
   while (map.size > MAX_EXPLANATION_CACHE_ENTRIES) {
     const oldest = map.keys().next().value;
     if (oldest === undefined) break;
@@ -136,69 +319,147 @@ function buildMapFromRaw(rawList: unknown): Map<string, CachedExplanationEntry> 
   return map;
 }
 
-async function hydrateCache(): Promise<Map<string, CachedExplanationEntry>> {
-  const storageApi = ensureStorageBinding();
-  if (memoryCache !== null) {
-    return memoryCache;
+/**
+ * Moves `(key, id)` to the tail (most-recently-used position) of `entries`.
+ * Returns true if the array order changed, false if it was already at the tail.
+ */
+function touchIndexEntry(entries: Array<[string, string]>, key: string, id: string): boolean {
+  const len = entries.length;
+  if (len > 0 && entries[len - 1][0] === key) {
+    return false;
+  }
+  for (let i = len - 2; i >= 0; i--) {
+    if (entries[i][0] === key) {
+      entries.splice(i, 1);
+      entries.push([key, id]);
+      return true;
+    }
+  }
+  entries.push([key, id]);
+  return true;
+}
+
+async function ensureChromeIndex(
+  storageApi: chrome.storage.LocalStorageArea
+): Promise<{
+  index: StoredCacheIndex;
+  idByKey: Map<string, string>;
+  entries: Map<string, CachedExplanationEntry>;
+}> {
+  if (memoryIndex !== null && memoryIdByKey !== null && memoryEntries !== null) {
+    return { index: memoryIndex, idByKey: memoryIdByKey, entries: memoryEntries };
   }
 
-  if (storageApi) {
-    const loaded = await new Promise<unknown>((resolve) => {
-      storageApi.get([STORAGE_KEY], (result) => {
-        const lastError = chrome.runtime?.lastError;
-        if (lastError) {
-          console.warn('Failed to load explanation cache from chrome.storage.local:', lastError.message);
-          resolve([]);
-          return;
-        }
-        resolve(result?.[STORAGE_KEY] ?? []);
-      });
-    });
-    memoryCache = buildMapFromRaw(loaded);
-    return memoryCache;
+  const res = await chromeGet(storageApi, [INDEX_KEY, LEGACY_STORAGE_KEY]);
+  if (!res) {
+    const emptyIndex: StoredCacheIndex = { entries: [], nextId: 1 };
+    const emptyIds = new Map<string, string>();
+    const emptyMap = new Map<string, CachedExplanationEntry>();
+    memoryIndex = emptyIndex;
+    memoryIdByKey = emptyIds;
+    memoryEntries = emptyMap;
+    allEntriesHydrated = true;
+    return { index: emptyIndex, idByKey: emptyIds, entries: emptyMap };
   }
 
+  const parsed = sanitizeStoredIndex(res[INDEX_KEY]);
+  const legacyRaw = res[LEGACY_STORAGE_KEY];
+
+  if (!parsed && Array.isArray(legacyRaw) && legacyRaw.length > 0) {
+    // Seamless one-time migration from v1 monolithic array to per-entry v2 storage
+    const migratedMap = buildMapFromRaw(legacyRaw);
+    const indexEntries: Array<[string, string]> = [];
+    const idByKey = new Map<string, string>();
+    const itemsToWrite: Record<string, unknown> = {};
+    let nextId = 1;
+
+    for (const [k, entry] of migratedMap) {
+      const id = String(nextId++);
+      indexEntries.push([k, id]);
+      idByKey.set(k, id);
+      itemsToWrite[entryStorageKey(id)] = entry;
+    }
+
+    const rev = nextRevision();
+    const migratedIndex: StoredCacheIndex = { entries: indexEntries, nextId, rev };
+    itemsToWrite[INDEX_KEY] = migratedIndex;
+
+    try {
+      lastWrittenRev = rev;
+      await chromeSet(storageApi, itemsToWrite);
+      await chromeRemove(storageApi, [LEGACY_STORAGE_KEY]).catch(() => {});
+    } catch {
+      // Fall back to in-memory migrated state without dropping data
+    }
+
+    memoryIndex = migratedIndex;
+    memoryIdByKey = idByKey;
+    memoryEntries = migratedMap;
+    allEntriesHydrated = true;
+    return { index: migratedIndex, idByKey, entries: migratedMap };
+  }
+
+  const index: StoredCacheIndex = parsed?.index ?? { entries: [], nextId: 1 };
+  const idByKey = parsed?.idByKey ?? new Map<string, string>();
+  const entries = new Map<string, CachedExplanationEntry>();
+  memoryIndex = index;
+  memoryIdByKey = idByKey;
+  memoryEntries = entries;
+  allEntriesHydrated = index.entries.length === 0;
+  return { index, idByKey, entries };
+}
+
+function hydrateLocalStorageCache(): Map<string, CachedExplanationEntry> {
+  if (memoryEntries !== null) {
+    return memoryEntries;
+  }
   try {
     if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
       if (raw) {
-        memoryCache = buildMapFromRaw(JSON.parse(raw));
-        return memoryCache;
+        memoryEntries = buildMapFromRaw(JSON.parse(raw));
+        allEntriesHydrated = true;
+        return memoryEntries;
       }
     }
   } catch {
     // ignore corrupt localStorage
   }
-
-  memoryCache = new Map();
-  return memoryCache;
+  memoryEntries = new Map();
+  allEntriesHydrated = true;
+  return memoryEntries;
 }
 
-async function persistMap(map: Map<string, CachedExplanationEntry>): Promise<void> {
-  const storageApi = ensureStorageBinding();
-  const serializedList = Array.from(map.values());
-
-  if (storageApi) {
-    await new Promise<void>((resolve, reject) => {
-      storageApi.set({ [STORAGE_KEY]: serializedList }, () => {
-        const lastError = chrome.runtime?.lastError;
-        if (lastError) {
-          reject(new Error(lastError.message || 'Failed to persist explanation cache'));
-          return;
-        }
-        resolve();
-      });
-    });
-    return;
+function persistLocalStorageMap(map: Map<string, CachedExplanationEntry>): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(Array.from(map.values())));
+  } catch {
+    // ignore storage quota errors in fallback
   }
+}
 
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(serializedList));
-    } catch {
-      // ignore storage quota errors in fallback
-    }
+async function loadSingleChromeEntry(
+  storageApi: chrome.storage.LocalStorageArea,
+  idByKey: Map<string, string>,
+  entries: Map<string, CachedExplanationEntry>,
+  key: string
+): Promise<CachedExplanationEntry | null> {
+  const cached = entries.get(key);
+  if (cached) return cached;
+
+  const id = idByKey.get(key);
+  if (!id) return null;
+
+  const storageKey = entryStorageKey(id);
+  const res = await chromeGet(storageApi, [storageKey]);
+  const raw = res?.[storageKey];
+  if (!isValidEntry(raw)) {
+    return null;
   }
+  const normalized = normalizeEntry(raw);
+  entries.set(key, normalized);
+  return normalized;
 }
 
 /**
@@ -221,10 +482,20 @@ export function makeExplanationCacheKey(
  * Looks up a cached explanation by key and refreshes its LRU position in memory.
  */
 export async function getCachedExplanation(key: string): Promise<CachedExplanationEntry | null> {
-  const map = await hydrateCache();
+  const storageApi = ensureStorageBinding();
+  if (storageApi) {
+    const { index, idByKey, entries } = await ensureChromeIndex(storageApi);
+    const id = idByKey.get(key);
+    if (!id) return null;
+    const entry = await loadSingleChromeEntry(storageApi, idByKey, entries, key);
+    if (!entry) return null;
+    touchIndexEntry(index.entries, key, id);
+    return cloneEntry(entry);
+  }
+
+  const map = hydrateLocalStorageCache();
   const entry = map.get(key);
   if (!entry) return null;
-  // Refresh LRU order in memory
   map.delete(key);
   map.set(key, entry);
   return cloneEntry(entry);
@@ -236,11 +507,61 @@ export async function getCachedExplanation(key: string): Promise<CachedExplanati
  */
 export function putCachedExplanation(entry: CachedExplanationEntry): Promise<void> {
   return enqueueWrite(async () => {
-    const map = await hydrateCache();
-    const stored = cloneEntry({
-      ...entry,
-      vote: entry.vote === 'up' || entry.vote === 'down' ? entry.vote : null,
-    });
+    const storageApi = ensureStorageBinding();
+    const stored = cloneEntry(normalizeEntry(entry));
+
+    if (storageApi) {
+      const { index, idByKey, entries } = await ensureChromeIndex(storageApi);
+      const evictedStorageKeys: string[] = [];
+
+      let id = idByKey.get(stored.key);
+      let indexChanged = false;
+      if (!id) {
+        while (index.entries.length >= MAX_EXPLANATION_CACHE_ENTRIES) {
+          const oldest = index.entries.shift();
+          if (!oldest) break;
+          const [oldestKey, evictedId] = oldest;
+          evictedStorageKeys.push(entryStorageKey(evictedId));
+          idByKey.delete(oldestKey);
+          entries.delete(oldestKey);
+        }
+        id = String(index.nextId++);
+        idByKey.set(stored.key, id);
+        indexChanged = true;
+      }
+
+      if (touchIndexEntry(index.entries, stored.key, id)) {
+        indexChanged = true;
+      }
+      entries.set(stored.key, stored);
+
+      const entryKey = entryStorageKey(id);
+      const itemsToWrite: Record<string, unknown> = { [entryKey]: stored };
+      lastWrittenEntryKey = entryKey;
+      lastWrittenEntryTimestamp = stored.timestamp;
+      lastWrittenEntryVote = stored.vote;
+
+      if (indexChanged) {
+        const rev = nextRevision();
+        index.rev = rev;
+        lastWrittenRev = rev;
+        itemsToWrite[INDEX_KEY] = index;
+      }
+
+      try {
+        await chromeSet(storageApi, itemsToWrite);
+      } catch (err) {
+        invalidateMemoryState();
+        throw err;
+      }
+
+      if (evictedStorageKeys.length > 0) {
+        await chromeRemove(storageApi, evictedStorageKeys).catch(() => {});
+      }
+      return;
+    }
+
+    const map = hydrateLocalStorageCache();
     if (map.has(stored.key)) {
       map.delete(stored.key);
     } else if (map.size >= MAX_EXPLANATION_CACHE_ENTRIES) {
@@ -250,7 +571,7 @@ export function putCachedExplanation(entry: CachedExplanationEntry): Promise<voi
       }
     }
     map.set(stored.key, stored);
-    await persistMap(map);
+    persistLocalStorageMap(map);
   });
 }
 
@@ -263,7 +584,45 @@ export function updateCachedExplanationVote(
   vote: 'up' | 'down' | null
 ): Promise<boolean> {
   return enqueueWrite(async () => {
-    const map = await hydrateCache();
+    const storageApi = ensureStorageBinding();
+
+    if (storageApi) {
+      const { index, idByKey, entries } = await ensureChromeIndex(storageApi);
+      const id = idByKey.get(key);
+      if (!id) return false;
+      const existing = await loadSingleChromeEntry(storageApi, idByKey, entries, key);
+      if (!existing) return false;
+
+      const updated: CachedExplanationEntry = {
+        ...existing,
+        vote,
+      };
+      entries.set(key, updated);
+      const indexChanged = touchIndexEntry(index.entries, key, id);
+
+      const entryKey = entryStorageKey(id);
+      const itemsToWrite: Record<string, unknown> = { [entryKey]: updated };
+      lastWrittenEntryKey = entryKey;
+      lastWrittenEntryTimestamp = updated.timestamp;
+      lastWrittenEntryVote = updated.vote;
+
+      if (indexChanged) {
+        const rev = nextRevision();
+        index.rev = rev;
+        lastWrittenRev = rev;
+        itemsToWrite[INDEX_KEY] = index;
+      }
+
+      try {
+        await chromeSet(storageApi, itemsToWrite);
+      } catch (err) {
+        invalidateMemoryState();
+        throw err;
+      }
+      return true;
+    }
+
+    const map = hydrateLocalStorageCache();
     const existing = map.get(key);
     if (!existing) return false;
     const updated: CachedExplanationEntry = {
@@ -272,7 +631,7 @@ export function updateCachedExplanationVote(
     };
     map.delete(key);
     map.set(key, updated);
-    await persistMap(map);
+    persistLocalStorageMap(map);
     return true;
   });
 }
@@ -284,11 +643,42 @@ export async function listRecentExplanations(
   gameId?: string,
   limit = 30
 ): Promise<CachedExplanationEntry[]> {
-  const map = await hydrateCache();
-  const entries = Array.from(map.values())
-    .filter((entry) => (gameId ? entry.gameId === gameId : true))
-    .sort((a, b) => b.timestamp - a.timestamp);
-  const capped = limit > 0 ? entries.slice(0, limit) : entries;
+  const storageApi = ensureStorageBinding();
+  let values: CachedExplanationEntry[];
+
+  if (storageApi) {
+    const { index, entries } = await ensureChromeIndex(storageApi);
+    if (!allEntriesHydrated && index.entries.length > 0) {
+      const missingKeys: Array<{ cacheKey: string; storageKey: string }> = [];
+      for (const [cacheKey, id] of index.entries) {
+        if (!entries.has(cacheKey)) {
+          missingKeys.push({ cacheKey, storageKey: entryStorageKey(id) });
+        }
+      }
+      if (missingKeys.length > 0) {
+        const res = await chromeGet(
+          storageApi,
+          missingKeys.map((m) => m.storageKey)
+        );
+        if (res) {
+          for (const { cacheKey, storageKey } of missingKeys) {
+            const raw = res[storageKey];
+            if (isValidEntry(raw)) {
+              entries.set(cacheKey, normalizeEntry(raw));
+            }
+          }
+        }
+      }
+      allEntriesHydrated = true;
+    }
+    values = Array.from(entries.values());
+  } else {
+    values = Array.from(hydrateLocalStorageCache().values());
+  }
+
+  const filtered = gameId ? values.filter((entry) => entry.gameId === gameId) : values;
+  filtered.sort((a, b) => b.timestamp - a.timestamp);
+  const capped = limit > 0 ? filtered.slice(0, limit) : filtered;
   return capped.map(cloneEntry);
 }
 
@@ -298,25 +688,42 @@ export async function listRecentExplanations(
 export function clearExplanationCache(): Promise<void> {
   return enqueueWrite(async () => {
     const storageApi = ensureStorageBinding();
-    memoryCache = new Map();
 
     if (storageApi) {
-      await new Promise<void>((resolve, reject) => {
-        storageApi.remove([STORAGE_KEY], () => {
-          const lastError = chrome.runtime?.lastError;
-          if (lastError) {
-            reject(new Error(lastError.message || 'Failed to clear explanation cache'));
-            return;
+      const keysToRemove: string[] = [INDEX_KEY, LEGACY_STORAGE_KEY];
+      if (memoryIndex) {
+        for (const [, id] of memoryIndex.entries) {
+          keysToRemove.push(entryStorageKey(id));
+        }
+      } else {
+        const res = await chromeGet(storageApi, [INDEX_KEY]);
+        const parsed = sanitizeStoredIndex(res?.[INDEX_KEY]);
+        if (parsed) {
+          for (const [, id] of parsed.index.entries) {
+            keysToRemove.push(entryStorageKey(id));
           }
-          resolve();
-        });
-      });
+        }
+      }
+      memoryIndex = { entries: [], nextId: 1 };
+      memoryIdByKey = new Map();
+      memoryEntries = new Map();
+      allEntriesHydrated = true;
+      lastWrittenRev = null;
+      lastWrittenEntryKey = null;
+      lastWrittenEntryTimestamp = null;
+      lastWrittenEntryVote = undefined;
+      await chromeRemove(storageApi, keysToRemove);
       return;
     }
 
+    memoryIndex = null;
+    memoryIdByKey = null;
+    memoryEntries = new Map();
+    allEntriesHydrated = true;
+
     if (typeof localStorage !== 'undefined') {
       try {
-        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
       } catch {
         // ignore
       }

@@ -492,8 +492,16 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
       postMessage(msg: string) {
         // Worker 1 hangs forever; Worker 2 (fallback) responds cleanly
         if (workerNum === 2) {
-          if (msg === 'uci') this.listeners.forEach((l) => l({ data: 'uciok' }));
-          if (msg === 'isready') this.listeners.forEach((l) => l({ data: 'readyok' }));
+          if (msg === 'uci') {
+            this.listeners.forEach((l) => {
+              l({ data: 'uciok' });
+            });
+          }
+          if (msg === 'isready') {
+            this.listeners.forEach((l) => {
+              l({ data: 'readyok' });
+            });
+          }
         }
       }
       terminate() {

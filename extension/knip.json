@@ -1,0 +1,15 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/background.ts",
+    "src/content.ts",
+    "src/lichessBridge.ts",
+    "src/sidepanel/main.ts"
+  ],
+  "project": ["src/**/*.ts", "test/**/*.ts"],
+  "ignoreDependencies": [
+    "stockfish.js",
+    "stockfish.wasm",
+    "@biomejs/biome"
+  ]
+}

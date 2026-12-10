@@ -836,9 +836,21 @@ export class StockfishEngine {
       let aborted = false;
 
       const buildResult = (): EngineEval => {
-        const sortedPvs = Array.from(pvsMap.entries())
-          .sort(([a], [b]) => a - b)
-          .map(([, pv]) => pv);
+        const sortedPvs: EnginePv[] = [];
+        const mapSize = pvsMap.size;
+        if (mapSize > 0) {
+          for (let k = 1; k <= multiPv && sortedPvs.length < mapSize; k++) {
+            const pv = pvsMap.get(k);
+            if (pv) sortedPvs.push(pv);
+          }
+          if (sortedPvs.length < mapSize) {
+            sortedPvs.length = 0;
+            const entries = Array.from(pvsMap.entries()).sort(([a], [b]) => a - b);
+            for (let i = 0; i < entries.length; i++) {
+              sortedPvs.push(entries[i][1]);
+            }
+          }
+        }
 
         if (sortedPvs.length === 0) {
           sortedPvs.push({
@@ -940,7 +952,11 @@ export class StockfishEngine {
       };
 
       const onMessage = (event: MessageEvent) => {
-        const line = typeof event.data === 'string' ? event.data.trim() : '';
+        const raw = typeof event.data === 'string' ? event.data : '';
+        const rawLen = raw.length;
+        if (rawLen === 0) return;
+        const line =
+          raw.charCodeAt(0) <= 32 || raw.charCodeAt(rawLen - 1) <= 32 ? raw.trim() : raw;
 
         if (!aborted && line.startsWith('info')) {
           if (!line.includes(' score ')) {
@@ -1073,7 +1089,59 @@ export class StockfishEngine {
   }
 }
 
-const UCI_MOVE_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+function isUciMoveSpan(line: string, start: number, end: number): boolean {
+  const len = end - start;
+  if (len !== 4 && len !== 5) return false;
+  const f1 = line.charCodeAt(start);
+  const r1 = line.charCodeAt(start + 1);
+  const f2 = line.charCodeAt(start + 2);
+  const r2 = line.charCodeAt(start + 3);
+  if (
+    f1 < 97 || f1 > 104 ||
+    r1 < 49 || r1 > 56 ||
+    f2 < 97 || f2 > 104 ||
+    r2 < 49 || r2 > 56
+  ) {
+    return false;
+  }
+  if (len === 5) {
+    const p = line.charCodeAt(start + 4);
+    return p === 113 || p === 114 || p === 98 || p === 110; // q r b n
+  }
+  return true;
+}
+
+function parseIntSpan(line: string, start: number, end: number): number {
+  if (start >= end) return NaN;
+  let i = start;
+  let sign = 1;
+  const first = line.charCodeAt(i);
+  if (first === 45) {
+    sign = -1;
+    i++;
+  } else if (first === 43) {
+    i++;
+  }
+  if (i >= end) return NaN;
+  let val = 0;
+  let hasDigit = false;
+  for (; i < end; i++) {
+    const d = line.charCodeAt(i) - 48;
+    if (d < 0 || d > 9) break;
+    val = val * 10 + d;
+    hasDigit = true;
+  }
+  return hasDigit ? sign * val : NaN;
+}
+
+function spanEquals(line: string, start: number, end: number, target: string): boolean {
+  const len = target.length;
+  if (end - start !== len) return false;
+  for (let i = 0; i < len; i++) {
+    if (line.charCodeAt(start + i) !== target.charCodeAt(i)) return false;
+  }
+  return true;
+}
 
 export interface ParsedUciInfoLine {
   multiPvIndex: number;
@@ -1088,61 +1156,110 @@ export function parseUciInfoLineDetailed(
   line: string,
   isBlackToMove: boolean
 ): ParsedUciInfoLine | null {
-  const parts = line.split(/\s+/);
+  const len = line.length;
+  let pos = 0;
 
   let multiPvIndex = 1;
-  let scoreType: string | undefined;
+  let scoreIsMate = false;
+  let hasScore = false;
   let rawScoreVal = NaN;
-  let pvIdx = -1;
   let isBound = false;
   let depth: number | undefined;
   let nps: number | undefined;
+  let atPv = false;
 
-  for (let i = 0; i < parts.length; i++) {
-    const tok = parts[i];
-    if (tok === 'depth' && i + 1 < parts.length) {
-      const parsedDepth = parseInt(parts[++i], 10);
-      if (!isNaN(parsedDepth) && parsedDepth >= 0) {
-        depth = parsedDepth;
+  while (pos < len) {
+    while (pos < len && line.charCodeAt(pos) <= 32) pos++;
+    if (pos >= len) break;
+    const start = pos;
+    while (pos < len && line.charCodeAt(pos) > 32) pos++;
+    const end = pos;
+    const tokLen = end - start;
+    const c0 = line.charCodeAt(start);
+
+    if (tokLen === 5 && c0 === 100 && spanEquals(line, start, end, 'depth')) {
+      while (pos < len && line.charCodeAt(pos) <= 32) pos++;
+      if (pos < len) {
+        const aStart = pos;
+        while (pos < len && line.charCodeAt(pos) > 32) pos++;
+        const parsedDepth = parseIntSpan(line, aStart, pos);
+        if (!Number.isNaN(parsedDepth) && parsedDepth >= 0) {
+          depth = parsedDepth;
+        }
       }
-    } else if (tok === 'nps' && i + 1 < parts.length) {
-      const parsedNps = parseInt(parts[++i], 10);
-      if (!isNaN(parsedNps) && parsedNps >= 0) {
-        nps = parsedNps;
+    } else if (tokLen === 3 && c0 === 110 && spanEquals(line, start, end, 'nps')) {
+      while (pos < len && line.charCodeAt(pos) <= 32) pos++;
+      if (pos < len) {
+        const aStart = pos;
+        while (pos < len && line.charCodeAt(pos) > 32) pos++;
+        const parsedNps = parseIntSpan(line, aStart, pos);
+        if (!Number.isNaN(parsedNps) && parsedNps >= 0) {
+          nps = parsedNps;
+        }
       }
-    } else if (tok === 'multipv' && i + 1 < parts.length) {
-      multiPvIndex = parseInt(parts[++i], 10);
-      if (isNaN(multiPvIndex)) return null;
-    } else if (tok === 'score' && i + 2 < parts.length) {
-      scoreType = parts[++i];
-      if (scoreType !== 'cp' && scoreType !== 'mate') return null;
-      rawScoreVal = parseInt(parts[++i], 10);
-      if (isNaN(rawScoreVal)) return null;
-    } else if (tok === 'upperbound' || tok === 'lowerbound') {
+    } else if (tokLen === 7 && c0 === 109 && spanEquals(line, start, end, 'multipv')) {
+      while (pos < len && line.charCodeAt(pos) <= 32) pos++;
+      if (pos < len) {
+        const aStart = pos;
+        while (pos < len && line.charCodeAt(pos) > 32) pos++;
+        multiPvIndex = parseIntSpan(line, aStart, pos);
+        if (Number.isNaN(multiPvIndex)) return null;
+      }
+    } else if (tokLen === 5 && c0 === 115 && spanEquals(line, start, end, 'score')) {
+      while (pos < len && line.charCodeAt(pos) <= 32) pos++;
+      if (pos < len) {
+        const tStart = pos;
+        while (pos < len && line.charCodeAt(pos) > 32) pos++;
+        const tEnd = pos;
+        while (pos < len && line.charCodeAt(pos) <= 32) pos++;
+        if (pos < len) {
+          const vStart = pos;
+          while (pos < len && line.charCodeAt(pos) > 32) pos++;
+          const vEnd = pos;
+          if (tEnd - tStart === 2 && line.charCodeAt(tStart) === 99 && line.charCodeAt(tStart + 1) === 112) {
+            scoreIsMate = false;
+          } else if (spanEquals(line, tStart, tEnd, 'mate')) {
+            scoreIsMate = true;
+          } else {
+            return null;
+          }
+          rawScoreVal = parseIntSpan(line, vStart, vEnd);
+          if (Number.isNaN(rawScoreVal)) return null;
+          hasScore = true;
+        }
+      }
+    } else if (
+      tokLen === 10 &&
+      ((c0 === 117 && spanEquals(line, start, end, 'upperbound')) ||
+        (c0 === 108 && spanEquals(line, start, end, 'lowerbound')))
+    ) {
       isBound = true;
-    } else if (tok === 'pv') {
-      pvIdx = i;
+    } else if (tokLen === 2 && c0 === 112 && line.charCodeAt(start + 1) === 118) {
+      atPv = true;
       break;
     }
   }
 
-  if (scoreType === undefined) {
+  if (!hasScore) {
     return null;
   }
 
   // Convert side-to-move score to White score (avoiding -0 on cp 0 / mate 0)
   const scoreValue = isBlackToMove && rawScoreVal !== 0 ? -rawScoreVal : rawScoreVal;
   const score: EngineScore = {
-    type: scoreType === 'mate' ? 'mate' : 'cp',
+    type: scoreIsMate ? 'mate' : 'cp',
     value: scoreValue,
   };
 
   const moves: string[] = [];
-  if (pvIdx !== -1) {
-    for (let i = pvIdx + 1; i < parts.length; i++) {
-      // Valid UCI move: e2e4, g1f3, e7e8q, etc. (4-5 chars)
-      if (UCI_MOVE_RE.test(parts[i])) {
-        moves.push(parts[i]);
+  if (atPv) {
+    while (pos < len) {
+      while (pos < len && line.charCodeAt(pos) <= 32) pos++;
+      if (pos >= len) break;
+      const start = pos;
+      while (pos < len && line.charCodeAt(pos) > 32) pos++;
+      if (isUciMoveSpan(line, start, pos)) {
+        moves.push(line.slice(start, pos));
       } else {
         break;
       }
