@@ -46,10 +46,13 @@ export {
   extractFacts,
 } from "./facts.js";
 
-export type { ChatMessage } from "./prompt.js";
+export type { ChatMessage, TaskType, LevelType, DetailType } from "./prompt.js";
 
 export {
   SYSTEM_MESSAGE,
+  VALID_TASKS,
+  VALID_LEVELS,
+  VALID_DETAILS,
   buildUserMessage,
   buildPromptMessages,
   formatQwenChatPrompt,

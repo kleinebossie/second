@@ -10,16 +10,16 @@ It generates comprehensive Markdown reports in ASD-STE100 Simplified Technical E
 from __future__ import annotations
 
 import argparse
-from collections import Counter
-from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import re
 import sys
-from typing import Any
 import zipfile
+from collections import Counter
+from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 # Ensure repository root is on sys.path
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -143,7 +143,8 @@ def rank_checkpoints(
         step = extract_step_number(name)
         v_agg = v_metrics.aggregate
 
-        t_agg = test_map.get(name).aggregate if name in test_map else None
+        t_metrics = test_map.get(name)
+        t_agg = t_metrics.aggregate if t_metrics is not None else None
         test_mean_reward = float(t_agg.mean_reward) if t_agg else None
         test_hard_fail_rate = float(t_agg.hard_fail_rate) if t_agg else None
         test_avg_word_count = float(t_agg.avg_word_count_overall) if t_agg else None
@@ -585,7 +586,7 @@ def generate_phase6_report(
             training_metadata=training_metadata,
         )
 
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
     v_agg = ctx.val_metrics.aggregate
     t_agg = ctx.test_metrics.aggregate
     s_agg = ctx.sft_test_metrics.aggregate
@@ -1253,7 +1254,7 @@ def main() -> None:
             summary_path = candidates_summary[0]
             LOGGER.info("Found training summary: %s", summary_path)
             try:
-                with open(summary_path, "r", encoding="utf-8") as f:
+                with open(summary_path, encoding="utf-8") as f:
                     training_metadata = json.load(f)
                     if "step_logs" in training_metadata:
                         step_logs = training_metadata["step_logs"]

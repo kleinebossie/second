@@ -7,6 +7,7 @@ It provides functions to create, validate, and format records.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any, TypedDict
 
 import chess
@@ -90,7 +91,7 @@ def make_record(
     }
 
 
-def validate_record(record: dict[str, Any]) -> bool:
+def validate_record(record: Mapping[str, Any]) -> bool:
     """Validate a record against the schema.
 
     If any required key is missing, return False.
@@ -119,9 +120,7 @@ def validate_record(record: dict[str, Any]) -> bool:
         return False
     if record["white_elo"] is not None and not isinstance(record["white_elo"], int):
         return False
-    if record["black_elo"] is not None and not isinstance(record["black_elo"], int):
-        return False
-    return True
+    return record["black_elo"] is None or isinstance(record["black_elo"], int)
 
 
 def parse_elo(raw_elo: Any) -> int | None:

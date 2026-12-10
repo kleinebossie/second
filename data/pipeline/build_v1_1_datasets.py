@@ -10,12 +10,12 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
 import logging
-from pathlib import Path
 import random
 import sys
+from collections import Counter
+from pathlib import Path
 from typing import Any
 
 import chess
@@ -121,7 +121,7 @@ def load_v1_1_exclusion_sets(
                 raise FileNotFoundError(f"Required exclusion file not found: {path}")
             LOGGER.warning("Exclusion file not found: %s", path)
             continue
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             for line in f:
                 s = line.strip()
                 if not s:
@@ -166,7 +166,7 @@ def _rebuild_compact_record(
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     """Read all non-empty JSON objects from a JSONL file."""
     rows: list[dict[str, Any]] = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if s:
@@ -465,7 +465,7 @@ def build_all_v1_1_datasets(
                 detail=str(rebuilt.get("detail", "short")),
                 verdict=rebuilt.get("verdict"),
                 move_uci=rebuilt.get("move_uci"),
-                best_move_san=rebuilt.get("best_move_san"),
+                best_move_san=str(rebuilt.get("best_move_san") or ""),
                 facts=rebuilt.get("facts", []),
                 prompt_text=rebuilt.get("user_message", ""),
                 reward_version="v3",

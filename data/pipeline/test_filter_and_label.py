@@ -14,23 +14,16 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-import pytest
 
 from data.pipeline.deglue import (
     deglue_comment,
-    deglue_token,
-    has_too_many_unknown_tokens,
     remove_reader_questions,
 )
 from data.pipeline.filter_comments import (
     FilterStats,
     assign_detail_and_truncate,
     clean_comment,
-    compute_shingles,
     filter_comment,
-    has_chess_content,
-    has_offensive_content,
-    is_near_duplicate,
     pre_filter_comment,
     truncate_to_sentences,
 )
@@ -94,7 +87,7 @@ def test_clean_comment_pgn_tags() -> None:
     assert "[%eval" not in cleaned
     assert "[%clk" not in cleaned
     assert "[%cal" not in cleaned
-    assert "Good move. White controls the center." == cleaned
+    assert cleaned == "Good move. White controls the center."
 
 
 def test_clean_comment_move_number_prefix() -> None:
@@ -109,7 +102,7 @@ def test_clean_comment_annotation_glyphs() -> None:
     raw = "White plays d4 !? and opens the center."
     cleaned = clean_comment(raw)
     assert "!?" not in cleaned
-    assert "White plays d4 and opens the center." == cleaned
+    assert cleaned == "White plays d4 and opens the center."
 
 
 # --- 3. Filter Sequence Tests ---
@@ -421,6 +414,7 @@ def test_truncate_to_sentences() -> None:
 def test_run_pipeline_with_filter_sft(tmp_path: Path) -> None:
     """Verify pipeline integration when filter_sft option is enabled."""
     import json
+
     from data.pipeline.analyse import find_stockfish_binary
     from data.pipeline.run_pipeline import run_pipeline
 

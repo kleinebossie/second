@@ -6,7 +6,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run test",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
@@ -17,6 +18,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "fast-check": "^4.11.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
   }

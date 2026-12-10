@@ -10,12 +10,11 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
 import json
 import logging
-from pathlib import Path
-import re
 import sys
+from collections import Counter, defaultdict
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -37,7 +36,7 @@ from rewards.checks import (
     check_piece_on_square,
     check_relational_claims,
 )
-from rewards.scorer import RewardResult, compute_reward
+from rewards.scorer import compute_reward
 
 LOGGER = logging.getLogger(__name__)
 
@@ -70,7 +69,6 @@ def evaluate_candidate_completion(
     explanation = parsed.get("explanation", "").strip()
 
     fen = prompt_item.get("fen", chess.STARTING_FEN)
-    task = prompt_item.get("task", "explain_move")
     level = prompt_item.get("level", "club")
     detail = prompt_item.get("detail", "short")
     verdict = prompt_item.get("verdict")
@@ -205,7 +203,7 @@ def filter_teacher_completions(
     accepted_non_thinking: list[dict[str, Any]] = []
     accepted_thinking: list[dict[str, Any]] = []
 
-    gate_failures = Counter()
+    gate_failures: Counter[str] = Counter()
     total_evaluated = 0
     accepted_count = 0
 
@@ -215,7 +213,6 @@ def filter_teacher_completions(
         if not candidates:
             continue
 
-        accepted_for_prompt = False
         candidates_to_test = candidates[:max_candidates_per_prompt]
 
         for cand_text in candidates_to_test:
@@ -223,7 +220,6 @@ def filter_teacher_completions(
             eval_res = evaluate_candidate_completion(item, cand_text)
 
             if eval_res["accepted"]:
-                accepted_for_prompt = True
                 accepted_count += 1
                 rec_nt, rec_th = emit_student_records(item, eval_res["parsed"])
                 rec_nt["teacher_reward"] = eval_res["reward"]
@@ -313,13 +309,13 @@ def main() -> None:
         completions_path = PROJECT_ROOT / completions_path
 
     prompts: list[dict[str, Any]] = []
-    with open(prompts_path, "r", encoding="utf-8") as f:
+    with open(prompts_path, encoding="utf-8") as f:
         for line in f:
             if line.strip():
                 prompts.append(json.loads(line))
 
     completions_by_id: dict[str, list[str]] = defaultdict(list)
-    with open(completions_path, "r", encoding="utf-8") as f:
+    with open(completions_path, encoding="utf-8") as f:
         for line in f:
             if not line.strip():
                 continue

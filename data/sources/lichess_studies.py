@@ -15,7 +15,6 @@ import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
 import chess
 import chess.pgn
@@ -159,40 +158,50 @@ def parse_study_pgn(
         white_elo = parse_elo(game.headers.get("WhiteElo"))
         black_elo = parse_elo(game.headers.get("BlackElo"))
 
-        def walk(node: chess.pgn.GameNode, moves_history: list[chess.Move]) -> None:
+        def walk(
+            node: chess.pgn.GameNode,
+            moves_history: list[chess.Move],
+            board: chess.Board = current_board,
+            init_board: chess.Board = initial_board,
+            gid: str = game_id,
+            w_elo: int | None = white_elo,
+            b_elo: int | None = black_elo,
+            lic: str = license_name,
+            redist: bool = redistributable,
+        ) -> None:
             variations = node.variations if include_variations else (
                 [node.variation(0)] if node.variations else []
             )
             for child in variations:
                 move = child.move
-                fen_before = current_board.fen()
+                fen_before = board.fen()
                 uci = move.uci()
-                san = current_board.san(move)
+                san = board.san(move)
                 raw_comment = child.comment
                 cleaned_comment = strip_lichess_tags(raw_comment)
                 new_history = moves_history + [move]
 
                 if cleaned_comment:
-                    pgn_text_item = format_moves_up_to(initial_board, new_history)
+                    pgn_text_item = format_moves_up_to(init_board, new_history)
                     records.append(
                         make_record(
                             source="lichess_studies",
-                            license_name=license_name,
-                            redistributable=redistributable,
-                            game_id=game_id,
+                            license_name=lic,
+                            redistributable=redist,
+                            game_id=gid,
                             pgn=pgn_text_item,
                             fen=fen_before,
                             move_uci=uci,
                             move_san=san,
                             comment=cleaned_comment,
-                            white_elo=white_elo,
-                            black_elo=black_elo,
+                            white_elo=w_elo,
+                            black_elo=b_elo,
                         )
                     )
 
-                current_board.push(move)
-                walk(child, new_history)
-                current_board.pop()
+                board.push(move)
+                walk(child, new_history, board, init_board, gid, w_elo, b_elo, lic, redist)
+                board.pop()
 
         walk(game, [])
 

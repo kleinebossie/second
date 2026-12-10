@@ -6,8 +6,6 @@ It verifies behavior under equal lengths, verbosity advantages, and edge cases.
 
 from __future__ import annotations
 
-import pytest
-
 from eval.lc_winrate import compute_lc_winrate, fit_logistic_length_control, sigmoid
 
 

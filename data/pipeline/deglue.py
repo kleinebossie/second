@@ -81,7 +81,7 @@ def _load_vocab_data() -> tuple[dict[str, int], set[str]]:
     Return a tuple of frequency dictionary and vocabulary set.
     """
     if VOCAB_PATH.exists():
-        with open(VOCAB_PATH, "r", encoding="utf-8") as file:
+        with open(VOCAB_PATH, encoding="utf-8") as file:
             data = json.load(file)
             frequencies = data.get("frequencies", {})
             vocabulary = set(data.get("vocabulary", []))
@@ -250,9 +250,7 @@ def is_unknown_token(token: str) -> bool:
         return False
     if clean_token.endswith("’s") and clean_token[:-2] in VOCABULARY:
         return False
-    if re.match(r"^[a-h][1-8]$", clean_token):
-        return False
-    return True
+    return not re.match(r"^[a-h][1-8]$", clean_token)
 
 
 def count_unknown_tokens(text: str) -> int:

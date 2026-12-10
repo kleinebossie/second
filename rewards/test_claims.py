@@ -18,7 +18,6 @@ from rewards.claims import (
     check_relational_claims,
 )
 
-
 # =====================================================================
 # 1. Coach Voice Verification Tests
 # =====================================================================

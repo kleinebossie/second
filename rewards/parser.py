@@ -216,7 +216,7 @@ def parse_moves(text: str) -> list[str]:
     # Split text into tokens with their start and end positions
     token_matches = list(re.finditer(r"\S+", text))
 
-    for idx, match in enumerate(token_matches):
+    for _idx, match in enumerate(token_matches):
         raw_token = match.group(0)
         cleaned = clean_move_token(raw_token)
         if not cleaned:

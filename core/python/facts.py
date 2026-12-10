@@ -7,11 +7,36 @@ It exports functions to evaluate winning chances, classify moves, and extract fa
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, Final, Literal, TypedDict
 
 import chess
 
 from .openings import lookup_opening
+
+TaskType = Literal["explain_move", "explain_position"]
+LevelType = Literal["beginner", "club"]
+DetailType = Literal["short", "long"]
+Verdict = Literal["Best", "Only move", "Good", "Inaccuracy", "Mistake", "Blunder"]
+
+VALID_TASKS: Final[tuple[TaskType, ...]] = ("explain_move", "explain_position")
+VALID_LEVELS: Final[tuple[LevelType, ...]] = ("beginner", "club")
+VALID_DETAILS: Final[tuple[DetailType, ...]] = ("short", "long")
+
+
+class EngineScore(TypedDict):
+    type: Literal["cp", "mate"]
+    value: int
+
+
+class EnginePv(TypedDict):
+    moves: list[str]
+    score: EngineScore
+
+
+class EngineEval(TypedDict, total=False):
+    fen: str
+    pvs: list[EnginePv]
+    depth: int
 
 PIECE_NAMES: dict[chess.PieceType, str] = {
     chess.PAWN: "pawn",
@@ -195,7 +220,7 @@ def classify_verdict(
     eval_before: dict[str, Any],
     eval_after: dict[str, Any] | None,
     move_uci: str,
-) -> str:
+) -> Verdict:
     """Classify the quality of a played move.
 
     If the move is best and other moves lose win chance, return Only move.
@@ -714,17 +739,18 @@ def compute_moved_piece_attack_fact(
             other_attackers = [s for s in board_after.attackers(mover_color, sq) if s != to_sq]
             other_non_pawns = [
                 s for s in other_attackers
-                if board_after.piece_at(s)
-                and board_after.piece_at(s).piece_type not in (chess.PAWN, chess.KING)
+                if (other_piece := board_after.piece_at(s)) is not None
+                and other_piece.piece_type not in (chess.PAWN, chess.KING)
             ]
             other_non_pawns.sort()
             if other_non_pawns:
                 other_sq = other_non_pawns[0]
                 other_p = board_after.piece_at(other_sq)
-                target_name = PIECE_NAMES.get(target.piece_type, "piece")
-                other_name = PIECE_NAMES.get(other_p.piece_type, "piece")
-                text = f"{move_san} attacks the {target_name} on {chess.square_name(sq)} together with the {other_name} on {chess.square_name(other_sq)}."
-                candidates.append((-target_val, sq, text))
+                if other_p is not None:
+                    target_name = PIECE_NAMES.get(target.piece_type, "piece")
+                    other_name = PIECE_NAMES.get(other_p.piece_type, "piece")
+                    text = f"{move_san} attacks the {target_name} on {chess.square_name(sq)} together with the {other_name} on {chess.square_name(other_sq)}."
+                    candidates.append((-target_val, sq, text))
             elif target.piece_type != chess.PAWN:
                 target_name = PIECE_NAMES.get(target.piece_type, "piece")
                 text = f"{move_san} attacks the {target_name} on {chess.square_name(sq)}."
@@ -1974,9 +2000,9 @@ def extract_facts(
 
     unique_facts: list[str] = []
     seen: set[str] = set()
-    for f in raw_facts:
-        if f and f not in seen:
-            seen.add(f)
-            unique_facts.append(f)
+    for fact in raw_facts:
+        if fact and fact not in seen:
+            seen.add(fact)
+            unique_facts.append(fact)
 
     return unique_facts

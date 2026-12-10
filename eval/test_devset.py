@@ -13,8 +13,6 @@ from typing import Any
 
 import pytest
 
-from data.pipeline.rl_prompts import load_excluded_keys
-from data.pipeline.splits import normalize_fen
 from eval.build_devset import (
     DEV_LONG_BAD,
     DEV_LONG_GOOD,
@@ -37,7 +35,7 @@ def devset_records() -> list[dict[str, Any]]:
     """Load records from the dev set file."""
     assert DEVSET_PATH.exists(), f"Dev set file not found at {DEVSET_PATH}"
     records: list[dict[str, Any]] = []
-    with open(DEVSET_PATH, "r", encoding="utf-8") as f:
+    with open(DEVSET_PATH, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if s:

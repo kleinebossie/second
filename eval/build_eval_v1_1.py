@@ -12,11 +12,12 @@ import argparse
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import shutil
 import sys
-from typing import Any, Callable
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -671,7 +672,7 @@ def verify_v1_1_zero_contamination(
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     """Read non-empty JSONL records from path."""
     records: list[dict[str, Any]] = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if s:
@@ -706,9 +707,12 @@ def build_eval_v1_1(
     if analyzer is None:
         sf_bin = stockfish_path or find_stockfish_binary()
         engine = chess.engine.SimpleEngine.popen_uci(sf_bin)
-        active_analyzer: Callable[[chess.Board, int], dict[str, Any]] = (
-            lambda b, d: _analyze_board_with_engine(engine, b, depth=d, multipv=3)
-        )
+
+        def _default_analyzer(b: chess.Board, d: int) -> dict[str, Any]:
+            assert engine is not None
+            return _analyze_board_with_engine(engine, b, depth=d, multipv=3)
+
+        active_analyzer: Callable[[chess.Board, int], dict[str, Any]] = _default_analyzer
     else:
         active_analyzer = analyzer
 

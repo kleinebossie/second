@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from pathlib import Path
+
 import pytest
 
 from demo_space.app import (
     POSITION_ONLY_LABEL,
+    analyze_with_stockfish,
     clean_model_output,
     find_stockfish_binary,
     parse_chess_input,
     render_demo_board_svg,
-    analyze_with_stockfish,
 )
 from demo_space.prepare_hf_space import stage_demo_space
 

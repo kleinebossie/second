@@ -8,11 +8,10 @@ It guarantees zero game and position contamination against training and evaluati
 
 from __future__ import annotations
 
-import argparse
 import json
 import logging
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -21,10 +20,10 @@ if str(ROOT_DIR) not in sys.path:
 
 import chess
 
-from core.python.facts import compute_phase_fact, extract_facts
+from core.python.facts import extract_facts
 from core.python.prompt import build_user_message, format_qwen_chat_prompt
-from data.pipeline.rl_prompts import format_prompt_record, load_excluded_keys
-from data.pipeline.splits import hash_game_id, normalize_fen
+from data.pipeline.rl_prompts import load_excluded_keys
+from data.pipeline.splits import normalize_fen
 from eval.build_testset import (
     BAD_VERDICTS,
     GOOD_VERDICTS,
@@ -74,7 +73,7 @@ def verify_devset_zero_contamination(
 
     t_path = Path(testset_path)
     if t_path.exists():
-        with open(t_path, "r", encoding="utf-8") as f:
+        with open(t_path, encoding="utf-8") as f:
             for line in f:
                 line_str = line.strip()
                 if line_str:
@@ -159,7 +158,7 @@ def build_devset(
     )
     t_path = Path(testset_path)
     if t_path.exists():
-        with open(t_path, "r", encoding="utf-8") as f:
+        with open(t_path, encoding="utf-8") as f:
             for line in f:
                 s = line.strip()
                 if s:
@@ -174,7 +173,7 @@ def build_devset(
     for p_path in (Path(sft_test_pool_path), Path(eval_pool_path)):
         if not p_path.exists():
             continue
-        with open(p_path, "r", encoding="utf-8") as f:
+        with open(p_path, encoding="utf-8") as f:
             for line in f:
                 s = line.strip()
                 if s:

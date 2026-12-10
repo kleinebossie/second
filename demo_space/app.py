@@ -6,14 +6,15 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import io
 import os
-from pathlib import Path
 import re
 import shutil
 import sys
 import threading
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import chess
@@ -130,10 +131,8 @@ def parse_chess_input(raw_text: str) -> ParsedChessInput:
 
     board = game.board()
     entries = []
-    ply_index = 0
-    for node in game.mainline():
+    for ply_index, node in enumerate(game.mainline(), start=1):
         move = node.move
-        ply_index += 1
         san = board.san(move)
         label = _format_ply_label(ply_index, board.fullmove_number, board.turn, san)
         entries.append(
@@ -186,7 +185,11 @@ def find_stockfish_binary() -> str | None:
     return None
 
 
-def _engine_infos_to_eval_dict(board: chess.Board, infos: list[dict[str, Any]], depth: int) -> dict[str, Any]:
+def _engine_infos_to_eval_dict(
+    board: chess.Board,
+    infos: Sequence[Mapping[str, Any]],
+    depth: int,
+) -> dict[str, Any]:
     """Convert python-chess analysis info list to Second EngineEval dictionary."""
     pvs: list[dict[str, Any]] = []
     for info in infos:

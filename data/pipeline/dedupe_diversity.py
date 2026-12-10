@@ -10,12 +10,11 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
 import json
 import logging
-from pathlib import Path
-import re
 import sys
+from collections import Counter, defaultdict
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -93,7 +92,7 @@ def rescue_human_data(
         return rescued
 
     total_scanned = 0
-    with open(in_file, "r", encoding="utf-8") as f:
+    with open(in_file, encoding="utf-8") as f:
         for line in f:
             line_str = line.strip()
             if not line_str:
@@ -294,7 +293,7 @@ def main() -> None:
 
     teacher_records: list[dict[str, Any]] = []
     if teacher_path.is_file():
-        with open(teacher_path, "r", encoding="utf-8") as f:
+        with open(teacher_path, encoding="utf-8") as f:
             for line in f:
                 if line.strip():
                     teacher_records.append(json.loads(line))

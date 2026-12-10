@@ -8,18 +8,17 @@ All tests use ASD-STE100 Simplified Technical English docstrings.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sys
-from unittest.mock import patch
 import zipfile
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
 import pytest
 
 from eval.metrics import AggregateMetrics, EvalMetrics, ItemMetric
 from training.evaluate_sft import (
-    MANUAL_REVIEW_NOTES,
     Phase5EvalContext,
-    Phase5PassResult,
     check_phase5_pass_rule,
     create_structured_review_note,
     generate_phase5_report,
@@ -239,7 +238,7 @@ def test_select_30_outputs_for_review_returns_exact_30() -> None:
         for level in levels:
             for detail in details:
                 for is_pass in [True, False]:
-                    for rep in range(3):
+                    for _rep in range(3):
                         count += 1
                         i_id = f"test_{count:03d}"
                         fail_reason = "legal_moves" if not is_pass else None

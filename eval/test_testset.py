@@ -19,9 +19,6 @@ from data.pipeline.rl_prompts import load_excluded_keys
 from data.pipeline.splits import normalize_fen
 from eval.build_testset import (
     BAD_VERDICTS,
-    DEFAULT_OUTPUT_PATH,
-    DEFAULT_RAW_GAMES_PATH,
-    DEFAULT_SPLIT_DIR,
     GOOD_VERDICTS,
     extract_phase,
     load_game_ratings,
@@ -46,7 +43,7 @@ def testset_records() -> list[dict[str, Any]]:
     """
     assert TESTSET_PATH.exists(), f"Frozen testset file not found at {TESTSET_PATH}"
     records: list[dict[str, Any]] = []
-    with open(TESTSET_PATH, "r", encoding="utf-8") as file_handle:
+    with open(TESTSET_PATH, encoding="utf-8") as file_handle:
         for line in file_handle:
             line = line.strip()
             if line:

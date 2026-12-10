@@ -7,11 +7,11 @@
  *    for any user-pasted PGN or FEN.
  */
 
-import { Chess } from '../../../extension/node_modules/chessops/dist/esm/chess.js';
-import { makeFen, parseFen } from '../../../extension/node_modules/chessops/dist/esm/fen.js';
-import { parsePgn, startingPosition } from '../../../extension/node_modules/chessops/dist/esm/pgn.js';
-import { makeSan, parseSan } from '../../../extension/node_modules/chessops/dist/esm/san.js';
-import { makeUci, parseUci } from '../../../extension/node_modules/chessops/dist/esm/util.js';
+import { Chess } from 'chessops/chess';
+import { makeFen, parseFen } from 'chessops/fen';
+import { parsePgn, startingPosition } from 'chessops/pgn';
+import { makeSan, parseSan } from 'chessops/san';
+import { makeUci, parseUci } from 'chessops/util';
 import {
   SYSTEM_MESSAGE,
   buildUserMessage,

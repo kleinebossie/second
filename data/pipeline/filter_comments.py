@@ -8,8 +8,8 @@ It splits comments into short and long detail tiers.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
-from typing import Any, Final
+from dataclasses import dataclass
+from typing import Final
 
 import chess
 
@@ -19,8 +19,8 @@ try:
     # Ensure deterministic language detection
     DetectorFactory.seed = 0
 except ImportError:
-    DetectorFactory = None  # type: ignore
-    detect = None  # type: ignore
+    DetectorFactory = None
+    detect = None
 
 from rewards.checks import (
     check_legal_moves,
@@ -36,7 +36,7 @@ try:
         remove_reader_questions,
     )
 except ImportError:
-    from data.pipeline.deglue import (  # type: ignore
+    from data.pipeline.deglue import (
         deglue_comment,
         has_too_many_unknown_tokens,
         remove_reader_questions,
@@ -285,11 +285,7 @@ def has_chess_content(text: str) -> bool:
 
     # Check for multi-word chess terms
     text_lower = text.lower()
-    for phrase in ("pawn structure", "passed pawn", "isolated pawn", "doubled pawn"):
-        if phrase in text_lower:
-            return True
-
-    return False
+    return any(phrase in text_lower for phrase in ("pawn structure", "passed pawn", "isolated pawn", "doubled pawn"))
 
 
 def has_offensive_content(text: str) -> bool:

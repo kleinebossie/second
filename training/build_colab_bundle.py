@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import argparse
 import logging
-from pathlib import Path
 import zipfile
+from pathlib import Path
 
 LOGGER = logging.getLogger(__name__)
 

@@ -1,7 +1,6 @@
 name: CI
 
-# This workflow tests the core Python and TypeScript code.
-# It verifies parity with the golden test file.
+# Deterministic quality, parity, formal verification, and build gates.
 
 'on':
   push:
@@ -10,8 +9,8 @@ name: CI
   pull_request:
 
 jobs:
-  python-core:
-    name: Python Core
+  python-quality-and-tests:
+    name: Python Lint, Types, Formal & Tests
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -27,11 +26,56 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      - name: Run Python tests
-        run: pytest core/python data/sources data/pipeline rewards eval
+      - name: Lint with Ruff
+        run: ruff check core/python rewards data/sources data/pipeline eval export training demo_space tests scripts conftest.py
 
-  ts-core:
-    name: TypeScript Core
+      - name: Type check with mypy
+        run: mypy core/python rewards eval export training data/sources data/pipeline demo_space/app.py demo_space/prepare_hf_space.py tests scripts
+
+      - name: Run Python tests, architecture policies, Hypothesis PBT, and Z3 formal proofs
+        run: pytest core/python data/sources data/pipeline rewards eval export training demo_space tests --ignore=tests/test_differential_parity.py
+
+  ts-core-and-differential:
+    name: TypeScript Core & Live Differential Parity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: core/ts/package-lock.json
+
+      - name: Install Python dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Install TypeScript core dependencies
+        working-directory: core/ts
+        run: npm ci
+
+      - name: Build & type check TypeScript core
+        working-directory: core/ts
+        run: npm run build && npm run typecheck
+
+      - name: Run TypeScript core golden & fast-check property tests
+        working-directory: core/ts
+        run: npm test
+
+      - name: Run live Python <-> TypeScript differential parity suite
+        run: pytest -v tests/test_differential_parity.py
+
+  extension-and-demo:
+    name: Extension & Demo Space Checks and Builds
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -42,16 +86,23 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: core/ts/package-lock.json
+          cache-dependency-path: extension/package-lock.json
 
-      - name: Install dependencies
-        working-directory: core/ts
+      - name: Install extension dependencies
+        working-directory: extension
         run: npm ci
 
-      - name: Run type check
-        working-directory: core/ts
-        run: npm run typecheck
+      - name: Type check extension & demo space
+        working-directory: extension
+        run: npm run typecheck && npx tsc -p ../demo_space/static/tsconfig.json --noEmit
 
-      - name: Run TypeScript tests
-        working-directory: core/ts
+      - name: Lint TypeScript (Biome) & check dead exports (Knip)
+        working-directory: extension
+        run: npx biome lint --diagnostic-level=error && npx knip --no-progress
+
+      - name: Run extension & fair-play lock property tests
+        working-directory: extension
         run: npm test
+
+      - name: Build extension (with CSP/asset verification) & Demo Space static bundle
+        run: (cd extension && npm run build) && node demo_space/static/build.js

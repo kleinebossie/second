@@ -10,13 +10,12 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
 import logging
-from pathlib import Path
 import re
 import sys
-import time
+from collections import Counter
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -328,7 +327,7 @@ def run_teacher_synthesis(
     out_file.parent.mkdir(parents=True, exist_ok=True)
 
     prompts: list[dict[str, Any]] = []
-    with open(p_path, "r", encoding="utf-8") as f:
+    with open(p_path, encoding="utf-8") as f:
         for line in f:
             if line.strip():
                 prompts.append(json.loads(line))
@@ -340,7 +339,7 @@ def run_teacher_synthesis(
     # Check already processed prompts to enable resuming
     existing_counts: Counter[str] = Counter()
     if out_file.is_file():
-        with open(out_file, "r", encoding="utf-8") as f:
+        with open(out_file, encoding="utf-8") as f:
             for line in f:
                 if line.strip():
                     rec = json.loads(line)

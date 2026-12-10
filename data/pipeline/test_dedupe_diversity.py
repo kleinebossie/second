@@ -7,10 +7,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import pytest
 
 from data.pipeline.dedupe_diversity import (
-    build_sft_v2_dataset,
     compute_ngrams,
     extract_prefix,
     jaccard_similarity,

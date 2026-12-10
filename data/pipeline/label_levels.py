@@ -46,10 +46,7 @@ def has_jargon_or_eval(text: str) -> bool:
         if re.search(pattern, text_lower):
             return True
 
-    if EVAL_NUMBER_RE.search(text):
-        return True
-
-    return False
+    return bool(EVAL_NUMBER_RE.search(text))
 
 
 def label_level(comment: str) -> str:

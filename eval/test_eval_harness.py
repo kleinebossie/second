@@ -8,14 +8,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 from eval.baselines import (
     RuleBaselineGenerator,
     TransformersBaselineGenerator,
-    create_baseline_generator,
     generate_baseline,
     load_baseline,
 )
@@ -23,29 +21,17 @@ from eval.judge import (
     GeminiClient,
     GeminiJudge,
     JudgeCache,
-    PairwiseComparison,
-    PairwiseSummary,
-    RubricScore,
-    RubricSummary,
     extract_json_from_text,
-    get_gemini_api_key,
-    load_env_file,
-    run_judge_eval,
 )
 from eval.metrics import (
-    AggregateMetrics,
-    EvalMetrics,
-    ItemMetric,
     clean_completion_text,
     count_words,
-    ensure_prompt_text,
     evaluate_completions,
     evaluate_file,
     evaluate_item,
     is_in_length_band,
 )
 from eval.run_eval import generate_markdown_report, run_eval
-
 
 # Sample prompt text for testing
 SAMPLE_PROMPT_MOVE = (

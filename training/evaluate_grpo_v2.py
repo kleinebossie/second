@@ -9,12 +9,12 @@ All docstrings follow ASD-STE100 rules.
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import sys
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -246,7 +246,7 @@ def generate_grpo_v2_report(
         f"# Stage T4 GRPO v2 Evaluation Report: {experiment_id}",
         "",
         f"**Model**: `{model_name}`  ",
-        f"**Starting Policy**: `SFT-A1` (`r=32`)  ",
+        "**Starting Policy**: `SFT-A1` (`r=32`)  ",
         f"**Evaluation Set**: `eval/devset-1.0.jsonl` ({summary.get('total_evaluated', 0)} items)  ",
         f"**Gate Status**: **{status_str}**",
         "",
@@ -306,7 +306,7 @@ def append_experiment_ledger(
     entry = {
         "exp_id": experiment_id,
         "stage": "T4",
-        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "base_checkpoint": "SFT-A1",
         "config_diff": config_diff or {"experiment_id": experiment_id},
         "eval_split": "devset-1.0",
@@ -373,13 +373,13 @@ def main() -> None:
         outputs_path = PROJECT_ROOT / outputs_path
 
     dev_items: list[dict[str, Any]] = []
-    with open(devset_path, "r", encoding="utf-8") as f:
+    with open(devset_path, encoding="utf-8") as f:
         for line in f:
             if line.strip():
                 dev_items.append(json.loads(line))
 
     completions_by_id: dict[str, str] = {}
-    with open(outputs_path, "r", encoding="utf-8") as f:
+    with open(outputs_path, encoding="utf-8") as f:
         for line in f:
             if not line.strip():
                 continue

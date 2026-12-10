@@ -12,9 +12,8 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-from pathlib import Path
 import shutil
-import sys
+from pathlib import Path
 from typing import Any
 
 LOGGER = logging.getLogger(__name__)
@@ -134,7 +133,7 @@ def upload_to_hf(
     auth_token = token or os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
 
     try:
-        from huggingface_hub import HfApi  # type: ignore
+        from huggingface_hub import HfApi
     except ImportError:
         LOGGER.error("huggingface_hub package is not installed.")
         return {"uploaded": False, "reason": "huggingface_hub package is missing."}

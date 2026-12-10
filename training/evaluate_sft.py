@@ -9,14 +9,14 @@ It generates comprehensive Markdown reports in ASD-STE100 Simplified Technical E
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import sys
-from typing import Any
 import zipfile
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 from eval.baselines import load_jsonl
 from eval.metrics import EvalMetrics, ItemMetric, evaluate_file
@@ -287,7 +287,6 @@ def select_30_outputs_for_review(
     Return exactly 30 items with metadata and review notes.
     """
     records_by_id = {str(rec.get("id")): rec for rec in records if rec.get("id")}
-    items_by_id = {str(item.id): item for item in items}
 
     target_count = min(30, len(items))
     if len(items) <= 30:
@@ -440,7 +439,7 @@ def generate_phase5_report(
             training_metadata=training_metadata,
         )
 
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
     v_agg = ctx.val_metrics.aggregate
     t_agg = ctx.test_metrics.aggregate
     b_agg = ctx.base_qwen_metrics.aggregate
@@ -794,7 +793,7 @@ def main() -> None:
             summary_path = candidates_summary[0]
             LOGGER.info("Found training summary: %s", summary_path)
             try:
-                with open(summary_path, "r", encoding="utf-8") as f:
+                with open(summary_path, encoding="utf-8") as f:
                     training_metadata = json.load(f)
             except Exception as exc:
                 LOGGER.warning("Could not read training summary: %s", exc)

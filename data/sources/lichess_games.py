@@ -15,7 +15,7 @@ import random
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import chess
 import chess.pgn
@@ -215,7 +215,7 @@ def stream_lichess_games_zst(
 
     with requests.get(source_url, stream=True, timeout=timeout) as response:
         response.raise_for_status()
-        reader = dctx.stream_reader(response.raw)
+        reader = dctx.stream_reader(cast(Any, response.raw))
         text_stream = io.TextIOWrapper(reader, encoding="utf-8", errors="replace")
         yield from stream_games_from_text_stream(text_stream)
 

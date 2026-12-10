@@ -8,11 +8,11 @@ It saves JSON evaluation results and generates a Markdown report.
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from eval.baselines import (
@@ -25,18 +25,12 @@ from eval.baselines import (
 from eval.judge import (
     DEFAULT_CACHE_PATH,
     DEFAULT_JUDGE_MODEL,
-    GeminiClient,
-    GeminiJudge,
-    JudgeCache,
     get_gemini_api_key,
     run_judge_eval,
 )
 from eval.metrics import (
-    AggregateMetrics,
     EvalMetrics,
-    ItemMetric,
     evaluate_completions,
-    evaluate_file,
     get_soft_score_weights,
 )
 
@@ -60,7 +54,7 @@ def generate_markdown_report(
     Return Markdown report text.
     """
     agg = metrics.aggregate
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     lines: list[str] = [
         f"# Evaluation Report: {model_name}",
@@ -374,7 +368,6 @@ def run_eval(
         records = _merge_outputs_with_testset(records, testset_path)
     elif model_path is not None:
         resolved_name = model_name or Path(model_path).stem
-        target_outputs_file = res_dir / f"{resolved_name}_outputs.jsonl"
         LOGGER.info("Generating completions for %s using backend %s...", resolved_name, backend)
         records = generate_baseline(
             baseline_name=f"{resolved_name}_outputs",
@@ -445,7 +438,7 @@ def run_eval(
     # 5. Format and Save Outputs
     eval_output = {
         "model_name": resolved_name,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "testset": str(testset_path),
         "reward_version": reward_version,
         "total_items": eval_metrics.aggregate.total_items,

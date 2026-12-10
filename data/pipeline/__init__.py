@@ -10,6 +10,8 @@ This package provides tools to process chess data:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any, Final
+
 from .analyse import (
     StockfishAnalyzer,
     StockfishCache,
@@ -29,7 +31,6 @@ from .eval_pool import (
     generate_eval_pool,
     save_eval_pool,
 )
-from typing import TYPE_CHECKING, Any, Final
 
 if TYPE_CHECKING:
     from .filter_comments import (
@@ -44,9 +45,7 @@ if TYPE_CHECKING:
     from .synthesize_teacher import (
         TEACHER_SYSTEM_PROMPT,
         build_teacher_messages,
-        extract_think_trace,
         parse_teacher_completion,
-        split_thinking_record,
     )
 from .label_levels import (
     label_level,
@@ -84,9 +83,7 @@ _FILTER_COMMENT_SYMBOLS: Final[set[str]] = {
 _TEACHER_SYMBOLS: Final[set[str]] = {
     "TEACHER_SYSTEM_PROMPT",
     "build_teacher_messages",
-    "extract_think_trace",
     "parse_teacher_completion",
-    "split_thinking_record",
 }
 
 
@@ -156,8 +153,6 @@ __all__ = [
     "count_unknown_tokens",
     "TEACHER_SYSTEM_PROMPT",
     "build_teacher_messages",
-    "extract_think_trace",
     "parse_teacher_completion",
-    "split_thinking_record",
 ]
 

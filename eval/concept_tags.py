@@ -12,8 +12,8 @@ The tiers follow the ChessQA curriculum framework:
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any, Final
 
 import chess
@@ -98,10 +98,7 @@ def has_motif_in_facts(facts: list[str]) -> bool:
 
     Return True when a motif keyword occurs in facts.
     """
-    for fact in facts:
-        if MOTIF_KEYWORDS.search(fact):
-            return True
-    return False
+    return any(MOTIF_KEYWORDS.search(fact) for fact in facts)
 
 
 def has_board_motif(board: chess.Board, move: chess.Move | None = None) -> bool:
@@ -150,10 +147,7 @@ def is_endgame_position(board: chess.Board, phase: str | None = None) -> bool:
 
     white_queens = len(board.pieces(chess.QUEEN, chess.WHITE))
     black_queens = len(board.pieces(chess.QUEEN, chess.BLACK))
-    if white_queens == 0 and black_queens == 0:
-        return True
-
-    return False
+    return bool(white_queens == 0 and black_queens == 0)
 
 
 def has_calculation_sequence(
@@ -270,7 +264,7 @@ def tag_file(input_path: Path | str, output_path: Path | str | None = None) -> i
     out_p = Path(output_path) if output_path else in_p
 
     records: list[dict[str, Any]] = []
-    with open(in_p, "r", encoding="utf-8") as f:
+    with open(in_p, encoding="utf-8") as f:
         for line in f:
             line_str = line.strip()
             if line_str:

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import sys
 from pathlib import Path
 
@@ -31,7 +30,6 @@ from core.python import (
     win_chance,
 )
 from core.python.facts import (
-    PIECE_VALUES,
     compute_checks_and_captures_facts,
     compute_hanging_facts,
     compute_king_safety_facts,
@@ -47,13 +45,10 @@ from core.python.facts import (
     compute_threat_fact,
     round_pct,
     score_to_white_cp,
-    uci_line_to_san,
-    win_chance_side,
     win_chance_white,
 )
 from core.python.openings import OPENING_BOOK, lookup_opening
 from rewards.checks import check_piece_on_square
-
 
 # --- Tests for Win Chances and Score Conversion ---
 
@@ -874,7 +869,7 @@ def _assert_golden_file(filename: str, expected_count: int) -> None:
     golden_path = PROJECT_ROOT / "core" / "golden" / filename
     assert golden_path.exists(), f"Golden file not found at {golden_path}."
 
-    with open(golden_path, "r", encoding="utf-8") as f:
+    with open(golden_path, encoding="utf-8") as f:
         cases = json.load(f)
 
     assert len(cases) == expected_count, f"Expected {expected_count} cases in {filename}, got {len(cases)}."

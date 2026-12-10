@@ -1,0 +1,63 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+exclude = [
+    ".git",
+    ".venv",
+    "demo_space/dist",
+    "demo_space/dist_static",
+    "spikes",
+    "*.ipynb",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "UP", "I", "SIM", "RUF100"]
+ignore = [
+    "E402",   # CLI scripts adjust sys.path before repo-local imports
+    "E501",   # long chess FEN strings and prompt templates
+    "E741",   # standard chess w/l/t report counters
+    "B005",   # intentional punctuation character set stripping in deglue.py
+    "B905",   # zip without strict across heterogeneous training batches
+    "SIM102", # nested ifs can be clearer in chess heuristics
+    "SIM105", # try/except pass is often clearer than contextlib.suppress
+    "SIM108", # ternary operator not always clearer
+    "SIM117", # nested with statements in tests/file IO
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/test_*.py" = ["B011", "B017", "SIM115"]
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+exclude = "(^demo_space/dist|^spikes/|^tests/fixtures)"
+
+[[tool.mypy.overrides]]
+module = [
+    "data.pipeline.test_build_v1_1_datasets",
+    "eval.test_eval_harness",
+    "training.test_phase12_utils",
+    "tests.*",
+]
+disable_error_code = ["attr-defined", "method-assign"]
+
+[tool.pytest.ini_options]
+testpaths = [
+    "core/python",
+    "data/sources",
+    "data/pipeline",
+    "rewards",
+    "eval",
+    "export",
+    "training",
+    "demo_space",
+    "tests",
+]
+markers = [
+    "formal: Z3 SMT formal invariant proofs",
+    "property: Hypothesis property-based tests",
+    "differential: Live Python vs TypeScript differential parity tests",
+]

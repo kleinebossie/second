@@ -6,12 +6,13 @@ It aggregates hard failure rates, mean rewards, verdict accuracy, and length sta
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import json
 import logging
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from eval.concept_tags import CONCEPT_TIERS, classify_concept_tier
 from rewards.api import (
     THINK_BLOCK_RE,
     RewardResult,
@@ -32,7 +33,6 @@ from rewards.scorer import (
     WEIGHT_NO_REPEATS,
     WEIGHT_NOT_COPIED,
 )
-from eval.concept_tags import CONCEPT_TIERS, classify_concept_tier
 
 LOGGER = logging.getLogger(__name__)
 

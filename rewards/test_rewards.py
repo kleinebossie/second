@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import chess
 import pytest
 
 from rewards.checks import (
@@ -603,7 +602,7 @@ def test_human_commentary_reward_distribution() -> None:
     if sft_train_path.exists():
         first_500: list[dict[str, Any]] = []
         grounded_500: list[dict[str, Any]] = []
-        with open(sft_train_path, "r", encoding="utf-8") as f:
+        with open(sft_train_path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line:

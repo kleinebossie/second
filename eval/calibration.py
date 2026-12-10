@@ -7,12 +7,11 @@ It generates the 60-item calibration set from baseline outputs.
 
 from __future__ import annotations
 
-import argparse
-from dataclasses import asdict, dataclass
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -120,7 +119,7 @@ def build_calibration_set(
         if not p.exists():
             return []
         items: list[dict[str, Any]] = []
-        with open(p, "r", encoding="utf-8") as f:
+        with open(p, encoding="utf-8") as f:
             for line in f:
                 s = line.strip()
                 if s:
@@ -134,7 +133,7 @@ def build_calibration_set(
     sft_items = load_slice(sft_path, 20)
 
     # 1. Process 20 GRPO items (mostly terse / diary voice)
-    for idx, it in enumerate(grpo_items):
+    for _idx, it in enumerate(grpo_items):
         calib_id = f"calib_{len(records) + 1:03d}"
         text = str(it.get("completion") or it.get("output") or "")
         is_diary = any(w in text.lower().split() for w in ("i", "my", "me", "i'm", "i've", "i'd"))
@@ -162,7 +161,7 @@ def build_calibration_set(
         })
 
     # 2. Process 20 Gemini Flash items (high coaching quality)
-    for idx, it in enumerate(gemini_items):
+    for _idx, it in enumerate(gemini_items):
         calib_id = f"calib_{len(records) + 1:03d}"
         text = str(it.get("completion") or it.get("output") or "")
 
@@ -182,7 +181,7 @@ def build_calibration_set(
         })
 
     # 3. Process 20 SFT items (short, variable quality)
-    for idx, it in enumerate(sft_items):
+    for _idx, it in enumerate(sft_items):
         calib_id = f"calib_{len(records) + 1:03d}"
         text = str(it.get("completion") or it.get("output") or "")
 

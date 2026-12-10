@@ -13,8 +13,8 @@ import argparse
 import hashlib
 import json
 import logging
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -41,7 +41,7 @@ def hash_game_id(game_id: str, seed: int = 42) -> float:
 
     The function uses SHA-256 for stability across platforms and runs.
     """
-    key = f"{game_id}_{seed}".encode("utf-8")
+    key = f"{game_id}_{seed}".encode()
     digest = hashlib.sha256(key).hexdigest()
     # Use first 8 hex characters (32 bits)
     val = int(digest[:8], 16)
@@ -234,7 +234,7 @@ def main() -> None:
         sys.exit(1)
 
     records: list[dict[str, Any]] = []
-    with open(input_file, "r", encoding="utf-8") as f:
+    with open(input_file, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:

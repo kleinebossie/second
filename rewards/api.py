@@ -20,12 +20,12 @@ from .parser import (
     parse_verdict_words,
 )
 from .scorer import (
-    RewardResult,
     V2_WEIGHT_BETTER_MOVE,
     V2_WEIGHT_KEY_POINT,
     V2_WEIGHT_LEVEL_FIT,
     V2_WEIGHT_NO_REPEATS,
     V2_WEIGHT_NOT_COPIED,
+    RewardResult,
     compute_reward,
 )
 
@@ -463,11 +463,8 @@ def verdict_accuracy(text: str, verdict: str | None) -> bool | None:
         return None
 
     if target_group == "bad":
-        # Agree if text uses negative error terms
-        if neg_words:
-            return True
-        # Disagree if text only uses positive terms
-        return False
+        # Agree if text uses negative error terms; disagree if text only uses positive terms
+        return bool(neg_words)
 
     # target_group == "good"
     # Disagree if text uses unnegated negative terms directed at the move

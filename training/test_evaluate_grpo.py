@@ -8,10 +8,11 @@ All tests use ASD-STE100 Simplified Technical English docstrings.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sys
-from unittest.mock import MagicMock, patch
 import zipfile
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -19,7 +20,6 @@ from eval.metrics import AggregateMetrics, EvalMetrics, ItemMetric
 from training.evaluate_grpo import (
     CheckpointRankingEntry,
     Phase6EvalContext,
-    Phase6PassResult,
     audit_anti_hacking,
     check_phase6_pass_rule,
     create_grpo_review_note,

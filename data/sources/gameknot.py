@@ -11,12 +11,10 @@ import argparse
 import hashlib
 import io
 import json
-import os
 import re
 import urllib.parse
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import Any
 
 import chess
 import chess.pgn

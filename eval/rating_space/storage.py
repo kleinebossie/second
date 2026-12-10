@@ -6,13 +6,13 @@ It synchronizes recorded votes with a private Hugging Face dataset.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 import json
 import os
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-import uuid
 
 from huggingface_hub import HfApi
 
@@ -46,7 +46,7 @@ class Vote:
         """Create a Vote instance from a dictionary."""
         return cls(
             vote_id=data.get("vote_id", str(uuid.uuid4())),
-            timestamp=data.get("timestamp", datetime.now(timezone.utc).isoformat()),
+            timestamp=data.get("timestamp", datetime.now(UTC).isoformat()),
             session_id=data.get("session_id", "default_session"),
             rater_id=data.get("rater_id", "anonymous"),
             item_id=data.get("item_id", ""),
@@ -130,7 +130,7 @@ def upload_votes_to_hub(
     client = api if api is not None else HfApi(token=target_token)
 
     try:
-        iso_now = datetime.now(timezone.utc).isoformat()
+        iso_now = datetime.now(UTC).isoformat()
         client.upload_file(
             path_or_fileobj=str(target_path),
             path_in_repo="votes.jsonl",

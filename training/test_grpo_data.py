@@ -379,6 +379,7 @@ def test_grpo_notebook_syntax_and_bundle_contents(tmp_path: Path) -> None:
     import ast
     import json
     import zipfile
+
     from training.build_colab_bundle import build_phase6_colab_bundle
 
     nb_path = Path("training/grpo.ipynb")

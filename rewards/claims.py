@@ -12,7 +12,7 @@ from typing import Final
 
 import chess
 
-from .checks import CheckResult, CHESS_PIECE_TYPES
+from .checks import CHESS_PIECE_TYPES, CheckResult
 from .parser import SQUARE_RE
 
 # Opening names recognized by the opening claim verifier
@@ -296,10 +296,12 @@ def check_relational_claims(
                     m = chess.Move.from_uci(move_uci)
                     to_sq = m.to_square
                     attacks = board_after.attacks(to_sq)
-                    opp = not board_after.piece_at(to_sq).color if board_after.piece_at(to_sq) else mover_color
+                    moved_piece = board_after.piece_at(to_sq)
+                    opp = not moved_piece.color if moved_piece is not None else mover_color
                     opp_targets = [
                         s for s in attacks
-                        if board_after.piece_at(s) and board_after.piece_at(s).color == opp
+                        if (target_piece := board_after.piece_at(s)) is not None
+                        and target_piece.color == opp
                     ]
                     if len(opp_targets) >= 2:
                         has_fork_geom = True

@@ -11,10 +11,9 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from pathlib import Path
-import shutil
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -174,7 +173,7 @@ def generate_gguf_batch_completions(
         fallback_to_canonical,
     )
 
-    for idx, item in enumerate(selected_items):
+    for _idx, item in enumerate(selected_items):
         item_id = str(item["id"])
         prompt_text = item.get("chat_prompt") or item.get("user_message", "")
         completion = ""

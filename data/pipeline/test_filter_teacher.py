@@ -5,6 +5,8 @@ All test functions follow ASD-STE100 Simplified Technical English.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from data.pipeline.filter_teacher import (
@@ -14,7 +16,7 @@ from data.pipeline.filter_teacher import (
 
 
 @pytest.fixture
-def mock_prompt_item() -> dict[str, str]:
+def mock_prompt_item() -> dict[str, Any]:
     """Provide a standard explain_move prompt dictionary for testing."""
     return {
         "id": "prompt_test_001",

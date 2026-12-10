@@ -9,20 +9,16 @@ from __future__ import annotations
 import io
 import json
 import random
-import tempfile
 import zipfile
 from pathlib import Path
 
 import chess
 import chess.pgn
-import pytest
 import zstandard
 
 from data.sources import (
-    ChessRecord,
     collect_gameknot,
     collect_lichess_games,
-    collect_lichess_studies,
     detect_study_license,
     extract_study_id,
     format_moves_up_to,
@@ -40,7 +36,6 @@ from data.sources import (
 )
 from data.sources.gameknot import _iter_waterhorse_lines
 from data.sources.lichess_studies import _iter_csv_rows
-from data.sources.mate import _format_mate_explanation
 
 
 def test_schema_make_and_validate() -> None:
@@ -75,7 +70,7 @@ def test_schema_validate_invalid_keys() -> None:
         "source": "gameknot",
         "license": "proprietary",
     }
-    assert validate_record(incomplete) is False  # type: ignore[arg-type]
+    assert validate_record(incomplete) is False
 
 
 def test_parse_elo() -> None:
@@ -601,7 +596,7 @@ def test_iter_waterhorse_lines() -> None:
     Verify that non-GameKnot lines are skipped.
     Verify that byte lines and string lines are parsed.
     """
-    lines = [
+    lines: list[str | bytes] = [
         b'{"metadata": {"pipeline_key": "gameknot_game_111"}, "text": "1. e4 e5 *"}',
         '{"metadata": {"pipeline_key": "lichess_game_222"}, "text": "1. d4 d5 *"}',
         b'{"metadata": {}, "text": "1. c4 c5 *"}',

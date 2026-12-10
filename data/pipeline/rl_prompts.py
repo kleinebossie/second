@@ -10,9 +10,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from pathlib import Path
 import shutil
-import sys
+from pathlib import Path
 from typing import Any
 
 import chess
@@ -24,18 +23,13 @@ from core.python import (
     extract_facts,
     format_qwen_chat_prompt,
 )
+
 try:
-    from .analyse import (
-        StockfishAnalyzer,
-        StockfishCache,
-    )
+    from .analyse import StockfishAnalyzer
     from .splits import normalize_fen
 except ImportError:
-    from data.pipeline.analyse import (  # type: ignore
-        StockfishAnalyzer,
-        StockfishCache,
-    )
-    from data.pipeline.splits import normalize_fen  # type: ignore
+    from data.pipeline.analyse import StockfishAnalyzer
+    from data.pipeline.splits import normalize_fen
 
 LOGGER = logging.getLogger(__name__)
 DEFAULT_PROCESSED_DIR = Path("data/processed")
@@ -64,7 +58,7 @@ def load_excluded_keys(
         parquet_path = p_dir / f"{name}.parquet"
 
         if jsonl_path.exists():
-            with open(jsonl_path, "r", encoding="utf-8") as f:
+            with open(jsonl_path, encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if line:
@@ -181,70 +175,6 @@ def format_prompt_record(
         "eval_before": eval_before,
         "eval_after": eval_after,
     }
-
-
-def evaluate_candidates_with_stockfish(
-    candidates: list[dict[str, Any]],
-    analyzer: StockfishAnalyzer,
-    depth: int = 10,
-    max_count: int | None = None,
-) -> list[dict[str, Any]]:
-    """Evaluate candidate positions with Stockfish multi-pv analysis.
-
-    Analyze eval_before at MultiPV=3.
-    Derive or analyze eval_after for candidate moves.
-    Return list of evaluated candidates.
-    """
-    eval_subset = candidates[:max_count] if max_count else candidates
-
-    before_fens: list[tuple[str, int]] = [(cand["fen"], 3) for cand in eval_subset]
-    analyzer.analyze_fens(before_fens, flush_interval=500)
-
-    after_fens: list[tuple[str, int]] = []
-    for cand in eval_subset:
-        eb = analyzer.cache.get(cand["fen"], min_depth=depth, min_multipv=3)
-        cand["eval_before"] = eb
-        move_uci = cand.get("move_uci")
-        if not move_uci or not eb:
-            continue
-
-        matched_pv = None
-        for pv in eb.get("pvs", []):
-            if pv.get("moves") and pv["moves"][0] == move_uci:
-                matched_pv = pv
-                break
-
-        board = chess.Board(cand["fen"])
-        board.push(chess.Move.from_uci(move_uci))
-        fen_after = board.fen()
-
-        if matched_pv is not None:
-            cand["eval_after"] = {
-                "fen": fen_after,
-                "pvs": [
-                    {
-                        "score": matched_pv["score"],
-                        "moves": matched_pv["moves"][1:],
-                    }
-                ],
-            }
-        else:
-            cached_after = analyzer.cache.get(fen_after, min_depth=depth, min_multipv=1)
-            if cached_after is not None:
-                cand["eval_after"] = cached_after
-            else:
-                after_fens.append((fen_after, 1))
-
-    if after_fens:
-        analyzer.analyze_fens(after_fens, flush_interval=500)
-        for cand in eval_subset:
-            if "eval_after" not in cand and cand.get("move_uci"):
-                board = chess.Board(cand["fen"])
-                board.push(chess.Move.from_uci(cand["move_uci"]))
-                cand["eval_after"] = analyzer.cache.get(board.fen(), min_depth=depth, min_multipv=1)
-
-    return eval_subset
-
 
 
 def build_rl_prompts_from_evaluated(
@@ -611,19 +541,24 @@ def save_rl_prompts(
         empty_df.to_parquet(parquet_file, index=False)
         empty_df.to_parquet(pub_parquet, index=False)
 
-    stats = {
-        "count": len(prompts),
-        "tasks": {},
-        "levels": {},
-        "details": {},
-        "verdicts": {},
-    }
+    tasks_counts: dict[str, int] = {}
+    levels_counts: dict[str, int] = {}
+    details_counts: dict[str, int] = {}
+    verdicts_counts: dict[str, int] = {}
     for p in prompts:
-        stats["tasks"][p["task"]] = stats["tasks"].get(p["task"], 0) + 1
-        stats["levels"][p["level"]] = stats["levels"].get(p["level"], 0) + 1
-        stats["details"][p["detail"]] = stats["details"].get(p["detail"], 0) + 1
+        tasks_counts[p["task"]] = tasks_counts.get(p["task"], 0) + 1
+        levels_counts[p["level"]] = levels_counts.get(p["level"], 0) + 1
+        details_counts[p["detail"]] = details_counts.get(p["detail"], 0) + 1
         if p.get("verdict"):
-            stats["verdicts"][p["verdict"]] = stats["verdicts"].get(p["verdict"], 0) + 1
+            verdicts_counts[p["verdict"]] = verdicts_counts.get(p["verdict"], 0) + 1
+
+    stats: dict[str, Any] = {
+        "count": len(prompts),
+        "tasks": tasks_counts,
+        "levels": levels_counts,
+        "details": details_counts,
+        "verdicts": verdicts_counts,
+    }
 
     LOGGER.info("Saved %d RL prompts to %s and %s", len(prompts), jsonl_file, pub_jsonl)
     return stats
@@ -646,7 +581,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
     candidates: list[dict[str, Any]] = []
-    with open(args.input, "r", encoding="utf-8") as f:
+    with open(args.input, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:

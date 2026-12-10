@@ -8,17 +8,17 @@ It caches API responses to prevent duplicate calls.
 from __future__ import annotations
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
 import hashlib
 import json
 import logging
 import os
-from pathlib import Path
 import random
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -170,7 +170,7 @@ class JudgeCache:
             return
         try:
             with self._lock:
-                with open(self.path, "r", encoding="utf-8") as f:
+                with open(self.path, encoding="utf-8") as f:
                     for line in f:
                         line_str = line.strip()
                         if line_str:
@@ -830,7 +830,7 @@ def main() -> None:
 
     print(f"Second LLM Judge ({args.judge_model})")
     records: list[dict[str, Any]] = []
-    with open(args.eval_results, "r", encoding="utf-8") as f:
+    with open(args.eval_results, encoding="utf-8") as f:
         for line in f:
             if line.strip():
                 records.append(json.loads(line))

@@ -16,6 +16,19 @@ async function buildStaticSpace() {
     root: __dirname,
     base: './',
     publicDir: resolve(repoRoot, 'extension/public'),
+    resolve: {
+      dedupe: ['chessops'],
+      alias: [
+        {
+          find: /^chessops$/,
+          replacement: resolve(extNodeModules, 'chessops/dist/esm/index.js'),
+        },
+        {
+          find: /^chessops\/(.+)$/,
+          replacement: resolve(extNodeModules, 'chessops/dist/esm/$1.js'),
+        },
+      ],
+    },
     build: {
       outDir,
       emptyOutDir: true,

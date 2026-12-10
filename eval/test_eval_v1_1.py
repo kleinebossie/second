@@ -34,7 +34,7 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     """Read JSONL records from path."""
     assert path.exists(), f"Missing eval file: {path}"
     records: list[dict[str, Any]] = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if s:

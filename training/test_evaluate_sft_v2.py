@@ -5,9 +5,6 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from training.evaluate_sft_v2 import (
-    GATE_MAX_HARD_FAIL_RATE,
-    GATE_MIN_IN_BAND_LENGTH,
-    GATE_MIN_KEY_POINT,
     StageT3PassResult,
     compute_sft_v2_summary,
     evaluate_sft_v2_item,

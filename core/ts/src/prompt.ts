@@ -19,6 +19,14 @@ import {
   winChanceSide,
 } from "./facts.js";
 
+export type TaskType = "explain_move" | "explain_position";
+export type LevelType = "beginner" | "club";
+export type DetailType = "short" | "long";
+
+export const VALID_TASKS: readonly TaskType[] = ["explain_move", "explain_position"];
+export const VALID_LEVELS: readonly LevelType[] = ["beginner", "club"];
+export const VALID_DETAILS: readonly DetailType[] = ["short", "long"];
+
 export const SYSTEM_MESSAGE =
   "You are Second, a chess assistant. " +
   "You explain chess positions and moves clearly using the provided facts.";
@@ -35,15 +43,24 @@ export interface ChatMessage {
  * Append extracted facts as bullet points.
  */
 export function buildUserMessage(
-  task: string,
-  level: string,
-  detail: string,
+  task: TaskType | string,
+  level: LevelType | string,
+  detail: DetailType | string,
   fen: string,
   evalBefore: EngineEval,
   evalAfter?: EngineEval | null,
   moveUci?: string | null,
   facts?: string[] | null
 ): string {
+  if (!(VALID_TASKS as readonly string[]).includes(task)) {
+    throw new Error(`Unknown task: ${task}`);
+  }
+  if (!(VALID_LEVELS as readonly string[]).includes(level)) {
+    throw new Error(`Unknown level: ${level}`);
+  }
+  if (!(VALID_DETAILS as readonly string[]).includes(detail)) {
+    throw new Error(`Unknown detail: ${detail}`);
+  }
   const parseRes = parseFen(fen);
   if (parseRes.isErr) {
     throw new Error(`Invalid FEN: ${fen}`);
@@ -148,9 +165,9 @@ export function buildUserMessage(
  * Return an array containing system and user message objects.
  */
 export function buildPromptMessages(
-  task: string,
-  level: string,
-  detail: string,
+  task: TaskType | string,
+  level: LevelType | string,
+  detail: DetailType | string,
   fen: string,
   evalBefore: EngineEval,
   evalAfter?: EngineEval | null,

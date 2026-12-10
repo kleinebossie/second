@@ -11,6 +11,12 @@ from typing import Any
 import chess
 
 from .facts import (
+    VALID_DETAILS,
+    VALID_LEVELS,
+    VALID_TASKS,
+    DetailType,
+    LevelType,
+    TaskType,
     _is_king_takes_friendly_rook,
     classify_verdict,
     extract_facts,
@@ -26,9 +32,9 @@ SYSTEM_MESSAGE: str = (
 
 
 def build_user_message(
-    task: str,
-    level: str,
-    detail: str,
+    task: TaskType | str,
+    level: LevelType | str,
+    detail: DetailType | str,
     fen: str,
     eval_before: dict[str, Any],
     eval_after: dict[str, Any] | None = None,
@@ -41,6 +47,12 @@ def build_user_message(
     If task is explain_position, format position evaluation lines.
     Append extracted facts as bullet points.
     """
+    if task not in VALID_TASKS:
+        raise ValueError(f"Unknown task: {task}")
+    if level not in VALID_LEVELS:
+        raise ValueError(f"Unknown level: {level}")
+    if detail not in VALID_DETAILS:
+        raise ValueError(f"Unknown detail: {detail}")
     board = chess.Board(fen)
     is_white = (board.turn == chess.WHITE)
     side_name = "White" if is_white else "Black"

@@ -6,9 +6,6 @@ This module tests Cohen's Kappa, Weighted Cohen's Kappa, and calibration set loa
 from __future__ import annotations
 
 import json
-from pathlib import Path
-
-import pytest
 
 from eval.calibration import (
     DEFAULT_CALIBRATION_PATH,
@@ -56,7 +53,7 @@ def test_calibration_set_structure() -> None:
     """Verify that calibration_set.jsonl contains 60 valid items."""
     assert DEFAULT_CALIBRATION_PATH.exists()
     items = []
-    with open(DEFAULT_CALIBRATION_PATH, "r", encoding="utf-8") as f:
+    with open(DEFAULT_CALIBRATION_PATH, encoding="utf-8") as f:
         for line in f:
             if line.strip():
                 items.append(json.loads(line))

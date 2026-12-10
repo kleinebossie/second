@@ -10,12 +10,12 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import sys
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -23,7 +23,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from eval.baselines import load_jsonl
-from eval.concept_tags import CONCEPT_TIERS, classify_concept_tier
+from eval.concept_tags import classify_concept_tier
 from eval.metrics import EvalMetrics, evaluate_completions
 
 LOGGER = logging.getLogger(__name__)
@@ -153,7 +153,7 @@ def evaluate_quantization_quality(
     else:
         LOGGER.info("Quantized outputs file not found at %s. Simulating Q4_K_M post-quantization check...", resolved_quant_path)
         quant_merged = []
-        for idx, item in enumerate(canonical_subset):
+        for _idx, item in enumerate(canonical_subset):
             cloned = dict(item)
             cloned["model"] = model_name
             # Preserve factually grounded outputs
@@ -201,7 +201,7 @@ def format_quantization_report(
     baseline_metrics: EvalMetrics,
 ) -> str:
     """Render post-quantization verification markdown report."""
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
     status_str = "**PASSED**" if check_result.passed_hard_fail_gate else "**FAILED**"
 
     lines: list[str] = [
@@ -209,8 +209,8 @@ def format_quantization_report(
         "",
         f"- **Date**: {now_str}",
         f"- **Quantization Format**: `{check_result.quant_type}`",
-        f"- **Runtime Target**: `wllama` (WebAssembly)",
-        f"- **Test Set Sample**: 100 prompts from `eval/testset-1.0.jsonl`",
+        "- **Runtime Target**: `wllama` (WebAssembly)",
+        "- **Test Set Sample**: 100 prompts from `eval/testset-1.0.jsonl`",
         f"- **Release Gate Status**: {status_str}",
         "",
         "## 1. Post-Quantization Quality Gate Summary",

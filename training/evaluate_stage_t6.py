@@ -10,12 +10,12 @@ All docstrings and report sections follow ASD-STE100 Simplified Technical Englis
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import sys
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -378,7 +378,7 @@ def format_stage_t6_report(
     """Format the comprehensive Stage T6 Markdown report in ASD-STE100."""
     agg = eval_metrics.aggregate
     status = "PASSED" if gate_summary.passed_all_gates else "FAILED"
-    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     def _gate_badge(flag: bool | None) -> str:
         if flag is None:
@@ -388,7 +388,7 @@ def format_stage_t6_report(
     lines: list[str] = [
         "# Stage T6 Final Evaluation Report: Second-1.0-2B (GRPO v2 / RL-B2)",
         "",
-        f"- **Model**: `Second-1.0-2B-GRPO-v2` (`RL-B2`, DAPO + Reward v2, `r=32`)",
+        "- **Model**: `Second-1.0-2B-GRPO-v2` (`RL-B2`, DAPO + Reward v2, `r=32`)",
         f"- **Date**: {now_str}",
         f"- **Frozen Test Set**: `eval/testset-1.0.jsonl` ({agg.total_items} items)",
         f"- **Overall Release Gate Status**: **{status}**",
@@ -575,7 +575,7 @@ def run_stage_t6_evaluation(
         "model_name": "grpo-1.0-2b-v2",
         "experiment_id": "RL-B2",
         "stage": "T6",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "testset": str(testset_path),
         "gate_summary": gate_summary.to_dict(),
         "reward_v2_stats": reward_v2_stats,
@@ -608,7 +608,7 @@ def run_stage_t6_evaluation(
     ledger_entry = {
         "exp_id": "RL-B2-T6",
         "stage": "T6",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "base_checkpoint": "SFT-A1 -> RL-B2 (r=32)",
         "eval_split": "testset-1.0",
         "thinking_mode": "off",

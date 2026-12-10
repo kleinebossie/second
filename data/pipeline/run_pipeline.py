@@ -15,13 +15,9 @@ import argparse
 import json
 import logging
 from pathlib import Path
-import sys
 from typing import Any
 
-import chess
-
 from .analyse import (
-    StockfishAnalyzer,
     StockfishCache,
     analyse_records,
     find_stockfish_binary,
@@ -102,7 +98,7 @@ def run_pipeline(
     # Step 1: Process SFT commentary data
     sft_records: list[dict[str, Any]] = []
     if sft_input_path and Path(sft_input_path).exists():
-        with open(sft_input_path, "r", encoding="utf-8") as f:
+        with open(sft_input_path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if line:
@@ -214,7 +210,7 @@ def run_pipeline(
     # Load candidate games if provided
     rl_candidates: list[dict[str, Any]] = []
     if rl_input_path and Path(rl_input_path).exists():
-        with open(rl_input_path, "r", encoding="utf-8") as f:
+        with open(rl_input_path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if line:

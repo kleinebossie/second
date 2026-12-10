@@ -11,9 +11,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from pathlib import Path
 import shutil
-import sys
+from pathlib import Path
 from typing import Any
 
 import chess
@@ -41,16 +40,16 @@ try:
         normalize_fen,
     )
 except ImportError:
-    from data.pipeline.analyse import (  # type: ignore
+    from data.pipeline.analyse import (
         StockfishAnalyzer,
     )
-    from data.pipeline.rl_prompts import (  # type: ignore
+    from data.pipeline.rl_prompts import (
         evaluate_candidates_with_stockfish,
         format_prompt_record,
         load_excluded_keys,
         synthesize_after_from_pv,
     )
-    from data.pipeline.splits import (  # type: ignore
+    from data.pipeline.splits import (
         hash_game_id,
         normalize_fen,
     )
@@ -661,22 +660,28 @@ def save_eval_pool(
         empty_df.to_parquet(parquet_file, index=False)
         empty_df.to_parquet(pub_parquet, index=False)
 
-    stats = {
-        "count": len(eval_pool),
-        "tasks": {},
-        "levels": {},
-        "details": {},
-        "verdicts": {},
-        "phases": {},
-    }
+    tasks_counts: dict[str, int] = {}
+    levels_counts: dict[str, int] = {}
+    details_counts: dict[str, int] = {}
+    verdicts_counts: dict[str, int] = {}
+    phases_counts: dict[str, int] = {}
     for p in eval_pool:
-        stats["tasks"][p["task"]] = stats["tasks"].get(p["task"], 0) + 1
-        stats["levels"][p["level"]] = stats["levels"].get(p["level"], 0) + 1
-        stats["details"][p["detail"]] = stats["details"].get(p["detail"], 0) + 1
+        tasks_counts[p["task"]] = tasks_counts.get(p["task"], 0) + 1
+        levels_counts[p["level"]] = levels_counts.get(p["level"], 0) + 1
+        details_counts[p["detail"]] = details_counts.get(p["detail"], 0) + 1
         if p.get("verdict"):
-            stats["verdicts"][p["verdict"]] = stats["verdicts"].get(p["verdict"], 0) + 1
+            verdicts_counts[p["verdict"]] = verdicts_counts.get(p["verdict"], 0) + 1
         ph = get_candidate_phase(p["fen"])
-        stats["phases"][ph] = stats["phases"].get(ph, 0) + 1
+        phases_counts[ph] = phases_counts.get(ph, 0) + 1
+
+    stats: dict[str, Any] = {
+        "count": len(eval_pool),
+        "tasks": tasks_counts,
+        "levels": levels_counts,
+        "details": details_counts,
+        "verdicts": verdicts_counts,
+        "phases": phases_counts,
+    }
 
     LOGGER.info("Saved %d evaluation pool items to %s and %s", len(eval_pool), jsonl_file, pub_jsonl)
     return stats
@@ -704,7 +709,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
     candidates: list[dict[str, Any]] = []
-    with open(args.input, "r", encoding="utf-8") as f:
+    with open(args.input, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:

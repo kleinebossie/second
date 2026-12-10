@@ -6,13 +6,13 @@ It supports local testing and deployment to Hugging Face Spaces.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path
 import random
-from typing import Any
 import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import chess
 
@@ -414,7 +414,7 @@ class RatingSession:
         meta = extract_position_metadata(pair.fen, pair.move_san)
         move_str = f"{meta['move_number']}. {meta['move_san']}"
         lines = [
-            f"### Position Details",
+            "### Position Details",
             f"- **Move**: `{move_str}`",
             f"- **Side to move**: {meta['side_to_move']}",
             f"- **Target level**: `{pair.level}`",

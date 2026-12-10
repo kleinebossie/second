@@ -11,8 +11,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -63,7 +63,7 @@ def load_game_ratings(raw_games_path: Path | str) -> dict[str, dict[str, int | N
         raise FileNotFoundError(f"Raw games file not found: {path}")
 
     ratings: dict[str, dict[str, int | None]] = {}
-    with open(path, "r", encoding="utf-8") as file_handle:
+    with open(path, encoding="utf-8") as file_handle:
         for line in file_handle:
             line = line.strip()
             if not line:
@@ -300,7 +300,7 @@ def build_testset(
     ratings = load_game_ratings(raw_games_path)
 
     raw_pool: list[dict[str, Any]] = []
-    with open(pool_file, "r", encoding="utf-8") as f:
+    with open(pool_file, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:

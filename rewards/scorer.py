@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
 import chess
+
+RewardVersion = Literal["v1", "v2", "v3"]
+VALID_REWARD_VERSIONS: Final[tuple[RewardVersion, ...]] = ("v1", "v2", "v3")
 
 from .checks import (
     CheckResult,
@@ -765,7 +768,7 @@ def compute_reward(
     best_move_san: str = "",
     facts: list[str] | None = None,
     prompt_text: str = "",
-    reward_version: str = "v1",
+    reward_version: RewardVersion | str = "v1",
 ) -> RewardResult:
     """Compute the total scalar reward and component diagnostics.
 
@@ -774,6 +777,10 @@ def compute_reward(
     When reward_version is v2 or v3, apply graded hard penalties and length scaling.
     When reward_version is v3, enforce boilerplate and positional grounding checks.
     """
+    if reward_version not in VALID_REWARD_VERSIONS:
+        raise ValueError(
+            f"Unknown reward_version: {reward_version!r}. Expected one of {VALID_REWARD_VERSIONS}."
+        )
     resolved_best_san = best_move_san or _extract_prompt_field(prompt_text, "Best move:")
     best_line_str = _extract_prompt_line(prompt_text, "Best line:")
     extra_lines = [best_line_str] if best_line_str else None

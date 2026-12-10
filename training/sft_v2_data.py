@@ -8,11 +8,12 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import json
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import yaml
 
@@ -224,7 +225,7 @@ def load_sft_v2_records(
         raise FileNotFoundError(f"Record file not found: {path_obj}")
 
     records: list[dict[str, Any]] = []
-    with open(path_obj, "r", encoding="utf-8") as f:
+    with open(path_obj, encoding="utf-8") as f:
         for line in f:
             stripped = line.strip()
             if not stripped:

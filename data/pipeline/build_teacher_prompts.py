@@ -10,13 +10,12 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
 import json
 import logging
-from pathlib import Path
 import random
-import re
 import sys
+from collections import Counter, defaultdict
+from pathlib import Path
 from typing import Any
 
 import chess
@@ -32,9 +31,8 @@ from core.python import (
     format_qwen_chat_prompt,
 )
 from core.python.facts import compute_phase_fact
-from data.pipeline.analyse import StockfishAnalyzer, StockfishCache, find_stockfish_binary
+from data.pipeline.analyse import StockfishCache
 from data.pipeline.rl_prompts import (
-    format_prompt_record,
     load_excluded_keys,
     synthesize_after_from_pv,
 )
@@ -112,7 +110,7 @@ def load_exclusion_sets(
         if not p.is_file() and (PROJECT_ROOT / p).is_file():
             p = PROJECT_ROOT / p
         if p.is_file():
-            with open(p, "r", encoding="utf-8") as f:
+            with open(p, encoding="utf-8") as f:
                 for line in f:
                     line_str = line.strip()
                     if not line_str:
@@ -238,8 +236,8 @@ def load_raw_teacher_candidates(
             continue
 
         LOGGER.info("Reading candidates from %s...", rf)
-        with open(rf, "r", encoding="utf-8") as f:
-            for line in f:
+        with open(rf, encoding="utf-8") as fp:
+            for line in fp:
                 line_str = line.strip()
                 if not line_str:
                     continue
@@ -589,7 +587,7 @@ def verify_teacher_prompts(
         if not p.is_file() and (PROJECT_ROOT / p).is_file():
             p = PROJECT_ROOT / p
         if p.is_file():
-            with open(p, "r", encoding="utf-8") as f:
+            with open(p, encoding="utf-8") as f:
                 for line in f:
                     if line.strip():
                         item = json.loads(line)
@@ -622,24 +620,25 @@ def verify_teacher_prompts(
         r["verdict"] for r in records if r["task"] == "explain_move"
     )
 
-    motif_counts = Counter()
+    motif_counts: Counter[str] = Counter()
     for r in records:
         for tag in r.get("motif_tags", []):
             motif_counts[tag] += 1
 
-    summary = {
+    motif_coverage: dict[str, float] = {k: v / total for k, v in motif_counts.items()}
+    summary: dict[str, Any] = {
         "total_prompts": total,
         "task_distribution": {k: v / total for k, v in task_counts.items()},
         "detail_distribution": {k: v / total for k, v in detail_counts.items()},
         "level_distribution": {k: v / total for k, v in level_counts.items()},
         "verdict_counts": dict(verdict_counts),
-        "motif_coverage": {k: v / total for k, v in motif_counts.items()},
+        "motif_coverage": motif_coverage,
         "zero_contamination": True,
     }
 
     if enforce_quotas:
         for motif_name, min_share in MOTIF_MIN_TARGETS.items():
-            actual_share = summary["motif_coverage"].get(motif_name, 0.0)
+            actual_share = motif_coverage.get(motif_name, 0.0)
             if actual_share < min_share:
                 raise ValueError(
                     f"Motif quota failed for '{motif_name}': expected >= {min_share:.1%}, got {actual_share:.1%}"

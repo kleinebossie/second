@@ -7,9 +7,10 @@ It configures LoRA target modules and ensures answer-only loss masking.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 import yaml
 
@@ -253,7 +254,7 @@ def load_sft_records(
         raise FileNotFoundError(f"Record file not found: {path_obj}")
 
     records: list[dict[str, Any]] = []
-    with open(path_obj, "r", encoding="utf-8") as f:
+    with open(path_obj, encoding="utf-8") as f:
         for line in f:
             stripped = line.strip()
             if not stripped:

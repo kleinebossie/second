@@ -15,8 +15,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import shutil
-import tempfile
 from typing import Any
 
 import chess
@@ -43,14 +41,12 @@ from data.pipeline.publish import (
 from data.pipeline.rl_prompts import (
     build_rl_prompts_from_evaluated,
     generate_rl_prompts,
-    load_excluded_keys,
     save_rl_prompts,
 )
 from data.pipeline.run_pipeline import (
     run_pipeline,
 )
 from data.pipeline.splits import (
-    hash_game_id,
     normalize_fen,
     save_splits,
     split_by_game,
@@ -487,7 +483,7 @@ def test_run_pipeline_with_eval_pool_and_rl(stockfish_path: str, tmp_path: Path)
     fen_rl_2 = "8/8/8/8/8/3k4/3P4/3K4 w - - 0 1"
 
     rl_file = tmp_path / "raw_rl.jsonl"
-    rl_records = [
+    rl_records: list[dict[str, Any]] = [
         {
             "game_id": "game_cand_1",
             "fen": fen_eval_1,
@@ -599,7 +595,7 @@ def _make_synthetic_eval_candidates() -> list[dict[str, Any]]:
     }
 
     game_id_counter = 0
-    for phase, fens in phase_fen_map.items():
+    for _phase, fens in phase_fen_map.items():
         for fen in fens:
             board = chess.Board(fen)
             legal_moves = [m.uci() for m in list(board.legal_moves)]
@@ -880,9 +876,6 @@ def test_eval_pool_game_disjointness(tmp_path: Path) -> None:
     assert len(rl_prompts) == 2
 
     rl_games = {r["game_id"] for r in rl_prompts}
-    rl_fens = {normalize_fen(r["fen"]) for r in rl_prompts}
-    eval_fens = {normalize_fen(r["fen"]) for r in eval_pool}
-
     # Verify game disjointness between eval pool and RL prompts
     assert eval_games.isdisjoint(rl_games)
     # Specifically, neither position from game_reserve_1 may appear in RL prompts!

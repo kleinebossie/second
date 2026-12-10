@@ -13,13 +13,13 @@ import datetime
 import json
 import logging
 import os
-from pathlib import Path
 import queue
 import shutil
 import stat
 import sys
 import tempfile
 import threading
+from pathlib import Path
 from typing import Any
 
 import chess
@@ -248,7 +248,7 @@ class StockfishCache:
 
         Update existing entry if new depth is greater or equal.
         """
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now_iso = datetime.datetime.now(datetime.UTC).isoformat()
         with self._lock:
             existing = self._cache.get(fen)
             if existing:
@@ -661,7 +661,7 @@ def main() -> None:
         sys.exit(1)
 
     records: list[dict[str, Any]] = []
-    with open(input_path, "r", encoding="utf-8") as f:
+    with open(input_path, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:

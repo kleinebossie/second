@@ -9,13 +9,13 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
 import logging
-from pathlib import Path
 import random
 import re
 import sys
+from collections import Counter
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -72,7 +72,7 @@ def _is_near_duplicate(
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     """Read all non-empty JSON objects from a JSONL file."""
     rows: list[dict[str, Any]] = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if s:

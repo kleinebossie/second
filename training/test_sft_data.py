@@ -264,7 +264,7 @@ def test_load_sft_records_missing_chat_prompt(tmp_path: Path) -> None:
     assert len(records) == 1
     assert "chat_prompt" in records[0]
     assert records[0]["chat_prompt"].startswith("<|im_start|>system\n")
-    assert "The position is empty." == records[0]["comment"]
+    assert records[0]["comment"] == "The position is empty."
 
 
 def test_tokenize_sft_record_masks_prompt_tokens() -> None:

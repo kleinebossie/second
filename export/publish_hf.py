@@ -12,9 +12,8 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-from pathlib import Path
 import shutil
-import sys
+from pathlib import Path
 from typing import Any
 
 LOGGER = logging.getLogger(__name__)
@@ -164,7 +163,7 @@ def publish_model_to_hf(
                 else:
                     raise
             except Exception:
-                raise exc
+                raise exc from None
         else:
             raise
 

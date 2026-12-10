@@ -12,9 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-from pathlib import Path
 import random
 import sys
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -108,7 +108,7 @@ def build_rl_prompts_v2(
     if not v_path.is_file() and (PROJECT_ROOT / v_path).is_file():
         v_path = PROJECT_ROOT / v_path
     if v_path.is_file():
-        with open(v_path, "r", encoding="utf-8") as f:
+        with open(v_path, encoding="utf-8") as f:
             for line in f:
                 if line.strip():
                     item = json.loads(line)
@@ -127,7 +127,7 @@ def build_rl_prompts_v2(
     if not t_path.is_file() and (PROJECT_ROOT / t_path).is_file():
         t_path = PROJECT_ROOT / t_path
     if t_path.is_file():
-        with open(t_path, "r", encoding="utf-8") as f:
+        with open(t_path, encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
                     continue
@@ -161,7 +161,7 @@ def build_rl_prompts_v2(
     refreshed_v1_count = 0
     if len(selected) < target_count and r1_path.is_file():
         v1_candidates: list[dict[str, Any]] = []
-        with open(r1_path, "r", encoding="utf-8") as f:
+        with open(r1_path, encoding="utf-8") as f:
             for line in f:
                 if not line.strip():
                     continue

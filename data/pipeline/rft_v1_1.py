@@ -9,12 +9,12 @@ All docstrings follow ASD-STE100 Simplified Technical English.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 import json
 import logging
-from pathlib import Path
 import re
 import sys
+from collections import Counter
+from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -342,7 +342,7 @@ def filter_rft_dataset(
     gate_totals: Counter[str] = Counter()
     selected_records: list[dict[str, Any]] = []
 
-    with open(in_p, "r", encoding="utf-8") as f:
+    with open(in_p, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if not s:
@@ -536,8 +536,8 @@ def _build_mock_rft_candidate(prompt_item: dict[str, Any], variant_idx: int) -> 
         pad_sentences = [
             f"Steady development and king safety remain main goals for {side_name}.",
             f"Guard key central squares before starting a direct attack against {opp_name}.",
-            f"Clear calculation prevents missed replies and keeps every piece useful.",
-            f"Each move should protect weak spots while preparing an active follow-up.",
+            "Clear calculation prevents missed replies and keeps every piece useful.",
+            "Each move should protect weak spots while preparing an active follow-up.",
         ]
         p_idx = 0
         while len(combined.split()) < 105 and p_idx < len(pad_sentences):
@@ -570,7 +570,7 @@ def _load_valid_resume_records(path: Path) -> tuple[list[str], set[str], int]:
     valid_lines: list[str] = []
     completed_keys: set[str] = set()
     dropped = 0
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if not s:
@@ -716,7 +716,7 @@ def generate_rft_candidates(
     out_p = Path(output_path)
 
     items: list[dict[str, Any]] = []
-    with open(in_p, "r", encoding="utf-8") as f:
+    with open(in_p, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if not s:
@@ -864,6 +864,7 @@ def generate_rft_candidates(
         generation_elapsed_s = time.time() - t_gen
     else:
         import torch
+
         from training.phase12_utils import load_qwen35_model_and_tokenizer
 
         t_load = time.time()
@@ -965,7 +966,7 @@ def rebuild_v1_1_prompts(
     out_p = Path(output_path)
     rebuilt: list[dict[str, Any]] = []
 
-    with open(in_p, "r", encoding="utf-8") as f:
+    with open(in_p, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if not s:

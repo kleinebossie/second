@@ -11,8 +11,8 @@ import argparse
 import json
 import logging
 import os
-from pathlib import Path
 import time
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -39,7 +39,7 @@ def load_jsonl(path: str | Path) -> list[dict[str, Any]]:
     if not p.exists():
         return []
     records: list[dict[str, Any]] = []
-    with open(p, "r", encoding="utf-8") as f:
+    with open(p, encoding="utf-8") as f:
         for line in f:
             stripped = line.strip()
             if stripped:
@@ -279,7 +279,7 @@ class TransformersBaselineGenerator:
                     "Package peft is required to load adapter checkpoints. Install peft."
                 ) from exc
 
-            with open(adapter_config_path, "r", encoding="utf-8") as f:
+            with open(adapter_config_path, encoding="utf-8") as f:
                 adapter_cfg = json.load(f)
             base_model_name_or_path = adapter_cfg.get("base_model_name_or_path")
             if not base_model_name_or_path:

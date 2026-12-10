@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import ast
 import json
-from pathlib import Path
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -37,7 +37,6 @@ from training.evaluate_grpo_v2 import (
 )
 from training.grpo_data import (
     MonitoredGRPOReward,
-    build_multi_objective_reward_funcs,
     detect_anomalies,
     load_grpo_config,
 )

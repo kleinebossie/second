@@ -7,13 +7,13 @@ The reward function logs diagnostics and detects reward hacking.
 
 from __future__ import annotations
 
-from collections import Counter
-from dataclasses import dataclass, field
 import json
 import logging
 import math
-from pathlib import Path
 import random
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from eval.metrics import clean_completion_text
@@ -263,7 +263,7 @@ def load_rl_prompt_records(
         raise FileNotFoundError(f"RL prompt file not found: {path_obj}")
 
     records: list[dict[str, Any]] = []
-    with open(path_obj, "r", encoding="utf-8") as f:
+    with open(path_obj, encoding="utf-8") as f:
         for line in f:
             stripped = line.strip()
             if not stripped:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Final
 
 import chess
 
@@ -19,8 +19,8 @@ try:
     # Set deterministic seed for language detection
     DetectorFactory.seed = 0
 except ImportError:
-    DetectorFactory = None  # type: ignore
-    detect = None  # type: ignore
+    DetectorFactory = None
+    detect = None
 
 from .parser import (
     SAN_MOVE_RE,
@@ -109,11 +109,19 @@ class CheckResult:
 
 
 from .claims import (
-    check_coach_voice,
-    check_opening_claims,
-    check_positional_fact_grounding,
-    check_relational_claims,
-    check_vague_boilerplate,
+    check_coach_voice as check_coach_voice,
+)
+from .claims import (
+    check_opening_claims as check_opening_claims,
+)
+from .claims import (
+    check_positional_fact_grounding as check_positional_fact_grounding,
+)
+from .claims import (
+    check_relational_claims as check_relational_claims,
+)
+from .claims import (
+    check_vague_boilerplate as check_vague_boilerplate,
 )
 
 

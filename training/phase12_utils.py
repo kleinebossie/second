@@ -10,10 +10,10 @@ from __future__ import annotations
 import inspect
 import json
 import logging
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 from core.python.prompt import format_qwen_chat_prompt
@@ -392,7 +392,7 @@ def generate_and_save_eval_outputs(
         model.gradient_checkpointing_disable()
     tokenizer.padding_side = "left"
 
-    with open(dataset_path, "r", encoding="utf-8") as f:
+    with open(dataset_path, encoding="utf-8") as f:
         items = [json.loads(line) for line in f if line.strip()]
 
     records: list[dict[str, Any]] = []
@@ -704,7 +704,7 @@ def make_realistic_smoke_sft_records(
     from data.pipeline.rft_v1_1 import _build_mock_rft_candidate
 
     rows: list[dict[str, Any]] = []
-    with open(prompts_path, "r", encoding="utf-8") as f:
+    with open(prompts_path, encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if not s:

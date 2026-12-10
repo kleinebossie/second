@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
 import pytest
 
 from data.pipeline.synthesize_teacher import (
@@ -137,7 +138,7 @@ def test_run_teacher_synthesis_mock(tmp_path: Path) -> None:
     )
     assert saved_path.is_file()
 
-    with open(saved_path, "r", encoding="utf-8") as f:
+    with open(saved_path, encoding="utf-8") as f:
         lines = [json.loads(line) for line in f if line.strip()]
     assert len(lines) == 5
     assert lines[0]["id"] == "p_0"

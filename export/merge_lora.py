@@ -12,9 +12,8 @@ import argparse
 import inspect
 import json
 import logging
-import os
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 LOGGER = logging.getLogger(__name__)
@@ -34,10 +33,8 @@ VISION_PREFIXES: tuple[str, ...] = (
 
 def apply_torchao_workaround() -> None:
     """Disable torchao and torchaudio detection to avoid Google Colab binary conflicts."""
-    import sys
-
     # Block broken torchaudio C++ extensions from attempting to load libc10_cuda.so
-    sys.modules["torchaudio"] = None
+    sys.modules["torchaudio"] = None  # type: ignore[assignment]
 
     try:
         import transformers.utils.import_utils
@@ -89,7 +86,7 @@ def _resolve_causal_architecture(
     return ["Qwen2ForCausalLM"]
 
 
-def _resolve_dtype_kwarg(transformers_mod: Any, model_cls: Any) -> str:
+def _resolve_dtype_kwarg(_transformers_mod: Any, model_cls: Any) -> str:
     """Use `dtype` when supported by newer transformers, else `torch_dtype`."""
     try:
         params = inspect.signature(model_cls.from_pretrained).parameters
@@ -113,7 +110,7 @@ def strip_vision_parameters(
     """
     keys_to_remove = [
         key
-        for key in state_dict.keys()
+        for key in state_dict
         if any(key.startswith(prefix) for prefix in VISION_PREFIXES)
     ]
     for key in keys_to_remove:
@@ -177,8 +174,8 @@ def merge_and_export_lora(
     try:
         import torch
         import transformers
-        from transformers import AutoModelForCausalLM, AutoTokenizer
         from peft import PeftModel
+        from transformers import AutoModelForCausalLM, AutoTokenizer
     except ImportError as exc:
         raise RuntimeError(
             "Missing PyTorch, Transformers, or PEFT packages. "

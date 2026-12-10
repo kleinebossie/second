@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "baseUrl": ".",
+    "paths": {
+      "chessops": ["../../extension/node_modules/chessops/dist/types/index.d.ts"],
+      "chessops/*": ["../../extension/node_modules/chessops/dist/types/*.d.ts"]
+    },
+    "types": ["chrome"],
+    "typeRoots": ["../../extension/node_modules/@types"]
+  },
+  "include": ["src/**/*.ts"]
+}
