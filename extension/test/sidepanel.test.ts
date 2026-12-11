@@ -1897,13 +1897,17 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       moveLabel: '6... exd4',
       verdict: 'Inaccuracy',
       fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+      move: 'exd4',
       explanation: 'Releases tension too early.',
       includeAttribution: true,
     });
     expect(cardWithLink).toContain('**6... exd4** · Inaccuracy');
     expect(cardWithLink).toContain('FEN: `');
     expect(cardWithLink).toContain('> Releases tension too early.');
-    expect(cardWithLink).toContain('Explained locally with [Second]');
+    expect(cardWithLink).toContain(
+      'Explained locally with [Second](https://joebos-second-chess-demo.hf.space/#fen='
+    );
+    expect(cardWithLink).toContain('&move=exd4)');
 
     const cardNoLink = formatDiscordShareCard({
       moveLabel: '6... exd4',

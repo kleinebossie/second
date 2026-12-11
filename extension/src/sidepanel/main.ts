@@ -1851,10 +1851,13 @@ export function formatLichessStudyComment(
   return `{ ${cleanHeader}: ${cleanBody} }`;
 }
 
+const DEMO_SPACE_DIRECT_URL = 'https://joebos-second-chess-demo.hf.space/';
+
 export function formatDiscordShareCard(params: {
   moveLabel: string;
   verdict?: string;
   fen?: string;
+  move?: string;
   explanation: string;
   includeAttribution?: boolean;
 }): string {
@@ -1862,8 +1865,9 @@ export function formatDiscordShareCard(params: {
     ? `**${params.moveLabel}** · ${params.verdict}`
     : `**${params.moveLabel}**`;
   const lines: string[] = [header];
-  if (params.fen && params.fen.trim()) {
-    lines.push(`FEN: \`${params.fen.trim()}\``);
+  const cleanFen = params.fen?.trim();
+  if (cleanFen) {
+    lines.push(`FEN: \`${cleanFen}\``);
   }
   const quoted = params.explanation
     .trim()
@@ -1872,7 +1876,13 @@ export function formatDiscordShareCard(params: {
     .join('\n');
   lines.push(quoted);
   if (params.includeAttribution !== false) {
-    lines.push('*Explained locally with [Second](https://github.com/kleinebossie/second)*');
+    const cleanMove = params.move?.trim();
+    const targetUrl = cleanFen
+      ? `${DEMO_SPACE_DIRECT_URL}#fen=${encodeURIComponent(cleanFen)}${
+          cleanMove && cleanMove !== 'position' ? `&move=${encodeURIComponent(cleanMove)}` : ''
+        }`
+      : 'https://github.com/kleinebossie/second';
+    lines.push(`*Explained locally with [Second](${targetUrl})*`);
   }
   return lines.join('\n');
 }
@@ -1960,6 +1970,7 @@ async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'pl
       moveLabel,
       verdict,
       fen: lastExplanation.fen,
+      move: lastExplanation.move,
       explanation: lastExplanation.text,
       includeAttribution: currentSettings.shareIncludeAttribution !== false,
     });
