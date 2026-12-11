@@ -6,9 +6,12 @@ This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add
 
 - **Extension package:** `extension/release/second-extension-v<version>.zip` (`npm run package` in `extension/`).
 - **Store icon (`128x128`):** `extension/public/icons/icon128.png`.
-- **Screenshots (`1280x800`):**
+- **Screenshots (`1280x800`, 5 slides, generated via `python3 extension/generate_screenshots.py`):**
   - `extension/store/assets/screenshot-1-explanation-1280x800.png`
-  - `extension/store/assets/screenshot-2-settings-1280x800.png`
+  - `extension/store/assets/screenshot-2-tactics-1280x800.png`
+  - `extension/store/assets/screenshot-3-fair-play-lock-1280x800.png`
+  - `extension/store/assets/screenshot-4-share-export-1280x800.png`
+  - `extension/store/assets/screenshot-5-settings-1280x800.png`
 - **Small promo tile (`440x280`):** `extension/store/assets/promo-small-440x280.png`.
 - **Marquee promo tile (`1400x560`):** `extension/store/assets/promo-marquee-1400x560.png`.
 - **Store text:** Copy from `extension/store/description.txt`.
@@ -19,7 +22,7 @@ This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add
 - **Summary / Short description:** `Plain-English chess move explanations on Lichess, run locally in your browser. Active only after games end.`
 - **Category:** `Education` or `Productivity` (Edge: `Productivity`).
 - **Language:** `English`
-- **Homepage URL:** `https://github.com/kleinebossie/second`
+- **Homepage URL:** `https://kleinebossie.github.io/second`
 - **Support URL:** `https://github.com/kleinebossie/second/issues`
 - **Privacy Policy URL:** `https://github.com/kleinebossie/second/blob/main/docs/privacy.md`
 
@@ -75,10 +78,9 @@ Microsoft Partner Center account verification failed during Phase 10, so Edge Ad
 2. Click **Create new extension** and upload `extension/release/second-extension-v<version>.zip`.
 3. Reuse the listing text, screenshots, icons, and permission notes from Sections 1–6.
 
-## 9. Release Launch & Ratings Check
+## 9. Release Launch
 
 After a store listing approves:
 
-1. Share the install link quietly with trusted testers for pre-launch QA.
-2. Ask testers to export ratings via **Settings -> Export Ratings (JSON)** after testing.
-3. Follow the verified `v1.1` launch sequence in [`docs/RELEASE_PLAN.md`](../../docs/RELEASE_PLAN.md) (never cold-post to `r/chess` or Lichess main subforums).
+1. Upload all 5 `1280x800` screenshots and link the landing page (`https://kleinebossie.github.io/second`) in the CWS Developer Dashboard.
+2. Follow the verified `v1.1` launch sequence in [`docs/RELEASE_PLAN.md`](../../docs/RELEASE_PLAN.md) (never cold-post to `r/chess` or Lichess main subforums).

@@ -15,7 +15,7 @@
 | :--- | :--- | :--- | :--- |
 | **A1 — Build & Export** | Wed Dec 2 – Mon Dec 7 | Train `4B` (+ optional Gemini Judge), export `2B`/`0.8B`/`4B`/`27B` to HF, ship UX/demo upgrades, record GIF/video | `2B`, `0.8B`, `4B` (+ `27B`) live on HF; Demo Space updated |
 | **A2 — Store & Peer Check** | Tue Dec 8 – Thu Dec 10 | Submit CWS `v1.1.0`, Lichess Discord + Siderite check, GitHub Pages | CWS `v1.1.0` submitted (8–9 day review buffer) |
-| **A3 — Delft Beta** | Fri Dec 11 – Wed Dec 16 | Quiet beta (`Uknighted` + DSC Mon Dec 14) → seed reviews & QA | **CWS `v1.1.0` LIVE** + 5–10 real reviews |
+| **A3: Pre-Flight & Polish** | Fri Dec 11 - Wed Dec 16 | Demo Space upgrade, benchmark dataset, AlternativeTo, Wave 1 copy & release | **CWS `v1.1.0` LIVE** + Demo Space & release ready |
 | **B — Tech Wave (`T+0`)** | Thu Dec 17 – Mon Dec 21 | `Show HN`, `r/LocalLLaMA`, `r/chessprogramming`, Wave 1 outreach + hotfix | `v1.1.1` clean before chess players arrive |
 | **C1 — Holiday Lichess Wave** | Tue Dec 22 – Wed Dec 23 | Lichess Team + human-written Blog (zero main-forum spam) | Zero mod flags; holiday player organic growth |
 | **Holiday Quiet Window** | Thu Dec 24 – Sun Jan 3 | Passive issue/review watch only (no cold outreach) | — |
@@ -65,15 +65,12 @@
 
 ---
 
-## Phase A3 — Quiet Delft Beta & Pre-Flight (`Fri Dec 11 – Wed Dec 16`)
+## Phase A3: Pre-Flight & Polish (`Fri Dec 11 - Wed Dec 16`)
 
-- [ ] **Fri Dec 11 – Sun Dec 13:** Once CWS `v1.1.0` approves, share the live CWS link quietly with **15–30 testers** (`Uknighted` TU Delft Discord, `v1.0` testers, friends). Ask for honest, unincentivized CWS reviews + `Export Ratings (JSON)`.
-- [ ] **Fri Dec 11 – Sun Dec 13:** Submit free listing on **AlternativeTo** (`alternativeto.net`, Open Source / Chrome Extension, mapped as alternative to DecodeChess & Chess.com — slow free moderation queue).
-- [x] **Fri Dec 11 – Tue Dec 15:** **Static Demo Space Shareability Upgrade:** in [`demo_space/static/src/main.ts`](../demo_space/static/src/main.ts) & [`index.html`](../demo_space/static/index.html), add client-side `#preset=` / `#fen=&move=` hash deep-links + "Copy Position Link", expose `Second-1.1-0.8B` (~508 MB) alongside `2B`, and add `og:*` tags + CWS install button; re-push `joebos/second-chess-demo`.
-- [x] **Fri Dec 11 – Tue Dec 15:** **Publish Verifiable-RL Benchmark Dataset (`joebos/second-chess-bench-1.1`) + `CITATION.cff`:** Apache 2.0 HF Dataset with *only* verified redistributable splits ([`eval/testset-1.1.jsonl`](../eval/testset-1.1.jsonl), [`data/processed/rl_prompts_v1_1.jsonl`](../data/processed/rl_prompts_v1_1.jsonl), and `0.8B`/`2B`/`4B` test outputs — explicitly exclude the 28 `redistributable: false` items in `devset-1.1.jsonl`), cross-link `datasets:` in all 7 model cards, and add root `CITATION.cff`.
-- [ ] **Mon Dec 14 (Evening):** Bring Second to **Delftsche Schaakclub (Koornmarkt 48G)** / `Uknighted` club night — test on 3–5 mixed student laptops (`0.8B` vs `2B`, plus `4B` if included in browser) and verify zero P0 crashes.
-- [ ] **Tue Dec 15 – Wed Dec 16 (Polish, Rewrite Wave 1 Copy & Pre-Flight):**
-  - [ ] Fix any quick UX bugs spotted at DSC on Mon night.
+- [ ] **Fri Dec 11 - Sun Dec 13:** Submit free listing on **AlternativeTo** (`alternativeto.net`, Open Source / Chrome Extension, mapped as alternative to DecodeChess & Chess.com; slow free moderation queue).
+- [x] **Fri Dec 11 - Tue Dec 15:** **Static Demo Space Shareability Upgrade:** in [`demo_space/static/src/main.ts`](../demo_space/static/src/main.ts) & [`index.html`](../demo_space/static/index.html), add client-side `#preset=` / `#fen=&move=` hash deep-links + "Copy Position Link", expose `Second-1.1-0.8B` (~508 MB) alongside `2B`, and add `og:*` tags + CWS install button; re-push `joebos/second-chess-demo`.
+- [x] **Fri Dec 11 - Tue Dec 15:** **Publish Verifiable-RL Benchmark Dataset (`joebos/second-chess-bench-1.1`) + `CITATION.cff`:** Apache 2.0 HF Dataset with *only* verified redistributable splits ([`eval/testset-1.1.jsonl`](../eval/testset-1.1.jsonl), [`data/processed/rl_prompts_v1_1.jsonl`](../data/processed/rl_prompts_v1_1.jsonl), and `0.8B`/`2B`/`4B` test outputs; explicitly exclude the 28 `redistributable: false` items in `devset-1.1.jsonl`), cross-link `datasets:` in all 7 model cards, and add root `CITATION.cff`.
+- [ ] **Tue Dec 15 - Wed Dec 16 (Polish, Rewrite Wave 1 Copy & Pre-Flight):**
   - [ ] **Rewrite all Wave 1 posts & pitches in your own voice** (use `RELEASE_PLAN.md` §5 strictly as a fact/bullet outline, never copy-paste; include verified `0.8B`, `2B`, and `4B` `testset-1.1` numbers + Gemini Judge if run):
     - [ ] `Show HN` title + maker first comment + X/Bluesky clip caption
     - [ ] `r/LocalLLaMA` technical release post *(must be human-written per sub rules; include the 4-bit AWQ + native `vLLM` LoRA L4 distillation note)*
@@ -81,7 +78,7 @@
     - [ ] `r/chessprogramming` devlog, `r/WebAssembly` dual-WASM post, `ngxson/wllama` / `niklasf/python-chess` / `ggml-org/llama.cpp` Discussions, and `r/SideProject` story
     - [ ] Wave 1 short 4-sentence emails (`Simon Willison`, `Console.dev`, `Changelog News`, `Fahd Mirza` / `@SamWitteveen`, optional `TLDR AI` / `Latent Space`)
   - [ ] Run the 90-second Anti-Slop Checklist (`RELEASE_PLAN.md` §1.3) on every draft and publish GitHub Release `v1.1.0` (with your own release notes + unpacked zip).
-  - [ ] **HARD GATE (Wed Dec 16 night):** Confirm CWS `v1.1.0` is live, Demo Space renders instant presets on mobile & desktop, and `>= 5` honest CWS reviews are up. *(If CWS review is still pending, hold `Show HN` — never launch HN to a dead store link.)*
+  - [ ] **PRE-FLIGHT CHECK (Wed Dec 16 night):** Confirm CWS `v1.1.0` is live, Demo Space renders instant presets on mobile & desktop, and GitHub Release `v1.1.0` is up. *(Never launch `Show HN` to a dead store link.)*
 
 ---
 
