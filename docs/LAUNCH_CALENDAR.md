@@ -67,7 +67,8 @@
 
 ## Phase A3: Pre-Flight & Polish (`Fri Dec 11 - Wed Dec 16`)
 
-- [ ] **Fri Dec 11 - Sun Dec 13:** Submit free listing on **AlternativeTo** (`alternativeto.net`, Open Source / Chrome Extension, mapped as alternative to DecodeChess & Chess.com; slow free moderation queue).
+- [x] **Fri Dec 11 - Sun Dec 13:** Submit free listing on **AlternativeTo** (`alternativeto.net`, Open Source / Chrome Extension, mapped as alternative to DecodeChess & Chess.com; slow free moderation queue).
+- [x] **Fri Dec 11:** Packaged and submitted **`v1.1.1`** (`second-extension-v1.1.1.zip` with polished UI, board overlay hardening, and Demo Space `#fen=&move=` Discord share links), uploaded all 5 new `1280x800` screenshots, and pointed CWS Homepage URL to `https://kleinebossie.github.io/second`.
 - [x] **Fri Dec 11 - Tue Dec 15:** **Static Demo Space Shareability Upgrade:** in [`demo_space/static/src/main.ts`](../demo_space/static/src/main.ts) & [`index.html`](../demo_space/static/index.html), add client-side `#preset=` / `#fen=&move=` hash deep-links + "Copy Position Link", expose `Second-1.1-0.8B` (~508 MB) alongside `2B`, and add `og:*` tags + CWS install button; re-push `joebos/second-chess-demo`.
 - [x] **Fri Dec 11 - Tue Dec 15:** **Publish Verifiable-RL Benchmark Dataset (`joebos/second-chess-bench-1.1`) + `CITATION.cff`:** Apache 2.0 HF Dataset with *only* verified redistributable splits ([`eval/testset-1.1.jsonl`](../eval/testset-1.1.jsonl), [`data/processed/rl_prompts_v1_1.jsonl`](../data/processed/rl_prompts_v1_1.jsonl), and `0.8B`/`2B`/`4B` test outputs; explicitly exclude the 28 `redistributable: false` items in `devset-1.1.jsonl`), cross-link `datasets:` in all 7 model cards, and add root `CITATION.cff`.
 - [ ] **Tue Dec 15 - Wed Dec 16 (Polish, Rewrite Wave 1 Copy & Pre-Flight):**
@@ -77,8 +78,8 @@
     - [ ] Hugging Face Community Blog post
     - [ ] `r/chessprogramming` devlog, `r/WebAssembly` dual-WASM post, `ngxson/wllama` / `niklasf/python-chess` / `ggml-org/llama.cpp` Discussions, and `r/SideProject` story
     - [ ] Wave 1 short 4-sentence emails (`Simon Willison`, `Console.dev`, `Changelog News`, `Fahd Mirza` / `@SamWitteveen`, optional `TLDR AI` / `Latent Space`)
-  - [ ] Run the 90-second Anti-Slop Checklist (`RELEASE_PLAN.md` §1.3) on every draft and publish GitHub Release `v1.1.0` (with your own release notes + unpacked zip).
-  - [ ] **PRE-FLIGHT CHECK (Wed Dec 16 night):** Confirm CWS `v1.1.0` is live, Demo Space renders instant presets on mobile & desktop, and GitHub Release `v1.1.0` is up. *(Never launch `Show HN` to a dead store link.)*
+  - [ ] Run the 90-second Anti-Slop Checklist (`RELEASE_PLAN.md` §1.3) on every draft and publish GitHub Release `v1.1.1` (with your own release notes + unpacked zip).
+  - [ ] **PRE-FLIGHT CHECK (Wed Dec 16 night):** Confirm CWS `v1.1.1` is live, Demo Space renders instant presets on mobile & desktop, and GitHub Release `v1.1.1` is up. *(Never launch `Show HN` to a dead store link.)*
 
 ---
 
@@ -111,8 +112,8 @@
 - [ ] *(Optional)* Drop a 3-line factual blurb in `r/MachineLearning`'s official **`[D] Self-Promotion Thread`** only.
 
 ### Sun Dec 20 – Mon Dec 21 (`T+3` – `T+4`)
-- [ ] Triage GitHub Issues from HN/Reddit and ship a quick **`v1.1.1` hotfix** to CWS if any browser/hardware edge cases appeared — bundle the 5-line `formatDiscordShareCard` tweak in [`extension/src/sidepanel/main.ts`](../extension/src/sidepanel/main.ts) so the opt-in link opens that exact position via Demo Space `#fen=&move=`.
-- [ ] *(Optional CWS listing polish)* Fill all 5 `1280×800` CWS screenshots (add Fair-Play Lock, `Beginner` vs `Club` on `test_301`, Study/Discord copy + `0.8B`/`2B` toggle), attach recorded 60s YouTube video (`media/second-demo-showcase.mp4`), and point CWS Homepage URL to `https://kleinebossie.github.io/second`.
+- [ ] Triage GitHub Issues from HN/Reddit and ship a quick **`v1.1.2` hotfix** to CWS if any browser/hardware edge cases appeared.
+- [ ] *(Optional CWS listing polish)* Attach recorded 60s YouTube video (`media/second-demo-showcase.mp4`) to the CWS listing. *(All 5 `1280x800` screenshots and Homepage URL `https://kleinebossie.github.io/second` are already submitted with `v1.1.1`.)*
 - [ ] Check CWS Dashboard KPIs (`RELEASE_PLAN.md` §6.3): if 48h uninstall churn `> 60%`, make `0.8B` the default onboarding button before Wave 2.
 - [ ] **Rewrite all Phase C1 Lichess copy in your own voice:** `Second Chess Coach Users` Team description, `lichess.org/contact` courtesy note, and **Lichess Community Blog** post *(must be human-written per Lichess Blog rules)*.
 
