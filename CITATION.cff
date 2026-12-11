@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+title: "Second: Local Stockfish-Grounded Chess Move Explainer"
+message: "If you use Second, its Reward v3 verifier, or second-chess-bench-1.1 in your research or project, please cite it using these metadata."
+type: software
+authors:
+  - family-names: Bos
+    given-names: Joe
+    affiliation: Delft University of Technology
+repository-code: "https://github.com/kleinebossie/second"
+url: "https://kleinebossie.github.io/second"
+abstract: >-
+  Second is an open-source, offline-first post-game chess move explainer for
+  Lichess. It combines deterministic Stockfish fact extraction with compact
+  Qwen 3.5 models (0.8B, 2B, and 4B) trained via teacher distillation and
+  verifiable-reward GRPO (Reward v3) to explain chess moves in plain English
+  directly inside a Chrome or Edge side panel via wllama WebAssembly.
+keywords:
+  - chess
+  - lichess
+  - stockfish
+  - reinforcement-learning
+  - verifiable-rewards
+  - grpo
+  - webassembly
+  - wllama
+  - gguf
+  - local-llm
+license: Apache-2.0
+version: 1.1.0
+date-released: "2026-12-03"
+identifiers:
+  - type: url
+    value: "https://huggingface.co/datasets/joebos/second-chess-bench-1.1"
+    description: "Verifiable-RL prompts, frozen testset-1.1 benchmark, and model outputs"
+  - type: url
+    value: "https://huggingface.co/spaces/joebos/second-chess-demo"
+    description: "Interactive in-browser Static Demo Space"

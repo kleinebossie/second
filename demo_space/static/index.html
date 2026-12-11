@@ -4,6 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Second - Local AI Chess Coach for Lichess</title>
+  <meta name="description" content="Try Second in your browser: instant Second-1.1-2B chess move explanations plus local Stockfish and wllama WebAssembly analysis for any PGN or FEN." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://huggingface.co/spaces/joebos/second-chess-demo" />
+  <meta property="og:title" content="Second: Local AI Chess Coach Demo" />
+  <meta property="og:description" content="Instant Second-1.1-2B chess move explanations, plus local Stockfish + Second-1.1-0.8B / 2B browser inference for any PGN or FEN. Zero telemetry." />
+  <meta property="og:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Second: Local AI Chess Coach Demo" />
+  <meta name="twitter:description" content="Instant chess move explanations and local browser inference via Stockfish + wllama WebAssembly. Zero telemetry." />
+  <meta name="twitter:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
   <link rel="icon" type="image/png" href="./icons/icon128.png" />
   <style>
     :root {
@@ -83,6 +93,15 @@
       border: 1px solid var(--border);
     }
     .link-btn:hover { border-color: var(--border-strong); background: #252834; }
+    .link-btn-primary {
+      background: var(--gold);
+      color: #121316;
+      border-color: var(--gold);
+    }
+    .link-btn-primary:hover {
+      background: #ebd097;
+      border-color: #ebd097;
+    }
 
     .grid {
       display: grid;
@@ -192,6 +211,20 @@
       gap: 8px;
       margin-bottom: 10px;
       flex-wrap: wrap;
+    }
+    .board-toolbar-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .toolbar-btn {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+    .toolbar-btn.copied {
+      border-color: rgba(52, 211, 153, 0.5);
+      color: var(--emerald);
     }
     .theme-group {
       display: inline-flex;
@@ -427,12 +460,12 @@
         <img src="./icons/icon128.png" alt="Second logo" width="38" height="38" />
         <div>
           <h1>Second</h1>
-          <p>Pre-computed examples below, or load Second-1.1-2B (~1.2 GB) for custom PGN/FEN.</p>
+          <p>Pre-computed examples below, or load Second-1.1-0.8B (~508 MB) / 2B (~1.2 GB) for custom PGN or FEN.</p>
         </div>
       </div>
       <div class="top-actions">
         <span class="pill">Local · Zero Telemetry</span>
-        <a class="link-btn" href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb" target="_blank" rel="noopener">Chrome / Edge Extension</a>
+        <a class="link-btn link-btn-primary" href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb" target="_blank" rel="noopener">Install on Chrome / Edge</a>
         <a class="link-btn" href="https://github.com/kleinebossie/second" target="_blank" rel="noopener">GitHub</a>
       </div>
     </header>
@@ -446,6 +479,12 @@
 
         <label for="chess-input">2. Custom PGN / FEN</label>
         <textarea id="chess-input" rows="4" placeholder="Paste PGN or FEN..."></textarea>
+
+        <label for="model-select">Local Browser Model (Custom PGN / FEN)</label>
+        <select id="model-select">
+          <option value="2B" selected>Second-1.1-2B (~1.2 GB, Recommended)</option>
+          <option value="0.8B">Second-1.1-0.8B (~508 MB, Fast / Low Memory)</option>
+        </select>
 
         <div class="row">
           <button id="btn-parse" type="button">Load Moves</button>
@@ -489,7 +528,10 @@
             <button type="button" class="theme-btn" data-theme="wood">Wood</button>
             <button type="button" class="theme-btn" data-theme="slate">Slate</button>
           </div>
-          <button id="btn-flip" type="button" style="padding: 5px 10px; font-size: 12px;">Flip Board</button>
+          <div class="board-toolbar-actions">
+            <button id="btn-copy-link" class="toolbar-btn" type="button" title="Copy shareable link to this position">Copy Position Link</button>
+            <button id="btn-flip" class="toolbar-btn" type="button">Flip Board</button>
+          </div>
         </div>
 
         <div class="board-shell">

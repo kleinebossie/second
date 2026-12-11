@@ -6,6 +6,8 @@ library_name: transformers
 pipeline_tag: text-generation
 base_model: Qwen/Qwen3.5-2B
 base_model_relation: finetune
+datasets:
+- joebos/second-chess-bench-1.1
 model_name: Second-1.1-2B
 tags:
 - chess
@@ -28,6 +30,7 @@ Default browser-tier model for **Second**, a local post-game chess move explaine
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
 - **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
 - **Quantized GGUF & Browser Shards (`wllama`):** [joebos/Second-1.1-2B-GGUF](https://huggingface.co/joebos/Second-1.1-2B-GGUF)
+- **Benchmark & RL Dataset:** [joebos/second-chess-bench-1.1](https://huggingface.co/datasets/joebos/second-chess-bench-1.1)
 - **Source Code & Eval Reports:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
 
 ---

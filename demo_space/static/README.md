@@ -7,7 +7,7 @@ sdk: static
 app_file: index.html
 pinned: false
 license: apache-2.0
-short_description: Local Stockfish + Second-1.1-2B chess explainer in WASM
+short_description: Local Stockfish + Second-1.1-0.8B/2B chess explainer in WASM
 models:
   - joebos/Second-1.1-2B-GGUF
   - joebos/Second-1.1-0.8B-GGUF
@@ -28,7 +28,7 @@ tags:
 
 # Second Demo
 
-Pre-computed `Second-1.1-2B` examples plus optional in-browser inference (`wllama` + Stockfish WASM) for any PGN or FEN. Zero telemetry.
+Pre-computed `Second-1.1-2B` examples plus optional in-browser inference (`wllama` + Stockfish WASM, `0.8B` or `2B`) for any PGN or FEN, with shareable `#preset=` and `#fen=&move=` links. Zero telemetry.
 
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
 - **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)

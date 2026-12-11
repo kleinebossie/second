@@ -6,6 +6,8 @@ library_name: gguf
 pipeline_tag: text-generation
 base_model: joebos/Second-1.1-2B
 base_model_relation: quantized
+datasets:
+- joebos/second-chess-bench-1.1
 model_name: Second-1.1-2B-GGUF
 tags:
 - chess
@@ -28,6 +30,7 @@ tags:
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
 - **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
 - **Merged Safetensors Base:** [joebos/Second-1.1-2B](https://huggingface.co/joebos/Second-1.1-2B)
+- **Benchmark & RL Dataset:** [joebos/second-chess-bench-1.1](https://huggingface.co/datasets/joebos/second-chess-bench-1.1)
 - **Source Code & Eval Reports:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
 
 ---

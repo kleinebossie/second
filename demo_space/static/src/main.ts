@@ -3,7 +3,8 @@
  *
  * Supports:
  * 1. Instant <100 ms verified preset examples (zero model download).
- * 2. Full client-side Stockfish WASM + Second-1.1-2B (wllama WASM) inference
+ * 2. Shareable #preset= and #fen=&move= hash deep-links.
+ * 3. Full client-side Stockfish WASM + Second-1.1-0.8B / 2B (wllama WASM) inference
  *    for any user-pasted PGN or FEN.
  */
 
@@ -20,8 +21,15 @@ import {
 } from '../../../core/ts/src/index.js';
 import { StockfishEngine } from '../../../extension/src/engine/stockfish.js';
 import { CloudEvalClient } from '../../../extension/src/engine/cloudEval.js';
-import { ModelRunner } from '../../../extension/src/runtime/modelRunner.js';
+import { ModelRunner, type ModelKey } from '../../../extension/src/runtime/modelRunner.js';
 import type { EngineEval } from '../../../extension/src/types.js';
+import {
+  buildDeepLinkHash,
+  parseDeepLinkHash,
+  type DeepLinkState,
+  type DemoDetail,
+  type DemoLevel,
+} from './deepLink.js';
 import { SVG_PIECES } from './pieces.js';
 import { INSTANT_PRESETS, type InstantPreset } from './presets.js';
 
@@ -69,11 +77,18 @@ const POSITION_ONLY = '__POSITION__';
 const SAMPLE_PGN_LABEL = 'Full Game: Italian Blunder (4... Nxe4?)';
 const SAMPLE_PGN_TEXT = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 Nxe4';
 
+const MODEL_UI_LABELS: Record<ModelKey, { short: string; size: string }> = {
+  '2B': { short: 'Second-1.1-2B', size: '~1.2 GB' },
+  '0.8B': { short: 'Second-1.1-0.8B', size: '~508 MB' },
+};
+
 const presetStrip = document.getElementById('preset-strip') as HTMLDivElement;
 const inputEl = document.getElementById('chess-input') as HTMLTextAreaElement;
+const modelSelect = document.getElementById('model-select') as HTMLSelectElement;
 const parseBtn = document.getElementById('btn-parse') as HTMLButtonElement;
 const downloadBtn = document.getElementById('btn-download') as HTMLButtonElement;
 const explainBtn = document.getElementById('btn-explain') as HTMLButtonElement;
+const copyLinkBtn = document.getElementById('btn-copy-link') as HTMLButtonElement;
 const flipBtn = document.getElementById('btn-flip') as HTMLButtonElement;
 const moveSelect = document.getElementById('move-select') as HTMLSelectElement;
 const levelSelect = document.getElementById('level-select') as HTMLSelectElement;
@@ -109,6 +124,177 @@ let currentHighlights: number[] = [];
 let currentBestArrow: { from: number; to: number } | null = null;
 let isDownloading = false;
 let isBusy = false;
+let userChangedModel = false;
+let copyLinkResetTimer: number | null = null;
+const cachedModelMap: Record<ModelKey, boolean> = {
+  '2B': false,
+  '0.8B': false,
+};
+
+function getSelectedModel(): ModelKey {
+  return modelSelect.value === '0.8B' ? '0.8B' : '2B';
+}
+
+function getSelectedLevel(): DemoLevel {
+  return levelSelect.value === 'beginner' ? 'beginner' : 'club';
+}
+
+function getSelectedDetail(): DemoDetail {
+  return detailSelect.value === 'long' ? 'long' : 'short';
+}
+
+function refreshDownloadButton(): void {
+  const modelKey = getSelectedModel();
+  const meta = MODEL_UI_LABELS[modelKey];
+  if (isDownloading) {
+    downloadBtn.disabled = true;
+    downloadBtn.textContent = `Downloading ${meta.short}...`;
+    return;
+  }
+  if (runner.isModelLoaded() && runner.getCurrentModel() === modelKey) {
+    downloadBtn.disabled = true;
+    downloadBtn.textContent = `${meta.short} Ready ✓`;
+    return;
+  }
+  downloadBtn.disabled = false;
+  if (cachedModelMap[modelKey]) {
+    downloadBtn.textContent = `Load Cached ${meta.short} ✓`;
+  } else {
+    downloadBtn.textContent = `Download ${meta.short} (${meta.size})`;
+  }
+}
+
+function isMatchingActivePreset(): boolean {
+  return Boolean(
+    activePreset &&
+      moveSelect.value === '0' &&
+      getSelectedLevel() === activePreset.level &&
+      getSelectedDetail() === activePreset.detail
+  );
+}
+
+function getCurrentShareHash(): string {
+  const level = getSelectedLevel();
+  const detail = getSelectedDetail();
+  if (activePreset && moveSelect.value === '0') {
+    const state: DeepLinkState = { preset: activePreset.id };
+    if (level !== activePreset.level) state.level = level;
+    if (detail !== activePreset.detail) state.detail = detail;
+    return buildDeepLinkHash(state);
+  }
+
+  const sel = moveSelect.value;
+  if (sel !== POSITION_ONLY) {
+    const entry = currentMoves[Number(sel)];
+    if (entry) {
+      const state: DeepLinkState = {
+        fen: entry.fenBefore,
+        move: entry.moveUci,
+      };
+      if (level !== 'club') state.level = level;
+      if (detail !== 'short') state.detail = detail;
+      return buildDeepLinkHash(state);
+    }
+  }
+
+  const state: DeepLinkState = { fen: currentBaseFen };
+  if (level !== 'club') state.level = level;
+  if (detail !== 'short') state.detail = detail;
+  return buildDeepLinkHash(state);
+}
+
+function syncUrlHash(force = false): void {
+  if (!force && !window.location.hash) return;
+  const nextHash = getCurrentShareHash();
+  if (!nextHash || window.location.hash === nextHash) return;
+  try {
+    window.history.replaceState(null, '', nextHash);
+  } catch {
+    // Ignore history API errors inside restricted sandboxes.
+  }
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to execCommand below (e.g. sandboxed iframe permissions).
+    }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  } finally {
+    document.body.removeChild(ta);
+  }
+  return ok;
+}
+
+function buildMoveFromFenAndToken(fen: string, rawMove?: string): {
+  baseFen: string;
+  moves: SelectableMove[];
+  moveError?: string;
+} {
+  const fenRes = parseFen(fen);
+  if (fenRes.isErr) {
+    throw new Error('Invalid FEN in link.');
+  }
+  const posRes = Chess.fromSetup(fenRes.value);
+  if (posRes.isErr) {
+    throw new Error('Illegal chess position in link.');
+  }
+  const pos = posRes.value;
+  const baseFen = makeFen(pos.toSetup());
+  const token = rawMove?.trim();
+  if (!token) {
+    return { baseFen, moves: [] };
+  }
+
+  const uciCandidate = parseUci(token);
+  const resolvedMove =
+    uciCandidate && pos.isLegal(uciCandidate) ? uciCandidate : parseSan(pos, token);
+  if (!resolvedMove || !pos.isLegal(resolvedMove)) {
+    return {
+      baseFen,
+      moves: [],
+      moveError: `Move "${token}" is not legal in this position; showing FEN instead.`,
+    };
+  }
+
+  const moveSan = makeSan(pos, resolvedMove);
+  const moveUci = makeUci(resolvedMove);
+  const prefix = pos.turn === 'white' ? `${pos.fullmoves}.` : `${pos.fullmoves}...`;
+  pos.play(resolvedMove);
+  const fenAfter = makeFen(pos.toSetup());
+  const fromSq = 'from' in resolvedMove ? resolvedMove.from : -1;
+  const toSq = resolvedMove.to;
+
+  return {
+    baseFen,
+    moves: [
+      {
+        label: `${prefix} ${moveSan}`,
+        fenBefore: baseFen,
+        fenAfter,
+        moveUci,
+        moveSan,
+        fromSq,
+        toSq,
+      },
+    ],
+  };
+}
 
 function sqIndexFromUci(uci?: string): { from: number; to: number } | null {
   if (!uci) return null;
@@ -370,64 +556,79 @@ async function evaluateFen(fen: string): Promise<EngineEval> {
   return stockfish.evaluate(fen);
 }
 
-async function startModelDownload(): Promise<boolean> {
-  if (runner.isModelLoaded()) return true;
+async function startModelDownload(modelKey: ModelKey = getSelectedModel()): Promise<boolean> {
+  if (runner.isModelLoaded() && runner.getCurrentModel() === modelKey) return true;
   if (isDownloading) return false;
+  const meta = MODEL_UI_LABELS[modelKey];
   isDownloading = true;
-  downloadBtn.disabled = true;
+  modelSelect.disabled = true;
+  refreshDownloadButton();
   progressBar.style.display = 'block';
+  progressFill.style.width = '4%';
   try {
-    await runner.loadModel('2B', (p) => {
+    await runner.loadModel(modelKey, (p) => {
       progressFill.style.width = `${Math.max(4, p.percent)}%`;
       statusEl.textContent = p.message;
     });
-    downloadBtn.textContent = 'Second-1.1-2B Ready ✓';
-    statusEl.textContent = 'Model loaded.';
+    cachedModelMap[modelKey] = true;
+    progressBar.style.display = 'none';
+    statusEl.textContent = `${meta.short} loaded locally.`;
     return true;
   } catch (err) {
-    downloadBtn.disabled = false;
     const msg = err instanceof Error ? err.message : String(err);
     statusEl.textContent = `Download error: ${msg}`;
     outputEl.textContent = `Model download failed: ${msg}`;
     return false;
   } finally {
     isDownloading = false;
+    modelSelect.disabled = false;
+    refreshDownloadButton();
   }
 }
 
-async function ensureModelReady(): Promise<boolean> {
-  if (runner.isModelLoaded()) return true;
-  const cached = await runner.isModelCached('2B');
-  if (!cached) return false;
-  statusEl.textContent = 'Loading cached model...';
-  await runner.loadModel('2B', (p) => {
+async function ensureModelReady(modelKey: ModelKey = getSelectedModel()): Promise<boolean> {
+  if (runner.isModelLoaded() && runner.getCurrentModel() === modelKey) return true;
+  const cached = cachedModelMap[modelKey] || (await runner.isModelCached(modelKey));
+  cachedModelMap[modelKey] = cached;
+  if (!cached) {
+    refreshDownloadButton();
+    return false;
+  }
+  const meta = MODEL_UI_LABELS[modelKey];
+  statusEl.textContent = `Loading cached ${meta.short}...`;
+  await runner.loadModel(modelKey, (p) => {
     statusEl.textContent = p.message;
   });
-  downloadBtn.textContent = 'Second-1.1-2B Ready ✓';
-  downloadBtn.disabled = true;
+  refreshDownloadButton();
   return true;
 }
 
 function showDownloadRequiredCallout(): void {
+  const modelKey = getSelectedModel();
+  const meta = MODEL_UI_LABELS[modelKey];
   setVerdictBadge('Model Required');
   sourceBadgeEl.textContent = 'Custom PGN / FEN';
-  statusEl.textContent = 'Download Second-1.1-2B (~1.2 GB) for custom positions.';
+  statusEl.textContent = `Download ${meta.short} (${meta.size}) for custom positions.`;
   outputEl.innerHTML = '';
 
   const box = document.createElement('div');
   box.className = 'output-callout';
   const p = document.createElement('div');
-  p.textContent =
-    'Download Second-1.1-2B (~1.2 GB, cached once) to analyze custom PGN/FEN locally, or pick an example above.';
+  p.textContent = `Download ${meta.short} (${meta.size}, cached once in your browser) to analyze custom PGN or FEN locally, or pick an instant example above.`;
+
+  const actions = document.createElement('div');
+  actions.style.display = 'flex';
+  actions.style.flexWrap = 'wrap';
+  actions.style.gap = '8px';
+
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'emerald';
-  btn.style.alignSelf = 'flex-start';
-  btn.textContent = 'Download & Explain';
+  btn.textContent = `Download ${meta.short} & Explain`;
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     btn.textContent = 'Downloading...';
-    const ok = await startModelDownload();
+    const ok = await startModelDownload(getSelectedModel());
     if (ok) {
       explainBtn.click();
     } else {
@@ -435,12 +636,33 @@ function showDownloadRequiredCallout(): void {
       btn.textContent = 'Retry Download & Explain';
     }
   });
+  actions.appendChild(btn);
+
+  if (modelKey === '2B') {
+    const fastBtn = document.createElement('button');
+    fastBtn.type = 'button';
+    fastBtn.textContent = 'Use Faster 0.8B (~508 MB)';
+    fastBtn.addEventListener('click', () => {
+      userChangedModel = true;
+      modelSelect.value = '0.8B';
+      refreshDownloadButton();
+      if (runner.isModelLoaded() && runner.getCurrentModel() === '0.8B') {
+        outputEl.textContent = 'Second-1.1-0.8B is ready. Click Explain Move.';
+      } else if (cachedModelMap['0.8B']) {
+        outputEl.textContent = 'Second-1.1-0.8B is cached in your browser. Click Explain Move.';
+      } else {
+        showDownloadRequiredCallout();
+      }
+    });
+    actions.appendChild(fastBtn);
+  }
+
   box.appendChild(p);
-  box.appendChild(btn);
+  box.appendChild(actions);
   outputEl.appendChild(box);
 }
 
-function selectInstantPreset(preset: InstantPreset): void {
+function selectInstantPreset(preset: InstantPreset, updateHash = false): void {
   activePreset = preset;
   Array.from(presetStrip.querySelectorAll('.preset-chip')).forEach((el) => {
     el.classList.toggle('active', (el as HTMLButtonElement).dataset.presetId === preset.id);
@@ -477,6 +699,7 @@ function selectInstantPreset(preset: InstantPreset): void {
   outputEl.textContent = preset.explanation;
   promptDebugEl.textContent = preset.promptText;
   statusEl.textContent = `Pre-computed ${preset.modelLabel} output.`;
+  syncUrlHash(updateHash);
 }
 
 function selectSamplePgn(): void {
@@ -491,16 +714,127 @@ function selectSamplePgn(): void {
   updateMoveDropdown(7);
   setVerdictBadge('Ready (Custom Game)');
   sourceBadgeEl.textContent = 'Live Browser Inference';
-  promptDebugEl.textContent = '(click Explain Selected Move)';
-  if (runner.isModelLoaded()) {
+  promptDebugEl.textContent = '(click Explain Move)';
+  syncUrlHash(true);
+  const selectedModel = getSelectedModel();
+  if (runner.isModelLoaded() && runner.getCurrentModel() === selectedModel) {
     outputEl.textContent = 'Click Explain Move to analyze.';
+  } else if (cachedModelMap[selectedModel]) {
+    outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain Move.`;
   } else {
     showDownloadRequiredCallout();
   }
 }
 
+function applyDeepLink(rawHash: string): boolean {
+  const parsedLink = parseDeepLinkHash(rawHash);
+  if (!parsedLink) return false;
+
+  if (parsedLink.preset) {
+    const found = INSTANT_PRESETS.find((p) => p.id === parsedLink.preset);
+    if (found) {
+      selectInstantPreset(found, false);
+      if (parsedLink.level) levelSelect.value = parsedLink.level;
+      if (parsedLink.detail) detailSelect.value = parsedLink.detail;
+      return true;
+    }
+  }
+
+  if (parsedLink.fen) {
+    try {
+      const built = buildMoveFromFenAndToken(parsedLink.fen, parsedLink.move);
+      const linkedMove = built.moves[0];
+
+      // If the linked FEN + move matches a pre-computed instant preset, display it immediately.
+      if (linkedMove) {
+        const matchingPreset = INSTANT_PRESETS.find(
+          (p) =>
+            p.fenBefore === linkedMove.fenBefore &&
+            p.moveUci === linkedMove.moveUci &&
+            (!parsedLink.level || parsedLink.level === p.level) &&
+            (!parsedLink.detail || parsedLink.detail === p.detail)
+        );
+        if (matchingPreset) {
+          selectInstantPreset(matchingPreset, false);
+          return true;
+        }
+      }
+
+      activePreset = null;
+      Array.from(presetStrip.querySelectorAll('.preset-chip')).forEach((el) =>
+        el.classList.remove('active')
+      );
+      inputEl.value = built.baseFen;
+      currentBaseFen = built.baseFen;
+      currentMoves = built.moves;
+      if (parsedLink.level) levelSelect.value = parsedLink.level;
+      if (parsedLink.detail) detailSelect.value = parsedLink.detail;
+      updateMoveDropdown(built.moves.length > 0 ? 0 : undefined);
+      setVerdictBadge(linkedMove ? `${linkedMove.label} (Shared Link)` : 'Shared Position');
+      sourceBadgeEl.textContent = 'Shared Link';
+      promptDebugEl.textContent = '(click Explain Move)';
+
+      const selectedModel = getSelectedModel();
+      if (runner.isModelLoaded() && runner.getCurrentModel() === selectedModel) {
+        outputEl.textContent = 'Shared position loaded. Click Explain Move to analyze.';
+      } else if (cachedModelMap[selectedModel]) {
+        outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain Move to analyze this position.`;
+      } else {
+        showDownloadRequiredCallout();
+      }
+      if (built.moveError) {
+        statusEl.textContent = built.moveError;
+      } else {
+        statusEl.textContent = linkedMove
+          ? `Loaded shared position and move ${linkedMove.moveSan}.`
+          : 'Loaded shared FEN position.';
+      }
+      return true;
+    } catch (err) {
+      statusEl.textContent = err instanceof Error ? err.message : 'Invalid shared link.';
+      return false;
+    }
+  }
+
+  return false;
+}
+
+modelSelect.addEventListener('change', () => {
+  userChangedModel = true;
+  refreshDownloadButton();
+  const modelKey = getSelectedModel();
+  if (!isMatchingActivePreset() && !(runner.isModelLoaded() && runner.getCurrentModel() === modelKey)) {
+    if (cachedModelMap[modelKey]) {
+      statusEl.textContent = `${MODEL_UI_LABELS[modelKey].short} is cached in your browser.`;
+    } else if (!activePreset) {
+      showDownloadRequiredCallout();
+    }
+  }
+});
+
 downloadBtn.addEventListener('click', () => {
-  void startModelDownload();
+  void startModelDownload(getSelectedModel());
+});
+
+copyLinkBtn.addEventListener('click', async () => {
+  const hash = getCurrentShareHash();
+  if (!hash) return;
+  syncUrlHash(true);
+  const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+  const copied = await copyTextToClipboard(shareUrl);
+  if (copyLinkResetTimer !== null) {
+    window.clearTimeout(copyLinkResetTimer);
+  }
+  copyLinkBtn.classList.toggle('copied', copied);
+  copyLinkBtn.textContent = copied ? 'Copied Link ✓' : 'Link in URL Bar';
+  statusEl.textContent = copied
+    ? 'Position link copied to clipboard.'
+    : 'Updated URL hash. Copy the link from your browser address bar.';
+  copyLinkResetTimer = window.setTimeout(() => {
+    copyLinkBtn.classList.remove('copied');
+    copyLinkBtn.textContent = 'Copy Position Link';
+    copyLinkResetTimer = null;
+  }, 2200);
 });
 
 parseBtn.addEventListener('click', () => {
@@ -518,10 +852,14 @@ parseBtn.addEventListener('click', () => {
     statusEl.textContent = currentMoves.length
       ? `Loaded ${currentMoves.length} moves.`
       : 'Loaded FEN position.';
-    if (!runner.isModelLoaded()) {
-      void runner.isModelCached('2B').then((cached) => {
+    syncUrlHash(true);
+    const selectedModel = getSelectedModel();
+    if (!(runner.isModelLoaded() && runner.getCurrentModel() === selectedModel)) {
+      void runner.isModelCached(selectedModel).then((cached) => {
+        cachedModelMap[selectedModel] = cached;
+        refreshDownloadButton();
         if (!cached) showDownloadRequiredCallout();
-        else outputEl.textContent = 'Model cached. Click Explain Move.';
+        else outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} cached. Click Explain Move.`;
       });
     } else {
       outputEl.textContent = 'Click Explain Move to analyze.';
@@ -533,11 +871,20 @@ parseBtn.addEventListener('click', () => {
 
 moveSelect.addEventListener('change', () => {
   if (activePreset && moveSelect.value === '0') {
-    selectInstantPreset(activePreset);
+    selectInstantPreset(activePreset, true);
     return;
   }
   activePreset = null;
   syncBoardToSelection();
+  syncUrlHash(true);
+});
+
+levelSelect.addEventListener('change', () => {
+  syncUrlHash(false);
+});
+
+detailSelect.addEventListener('change', () => {
+  syncUrlHash(false);
 });
 
 flipBtn.addEventListener('click', () => {
@@ -561,20 +908,16 @@ explainBtn.addEventListener('click', async () => {
   explainBtn.disabled = true;
 
   try {
-    const level = levelSelect.value === 'beginner' ? 'beginner' : 'club';
-    const detail = detailSelect.value === 'long' ? 'long' : 'short';
+    const level = getSelectedLevel();
+    const detail = getSelectedDetail();
     const sel = moveSelect.value;
+    const modelKey = getSelectedModel();
 
-    const ready = await ensureModelReady();
+    const ready = await ensureModelReady(modelKey);
     if (!ready) {
       // If user is on an instant preset with matching defaults, render immediately in <100 ms.
-      if (
-        activePreset &&
-        sel === '0' &&
-        level === activePreset.level &&
-        detail === activePreset.detail
-      ) {
-        selectInstantPreset(activePreset);
+      if (isMatchingActivePreset() && activePreset) {
+        selectInstantPreset(activePreset, false);
         return;
       }
       showDownloadRequiredCallout();
@@ -582,7 +925,7 @@ explainBtn.addEventListener('click', async () => {
     }
 
     setVerdictBadge('Analyzing...');
-    sourceBadgeEl.textContent = 'Live Local Inference';
+    sourceBadgeEl.textContent = `Live · ${MODEL_UI_LABELS[modelKey].short}`;
     statusEl.textContent = 'Running Stockfish evaluation...';
     let userMessage = '';
 
@@ -651,7 +994,7 @@ INSTANT_PRESETS.forEach((preset) => {
   btn.className = 'preset-chip';
   btn.dataset.presetId = preset.id;
   btn.textContent = preset.title;
-  btn.addEventListener('click', () => selectInstantPreset(preset));
+  btn.addEventListener('click', () => selectInstantPreset(preset, true));
   presetStrip.appendChild(btn);
 });
 
@@ -663,11 +1006,39 @@ pgnChip.textContent = SAMPLE_PGN_LABEL;
 pgnChip.addEventListener('click', selectSamplePgn);
 presetStrip.appendChild(pgnChip);
 
-// Initialize immediately on the first verified instant example (<100 ms, zero download)
-selectInstantPreset(INSTANT_PRESETS[0]);
+// Initialize from hash/query deep-link if present, otherwise first verified instant example (<100 ms)
+const initialLinkSource = window.location.hash || window.location.search;
+if (!applyDeepLink(initialLinkSource)) {
+  selectInstantPreset(INSTANT_PRESETS[0], false);
+}
 
-void runner.isModelCached('2B').then((cached) => {
-  if (cached) {
-    downloadBtn.textContent = 'Cached in Browser ✓';
+window.addEventListener('hashchange', () => {
+  applyDeepLink(window.location.hash);
+});
+
+refreshDownloadButton();
+
+void Promise.all([
+  runner.isModelCached('2B'),
+  runner.isModelCached('0.8B'),
+  ModelRunner.checkHardware(),
+]).then(([cached2B, cached08B, hw]) => {
+  cachedModelMap['2B'] = cached2B;
+  cachedModelMap['0.8B'] = cached08B;
+  if (!userChangedModel) {
+    if (cached08B && !cached2B) {
+      modelSelect.value = '0.8B';
+    } else if (hw.isWeakDevice && !cached2B) {
+      modelSelect.value = '0.8B';
+    }
+  }
+  refreshDownloadButton();
+  if (outputEl.querySelector('.output-callout')) {
+    const selectedModel = getSelectedModel();
+    if (cachedModelMap[selectedModel]) {
+      outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain Move.`;
+    } else {
+      showDownloadRequiredCallout();
+    }
   }
 });

@@ -6,6 +6,8 @@ library_name: peft
 pipeline_tag: text-generation
 base_model: Qwen/Qwen3.5-27B
 base_model_relation: adapter
+datasets:
+- joebos/second-chess-bench-1.1
 model_name: Second-1.1-27B
 tags:
 - chess
@@ -29,6 +31,7 @@ Flagship LoRA teacher adapter for the **Second `v1.1`** family, trained from `Qw
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
 - **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
 - **Distilled GGUF Student Models:** [Second-1.1-2B-GGUF](https://huggingface.co/joebos/Second-1.1-2B-GGUF) · [Second-1.1-0.8B-GGUF](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) · [Second-1.1-4B-GGUF](https://huggingface.co/joebos/Second-1.1-4B-GGUF)
+- **Benchmark & RL Dataset:** [joebos/second-chess-bench-1.1](https://huggingface.co/datasets/joebos/second-chess-bench-1.1)
 - **Source Code & Eval Reports:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
 
 ---
