@@ -66,7 +66,7 @@ Paste these notes in the **Reviewer notes** field:
 
 1. Open the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole).
 2. If you do not have a developer account yet, pay the one-time $5 registration fee.
-3. Click **New Item** and upload `extension/release/second-extension-v1.1.0.zip`.
+3. Click **New Item** and upload `extension/release/second-extension-v1.1.1.zip`.
 4. Fill in **Store listing**, **Privacy practices**, and **Distribution** (set visibility to **Unlisted** for quiet beta, or **Public**).
 5. Submit for review.
 

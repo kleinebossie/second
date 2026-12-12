@@ -76,10 +76,10 @@
     - [ ] `Show HN` title + maker first comment + X/Bluesky clip caption
     - [ ] `r/LocalLLaMA` technical release post *(must be human-written per sub rules; include the 4-bit AWQ + native `vLLM` LoRA L4 distillation note)*
     - [ ] Hugging Face Community Blog post
-    - [ ] `r/chessprogramming` devlog, `r/WebAssembly` dual-WASM post, `ngxson/wllama` / `niklasf/python-chess` / `ggml-org/llama.cpp` Discussions, and `r/SideProject` story
+    - [ ] `r/chessprogramming` devlog, `r/WebAssembly` dual-WASM post, `niklasf/python-chess` / `ggml-org/llama.cpp` Discussions *(note: `ngxson/wllama` has Discussions disabled)*, and `r/SideProject` story
     - [ ] Wave 1 short 4-sentence emails (`Simon Willison`, `Console.dev`, `Changelog News`, `Fahd Mirza` / `@SamWitteveen`, optional `TLDR AI` / `Latent Space`)
   - [ ] Run the 90-second Anti-Slop Checklist (`RELEASE_PLAN.md` §1.3) on every draft and publish GitHub Release `v1.1.1` (with your own release notes + unpacked zip).
-  - [ ] **PRE-FLIGHT CHECK (Wed Dec 16 night):** Confirm CWS `v1.1.1` is live, Demo Space renders instant presets on mobile & desktop, and GitHub Release `v1.1.1` is up. *(Never launch `Show HN` to a dead store link.)*
+  - [ ] **PRE-FLIGHT CHECK (Wed Dec 16 night):** Confirm CWS `v1.1.1` is live *(verified live Dec 12)*, Demo Space renders instant presets on mobile & desktop *(verified clean Dec 12)*, and GitHub Release `v1.1.1` is up *(draft created Dec 12, ready to review & publish)*. *(Never launch `Show HN` to a dead store link.)*
 
 ---
 

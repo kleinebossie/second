@@ -68,7 +68,7 @@ When addressing chess audiences:
 
 | Skeptic Comment | Underlying Worry | Disarming Reply | Repo Proof |
 | :--- | :--- | :--- | :--- |
-| **1. "Will Lichess ban me for this?"** | Account ban from an extension bundling Stockfish. | Only `/analysis`, `/study/...`, and finished games verified by `/game/export/{id}` unlock. Live games, `/training`, and failed checks fail closed and block both Stockfish and the LLM. Never trust a stranger's word—read the 452-line lock or use the standalone web Demo Space with no extension installed. | [`extension/src/lock.ts`](../extension/src/lock.ts), [`extension/sidepanel.html`](../extension/sidepanel.html) |
+| **1. "Will Lichess ban me for this?"** | Account ban from an extension bundling Stockfish. | Only `/analysis`, `/study/...`, and finished games verified by `/game/export/{id}` unlock. Live games, `/training`, and failed checks fail closed and block both Stockfish and the LLM. Never trust a stranger's word: read the 451-line lock or use the standalone web Demo Space with no extension installed. | [`extension/src/lock.ts`](../extension/src/lock.ts), [`extension/sidepanel.html`](../extension/sidepanel.html) |
 | **2. "Why download 1.2 GB instead of pasting FEN into ChatGPT?"** | Bandwidth friction vs. an open tab. | Base LLMs invent illegal captures and misread squares (`Nxf7` when `f7` is defended). Second runs Stockfish + a deterministic fact extractor first, then constrains the model to verified facts. Once cached (`~1.2 GB` for `2B`, `~508 MB` for `0.8B`), it works offline with zero API calls—or test 1 position instantly in the static Demo Space. | [`core/ts/src/facts.ts`](../core/ts/src/facts.ts), [`docs/privacy.md`](privacy.md) |
 | **3. "2B models hallucinate chess moves."** | Small LLMs fabricating tactics. | A raw 2B model *does* hallucinate—base Qwen 3.5 2B lost `293–0` (`86.2%` LC-WR) to our GRPO model. Second doesn't search in weights: Stockfish computes lines, and `Reward v3` penalizes illegal/ungrounded moves and wrong piece-on-square claims (`-0.50`). `v1.0-2B` hit `4.67%` hard-fail (`1.00%` illegal moves), and both `Second-1.1-2B` and `Second-1.1-0.8B` dropped that to `2.81%` (`9/320`) on `testset-1.1`; even `v1.1-27B-dev` tripped on `dev_101` (`f4` vs `f3` pawn origin). All failure reports are public. | [`eval/reports/Second-1.0-2B.md`](../eval/reports/Second-1.0-2B.md), [`eval/reports/Second-1.1-27B-dev.md`](../eval/reports/Second-1.1-27B-dev.md), [`rewards/checks.py`](../rewards/checks.py), [`rewards/claims.py`](../rewards/claims.py) |
 | **4. "Why Lichess-only? Where's Chess.com / Firefox?"** | Looks incomplete. | Solo student project, one platform at a time. Lichess exposes clean public `/game/export/{id}` and Cloud Eval endpoints for a reliable fail-closed lock without fragile DOM scraping. Chess.com DOM support and Firefox are next in `v1.2`. Edge already installs directly from the Chrome Web Store. | [`PLAN.md`](../PLAN.md) |
@@ -189,7 +189,7 @@ Currently, ~98.5%–99.2% of cold visitors drop off across 6 friction gates (dev
 
 ## 5. Ready-to-Ship Launch Assets, Copy & Cleanup Checklist
 
-> **Reminder:** All `Second-1.1-0.8B`, `2B`, and `4B` frozen `eval/testset-1.1.jsonl` numbers (automatic Reward v3 + `gemini-3.8-flash` rubric & pairwise) are filled in below. Replace `[CWS_URL]` brackets before publishing, and rewrite all drafts in your own voice.
+> **Reminder:** All `Second-1.1-0.8B`, `2B`, and `4B` frozen `eval/testset-1.1.jsonl` numbers (automatic Reward v3 + `gemini-3.8-flash` rubric & pairwise) and the live Chrome Web Store URL are filled in below. Rewrite all drafts in your own voice before publishing.
 
 ### 5.1 `Show HN` Title Options & Maker First Comment
 
@@ -285,7 +285,7 @@ Currently, ~98.5%–99.2% of cold visitors drop off across 6 friction gates (dev
 > - Are the `Beginner` explanations actually helpful for players under ~1200, or still too dry?
 > - If you spot a bad or confusing explanation on a specific position, there's a local thumbs-up/down button in the side panel that lets you export a JSON file (`Settings -> Export Ratings`)—no telemetry or accounts, everything stays on your machine until you choose to share it.
 >
-> Try it without installing (static in-browser demo): `https://huggingface.co/spaces/joebos/second-chess-demo` | GitHub: `https://github.com/kleinebossie/second` | Chrome Web Store (works on Chrome & Edge): `[CWS_URL]` *(Lichess only for now; Chess.com and Firefox are next.)*
+> Try it without installing (static in-browser demo): `https://huggingface.co/spaces/joebos/second-chess-demo` | GitHub: `https://github.com/kleinebossie/second` | Chrome Web Store (works on Chrome & Edge): `https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb` *(Lichess only for now; Chess.com and Firefox are next.)*
 
 ### 5.4 Visual Storyboards (Anchored to Verified Repo Positions)
 - **Tactical position (`dev_096`):** FEN `2brr1k1/p4ppp/1pP5/3P4/P4bn1/1B4P1/1P3PP1/3RR1K1 w - - 0 26` — `26. gxf4` (**Blunder**, `+2.2 → -2.8`, `70% → 26%`, best `26. Rxe8+`).
