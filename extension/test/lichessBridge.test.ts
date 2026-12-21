@@ -185,4 +185,46 @@ describe('Lichess Public JS API Bridge (MAIN world)', () => {
       window.location.origin
     );
   });
+
+  it('reports the start position and variant of the loaded game, and survives a throwing API', () => {
+    const postSpy = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+    const initialFen = '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1';
+    const analysis: any = {
+      navigate: {},
+      data: () => ({ game: { id: 'synthetic', initialFen, variant: { key: 'fromPosition' } } }),
+    };
+    (window as any).lichess = { events: { on: vi.fn(), off: vi.fn() }, analysis };
+    cleanup = initLichessBridge(window);
+    expect(postSpy.mock.calls.at(-1)![0]).toMatchObject({
+      hasGameData: true,
+      initialFen,
+      variant: 'fromPosition',
+    });
+
+    analysis.data = () => {
+      throw new Error('changed API');
+    };
+    window.dispatchEvent(
+      new MessageEvent('message', { source: window, origin: window.location.origin, data: { type: BRIDGE_PING_TYPE } })
+    );
+    expect(postSpy.mock.calls.at(-1)![0]).toMatchObject({ hasGameData: false });
+  });
+
+  it('reports the start position once the analysis API appears after the events API', () => {
+    vi.useFakeTimers();
+    const postSpy = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+    const lichess: any = { events: { on: vi.fn(), off: vi.fn() } };
+    (window as any).lichess = lichess;
+    cleanup = initLichessBridge(window);
+    expect(postSpy).toHaveBeenCalledTimes(1);
+
+    const initialFen = '4k3/8/8/8/8/8/4P3/4K3 w - - 0 1';
+    lichess.analysis = { navigate: {}, data: () => ({ game: { initialFen } }) };
+    vi.advanceTimersByTime(300);
+    expect(postSpy).toHaveBeenCalledTimes(2);
+    expect(postSpy.mock.calls[1][0]).toMatchObject({ hasGameData: true, initialFen });
+
+    vi.advanceTimersByTime(10_000);
+    expect(postSpy).toHaveBeenCalledTimes(2);
+  });
 });

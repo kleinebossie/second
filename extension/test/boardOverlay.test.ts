@@ -185,4 +185,42 @@ describe('Live SVG Board Overlay', () => {
     renderBoardHighlight({ squares: [{ square: 'a1', color: 'gold' }] });
     expect(firstBoard.style.position).toBe('');
   });
+
+  it('draws on the main board, not on a mini board that comes first', () => {
+    document.body.innerHTML = `
+      <div class="mini-game"><div class="cg-wrap orientation-black"><cg-container></cg-container></div></div>
+      <div class="main-board"><div class="cg-wrap orientation-white"><cg-container></cg-container></div></div>`;
+    renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] });
+    const overlay = document.getElementById(OVERLAY_ELEMENT_ID)!;
+    expect(overlay.closest('.main-board')).not.toBeNull();
+  });
+
+  it.each([
+    ['same orientation', 'orientation-white', '6.260'],
+    ['flipped', 'orientation-black', '1.740'],
+  ])('redraws after Chessground rebuilds the board (%s)', async (_n, cls, tailY) => {
+    document.body.innerHTML = `<div class="main-board"><div class="cg-wrap orientation-white"><cg-container></cg-container></div></div>`;
+    renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] });
+
+    // chessground.redrawAll(): empties the wrap, sets the orientation class, adds a new container
+    const wrap = document.querySelector('.cg-wrap')!;
+    wrap.innerHTML = '';
+    wrap.className = `cg-wrap ${cls}`;
+    wrap.appendChild(document.createElement('cg-container'));
+    await new Promise((r) => setTimeout(r, 0));
+
+    const path = document.querySelector(`#${OVERLAY_ELEMENT_ID} path`);
+    expect(path?.getAttribute('data-tail-y')).toBe(tailY);
+    expect(document.querySelectorAll(`#${OVERLAY_ELEMENT_ID}`)).toHaveLength(1);
+  });
+
+  it('does not bring arrows back after they were cleared', async () => {
+    document.body.innerHTML = `<div class="main-board"><div class="cg-wrap orientation-white"><cg-container></cg-container></div></div>`;
+    renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] });
+    clearBoardHighlight();
+    const wrap = document.querySelector('.cg-wrap')!;
+    wrap.innerHTML = '<cg-container></cg-container>';
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.querySelectorAll('.second-overlay-arrow')).toHaveLength(0);
+  });
 });
