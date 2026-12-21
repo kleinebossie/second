@@ -23,8 +23,8 @@ How it works:
 - After weights cache once, post-game review works completely offline.
 - Delete cached model weights anytime in Settings.
 - Copy explanations as plain text, chess study comments ({ ... }), or Discord cards.
-- Press Alt+Shift+S to open the side panel.
-- Press Alt+Shift+E to explain the selected move.
+- Press Ctrl+Shift+2 on Windows (Alt+Shift+S on Linux/macOS) to open the side panel.
+- Press Ctrl+Shift+9 on Windows (Alt+Shift+E on Linux/macOS) to explain the selected move.
 
 Fair-Play Lock:
 Second operates only for post-game analysis and chess study.

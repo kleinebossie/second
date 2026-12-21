@@ -93,6 +93,15 @@ function sanitizeSettings(raw: unknown): ExtensionSettings {
   if (typeof obj.shareIncludeAttribution === 'boolean') {
     result.shareIncludeAttribution = obj.shareIncludeAttribution;
   }
+  if (typeof obj.webGpuEnabled === 'boolean') {
+    result.webGpuEnabled = obj.webGpuEnabled;
+  }
+  if (typeof obj.webGpuAutoDisabledReason === 'string') {
+    result.webGpuAutoDisabledReason = obj.webGpuAutoDisabledReason.slice(0, 200);
+  }
+  if (typeof obj.webGpuAutoDisabledAdapter === 'string') {
+    result.webGpuAutoDisabledAdapter = obj.webGpuAutoDisabledAdapter.slice(0, 200);
+  }
   return result;
 }
 

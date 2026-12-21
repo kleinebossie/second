@@ -25,6 +25,16 @@ import {
   probeModelCachedInOpfs,
   type HardwareSupport,
 } from '../runtime/modelMetadata.js';
+import {
+  acquireWakeLockBestEffort,
+  checkStorageQuotaForModel,
+  formatWindowsFriendlyError,
+  isWindowsPlatform,
+  PENDING_EXPLAIN_COMMAND_KEY,
+  probePartialDownloadBytes,
+  requestPersistentStorageBestEffort,
+  type PendingExplainCommand,
+} from '../runtime/platform.js';
 import { StockfishEngine } from '../engine/stockfish.js';
 import { CloudEvalClient } from '../engine/cloudEval.js';
 import {
@@ -110,8 +120,46 @@ async function getModelRunner(): Promise<ModelRunner> {
   const mod = await getModelRunnerModule();
   if (!modelRunnerInstance) {
     modelRunnerInstance = new mod.ModelRunner();
+    if (isWindowsPlatform()) {
+      configureWindowsModelRunner(modelRunnerInstance);
+    }
   }
   return modelRunnerInstance;
+}
+
+function isEffectiveWebGpuEnabled(): boolean {
+  if (!isWindowsPlatform()) return true;
+  if (currentSettings.webGpuEnabled === false) {
+    // If auto-disabled for a specific adapter and the user's GPU/driver changed, allow retrying
+    const recordedAdapter = currentSettings.webGpuAutoDisabledAdapter;
+    const liveAdapter = lastHardwareSupport?.adapterInfo;
+    if (
+      currentSettings.webGpuAutoDisabledReason &&
+      recordedAdapter &&
+      liveAdapter &&
+      recordedAdapter !== liveAdapter
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+function configureWindowsModelRunner(runner: ModelRunner): void {
+  runner.setWebGpuEnabled?.(isEffectiveWebGpuEnabled());
+  runner.setWebGpuFallbackCallback?.((event) => {
+    currentSettings.webGpuEnabled = false;
+    currentSettings.webGpuAutoDisabledReason = event.reason;
+    currentSettings.webGpuAutoDisabledAdapter = event.adapterInfo;
+    void saveSettings({
+      webGpuEnabled: false,
+      webGpuAutoDisabledReason: event.reason,
+      webGpuAutoDisabledAdapter: event.adapterInfo,
+    }).catch(() => {});
+    syncWindowsWebGpuSettingsRow();
+    updateSettingsModelCard(lastKnownModelCached);
+  });
 }
 
 function getPromptBuilderModule(): Promise<typeof import('../core/promptBuilder.js')> {
@@ -166,12 +214,17 @@ let currentLichessState: LichessGameState | null = null;
 let settingsReady = false;
 let isGenerating = false;
 let isDownloadingModel = false;
+let isReloadingRuntime = false;
 let isSavingRating = false;
+let releaseDownloadWakeLock: (() => void) | null = null;
+let lastStateUpdatedAt = 0;
+let pendingExplainCommand: PendingExplainCommand | null = null;
 let stateEvalSequenceId = 0;
 let generationEpoch = 0;
 let cacheRestoreEpoch = 0;
 let generationAbortController: AbortController | null = null;
 let activeTabId: number | null = null;
+let currentWindowId: number | null = null;
 let activeStreamCancel: (() => void) | null = null;
 let lastHardwareSupport: HardwareSupport | null = null;
 let hasMoveSelected = false;
@@ -559,6 +612,9 @@ let settingModel = document.getElementById('setting-model') as HTMLSelectElement
 let settingCloudEval = document.getElementById('setting-cloud-eval') as HTMLInputElement;
 let settingBoardArrows = document.getElementById('setting-board-arrows') as HTMLInputElement;
 let settingAutoExplain = document.getElementById('setting-auto-explain') as HTMLInputElement;
+let settingWebGpuRow = document.getElementById('setting-webgpu-row') as HTMLLabelElement | null;
+let settingWebGpu = document.getElementById('setting-webgpu') as HTMLInputElement | null;
+let settingWebGpuSub = document.getElementById('setting-webgpu-sub') as HTMLSpanElement | null;
 let btnExportRatings = document.getElementById('btn-export-ratings') as HTMLButtonElement;
 let btnDeleteModel = document.getElementById('btn-delete-model') as HTMLButtonElement;
 let deleteConfirmRow = document.getElementById('delete-confirm-row')!;
@@ -746,12 +802,12 @@ function setLongerButtonState(mode: 'idle' | 'ready' | 'longer-complete'): void 
     btnMoreDetail.title = 'Generate a longer, deeper explanation for this move (L)';
     btnMoreDetail.classList.remove('active-mode');
   } else if (mode === 'ready') {
-    btnMoreDetail.disabled = isGenerating || !currentLichessState?.isAllowed;
+    btnMoreDetail.disabled = isGenerating || isReloadingRuntime || !currentLichessState?.isAllowed;
     btnMoreDetail.textContent = 'Longer';
     btnMoreDetail.title = 'Generate a longer, deeper explanation for this move (L)';
     btnMoreDetail.classList.remove('active-mode');
   } else {
-    btnMoreDetail.disabled = isGenerating || !currentLichessState?.isAllowed;
+    btnMoreDetail.disabled = isGenerating || isReloadingRuntime || !currentLichessState?.isAllowed;
     btnMoreDetail.textContent = 'Shorter';
     btnMoreDetail.title = 'Switch back to a shorter explanation for this move (L)';
     btnMoreDetail.classList.remove('active-mode');
@@ -1101,11 +1157,26 @@ function syncActionControls(): void {
     setExplainButtonLabel(hasMoveSelected ? 'Explain move' : canExplainPosition ? 'Explain position' : 'Explain move');
   }
 
-  const lockModelSettings = isGenerating || isDownloadingModel;
+  const lockModelSettings =
+    isGenerating || isDownloadingModel || isReloadingRuntime || isProbingDownload;
+  if (isReloadingRuntime) {
+    btnExplainMove.disabled = true;
+    btnMoreDetail.disabled = true;
+  } else if (
+    isWindowsPlatform() &&
+    lastExplanation &&
+    allowedAndSupported &&
+    !isGenerating &&
+    !isDownloadingModel
+  ) {
+    btnMoreDetail.disabled = false;
+  }
   settingModel.disabled = lockModelSettings;
+  if (settingWebGpu) settingWebGpu.disabled = lockModelSettings;
   btnDeleteModel.disabled = lockModelSettings || deleteConfirmRow.style.display !== 'none';
   syncShellBannerClasses();
-  btnRegenerate.disabled = !lastExplanation || isGenerating || !allowedAndSupported;
+  btnRegenerate.disabled =
+    !lastExplanation || isGenerating || isReloadingRuntime || !allowedAndSupported;
   const copyDisabled = !lastExplanation?.text;
   btnCopyCommentary.disabled = copyDisabled;
   if (btnCopyMenu) btnCopyMenu.disabled = copyDisabled;
@@ -1253,24 +1324,178 @@ function updateDownloadProgressUi(
 // ============================================================================
 // Startup & Lifecycle
 // ============================================================================
+async function resolveCurrentWindowId(): Promise<number | null> {
+  if (typeof chrome === 'undefined' || !chrome.windows?.getCurrent) {
+    return currentWindowId;
+  }
+  return new Promise<number | null>((resolve) => {
+    try {
+      chrome.windows.getCurrent((win) => {
+        void chrome.runtime?.lastError;
+        if (typeof win?.id === 'number') {
+          currentWindowId = win.id;
+          resolve(win.id);
+        } else {
+          resolve(currentWindowId);
+        }
+      });
+    } catch {
+      resolve(currentWindowId);
+    }
+  });
+}
+
+async function consumePendingExplainCommand(): Promise<void> {
+  if (
+    !isWindowsPlatform() ||
+    typeof chrome === 'undefined' ||
+    !chrome.storage?.session?.get
+  ) {
+    return;
+  }
+  try {
+    const res = await chrome.storage.session.get([PENDING_EXPLAIN_COMMAND_KEY]);
+    const pending = res?.[PENDING_EXPLAIN_COMMAND_KEY] as PendingExplainCommand | undefined;
+    if (!pending || typeof pending.createdAt !== 'number') return;
+    if (Date.now() - pending.createdAt > 10_000) {
+      await chrome.storage.session.remove?.([PENDING_EXPLAIN_COMMAND_KEY]).catch(() => {});
+      return;
+    }
+    if (
+      currentWindowId !== null &&
+      typeof pending.windowId === 'number' &&
+      pending.windowId !== currentWindowId
+    ) {
+      return;
+    }
+    pendingExplainCommand = pending;
+    await chrome.storage.session.remove?.([PENDING_EXPLAIN_COMMAND_KEY]).catch(() => {});
+  } catch {
+    // ignore unavailable session storage
+  }
+}
+
+let hardwareProbeSettled = false;
+let lastExecutedCommandId: string | null = null;
+let isProbingDownload = false;
+
+function maybeRunPendingExplainCommand(): void {
+  if (!pendingExplainCommand) return;
+  if (Date.now() - pendingExplainCommand.createdAt > 10_000) {
+    pendingExplainCommand = null;
+    return;
+  }
+  if (
+    pendingExplainCommand.commandId &&
+    pendingExplainCommand.commandId === lastExecutedCommandId
+  ) {
+    pendingExplainCommand = null;
+    return;
+  }
+  // Wait until persisted settings (model size, WebGPU auto-disable) and Windows hardware probe
+  // settle so cold-open shortcuts never run against default 2B / stale GPU settings.
+  if (!settingsReady || (isWindowsPlatform() && !hardwareProbeSettled)) {
+    return;
+  }
+  if (isDownloadingModel || isReloadingRuntime) {
+    return;
+  }
+  if (
+    isWindowsPlatform() &&
+    currentWindowId !== null &&
+    typeof pendingExplainCommand.windowId === 'number' &&
+    pendingExplainCommand.windowId !== currentWindowId
+  ) {
+    pendingExplainCommand = null;
+    return;
+  }
+  if (
+    typeof pendingExplainCommand.tabId === 'number' &&
+    activeTabId !== null &&
+    pendingExplainCommand.tabId !== activeTabId
+  ) {
+    return;
+  }
+  if (currentLichessState?.isAllowed && !isGenerating && !btnExplainMove.disabled) {
+    const cmdId = pendingExplainCommand.commandId ?? null;
+    pendingExplainCommand = null;
+    if (cmdId) lastExecutedCommandId = cmdId;
+    void runExplanation('short');
+  }
+}
+
 async function init(): Promise<void> {
+  const isWindows = isWindowsPlatform();
+  if (typeof document !== 'undefined' && document.documentElement) {
+    if (isWindows) {
+      document.documentElement.dataset.platform = 'windows';
+    } else {
+      delete document.documentElement.dataset.platform;
+    }
+  }
+
   setupEventListeners();
 
-  // Attach Chrome listeners immediately so tab/message events are never missed during async startup
+  // Attach Chrome listeners synchronously BEFORE any async windowId/storage calls so
+  // runtime messages arriving during cold panel boot are never missed.
   if (typeof chrome !== 'undefined') {
     if (chrome.runtime?.onMessage) {
       chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (message?.type === 'COMMAND_EXPLAIN_MOVE') {
+          const msgCommandId =
+            typeof message.commandId === 'string' && message.commandId.length > 0
+              ? message.commandId
+              : undefined;
+          if (msgCommandId && msgCommandId === lastExecutedCommandId) {
+            if (typeof sendResponse === 'function') sendResponse({ ack: true });
+            return false;
+          }
+          if (isWindows && currentWindowId === null && typeof message.windowId === 'number') {
+            // Still resolving this window's ID during cold boot: queue without sending a premature
+            // { ack: false } so another matching panel (or session fallback) is not disrupted.
+            pendingExplainCommand = {
+              tabId: typeof message.tabId === 'number' ? message.tabId : undefined,
+              windowId: message.windowId,
+              commandId: msgCommandId,
+              createdAt: Date.now(),
+            };
+            return false;
+          }
+          if (
+            isWindows &&
+            currentWindowId !== null &&
+            typeof message.windowId === 'number' &&
+            message.windowId !== currentWindowId
+          ) {
+            // Do NOT call sendResponse({ ack: false }): in multi-window Chrome, responding first
+            // would resolve sendMessage before the target window's panel can send { ack: true }.
+            return false;
+          }
           if (
             typeof message.tabId === 'number' &&
             activeTabId !== null &&
             message.tabId !== activeTabId
           ) {
-            if (typeof sendResponse === 'function') sendResponse({ ack: false });
+            if (!isWindows && typeof sendResponse === 'function') {
+              sendResponse({ ack: false });
+            }
             return false;
           }
           if (typeof sendResponse === 'function') sendResponse({ ack: true });
+          if (
+            isWindows &&
+            (!settingsReady || !hardwareProbeSettled || !currentLichessState)
+          ) {
+            pendingExplainCommand = {
+              tabId: typeof message.tabId === 'number' ? message.tabId : undefined,
+              windowId: typeof message.windowId === 'number' ? message.windowId : undefined,
+              commandId: msgCommandId,
+              createdAt: Date.now(),
+            };
+            return false;
+          }
           if (currentLichessState?.isAllowed && !isGenerating && !btnExplainMove.disabled) {
+            if (msgCommandId) lastExecutedCommandId = msgCommandId;
             void runExplanation('short');
           }
           return false;
@@ -1279,6 +1504,15 @@ async function init(): Promise<void> {
         if (message?.type === 'LICHESS_STATE_UPDATE') {
           if (sender?.tab) {
             if (sender.tab.active === false) {
+              if (typeof sendResponse === 'function') sendResponse({ ack: false });
+              return false;
+            }
+            if (
+              isWindows &&
+              currentWindowId !== null &&
+              typeof sender.tab.windowId === 'number' &&
+              sender.tab.windowId !== currentWindowId
+            ) {
               if (typeof sendResponse === 'function') sendResponse({ ack: false });
               return false;
             }
@@ -1303,6 +1537,16 @@ async function init(): Promise<void> {
 
     if (chrome.tabs?.onActivated) {
       chrome.tabs.onActivated.addListener((activeInfo) => {
+        // On Windows multi-window / dual-monitor setups, ignore tab switches in other windows
+        // so switching tabs on a second monitor never clobbers activeTabId or disables board sync.
+        if (
+          isWindows &&
+          currentWindowId !== null &&
+          typeof activeInfo?.windowId === 'number' &&
+          activeInfo.windowId !== currentWindowId
+        ) {
+          return;
+        }
         if (typeof activeInfo?.tabId === 'number') {
           activeTabId = activeInfo.tabId;
         }
@@ -1315,6 +1559,14 @@ async function init(): Promise<void> {
         if (tab && tab.active === false) {
           return;
         }
+        if (
+          isWindows &&
+          currentWindowId !== null &&
+          typeof tab?.windowId === 'number' &&
+          tab.windowId !== currentWindowId
+        ) {
+          return;
+        }
         if (activeTabId !== null && tabId !== activeTabId) {
           return;
         }
@@ -1323,6 +1575,49 @@ async function init(): Promise<void> {
         }
       });
     }
+
+    if (isWindows && chrome.windows?.onFocusChanged) {
+      chrome.windows.onFocusChanged.addListener((windowId) => {
+        if (currentWindowId === null || windowId !== currentWindowId) return;
+        // Avoid noisy Alt-Tab re-queries when state for this window is already fresh
+        if (activeTabId !== null && currentLichessState && Date.now() - lastStateUpdatedAt < 1500) {
+          return;
+        }
+        queryActiveTab();
+      });
+    }
+
+    if (isWindows && chrome.storage?.onChanged) {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== 'session' || !(PENDING_EXPLAIN_COMMAND_KEY in changes)) return;
+        const nextPending = changes[PENDING_EXPLAIN_COMMAND_KEY]?.newValue as
+          | PendingExplainCommand
+          | undefined;
+        if (!nextPending || typeof nextPending.createdAt !== 'number') return;
+        if (Date.now() - nextPending.createdAt > 10_000) return;
+        if (
+          currentWindowId !== null &&
+          typeof nextPending.windowId === 'number' &&
+          nextPending.windowId !== currentWindowId
+        ) {
+          return;
+        }
+        if (nextPending.commandId && nextPending.commandId === lastExecutedCommandId) {
+          void chrome.storage?.session?.remove?.([PENDING_EXPLAIN_COMMAND_KEY]).catch(() => {});
+          return;
+        }
+        pendingExplainCommand = nextPending;
+        void chrome.storage?.session?.remove?.([PENDING_EXPLAIN_COMMAND_KEY]).catch(() => {});
+        maybeRunPendingExplainCommand();
+      });
+    }
+  }
+
+  // Resolve this sidepanel's windowId BEFORE querying tabs on Windows so multi-window
+  // tab queries are strictly pinned to this window from the first tick.
+  if (isWindows) {
+    await resolveCurrentWindowId();
+    void consumePendingExplainCommand().then(() => maybeRunPendingExplainCommand());
   }
 
   if (typeof window !== 'undefined') {
@@ -1347,19 +1642,33 @@ async function init(): Promise<void> {
   const hardwarePromise = checkHardwareCapabilities()
     .then((hw) => {
       lastHardwareSupport = hw;
-      let hwSummary = hw.webGpuSupported ? 'WebGPU' : 'CPU WASM';
-      if (hw.adapterInfo) hwSummary += ` · ${hw.adapterInfo}`;
-      if (hw.isWeakDevice) hwSummary += ' · Low-spec';
-      hwStatusInfo.textContent = hwSummary;
-      settingsModelBackend.textContent = hw.webGpuSupported ? 'WebGPU' : 'CPU WASM';
+      if (
+        isWindows &&
+        (hw.is32BitWindows || (hw.deviceMemoryGB !== undefined && hw.deviceMemoryGB <= 4))
+      ) {
+        stockfish.setConstrainedMemory?.(true);
+      }
+      if (isWindows) {
+        modelRunnerInstance?.setWebGpuEnabled?.(isEffectiveWebGpuEnabled());
+      }
+      refreshHardwareSummaryText();
+      const effectiveGpu = hw.webGpuSupported && isEffectiveWebGpuEnabled();
+      settingsModelBackend.textContent = effectiveGpu ? 'WebGPU' : 'CPU WASM';
+      syncWindowsWebGpuSettingsRow();
       updateModelBannerDeviceNote();
-      if (!hw.webAssemblySupported) {
+      if (
+        !hw.webAssemblySupported ||
+        (isWindows && hw.relaxedSimdSupported === false)
+      ) {
         modelBanner.style.display = 'flex';
         syncShellBannerClasses();
       }
     })
     .catch((err) => {
       console.debug('Hardware check error:', err);
+    })
+    .finally(() => {
+      hardwareProbeSettled = true;
     });
 
   const bannerPromise = Promise.all([settingsPromise, hardwarePromise]).then(async () => {
@@ -1383,6 +1692,7 @@ async function init(): Promise<void> {
     if (cached && currentLichessState?.isAllowed) {
       ensureAllowedRuntimeWarmup(true);
     }
+    maybeRunPendingExplainCommand();
   });
 
   await Promise.all([settingsPromise, hardwarePromise, bannerPromise]);
@@ -1393,9 +1703,25 @@ function handleSidepanelTeardown(): void {
   cancelAutoExplainTimer();
   resetCopyButtonIcon();
   clearBoardHighlight();
+  releaseDownloadWakeLock?.();
+  releaseDownloadWakeLock = null;
   modelRunnerInstance?.abortLoad?.();
   modelRunnerInstance?.stop?.();
   stockfish.terminate?.();
+}
+
+function refreshHardwareSummaryText(): void {
+  const hw = lastHardwareSupport;
+  if (!hw) return;
+  const runtimeInfo = modelRunnerInstance?.getRuntimeInfo?.();
+  const effectiveGpu = runtimeInfo?.loaded
+    ? runtimeInfo.backend === 'webgpu'
+    : hw.webGpuSupported && isEffectiveWebGpuEnabled();
+  let hwSummary = effectiveGpu ? 'WebGPU' : 'CPU WASM';
+  if (hw.adapterInfo) hwSummary += ` · ${hw.adapterInfo}`;
+  if (hw.is32BitWindows) hwSummary += ' · 32-bit';
+  else if (hw.isWeakDevice) hwSummary += ' · Low-spec';
+  hwStatusInfo.textContent = hwSummary;
 }
 
 function ensureAllowedRuntimeWarmup(knownCached?: boolean): void {
@@ -1407,6 +1733,46 @@ function ensureAllowedRuntimeWarmup(knownCached?: boolean): void {
   void warmUpModel(knownCached !== undefined ? { knownCached } : {});
 }
 
+let webGpuRowShownInModalSession = false;
+
+function syncWindowsWebGpuSettingsRow(): void {
+  if (!settingWebGpuRow || !settingWebGpu) return;
+  const isWindows = isWindowsPlatform();
+  const hasGpu = Boolean(lastHardwareSupport?.webGpuSupported);
+  const wasAutoDisabled = Boolean(currentSettings.webGpuAutoDisabledReason);
+  const keepVisible =
+    hasGpu ||
+    wasAutoDisabled ||
+    currentSettings.webGpuEnabled === false ||
+    isReloadingRuntime ||
+    webGpuRowShownInModalSession;
+  if (!isWindows || !keepVisible) {
+    settingWebGpuRow.style.display = 'none';
+    return;
+  }
+  settingWebGpuRow.style.display = 'flex';
+  if (settingsModal.classList.contains('open')) {
+    webGpuRowShownInModalSession = true;
+  }
+  const effectiveEnabled = isEffectiveWebGpuEnabled();
+  settingWebGpu.checked = effectiveEnabled;
+  if (settingWebGpuSub) {
+    if (!effectiveEnabled && wasAutoDisabled) {
+      settingWebGpuSub.textContent = 'Auto-switched to CPU after GPU error';
+      settingWebGpuSub.style.display = 'block';
+    } else if (!effectiveEnabled) {
+      settingWebGpuSub.textContent = 'Using CPU WASM mode';
+      settingWebGpuSub.style.display = 'block';
+    } else if (!hasGpu) {
+      settingWebGpuSub.textContent = 'No compatible WebGPU adapter detected; using CPU WASM.';
+      settingWebGpuSub.style.display = 'block';
+    } else {
+      settingWebGpuSub.textContent = '';
+      settingWebGpuSub.style.display = 'none';
+    }
+  }
+}
+
 function applySettingsToUi(): void {
   settingModel.value = currentSettings.modelSize;
   settingCloudEval.checked = currentSettings.cloudEval;
@@ -1414,6 +1780,10 @@ function applySettingsToUi(): void {
   settingBoardArrows.checked = currentSettings.showBoardArrows !== false;
   if (toggleShareAttribution) {
     toggleShareAttribution.checked = currentSettings.shareIncludeAttribution !== false;
+  }
+  if (isWindowsPlatform()) {
+    modelRunnerInstance?.setWebGpuEnabled?.(isEffectiveWebGpuEnabled());
+    syncWindowsWebGpuSettingsRow();
   }
 
   if (!lastExplanation) {
@@ -1435,7 +1805,8 @@ function updateSettingsModelCard(cached: boolean): void {
     settingsModelCacheStatus.textContent = `v1.1 · Cached · ${approxSize}`;
   } else {
     if (lastHardwareSupport) {
-      settingsModelBackend.textContent = lastHardwareSupport.webGpuSupported ? 'WebGPU' : 'CPU WASM';
+      const effectiveGpu = lastHardwareSupport.webGpuSupported && isEffectiveWebGpuEnabled();
+      settingsModelBackend.textContent = effectiveGpu ? 'WebGPU' : 'CPU WASM';
     }
     settingsModelCacheStatus.textContent = cached
       ? `v1.1 · Cached · ${approxSize}`
@@ -1444,6 +1815,7 @@ function updateSettingsModelCard(cached: boolean): void {
 }
 
 function updateModelBannerDeviceNote(): void {
+  const isWindows = isWindowsPlatform();
   if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
     modelBannerDeviceNote.style.display = 'flex';
     modelBannerDeviceNote.classList.add('is-error');
@@ -1453,8 +1825,38 @@ function updateModelBannerDeviceNote(): void {
     return;
   }
 
+  if (isWindows && lastHardwareSupport && lastHardwareSupport.relaxedSimdSupported === false) {
+    modelBannerDeviceNote.style.display = 'flex';
+    modelBannerDeviceNote.classList.add('is-error');
+    modelBannerDeviceText.textContent =
+      'WebAssembly Relaxed SIMD is disabled. Update Chrome/Edge or turn off Edge "Enhance your security on the web" for extensions.';
+    btnSwitch08b.style.display = 'none';
+    btnDownloadModel.disabled = true;
+    return;
+  }
+
   modelBannerDeviceNote.classList.remove('is-error');
-  if (lastHardwareSupport?.isWeakDevice) {
+  if (lastHardwareSupport?.is32BitWindows) {
+    modelBannerDeviceNote.style.display = 'flex';
+    if (currentSettings.modelSize === '2B') {
+      modelBannerDeviceText.textContent =
+        '32-bit browser detected: 0.8B (~508 MB) recommended to prevent memory crashes.';
+      btnSwitch08b.style.display = 'inline-flex';
+    } else {
+      modelBannerDeviceText.textContent = '32-bit browser detected: using 0.8B (~508 MB).';
+      btnSwitch08b.style.display = 'none';
+    }
+  } else if (isWindows && lastHardwareSupport && lastHardwareSupport.jspiSupported === false) {
+    modelBannerDeviceNote.style.display = 'flex';
+    if (currentSettings.modelSize === '2B') {
+      modelBannerDeviceText.textContent =
+        'Older Chrome/Edge detected: 0.8B (~508 MB) recommended for stability.';
+      btnSwitch08b.style.display = 'inline-flex';
+    } else {
+      modelBannerDeviceText.textContent = 'Older Chrome/Edge detected: using 0.8B (~508 MB).';
+      btnSwitch08b.style.display = 'none';
+    }
+  } else if (lastHardwareSupport?.isWeakDevice) {
     modelBannerDeviceNote.style.display = 'flex';
     if (currentSettings.modelSize === '2B') {
       modelBannerDeviceText.textContent = 'Low-spec device: 0.8B (~508 MB) recommended.';
@@ -1470,6 +1872,7 @@ function updateModelBannerDeviceNote(): void {
 }
 
 function checkModelBanner(): Promise<boolean> {
+  const isWindows = isWindowsPlatform();
   const targetModel = currentSettings.modelSize;
   const modelTitle = document.getElementById('model-banner-title');
   if (modelTitle) {
@@ -1479,7 +1882,9 @@ function checkModelBanner(): Promise<boolean> {
   if (modelDesc) {
     const approxSize = targetModel === '0.8B' ? '~508 MB' : '~1.2 GB';
     modelDesc.textContent = isDownloadingModel
-      ? `Saving Second ${targetModel} (${approxSize}) locally for offline use.`
+      ? isWindows
+        ? `Saving Second ${targetModel} (${approxSize}) locally. Keep this side panel open while downloading.`
+        : `Saving Second ${targetModel} (${approxSize}) locally for offline use.`
       : `Download Second ${targetModel} (${approxSize}) to run offline.`;
   }
 
@@ -1497,11 +1902,17 @@ function checkModelBanner(): Promise<boolean> {
   downloadProgressText.style.display = 'none';
   downloadProgressMeta.textContent = '';
   btnCancelDownload.style.display = 'none';
+  btnDownloadModel.style.display = '';
   setDownloadButtonText('Download');
-  btnDownloadModel.disabled = lastHardwareSupport ? !lastHardwareSupport.webAssemblySupported : false;
+  const wasmBlocked = Boolean(
+    lastHardwareSupport &&
+      (!lastHardwareSupport.webAssemblySupported ||
+        (isWindows && lastHardwareSupport.relaxedSimdSupported === false))
+  );
+  btnDownloadModel.disabled = wasmBlocked;
   updateModelBannerDeviceNote();
 
-  if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
+  if (wasmBlocked) {
     modelBanner.style.display = 'flex';
     syncShellBannerClasses();
     return Promise.resolve(false);
@@ -1519,11 +1930,15 @@ function checkModelBanner(): Promise<boolean> {
   modelBanner.style.display = 'flex';
   syncShellBannerClasses();
   return checkModelCachedDedup(targetModel)
-    .then((cached) => {
+    .then(async (cached) => {
       if (targetModel !== currentSettings.modelSize || isDownloadingModel) {
         return false;
       }
-      if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
+      if (
+        lastHardwareSupport &&
+        (!lastHardwareSupport.webAssemblySupported ||
+          (isWindows && lastHardwareSupport.relaxedSimdSupported === false))
+      ) {
         return false;
       }
       updateSettingsModelCard(cached);
@@ -1536,6 +1951,22 @@ function checkModelBanner(): Promise<boolean> {
         syncShellBannerClasses();
         return true;
       }
+      if (isWindows) {
+        const partial = await probePartialDownloadBytes(targetModel);
+        if (
+          partial.hasPartial &&
+          partial.resumableBytes > 0 &&
+          targetModel === currentSettings.modelSize &&
+          !isDownloadingModel
+        ) {
+          setDownloadButtonText('Resume download');
+          const savedMb = formatBytesMb(partial.resumableBytes);
+          const descEl = document.getElementById('model-banner-desc');
+          if (descEl) {
+            descEl.textContent = `Paused download found (${savedMb} saved). Click Resume to continue.`;
+          }
+        }
+      }
       return false;
     })
     .catch(() => false);
@@ -1547,8 +1978,12 @@ let warmupUnavailable = false;
 let isWarmingModel = false;
 
 function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
-  if (!settingsReady || isDownloadingModel) return Promise.resolve();
-  if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
+  if (!settingsReady || isDownloadingModel || isReloadingRuntime) return Promise.resolve();
+  if (
+    lastHardwareSupport &&
+    (!lastHardwareSupport.webAssemblySupported ||
+      (isWindowsPlatform() && lastHardwareSupport.relaxedSimdSupported === false))
+  ) {
     return Promise.resolve();
   }
   const targetModel = currentSettings.modelSize;
@@ -1612,16 +2047,20 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
     setStatusIndicator('Warming model...', 'busy');
     lastAnnouncedPercent = -1;
     try {
-      await runner.loadModel(targetModel, (p) => {
-        if (targetModel !== currentSettings.modelSize || isDownloadingModel) return;
-        if (p.phase === 'downloading' || p.phase === 'loading') {
-          const clamped = Math.round(p.percent);
-          if (Math.abs(clamped - lastAnnouncedPercent) >= 20) {
-            lastAnnouncedPercent = clamped;
-            setStatusIndicator(`Loading ${clamped}%`, 'busy');
+      await runner.loadModel(
+        targetModel,
+        (p) => {
+          if (targetModel !== currentSettings.modelSize || isDownloadingModel) return;
+          if (p.phase === 'downloading' || p.phase === 'loading') {
+            const clamped = Math.round(p.percent);
+            if (Math.abs(clamped - lastAnnouncedPercent) >= 20) {
+              lastAnnouncedPercent = clamped;
+              setStatusIndicator(`Loading ${clamped}%`, 'busy');
+            }
           }
-        }
-      });
+        },
+        isWindowsPlatform() ? { knownCached: true } : false
+      );
     } finally {
       isWarmingModel = false;
     }
@@ -1675,7 +2114,7 @@ function openSettingsModal(): void {
   previouslyFocusedElement = document.activeElement as HTMLElement | null;
   deleteConfirmRow.style.display = 'none';
   btnDeleteModel.setAttribute('aria-expanded', 'false');
-  btnDeleteModel.disabled = isGenerating || isDownloadingModel;
+  btnDeleteModel.disabled = isGenerating || isDownloadingModel || isReloadingRuntime;
   settingsFeedback.textContent = '';
   settingsFeedback.classList.remove('is-error');
   syncActionControls();
@@ -1685,6 +2124,7 @@ function openSettingsModal(): void {
     .catch(() => setExportButtonCount(0));
   settingsModal.classList.add('open');
   settingsModal.setAttribute('aria-hidden', 'false');
+  syncWindowsWebGpuSettingsRow();
   btnSettingsOpen.setAttribute('aria-expanded', 'true');
   appShell.setAttribute('inert', '');
   appShell.setAttribute('aria-hidden', 'true');
@@ -1693,6 +2133,7 @@ function openSettingsModal(): void {
 
 function closeSettingsModal(): void {
   if (!settingsModal.classList.contains('open')) return;
+  webGpuRowShownInModalSession = false;
   settingsModal.classList.remove('open');
   settingsModal.setAttribute('aria-hidden', 'true');
   btnSettingsOpen.setAttribute('aria-expanded', 'false');
@@ -1700,7 +2141,7 @@ function closeSettingsModal(): void {
   appShell.removeAttribute('aria-hidden');
   deleteConfirmRow.style.display = 'none';
   btnDeleteModel.setAttribute('aria-expanded', 'false');
-  btnDeleteModel.disabled = isGenerating || isDownloadingModel;
+  btnDeleteModel.disabled = isGenerating || isDownloadingModel || isReloadingRuntime;
   if (
     previouslyFocusedElement &&
     document.contains(previouslyFocusedElement) &&
@@ -1764,7 +2205,10 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
     return;
   }
 
-  // 2. Global Panel Keyboard Shortcuts (ignore when modifier pressed or typing in inputs)
+  // 2. Global Panel Keyboard Shortcuts (ignore when composing in IME, modifier pressed, or typing in inputs)
+  if (isWindowsPlatform() && (e.isComposing || e.keyCode === 229)) {
+    return;
+  }
   const target = e.target as HTMLElement | null;
   const tagName = target?.tagName?.toUpperCase() || '';
   if (
@@ -1925,6 +2369,21 @@ async function switchModelSizeSetting(modelSize: ModelSize, explicit = true): Pr
   warmupUnavailable = false;
   lastWarmupError = null;
   updateModelBannerDeviceNote();
+  if (
+    isWindowsPlatform() &&
+    statusIndicator.textContent === 'Low storage' &&
+    !isGenerating &&
+    !isDownloadingModel
+  ) {
+    if (!currentLichessState?.isAllowed) {
+      setStatusIndicator('Locked', 'locked');
+    } else {
+      setStatusIndicator(
+        hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
+        hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
+      );
+    }
+  }
   const cached = await checkModelBanner();
   updateSettingsModelCard(cached);
   if (cached) {
@@ -1982,8 +2441,44 @@ async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'pl
   closeCopyFormatMenu();
 
   try {
+    let copied = false;
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(payload);
+      try {
+        await navigator.clipboard.writeText(payload);
+        copied = true;
+      } catch (clipErr) {
+        if (!isWindowsPlatform()) {
+          throw clipErr;
+        }
+        // Windows Chrome/Edge side panels occasionally reject clipboard.writeText with
+        // NotAllowedError when focus was just on the Lichess tab; refocus and fall back cleanly.
+        try {
+          window.focus?.();
+          await navigator.clipboard.writeText(payload);
+          copied = true;
+        } catch {
+          copied = false;
+        }
+      }
+    }
+    if (!copied && isWindowsPlatform() && typeof document !== 'undefined' && document.body) {
+      const ta = document.createElement('textarea');
+      ta.value = payload;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.pointerEvents = 'none';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        copied = typeof document.execCommand === 'function' && document.execCommand('copy');
+      } finally {
+        ta.remove();
+      }
+      if (!copied) {
+        throw new Error('Clipboard write failed');
+      }
     }
     btnCopyCommentary.innerHTML = CHECK_ICON_SVG;
     btnCopyCommentary.setAttribute('title', 'Copied');
@@ -2070,7 +2565,7 @@ function setupEventListeners(): void {
 
   // Settings form listeners with save feedback
   settingModel.addEventListener('change', async () => {
-    if (isDownloadingModel || isGenerating) {
+    if (isDownloadingModel || isGenerating || isReloadingRuntime) {
       settingModel.value = currentSettings.modelSize;
       return;
     }
@@ -2120,8 +2615,86 @@ function setupEventListeners(): void {
     }
   });
 
+  settingWebGpu?.addEventListener('change', async () => {
+    const toggleEl = settingWebGpu;
+    if (!toggleEl) return;
+    if (isDownloadingModel || isGenerating || isReloadingRuntime) {
+      toggleEl.checked = isEffectiveWebGpuEnabled();
+      return;
+    }
+    const nextEnabled = toggleEl.checked;
+    try {
+      currentSettings = await saveSettings({
+        webGpuEnabled: nextEnabled,
+        webGpuAutoDisabledReason: '',
+        webGpuAutoDisabledAdapter: '',
+      });
+    } catch {
+      toggleEl.checked = isEffectiveWebGpuEnabled();
+      showSettingsToast('Save failed.', true);
+      return;
+    }
+
+    modelRunnerInstance?.setWebGpuEnabled?.(nextEnabled);
+    syncWindowsWebGpuSettingsRow();
+    updateSettingsModelCard(lastKnownModelCached);
+    refreshHardwareSummaryText();
+
+    const shouldReload = Boolean(modelRunnerInstance?.isModelLoaded() || isWarmingModel);
+    if (!shouldReload) {
+      showSettingsToast(nextEnabled ? 'WebGPU enabled.' : 'Switched to CPU WASM mode.');
+      return;
+    }
+
+    isReloadingRuntime = true;
+    syncActionControls();
+    showSettingsToast('Reloading runtime...');
+    try {
+      if (warmupPromise) {
+        modelRunnerInstance?.abortLoad?.();
+        await warmupPromise.catch(() => {});
+      }
+      const runner = modelRunnerInstance ?? (await getModelRunner());
+      const activeModel = currentSettings.modelSize;
+      await runner.loadModel(activeModel, undefined, { forceReload: true, knownCached: true });
+      const actualBackend = runner.getRuntimeInfo?.()?.backend;
+      const refreshedHw = await checkHardwareCapabilities().catch(() => lastHardwareSupport);
+      if (refreshedHw) {
+        lastHardwareSupport =
+          actualBackend === 'webgpu' && !refreshedHw.webGpuSupported
+            ? { ...refreshedHw, webGpuSupported: true }
+            : refreshedHw;
+      }
+      syncWindowsWebGpuSettingsRow();
+      updateSettingsModelCard(true);
+      refreshHardwareSummaryText();
+      if (nextEnabled && actualBackend === 'cpu') {
+        showSettingsToast('WebGPU unavailable on this GPU; using CPU WASM.');
+      } else {
+        showSettingsToast(nextEnabled ? 'WebGPU enabled.' : 'Switched to CPU WASM mode.');
+      }
+    } catch (err: any) {
+      const friendly = formatWindowsFriendlyError(String(err?.message || err), 'load');
+      showSettingsToast(`Saved, but reload failed: ${friendly.message}`, true);
+    } finally {
+      isReloadingRuntime = false;
+      syncActionControls();
+      refreshHardwareSummaryText();
+      if (!isGenerating && !isDownloadingModel && !isWarmingModel) {
+        if (!currentLichessState?.isAllowed) {
+          setStatusIndicator('Locked', 'locked');
+        } else {
+          setStatusIndicator(
+            hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
+            hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
+          );
+        }
+      }
+    }
+  });
+
   btnSwitch08b.addEventListener('click', async () => {
-    if (isDownloadingModel || isGenerating) return;
+    if (isDownloadingModel || isGenerating || isReloadingRuntime) return;
     try {
       await switchModelSizeSetting('0.8B', true);
     } catch {
@@ -2131,17 +2704,86 @@ function setupEventListeners(): void {
 
   // Explicit Consent Model Download + Cancel
   btnDownloadModel.addEventListener('click', async () => {
-    if (isDownloadingModel) return;
-    if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) return;
+    if (isDownloadingModel || isProbingDownload || isReloadingRuntime) return;
+    const isWindows = isWindowsPlatform();
+    if (
+      lastHardwareSupport &&
+      (!lastHardwareSupport.webAssemblySupported ||
+        (isWindows && lastHardwareSupport.relaxedSimdSupported === false))
+    ) {
+      return;
+    }
+    const targetModel = currentSettings.modelSize;
+    const approxSizeMB = targetModel === '0.8B' ? 508 : 1205;
+
+    // On Windows, verify browser storage quota before spending minutes downloading 508 MB - 1.2 GB,
+    // subtracting resumable OPFS bytes and accounting for non-contiguous partial bytes reclaimed on truncate.
+    if (isWindows) {
+      isProbingDownload = true;
+      btnDownloadModel.disabled = true;
+      syncActionControls();
+      let quotaCheck: Awaited<ReturnType<typeof checkStorageQuotaForModel>> = {
+        ok: true,
+        requiredMB: Math.ceil(approxSizeMB * 1.15),
+        isLikelyPrivateMode: false,
+      };
+      try {
+        const partialInfo = await probePartialDownloadBytes(targetModel);
+        const reclaimableBytes = Math.max(0, partialInfo.physicalBytes - partialInfo.resumableBytes);
+        quotaCheck = await checkStorageQuotaForModel(
+          approxSizeMB,
+          undefined,
+          partialInfo.resumableBytes,
+          reclaimableBytes
+        );
+      } catch {
+        // Proceed with download if quota probe unexpectedly threw
+      } finally {
+        isProbingDownload = false;
+        syncActionControls();
+      }
+      if (targetModel !== currentSettings.modelSize) {
+        btnDownloadModel.disabled = false;
+        return;
+      }
+      if (!quotaCheck.ok) {
+        btnDownloadModel.disabled = false;
+        const availText =
+          quotaCheck.availableMB !== undefined ? `~${quotaCheck.availableMB} MB free` : 'insufficient space';
+        const privateHint = quotaCheck.isLikelyPrivateMode
+          ? ' (storage may be capped by disk space or InPrivate/Incognito mode)'
+          : '';
+        modelBannerDeviceNote.style.display = 'flex';
+        modelBannerDeviceNote.classList.add('is-error');
+        if (
+          targetModel === '2B' &&
+          quotaCheck.availableMB !== undefined &&
+          quotaCheck.availableMB >= Math.ceil(508 * 1.15)
+        ) {
+          modelBannerDeviceText.textContent = `Low storage (${availText}, need ~${quotaCheck.requiredMB} MB for 2B)${privateHint}. Switch to 0.8B (~508 MB) instead.`;
+          btnSwitch08b.style.display = 'inline-flex';
+        } else {
+          modelBannerDeviceText.textContent = `Not enough browser storage (${availText}, need ~${quotaCheck.requiredMB} MB)${privateHint}. Free disk space and retry.`;
+          btnSwitch08b.style.display = targetModel === '2B' ? 'inline-flex' : 'none';
+        }
+        setStatusIndicator('Low storage', 'error');
+        return;
+      }
+      // Clear any previous Low storage error note before starting a fresh download attempt
+      updateModelBannerDeviceNote();
+    }
+
     cancelLocalPreEval();
     isDownloadingModel = true;
+    let downloadSucceeded = false;
     const modelTitle = document.getElementById('model-banner-title');
     if (modelTitle) modelTitle.textContent = 'Preparing model';
-    const targetModel = currentSettings.modelSize;
     const modelDesc = document.getElementById('model-banner-desc');
     if (modelDesc) {
       const approxSize = targetModel === '0.8B' ? '~508 MB' : '~1.2 GB';
-      modelDesc.textContent = `Saving Second ${targetModel} (${approxSize}) locally for offline use.`;
+      modelDesc.textContent = isWindows
+        ? `Saving Second ${targetModel} (${approxSize}) locally. Keep this side panel open while downloading.`
+        : `Saving Second ${targetModel} (${approxSize}) locally for offline use.`;
     }
     btnDownloadModel.disabled = true;
     setDownloadButtonText('Downloading...');
@@ -2153,6 +2795,11 @@ function setupEventListeners(): void {
     lastAnnouncedPercent = -1;
     updateDownloadProgressUi(3, 'Connecting to model download...', 'downloading');
 
+    if (isWindows) {
+      releaseDownloadWakeLock?.();
+      releaseDownloadWakeLock = await acquireWakeLockBestEffort();
+    }
+
     try {
       const runner = await getModelRunner();
       await runner.loadModel(
@@ -2162,6 +2809,10 @@ function setupEventListeners(): void {
         },
         { forceReload: true }
       );
+      if (isWindows) {
+        void requestPersistentStorageBestEffort();
+      }
+      downloadSucceeded = true;
       lastKnownModelCached = true;
       updateSettingsModelCard(true);
       if (targetModel === currentSettings.modelSize) {
@@ -2191,14 +2842,27 @@ function setupEventListeners(): void {
       downloadProgressTrack.classList.toggle('is-error', !wasCancelled);
       downloadProgressRow.style.display = 'flex';
       downloadProgressText.style.display = 'block';
-      downloadProgressText.textContent = wasCancelled
-        ? 'Download cancelled.'
-        : `Download failed: ${msg}`;
+      if (wasCancelled) {
+        downloadProgressText.textContent = 'Download cancelled.';
+      } else if (isWindows) {
+        const friendly = formatWindowsFriendlyError(msg, 'download');
+        downloadProgressText.textContent = `Download failed: ${friendly.message}`;
+        if (friendly.suggest08B && targetModel === '2B') {
+          modelBannerDeviceNote.style.display = 'flex';
+          modelBannerDeviceNote.classList.add('is-error');
+          modelBannerDeviceText.textContent = 'Try the lighter 0.8B model (~508 MB) for this device.';
+          btnSwitch08b.style.display = 'inline-flex';
+        }
+      } else {
+        downloadProgressText.textContent = `Download failed: ${msg}`;
+      }
       downloadProgressMeta.textContent = '';
       setStatusIndicator(wasCancelled ? 'Cancelled' : 'Download error', wasCancelled ? 'idle' : 'error');
       setDownloadButtonText(wasCancelled ? 'Download' : 'Retry');
       btnDownloadModel.disabled = false;
     } finally {
+      releaseDownloadWakeLock?.();
+      releaseDownloadWakeLock = null;
       isDownloadingModel = false;
       const modelTitle = document.getElementById('model-banner-title');
       if (modelTitle) modelTitle.textContent = 'Model required';
@@ -2212,6 +2876,21 @@ function setupEventListeners(): void {
       syncActionControls();
       if (targetModel !== currentSettings.modelSize) {
         void checkModelBanner();
+      } else if (isWindows && !downloadSucceeded) {
+        void probePartialDownloadBytes(targetModel).then((partial) => {
+          if (
+            partial.hasPartial &&
+            partial.resumableBytes > 0 &&
+            targetModel === currentSettings.modelSize &&
+            !isDownloadingModel
+          ) {
+            setDownloadButtonText('Resume download');
+            const descEl = document.getElementById('model-banner-desc');
+            if (descEl) {
+              descEl.textContent = `Paused download found (${formatBytesMb(partial.resumableBytes)} saved). Click Resume to continue.`;
+            }
+          }
+        });
       }
     }
   });
@@ -2225,7 +2904,7 @@ function setupEventListeners(): void {
 
   // Inline Delete Model Confirmation
   btnDeleteModel.addEventListener('click', () => {
-    if (isGenerating || isDownloadingModel) return;
+    if (isGenerating || isDownloadingModel || isReloadingRuntime) return;
     deleteConfirmRow.style.display = 'flex';
     btnDeleteModel.setAttribute('aria-expanded', 'true');
     btnDeleteModel.disabled = true;
@@ -2235,11 +2914,12 @@ function setupEventListeners(): void {
   btnConfirmDeleteNo.addEventListener('click', () => {
     deleteConfirmRow.style.display = 'none';
     btnDeleteModel.setAttribute('aria-expanded', 'false');
-    btnDeleteModel.disabled = isGenerating || isDownloadingModel;
+    btnDeleteModel.disabled = isGenerating || isDownloadingModel || isReloadingRuntime;
     btnDeleteModel.focus();
   });
 
   btnConfirmDeleteYes.addEventListener('click', async () => {
+    if (isGenerating || isDownloadingModel || isReloadingRuntime) return;
     btnConfirmDeleteYes.disabled = true;
     btnConfirmDeleteNo.disabled = true;
     try {
@@ -2250,7 +2930,7 @@ function setupEventListeners(): void {
       updateSettingsModelCard(false);
       deleteConfirmRow.style.display = 'none';
       btnDeleteModel.setAttribute('aria-expanded', 'false');
-      btnDeleteModel.disabled = isGenerating || isDownloadingModel;
+      btnDeleteModel.disabled = isGenerating || isDownloadingModel || isReloadingRuntime;
       warmupUnavailable = true;
       lastWarmupError = null;
       cancelLocalPreEval();
@@ -2260,7 +2940,16 @@ function setupEventListeners(): void {
       setStatusIndicator('Weights deleted', 'idle');
       closeSettingsModal();
     } catch (err: any) {
-      showSettingsToast(`Failed to delete cached weights: ${err?.message || err}`, true);
+      const rawErr = String(err?.message || err);
+      const displayErr = isWindowsPlatform()
+        ? formatWindowsFriendlyError(rawErr, 'delete').message
+        : `Failed to delete cached weights: ${rawErr}`;
+      showSettingsToast(displayErr, true);
+      if (isWindowsPlatform()) {
+        // Re-sync cache status in case some shards were removed before a lock error
+        lastKnownModelCached = false;
+        void checkModelBanner();
+      }
     } finally {
       btnConfirmDeleteYes.disabled = false;
       btnConfirmDeleteNo.disabled = false;
@@ -2295,8 +2984,18 @@ function setupEventListeners(): void {
       const a = document.createElement('a');
       a.href = url;
       a.download = `second_ratings_${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const isWindows = isWindowsPlatform();
+      if (isWindows && document.body) {
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      } else {
+        a.click();
+      }
+      // On Windows with "Ask where to save each file", revoking the Blob URL at 1s cancels
+      // the download before the user confirms the Save As dialog.
+      setTimeout(() => URL.revokeObjectURL(url), isWindows ? 60_000 : 1000);
       showSettingsToast(`Ratings exported${countLabel}.`);
     } catch (err: any) {
       showSettingsToast(`Export failed: ${err?.message || err}`, true);
@@ -2340,12 +3039,14 @@ function setupEventListeners(): void {
     abortActiveGeneration({ userStopped: true });
   });
   btnMoreDetail.addEventListener('click', () => {
+    if (isReloadingRuntime) return;
     const nextDetail = lastExplanation?.detail === 'long' ? 'short' : 'long';
     void runExplanation(nextDetail);
   });
-  btnRegenerate.addEventListener('click', () =>
-    void runExplanation(lastExplanation?.detail ?? 'short', { bypassCache: true })
-  );
+  btnRegenerate.addEventListener('click', () => {
+    if (isReloadingRuntime) return;
+    void runExplanation(lastExplanation?.detail ?? 'short', { bypassCache: true });
+  });
   btnCopyCommentary.addEventListener('click', () => void copyCurrentCommentary('plain'));
   btnCopyMenu?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2448,6 +3149,11 @@ function queryActiveTab(): void {
       }
     });
   };
+
+  if (isWindowsPlatform() && currentWindowId !== null) {
+    tryQuery({ active: true, windowId: currentWindowId });
+    return;
+  }
 
   tryQuery({ active: true, currentWindow: true }, () => {
     tryQuery({ active: true, lastFocusedWindow: true }, () => {
@@ -2582,6 +3288,14 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
 }
 
 async function findActiveLichessTab(): Promise<chrome.tabs.Tab | undefined> {
+  if (isWindowsPlatform() && currentWindowId !== null) {
+    const pinnedTabs = await chrome.tabs.query({ active: true, windowId: currentWindowId });
+    if (pinnedTabs && pinnedTabs.length > 0) {
+      return pinnedTabs.find((t) => isLichessUrl(t.url)) || pinnedTabs[0];
+    }
+    return undefined;
+  }
+
   const queries: chrome.tabs.QueryInfo[] = [
     { active: true, currentWindow: true },
     { active: true, lastFocusedWindow: true },
@@ -2745,6 +3459,7 @@ function scheduleAutoExplain(): void {
     isUnsupportedVariant(currentLichessState.variant) ||
     isGenerating ||
     isDownloadingModel ||
+    isReloadingRuntime ||
     (!hasMoveSelected && !canExplainPosition)
   ) {
     return;
@@ -2762,6 +3477,7 @@ function scheduleAutoExplain(): void {
       isUnsupportedVariant(currentLichessState.variant) ||
       isGenerating ||
       isDownloadingModel ||
+      isReloadingRuntime ||
       currentMoveCtx?.fenBefore !== targetFen ||
       currentMoveCtx?.moveUci !== targetUci ||
       lastExplanation !== null
@@ -2783,6 +3499,7 @@ function updateLichessState(
   const prevFen = prevState?.fen;
 
   currentLichessState = state;
+  lastStateUpdatedAt = Date.now();
 
   if (!state.isAllowed) {
     cancelLocalPreEval();
@@ -2899,6 +3616,7 @@ function updateLichessState(
   }
 
   syncActionControls();
+  maybeRunPendingExplainCommand();
 
   if (!isGenerating && !isDownloadingModel && !isWarmingModel) {
     setStatusIndicator(
@@ -3281,10 +3999,22 @@ async function runExplanation(
       return;
     }
 
-    if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
+    if (
+      lastHardwareSupport &&
+      (!lastHardwareSupport.webAssemblySupported ||
+        (isWindowsPlatform() && lastHardwareSupport.relaxedSimdSupported === false))
+    ) {
       checkModelBanner();
-      setStatusIndicator('WASM unavailable', 'error');
-      renderErrorState('WebAssembly is disabled or unsupported in this browser. Local AI inference cannot run.');
+      const isRelaxedSimdBlock =
+        isWindowsPlatform() &&
+        lastHardwareSupport.webAssemblySupported &&
+        lastHardwareSupport.relaxedSimdSupported === false;
+      setStatusIndicator(isRelaxedSimdBlock ? 'WASM blocked' : 'WASM unavailable', 'error');
+      renderErrorState(
+        isRelaxedSimdBlock
+          ? 'WebAssembly Relaxed SIMD is disabled (common in Edge "Enhance your security on the web"). Update Chrome/Edge or allow standard WASM for extensions.'
+          : 'WebAssembly is disabled or unsupported in this browser. Local AI inference cannot run.'
+      );
       return;
     }
 
@@ -3737,7 +4467,35 @@ async function runExplanation(
     setRatingVoteState(null, false);
     setLongerButtonState('idle');
     setDockMode(false);
-    renderErrorState(`Explanation could not be completed: ${err?.message || err}`);
+    const rawMsg = String(err?.message || err);
+    if (isWindowsPlatform()) {
+      const friendly = formatWindowsFriendlyError(rawMsg, 'generate');
+      renderErrorState(`Explanation could not be completed: ${friendly.message}`);
+      if (friendly.suggest08B && currentSettings.modelSize === '2B') {
+        const isQuotaErr = /QuotaExceededError|storage is full|Cannot write past|not enough space/i.test(
+          rawMsg
+        );
+        const modelTitle = document.getElementById('model-banner-title');
+        if (modelTitle) modelTitle.textContent = 'Switch to 0.8B recommended';
+        const modelDesc = document.getElementById('model-banner-desc');
+        if (modelDesc) {
+          modelDesc.textContent = isQuotaErr
+            ? 'Second 2B ran into a browser storage limit on this drive. Switch to the lighter 0.8B model (~508 MB).'
+            : 'Second 2B hit a browser memory limit on this device. Switch to the lighter 0.8B model (~508 MB).';
+        }
+        btnDownloadModel.style.display = 'none';
+        modelBanner.style.display = 'flex';
+        modelBannerDeviceNote.style.display = 'flex';
+        modelBannerDeviceNote.classList.add('is-error');
+        modelBannerDeviceText.textContent = isQuotaErr
+          ? 'Storage limit reached on 2B. Switch to 0.8B (~508 MB) instead.'
+          : 'Memory limit reached on 2B. Switch to 0.8B (~508 MB) instead.';
+        btnSwitch08b.style.display = 'inline-flex';
+        syncShellBannerClasses();
+      }
+    } else {
+      renderErrorState(`Explanation could not be completed: ${rawMsg}`);
+    }
   } finally {
     if (thisEpoch === generationEpoch) {
       activeStreamCancel?.();
@@ -3885,6 +4643,9 @@ export async function initSidepanel(): Promise<void> {
   settingCloudEval = document.getElementById('setting-cloud-eval') as HTMLInputElement;
   settingBoardArrows = document.getElementById('setting-board-arrows') as HTMLInputElement;
   settingAutoExplain = document.getElementById('setting-auto-explain') as HTMLInputElement;
+  settingWebGpuRow = document.getElementById('setting-webgpu-row') as HTMLLabelElement | null;
+  settingWebGpu = document.getElementById('setting-webgpu') as HTMLInputElement | null;
+  settingWebGpuSub = document.getElementById('setting-webgpu-sub') as HTMLSpanElement | null;
   btnExportRatings = document.getElementById('btn-export-ratings') as HTMLButtonElement;
   btnDeleteModel = document.getElementById('btn-delete-model') as HTMLButtonElement;
   deleteConfirmRow = document.getElementById('delete-confirm-row')!;
@@ -3896,11 +4657,21 @@ export async function initSidepanel(): Promise<void> {
   currentSettings = { ...DEFAULT_SETTINGS };
   currentLichessState = null;
   settingsReady = false;
+  hardwareProbeSettled = false;
+  webGpuRowShownInModalSession = false;
+  lastExecutedCommandId = null;
+  isProbingDownload = false;
   isGenerating = false;
   isDownloadingModel = false;
+  isReloadingRuntime = false;
   isSavingRating = false;
+  releaseDownloadWakeLock?.();
+  releaseDownloadWakeLock = null;
+  lastStateUpdatedAt = 0;
+  pendingExplainCommand = null;
   generationAbortController = null;
   activeTabId = null;
+  currentWindowId = null;
   activeStreamCancel = null;
   lastHardwareSupport = null;
   hasMoveSelected = false;

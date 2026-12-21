@@ -21,7 +21,13 @@ function syncFileIfChanged(srcPath, dstPath, transform) {
   if (!needsCopy) {
     const dstStat = fs.statSync(dstPath);
     if (dstStat.size !== srcStat.size) {
-      needsCopy = true;
+      if (process.platform === 'win32' && /\.(?:js|json|html|css|txt|md)$/i.test(dstPath)) {
+        const srcNorm = fs.readFileSync(srcPath, 'utf8').replace(/\r\n/g, '\n');
+        const dstNorm = fs.readFileSync(dstPath, 'utf8').replace(/\r\n/g, '\n');
+        needsCopy = srcNorm !== dstNorm;
+      } else {
+        needsCopy = true;
+      }
     } else if (srcStat.mtimeMs > dstStat.mtimeMs) {
       needsCopy = !fs.readFileSync(srcPath).equals(fs.readFileSync(dstPath));
     }
@@ -59,11 +65,15 @@ async function runBuild() {
   syncRuntimeAssets();
 
   console.log('Running TypeScript check...');
-  execFileSync(
-    process.platform === 'win32' ? 'npx.cmd' : 'npx',
-    ['tsc', '--noEmit'],
-    { cwd: __dirname, stdio: 'inherit' }
-  );
+  if (process.platform === 'win32') {
+    execFileSync(
+      process.execPath,
+      [resolve(__dirname, 'node_modules/typescript/bin/tsc'), '--noEmit'],
+      { cwd: __dirname, stdio: 'inherit' }
+    );
+  } else {
+    execFileSync('npx', ['tsc', '--noEmit'], { cwd: __dirname, stdio: 'inherit' });
+  }
 
   console.log('Starting Second extension build...');
 
@@ -207,6 +217,7 @@ const REQUIRED_BUILD_ASSETS = [
   'background.js',
   'content.js',
   'lichessBridge.js',
+  'opfs-header-patch-worker.js',
   'wasm/wllama.wasm',
   'engine/stockfish.wasm.js',
   'engine/stockfish.wasm',
@@ -226,7 +237,14 @@ function verifyBuiltDist() {
   }
 
   // Scan bundled JS files for external CDN URLs or banned dynamic eval in our code / worker shim
-  const jsFilesToScan = ['sidepanel.js', 'background.js', 'content.js', 'lichessBridge.js', 'engine/mt/stockfish.worker.js']
+  const jsFilesToScan = [
+    'sidepanel.js',
+    'background.js',
+    'content.js',
+    'lichessBridge.js',
+    'opfs-header-patch-worker.js',
+    'engine/mt/stockfish.worker.js',
+  ]
     .map((rel) => resolve(distDir, rel))
     .filter((p) => fs.existsSync(p));
 
@@ -244,7 +262,11 @@ function verifyBuiltDist() {
     if (content.includes('cdn.jsdelivr.net')) {
       throw new Error(`CSP verification failed: found 'cdn.jsdelivr.net' in ${filePath}`);
     }
-    if (filePath.endsWith('stockfish.worker.js') && (/\beval\s*\(/.test(content) || /\beval\.call\b/.test(content))) {
+    if (
+      (filePath.endsWith('stockfish.worker.js') ||
+        filePath.endsWith('opfs-header-patch-worker.js')) &&
+      (/\beval\s*\(/.test(content) || /\beval\.call\b/.test(content))
+    ) {
       throw new Error(`CSP verification failed: found eval() in ${filePath}`);
     }
   }

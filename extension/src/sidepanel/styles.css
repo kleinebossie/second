@@ -2238,3 +2238,175 @@ body {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* ==========================================================================
+   Windows-Specific Refinements (Scoped to html[data-platform="windows"] so
+   Linux/Ubuntu rendering stays byte-for-byte identical)
+   ========================================================================== */
+html[data-platform="windows"] .checkbox-label-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+html[data-platform="windows"] .checkbox-sub {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+html[data-platform="windows"] .checkbox-row input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html[data-platform="windows"] .checkbox-row:has(input[type="checkbox"]:disabled) {
+  cursor: not-allowed;
+}
+
+/* Chrome 121+ / Edge on Windows ignores ::-webkit-scrollbar whenever standard
+   scrollbar-width/scrollbar-color are non-auto, falling back to wider Win32
+   scrollbars with arrow buttons. Resetting to auto restores our 5px dark bars. */
+html[data-platform="windows"] .panel-content,
+html[data-platform="windows"] .prose-scroll-container,
+html[data-platform="windows"] .modal-content {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+/* DirectWrite/ClearType on 100% DPI Windows displays snaps fractional weights
+   unevenly; normalize intermediate weights to standard 500 stems. */
+html[data-platform="windows"] .tok-piece,
+html[data-platform="windows"] .tok-square,
+html[data-platform="windows"] .copy-menu-item,
+html[data-platform="windows"] .copy-menu-toggle,
+html[data-platform="windows"] .checkbox-row {
+  font-weight: 500;
+}
+
+/* Narrow Windows Chrome/Edge side panels (e.g. 125%-150% DPI laptops) */
+@media (max-width: 320px) {
+  html[data-platform="windows"] .brand-title {
+    display: none;
+  }
+
+  html[data-platform="windows"] .status-text {
+    border-left: none;
+    margin-left: 0;
+    padding-left: 12px;
+  }
+
+  html[data-platform="windows"] .status-text::before {
+    left: 2px;
+  }
+}
+
+/* Short CSS viewports on 150%-scaled Windows laptops (1920x1080 @ 150% = 1280x720) */
+@media (max-height: 620px) {
+  html[data-platform="windows"] .welcome-card {
+    padding: 12px 14px 24px 14px;
+    gap: 10px;
+  }
+
+  html[data-platform="windows"] .container.is-locked .panel-content,
+  html[data-platform="windows"] .container.is-downloading .panel-content {
+    padding: 10px 0 20px 0;
+  }
+
+  html[data-platform="windows"] .model-banner,
+  html[data-platform="windows"] .lock-banner {
+    margin: 8px var(--inset-x);
+    padding: 10px 12px;
+    gap: 7px;
+  }
+
+  html[data-platform="windows"] .lock-banner {
+    padding-left: 19px;
+  }
+
+  html[data-platform="windows"] .modal-overlay {
+    padding: 10px;
+  }
+
+  html[data-platform="windows"] .modal-content {
+    padding: 12px;
+    gap: 9px;
+    max-height: calc(100vh - 20px);
+  }
+}
+
+/* ==========================================================================
+   OS High Contrast Mode (Windows Forced Colors — inert unless active)
+   ========================================================================== */
+@media (forced-colors: active) {
+  .status-text::before,
+  .loading-dot {
+    border: 2px solid CanvasText;
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  .streaming-caret {
+    background: CanvasText;
+    border-left: 2px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .progress-track,
+  .eval-bar-track {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .progress-fill,
+  .eval-bar-white {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .eval-bar-midline {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .checkbox-row input[type="checkbox"],
+  .copy-menu-toggle input[type="checkbox"] {
+    forced-color-adjust: none;
+    background: Canvas;
+    border: 2px solid ButtonText;
+    box-shadow: none;
+  }
+
+  .checkbox-row input[type="checkbox"]::after,
+  .copy-menu-toggle input[type="checkbox"]::after {
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  .checkbox-row input[type="checkbox"]:checked,
+  .copy-menu-toggle input[type="checkbox"]:checked {
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .checkbox-row input[type="checkbox"]:checked::after,
+  .copy-menu-toggle input[type="checkbox"]:checked::after {
+    background: HighlightText;
+  }
+
+  .tok-move,
+  .tok-square {
+    background-image: none;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .modal-content select {
+    appearance: auto;
+    -webkit-appearance: auto;
+    background-image: none;
+    padding-right: 11px;
+  }
+}

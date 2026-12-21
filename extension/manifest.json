@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "114",
   "name": "Second - Local AI Chess Coach for Lichess",
   "version": "1.1.1",
   "description": "Plain-English chess move explanations on Lichess, run locally in your browser. Active only after games end.",
@@ -57,6 +58,7 @@
     "_execute_action": {
       "suggested_key": {
         "default": "Alt+Shift+S",
+        "windows": "Ctrl+Shift+2",
         "mac": "Alt+Shift+S"
       },
       "description": "Open Second side panel"
@@ -64,6 +66,7 @@
     "explain-move": {
       "suggested_key": {
         "default": "Alt+Shift+E",
+        "windows": "Ctrl+Shift+9",
         "mac": "Alt+Shift+E"
       },
       "description": "Explain the currently selected move"

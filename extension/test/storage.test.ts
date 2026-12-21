@@ -67,6 +67,34 @@ describe('Settings Storage Controller', () => {
     expect(settings.shareIncludeAttribution).toBe(false);
   });
 
+  it('persists, sanitizes, and truncates Windows WebGPU fallback settings', async () => {
+    const longReason = 'R'.repeat(260);
+    const longAdapter = 'A'.repeat(260);
+    await saveSettings({
+      webGpuEnabled: false,
+      webGpuAutoDisabledReason: longReason,
+      webGpuAutoDisabledAdapter: longAdapter,
+    });
+    const saved = await loadSettings();
+    expect(saved.webGpuEnabled).toBe(false);
+    expect(saved.webGpuAutoDisabledReason?.length).toBe(200);
+    expect(saved.webGpuAutoDisabledAdapter?.length).toBe(200);
+
+    // Invalid types in raw storage are stripped safely
+    localStorage.setItem(
+      'second_settings',
+      JSON.stringify({
+        webGpuEnabled: 'not-a-bool',
+        webGpuAutoDisabledReason: 12345,
+        webGpuAutoDisabledAdapter: { bad: true },
+      })
+    );
+    const sanitized = await loadSettings();
+    expect(sanitized.webGpuEnabled).toBeUndefined();
+    expect(sanitized.webGpuAutoDisabledReason).toBeUndefined();
+    expect(sanitized.webGpuAutoDisabledAdapter).toBeUndefined();
+  });
+
   it('sanitizes corrupted stored settings values back to defaults', async () => {
     localStorage.setItem(
       'second_settings',

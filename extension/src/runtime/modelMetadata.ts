@@ -6,6 +6,13 @@
  * 124 kB wllama runtime chunk on locked or non-Lichess tabs.
  */
 
+import { MODEL_SHARDS } from './modelShards.js';
+import {
+  detectWindows32Bit,
+  isWindowsIntegratedGpu,
+  isWindowsPlatform,
+} from './platform.js';
+
 export interface HardwareSupport {
   webGpuSupported: boolean;
   webAssemblySupported: boolean;
@@ -14,8 +21,13 @@ export interface HardwareSupport {
   adapterInfo?: string;
   maxBufferSize?: number;
   maxStorageBufferBindingSize?: number;
+  maxComputeWorkgroupStorageSize?: number;
   deviceMemoryGB?: number;
   isWeakDevice: boolean;
+  isWindows?: boolean;
+  is32BitWindows?: boolean;
+  isWindowsIntegratedGpu?: boolean;
+  webGpuProbeFailedReason?: string;
   reason?: string;
 }
 
@@ -45,22 +57,16 @@ export const MODEL_CONFIGS = {
   '2B': {
     name: 'Second-1.1-2B (Recommended)',
     approxSizeMB: 1205,
-    url: 'https://huggingface.co/joebos/Second-1.1-2B-GGUF/resolve/main/Second-1.1-2B-Q4_K_M-00001-of-00003.gguf',
-    shards: [
-      'https://huggingface.co/joebos/Second-1.1-2B-GGUF/resolve/main/Second-1.1-2B-Q4_K_M-00001-of-00003.gguf',
-      'https://huggingface.co/joebos/Second-1.1-2B-GGUF/resolve/main/Second-1.1-2B-Q4_K_M-00002-of-00003.gguf',
-      'https://huggingface.co/joebos/Second-1.1-2B-GGUF/resolve/main/Second-1.1-2B-Q4_K_M-00003-of-00003.gguf',
-    ],
+    url: MODEL_SHARDS['2B'][0],
+    shards: [...MODEL_SHARDS['2B']],
     needsMtpHeaderPatch: true,
     chatFormat: 'qwen-chatml',
   } as ModelConfig,
   '0.8B': {
     name: 'Second-1.1-0.8B (Fast / Low Memory)',
     approxSizeMB: 508,
-    url: 'https://huggingface.co/joebos/Second-1.1-0.8B-GGUF/resolve/main/Second-1.1-0.8B-Q4_K_M.gguf',
-    shards: [
-      'https://huggingface.co/joebos/Second-1.1-0.8B-GGUF/resolve/main/Second-1.1-0.8B-Q4_K_M.gguf',
-    ],
+    url: MODEL_SHARDS['0.8B'][0],
+    shards: [...MODEL_SHARDS['0.8B']],
     needsMtpHeaderPatch: true,
     chatFormat: 'qwen-chatml',
   } as ModelConfig,
@@ -74,8 +80,18 @@ const WASM_RELAXED_SIMD_PROBE = new Uint8Array([
   253, 15, 253, 129, 2, 11,
 ]);
 
+// Validated 36-byte WASM Relaxed SIMD probe (i8x16.relaxed_swizzle, matching @wllama/wllama)
+// used on Windows so Chrome/Edge detect Relaxed SIMD accurately (and only flag Edge Enhanced
+// Security when Relaxed SIMD is genuinely disabled) without altering Linux/Ubuntu behavior.
+const WINDOWS_WASM_RELAXED_SIMD_PROBE = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 0,
+  253, 15, 65, 0, 253, 15, 253, 128, 2, 11,
+]);
+
 const SOFTWARE_ADAPTER_RE =
   /swiftshader|llvmpipe|lavapipe|software|basic render|microsoft basic|warp/i;
+const WINDOWS_VIRTUAL_ADAPTER_RE =
+  /swiftshader|llvmpipe|lavapipe|software|basic render|microsoft basic|warp|vmware|virtualbox|parallels|citrix|remote desktop|rdpdd/i;
 
 const textEncoder = new TextEncoder();
 
@@ -84,6 +100,7 @@ interface HardwareCacheEntry {
   wasm: unknown;
   threads: number;
   ua: string;
+  uaPlatform: unknown;
   deviceMemory: unknown;
   promise: Promise<HardwareSupport>;
 }
@@ -104,6 +121,8 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
     typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
       ? navigator.userAgent
       : '';
+  const uaPlatform =
+    typeof navigator !== 'undefined' ? (navigator as any).userAgentData?.platform : undefined;
   const rawDeviceMemory =
     typeof navigator !== 'undefined' ? (navigator as any).deviceMemory : undefined;
   const deviceMemoryGB =
@@ -117,12 +136,14 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
     cachedHardwareKey.wasm === wasmRef &&
     cachedHardwareKey.threads === threads &&
     cachedHardwareKey.ua === ua &&
+    cachedHardwareKey.uaPlatform === uaPlatform &&
     cachedHardwareKey.deviceMemory === deviceMemoryGB
   ) {
     return cachedHardwareKey.promise;
   }
 
   let transientFailure = false;
+  const isWindows = isWindowsPlatform();
   const promise = (async (): Promise<HardwareSupport> => {
     const wasmSupported =
       typeof WebAssembly === 'object' && typeof WebAssembly.validate === 'function';
@@ -131,7 +152,9 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
     let relaxedSimdSupported = false;
     if (wasmSupported) {
       try {
-        relaxedSimdSupported = WebAssembly.validate(WASM_RELAXED_SIMD_PROBE);
+        relaxedSimdSupported = WebAssembly.validate(
+          isWindows ? WINDOWS_WASM_RELAXED_SIMD_PROBE : WASM_RELAXED_SIMD_PROBE
+        );
       } catch {
         relaxedSimdSupported = false;
       }
@@ -140,10 +163,15 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
     const isBrowserUa = /Chrome|Chromium|Edg|Firefox|Safari/i.test(ua);
     const nativeCompatBlocksWebGpu = isBrowserUa && (!jspiSupported || !relaxedSimdSupported);
 
+    const is32BitWindows = isWindows ? await detectWindows32Bit() : false;
+
     let webGpuSupported = false;
     let adapterInfo: string | undefined;
     let maxBufferSize: number | undefined;
     let maxStorageBufferBindingSize: number | undefined;
+    let maxComputeWorkgroupStorageSize: number | undefined;
+    let windowsIntegratedGpu = false;
+    let webGpuProbeFailedReason: string | undefined;
     let isWeakDevice = false;
 
     if (gpuRef && typeof gpuRef.requestAdapter === 'function' && !nativeCompatBlocksWebGpu) {
@@ -153,28 +181,140 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
           adapter = await gpuRef.requestAdapter();
         }
         if (adapter) {
-          const info =
+          let info =
             'info' in adapter && (adapter as any).info ? (adapter as any).info : undefined;
+          if (
+            !info &&
+            isWindows &&
+            typeof (adapter as any).requestAdapterInfo === 'function'
+          ) {
+            try {
+              info = await (adapter as any).requestAdapterInfo();
+            } catch {
+              // ignore Chrome 114-126 requestAdapterInfo error
+            }
+          }
           if (info) {
             adapterInfo = `${info.vendor || ''} ${info.architecture || ''} ${info.description || ''}`.trim();
           }
+          const adapterRe = isWindows ? WINDOWS_VIRTUAL_ADAPTER_RE : SOFTWARE_ADAPTER_RE;
           const isSoftwareAdapter = Boolean(
             (adapter as any).isFallbackAdapter === true ||
               info?.isFallbackAdapter === true ||
-              (adapterInfo && SOFTWARE_ADAPTER_RE.test(adapterInfo))
+              (adapterInfo && adapterRe.test(adapterInfo))
           );
           maxBufferSize = adapter.limits?.maxBufferSize;
           maxStorageBufferBindingSize = adapter.limits?.maxStorageBufferBindingSize;
+          maxComputeWorkgroupStorageSize = adapter.limits?.maxComputeWorkgroupStorageSize;
+          const maxComputeInvocations = adapter.limits?.maxComputeInvocationsPerWorkgroup;
+
           const storageOk =
             maxStorageBufferBindingSize === undefined ||
             maxStorageBufferBindingSize >= 128 * 1024 * 1024;
-          if (!isSoftwareAdapter && storageOk) {
-            webGpuSupported = true;
-            if (maxBufferSize !== undefined && maxBufferSize < 256 * 1024 * 1024) {
-              isWeakDevice = true;
-            }
-          } else {
+          const computeOk =
+            !isWindows ||
+            ((maxComputeInvocations === undefined || maxComputeInvocations >= 256) &&
+              (maxComputeWorkgroupStorageSize === undefined ||
+                maxComputeWorkgroupStorageSize >= 16384));
+
+          if (isWindows) {
+            windowsIntegratedGpu = isWindowsIntegratedGpu({
+              vendor: info?.vendor,
+              architecture: info?.architecture,
+              description: info?.description,
+            });
+          }
+
+          const constrainedWindowsIgpu = Boolean(
+            isWindows &&
+              windowsIntegratedGpu &&
+              ((maxBufferSize !== undefined && maxBufferSize < 512 * 1024 * 1024) ||
+                (deviceMemoryGB !== undefined && deviceMemoryGB <= 4))
+          );
+
+          if (is32BitWindows) {
             webGpuSupported = false;
+            webGpuProbeFailedReason =
+              '32-bit Windows browser detected; using CPU WASM to avoid 2 GB memory exhaustion.';
+          } else if (isSoftwareAdapter) {
+            webGpuSupported = false;
+            if (isWindows) {
+              webGpuProbeFailedReason = 'Software or virtual GPU renderer detected.';
+            }
+          } else if (!storageOk || !computeOk) {
+            webGpuSupported = false;
+            if (isWindows) {
+              webGpuProbeFailedReason = 'GPU compute/buffer limits are below WebGPU inference requirements.';
+            }
+          } else if (constrainedWindowsIgpu) {
+            webGpuSupported = false;
+            webGpuProbeFailedReason =
+              'Integrated GPU with tight shared memory; preferring stable CPU WASM.';
+          } else {
+            let deviceVerified = true;
+            if (isWindows && typeof adapter.requestDevice === 'function') {
+              let probeTimer: ReturnType<typeof setTimeout> | null = null;
+              let timedOut = false;
+              try {
+                const deviceReq = Promise.resolve()
+                  .then(() => adapter.requestDevice())
+                  .then(
+                    (dev: any) => {
+                      if (timedOut) {
+                        try {
+                          dev?.destroy?.();
+                        } catch {
+                          // ignore late cleanup error
+                        }
+                        return null;
+                      }
+                      return dev;
+                    },
+                    () => null
+                  );
+                const probeDevice = await Promise.race([
+                  deviceReq,
+                  new Promise<null>((resolve) => {
+                    probeTimer = setTimeout(() => {
+                      probeTimer = null;
+                      timedOut = true;
+                      resolve(null);
+                    }, 4000);
+                  }),
+                ]);
+                if (!probeDevice) {
+                  deviceVerified = false;
+                  if (timedOut) {
+                    transientFailure = true;
+                  }
+                  webGpuProbeFailedReason = timedOut
+                    ? 'Windows WebGPU device probe timed out.'
+                    : 'Windows WebGPU device initialization failed.';
+                } else {
+                  try {
+                    probeDevice.destroy?.();
+                  } catch {
+                    // ignore cleanup error
+                  }
+                }
+              } catch {
+                deviceVerified = false;
+                webGpuProbeFailedReason = 'Windows WebGPU device initialization failed.';
+              } finally {
+                if (probeTimer !== null) {
+                  clearTimeout(probeTimer);
+                }
+              }
+            }
+
+            if (deviceVerified) {
+              webGpuSupported = true;
+              if (maxBufferSize !== undefined && maxBufferSize < 256 * 1024 * 1024) {
+                isWeakDevice = true;
+              }
+            } else {
+              webGpuSupported = false;
+            }
           }
         }
       } catch {
@@ -183,7 +323,12 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
       }
     }
 
-    if (threads < 4 || (deviceMemoryGB !== undefined && deviceMemoryGB <= 4)) {
+    if (
+      threads < 4 ||
+      (deviceMemoryGB !== undefined && deviceMemoryGB <= 4) ||
+      is32BitWindows ||
+      (isWindows && isBrowserUa && !jspiSupported)
+    ) {
       isWeakDevice = true;
     }
 
@@ -195,12 +340,20 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
       adapterInfo,
       maxBufferSize,
       maxStorageBufferBindingSize,
+      ...(isWindows && maxComputeWorkgroupStorageSize !== undefined
+        ? { maxComputeWorkgroupStorageSize }
+        : {}),
       deviceMemoryGB,
       isWeakDevice,
+      ...(isWindows ? { isWindows: true } : {}),
+      ...(is32BitWindows ? { is32BitWindows: true } : {}),
+      ...(windowsIntegratedGpu ? { isWindowsIntegratedGpu: true } : {}),
+      ...(webGpuProbeFailedReason ? { webGpuProbeFailedReason } : {}),
       reason: !wasmSupported
         ? 'WebAssembly is disabled or not supported in this browser.'
         : !webGpuSupported
-          ? 'WebGPU is not enabled or supported on this device. Inference will run via WebAssembly CPU.'
+          ? webGpuProbeFailedReason ||
+            'WebGPU is not enabled or supported on this device. Inference will run via WebAssembly CPU.'
           : undefined,
     };
   })();
@@ -210,6 +363,7 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
     wasm: wasmRef,
     threads,
     ua,
+    uaPlatform,
     deviceMemory: deviceMemoryGB,
     promise,
   };

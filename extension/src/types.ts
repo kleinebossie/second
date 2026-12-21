@@ -33,6 +33,12 @@ export interface ExtensionSettings {
   completedExplanationsCount?: number;
   reviewPromptDismissed?: boolean;
   shareIncludeAttribution?: boolean;
+  /** Optional Windows WebGPU acceleration preference (undefined = auto). */
+  webGpuEnabled?: boolean;
+  /** Reason recorded when Windows WebGPU automatically fell back to CPU. */
+  webGpuAutoDisabledReason?: string;
+  /** Adapter description fingerprinted at auto-disable time. */
+  webGpuAutoDisabledAdapter?: string;
 }
 
 export type BoardArrowColor = 'gold' | 'emerald' | 'coral' | 'slate';
@@ -102,4 +108,4 @@ export type ExtensionMessage =
   | { type: 'CLEAR_BOARD_HIGHLIGHT' }
   | { type: 'NAVIGATE_MOVE'; direction: NavigateMoveDirection; ply?: number }
   | { type: 'UPDATE_TAB_BADGE'; tabId?: number; state: TabBadgeState }
-  | { type: 'COMMAND_EXPLAIN_MOVE'; tabId?: number };
+  | { type: 'COMMAND_EXPLAIN_MOVE'; tabId?: number; windowId?: number; commandId?: string };

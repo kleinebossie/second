@@ -13,6 +13,8 @@ const REQUIRED_DIST_FILES = [
   'sidepanel.js',
   'background.js',
   'content.js',
+  'lichessBridge.js',
+  'opfs-header-patch-worker.js',
   'wasm/wllama.wasm',
   'engine/stockfish.wasm.js',
   'engine/stockfish.wasm',
@@ -42,7 +44,13 @@ function packageExtension() {
 
   // Verify no external CDN URLs slipped into built JS assets before zipping
   const assetsDir = resolve(distDir, 'assets');
-  const jsFiles = ['sidepanel.js', 'background.js', 'content.js']
+  const jsFiles = [
+    'sidepanel.js',
+    'background.js',
+    'content.js',
+    'lichessBridge.js',
+    'opfs-header-patch-worker.js',
+  ]
     .map((f) => resolve(distDir, f))
     .concat(
       fs.existsSync(assetsDir)
@@ -67,10 +75,32 @@ function packageExtension() {
   fs.rmSync(zipPath, { force: true });
 
   console.log(`Creating store archive ${zipPath}...`);
-  execFileSync('zip', ['-r', '-q', zipPath, '.'], {
-    cwd: distDir,
-    stdio: 'inherit',
-  });
+  if (process.platform === 'win32') {
+    // Use .NET ZipFile with explicit POSIX forward-slash entry names for Chrome Web Store compatibility.
+    const psScript = [
+      "$ErrorActionPreference = 'Stop'",
+      'Add-Type -AssemblyName System.IO.Compression',
+      'Add-Type -AssemblyName System.IO.Compression.FileSystem',
+      `$src = (Resolve-Path -LiteralPath '${distDir.replace(/'/g, "''")}').Path`,
+      `$dst = '${zipPath.replace(/'/g, "''")}'`,
+      '$zip = [System.IO.Compression.ZipFile]::Open($dst, [System.IO.Compression.ZipArchiveMode]::Create)',
+      'try {',
+      '  Get-ChildItem -Path $src -Recurse -File | ForEach-Object {',
+      '    $rel = $_.FullName.Substring($src.Length).TrimStart("\\", "/").Replace("\\", "/")',
+      '    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $rel, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null',
+      '  }',
+      '} finally { $zip.Dispose() }',
+    ].join('; ');
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+      cwd: distDir,
+      stdio: 'inherit',
+    });
+  } else {
+    execFileSync('zip', ['-r', '-q', zipPath, '.'], {
+      cwd: distDir,
+      stdio: 'inherit',
+    });
+  }
 
   const stats = fs.statSync(zipPath);
   const mb = (stats.size / (1024 * 1024)).toFixed(2);

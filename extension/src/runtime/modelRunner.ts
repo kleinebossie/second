@@ -16,7 +16,9 @@ import {
   ModelKey,
   MODEL_CONFIGS,
   checkHardwareCapabilities,
+  probeModelCachedInOpfs,
 } from './modelMetadata.js';
+import { isWindows32BitSync, isWindowsPlatform, withWindowsOpfsLock } from './platform.js';
 
 export type { HardwareSupport, ModelConfig, ModelKey };
 export { MODEL_CONFIGS };
@@ -24,6 +26,55 @@ export { MODEL_CONFIGS };
 export interface ThreadSelectionOptions {
   useWebGpu?: boolean;
   approxSizeMB?: number;
+  isWindows?: boolean;
+  is32BitWindows?: boolean;
+}
+
+export interface ModelRunnerOptions {
+  windowsWebGpuLoadTimeoutMs?: number;
+  windowsWebGpuFirstTokenTimeoutMs?: number;
+  windowsWebGpuStallTimeoutMs?: number;
+  windowsWedgedWaitTimeoutMs?: number;
+  windowsTeardownSettleMs?: number;
+  windowsOpfsRetryDelaysMs?: number[];
+}
+
+export interface WebGpuFallbackEvent {
+  reason: string;
+  adapterInfo?: string;
+}
+
+const DEFAULT_WIN_WEBGPU_LOAD_TIMEOUT_MS = 25_000;
+const DEFAULT_WIN_WEBGPU_FIRST_TOKEN_TIMEOUT_MS = 30_000;
+const DEFAULT_WIN_WEBGPU_STALL_TIMEOUT_MS = 25_000;
+const DEFAULT_WIN_WEDGED_WAIT_TIMEOUT_MS = 2_500;
+const DEFAULT_WIN_TEARDOWN_SETTLE_MS = 120;
+const DEFAULT_WIN_OPFS_RETRY_DELAYS_MS = [150, 300, 600, 1200];
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isWindowsOpfsLockError(err: unknown): boolean {
+  const name = (err as any)?.name || '';
+  const message = String((err as any)?.message || err || '');
+  return (
+    name === 'NoModificationAllowedError' ||
+    name === 'InvalidStateError' ||
+    /NoModificationAllowedError|InvalidStateError|locked|being used by another process/i.test(message)
+  );
+}
+
+function isWindowsGpuFailureError(err: unknown): boolean {
+  const name = (err as any)?.name || '';
+  const message = String((err as any)?.message || err || '');
+  return (
+    name === 'RuntimeError' ||
+    name === 'WllamaRuntimeError' ||
+    /WebGPU|D3D12|DXGI|device lost|GPUOutOfMemory|TDR|\(ABORT\)|RuntimeError|timed out/i.test(
+      message
+    )
+  );
 }
 
 /**
@@ -68,6 +119,18 @@ export function computeOptimalThreads(
   if (options.approxSizeMB && options.approxSizeMB > 3584) {
     const estimatedWorkers = Math.ceil(options.approxSizeMB / 3584);
     threads = Math.max(2, Math.floor(threads / estimatedWorkers));
+  }
+
+  // On Windows hybrid P+E CPUs, spawning 10-12 WASM pthreads causes Emscripten barrier stalls on
+  // EcoQoS-scheduled E-cores and UI stutter; on 32-bit Windows, extra pthreads exhaust virtual RAM.
+  const isWin = options.isWindows ?? isWindowsPlatform();
+  if (isWin) {
+    const is32Bit = options.is32BitWindows ?? isWindows32BitSync();
+    if (is32Bit) {
+      threads = Math.min(2, threads);
+    } else {
+      threads = Math.min(8, threads);
+    }
   }
   return threads;
 }
@@ -180,10 +243,65 @@ export function patchGgufHeaderBytes(headerBytes: Uint8Array): boolean {
   return true;
 }
 
+function resolveOpfsHeaderPatchWorkerUrl(): string {
+  try {
+    if (
+      typeof chrome !== 'undefined' &&
+      chrome.runtime &&
+      typeof chrome.runtime.getURL === 'function'
+    ) {
+      return chrome.runtime.getURL('opfs-header-patch-worker.js');
+    }
+  } catch {
+    // Fallback for non-extension environments
+  }
+  return 'opfs-header-patch-worker.js';
+}
+
+async function writeOpfsHeaderInWorker(key: string, headerBytes: Uint8Array): Promise<void> {
+  if (typeof Worker === 'undefined') {
+    throw new Error('WorkerSyncHandleUnavailable');
+  }
+
+  // Must load a static 'self'-origin script (never a blob: URL) to satisfy MV3 extension_pages CSP.
+  const workerUrl = resolveOpfsHeaderPatchWorkerUrl();
+  const worker = new Worker(workerUrl);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timeoutId = setTimeout(() => {
+        reject(new Error('OPFS sync header patch timed out'));
+      }, 10_000);
+      worker.onmessage = (e: MessageEvent<any>) => {
+        clearTimeout(timeoutId);
+        if (e.data?.ok) {
+          resolve();
+        } else {
+          const err = new Error(e.data?.message || 'OPFS sync header write failed');
+          if (e.data?.name) err.name = e.data.name;
+          reject(err);
+        }
+      };
+      worker.onerror = (e) => {
+        clearTimeout(timeoutId);
+        reject(new Error(e?.message || 'OPFS sync header worker error'));
+      };
+      const copy = new Uint8Array(headerBytes.byteLength);
+      copy.set(headerBytes);
+      worker.postMessage({ key, headerBytes: copy.buffer }, [copy.buffer]);
+    });
+  } finally {
+    worker.terminate();
+  }
+}
+
 /**
  * Patches shard 1's GGUF header directly in OPFS (64 KiB in-place write, exact same file size)
  * so wllama 4.x keeps its WeakMap OPFS path binding and reads ALL shards via zero-copy
  * FileSystemSyncAccessHandle inside the worker instead of bouncing chunks through the main thread.
+ *
+ * On Windows NTFS, prefers an inline Worker with `createSyncAccessHandle()` (with bounded lock
+ * retry for Windows Defender scan holds) to avoid Chromium's full 400-508 MB `.crswap` file copy
+ * performed by `createWritable({ keepExistingData: true })`.
  *
  * Returns:
  * - 'clean': file is already valid / no patch needed (safe to pass Model untouched)
@@ -192,7 +310,8 @@ export function patchGgufHeaderBytes(headerBytes: Uint8Array): boolean {
  */
 export async function patchOpfsHeaderInPlace(
   shardUrl: string,
-  cacheKey?: string
+  cacheKey?: string,
+  retryDelaysMs: number[] = DEFAULT_WIN_OPFS_RETRY_DELAYS_MS
 ): Promise<'clean' | 'patched' | 'unsupported'> {
   if (
     typeof navigator === 'undefined' ||
@@ -225,23 +344,78 @@ export async function patchOpfsHeaderInPlace(
       return 'clean';
     }
 
+    const isWindows = isWindowsPlatform();
+    if (isWindows) {
+      let lockExhausted = false;
+      const runSyncPatch = async () => {
+        for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+          try {
+            await writeOpfsHeaderInWorker(key, headerBytes);
+            return 'patched' as const;
+          } catch (err) {
+            if ((err as Error)?.message === 'WorkerSyncHandleUnavailable') {
+              break;
+            }
+            if (isWindowsOpfsLockError(err)) {
+              if (attempt < retryDelaysMs.length) {
+                await sleepMs(retryDelaysMs[attempt]);
+                continue;
+              }
+              // Do NOT fall through to 5x createWritable(.crswap) 500 MB copies when locked
+              lockExhausted = true;
+              break;
+            }
+            if (/timed out/i.test((err as Error)?.message || '')) {
+              // Worker timed out while holding/waiting on NTFS handle: avoid 500 MB .crswap fallback
+              lockExhausted = true;
+              break;
+            }
+            // Non-lock error (e.g. createSyncAccessHandle unsupported); fall through to createWritable
+            break;
+          }
+        }
+        return null;
+      };
+      // Narrow exclusive sub-lock so concurrent 'shared' cached readers never collide patching an unpatched shard
+      const syncResult = await withWindowsOpfsLock('second-opfs-header-patch', runSyncPatch);
+      if (syncResult === 'patched') {
+        return 'patched';
+      }
+      if (lockExhausted) {
+        return 'unsupported';
+      }
+    }
+
     if (typeof (fileHandle as any).createWritable !== 'function') {
       return 'unsupported';
     }
-    const writable = await (fileHandle as any).createWritable({ keepExistingData: true });
-    try {
-      await writable.write({ type: 'write', position: 0, data: headerBytes });
-      await writable.close();
-    } catch (writeErr) {
-      // Critical: abort() discards the temp swap file instead of committing a partial write over the shard
+
+    const maxWritableAttempts = isWindows ? retryDelaysMs.length + 1 : 1;
+    for (let attempt = 0; attempt < maxWritableAttempts; attempt++) {
       try {
-        await writable.abort?.();
-      } catch {
-        // ignore abort error
+        const writable = await (fileHandle as any).createWritable({ keepExistingData: true });
+        try {
+          await writable.write({ type: 'write', position: 0, data: headerBytes });
+          await writable.close();
+          return 'patched';
+        } catch (writeErr) {
+          // Critical: abort() discards the temp swap file instead of committing a partial write over the shard
+          try {
+            await writable.abort?.();
+          } catch {
+            // ignore abort error
+          }
+          throw writeErr;
+        }
+      } catch (err) {
+        if (isWindows && isWindowsOpfsLockError(err) && attempt < maxWritableAttempts - 1) {
+          await sleepMs(retryDelaysMs[attempt]);
+          continue;
+        }
+        throw err;
       }
-      throw writeErr;
     }
-    return 'patched';
+    return 'unsupported';
   } catch {
     return 'unsupported';
   }
@@ -321,14 +495,51 @@ export class ModelRunner {
   private usingWebGpu: boolean = false;
   private activeThreads: number = 0;
   private cachedModelStatus: Partial<Record<'2B' | '0.8B', boolean>> = {};
+  private webGpuUserEnabled: boolean = true;
+  private onWebGpuFallback: ((event: WebGpuFallbackEvent) => void) | null = null;
+  private lastAdapterInfo: string | undefined = undefined;
+  private reachedModelInit: boolean = false;
+  private readonly windowsWebGpuLoadTimeoutMs: number;
+  private readonly windowsWebGpuFirstTokenTimeoutMs: number;
+  private readonly windowsWebGpuStallTimeoutMs: number;
+  private readonly windowsWedgedWaitTimeoutMs: number;
+  private readonly windowsTeardownSettleMs: number;
+  private readonly windowsOpfsRetryDelaysMs: number[];
 
-  constructor(wllamaInstance?: any) {
+  constructor(wllamaInstance?: any, options: ModelRunnerOptions = {}) {
+    this.windowsWebGpuLoadTimeoutMs =
+      options.windowsWebGpuLoadTimeoutMs ?? DEFAULT_WIN_WEBGPU_LOAD_TIMEOUT_MS;
+    this.windowsWebGpuFirstTokenTimeoutMs =
+      options.windowsWebGpuFirstTokenTimeoutMs ?? DEFAULT_WIN_WEBGPU_FIRST_TOKEN_TIMEOUT_MS;
+    this.windowsWebGpuStallTimeoutMs =
+      options.windowsWebGpuStallTimeoutMs ?? DEFAULT_WIN_WEBGPU_STALL_TIMEOUT_MS;
+    this.windowsWedgedWaitTimeoutMs =
+      options.windowsWedgedWaitTimeoutMs ?? DEFAULT_WIN_WEDGED_WAIT_TIMEOUT_MS;
+    this.windowsTeardownSettleMs =
+      options.windowsTeardownSettleMs ?? DEFAULT_WIN_TEARDOWN_SETTLE_MS;
+    this.windowsOpfsRetryDelaysMs =
+      options.windowsOpfsRetryDelaysMs ?? DEFAULT_WIN_OPFS_RETRY_DELAYS_MS;
     if (wllamaInstance) {
       this.customWllamaInstance = wllamaInstance;
       this.wllama = wllamaInstance;
       this.isLoaded = true;
       this.currentModelKey = null;
     }
+  }
+
+  public setWebGpuEnabled(enabled: boolean): void {
+    this.webGpuUserEnabled = enabled;
+    if (enabled) {
+      this.cpuFallbackModels.clear();
+    }
+  }
+
+  public isWebGpuEnabled(): boolean {
+    return this.webGpuUserEnabled;
+  }
+
+  public setWebGpuFallbackCallback(cb: ((event: WebGpuFallbackEvent) => void) | null): void {
+    this.onWebGpuFallback = cb;
   }
 
   private createWllamaInstance(suppressNativeLog: boolean): Wllama {
@@ -343,14 +554,15 @@ export class ModelRunner {
       'multi-thread/wllama.wasm': wasmUrl,
       default: wasmUrl,
     };
+    const parallelDownloads = isWindowsPlatform() ? 2 : 3;
     const instance = new Wllama(
       wllamaConfig,
       suppressNativeLog
-        ? { suppressNativeLog: true, allowOffline: true, parallelDownloads: 3 }
+        ? { suppressNativeLog: true, allowOffline: true, parallelDownloads }
         : {
             suppressNativeLog: false,
             allowOffline: true,
-            parallelDownloads: 3,
+            parallelDownloads,
             logger: {
               debug: (...args: any[]) => console.debug('[wllama]', ...args),
               log: (...args: any[]) => console.debug('[wllama]', ...args),
@@ -388,6 +600,11 @@ export class ModelRunner {
     }
     if (!this.customWllamaInstance && this.wllama === instance) {
       this.wllama = null;
+      // On Windows NTFS, worker.terminate() closes FileSystemSyncAccessHandle asynchronously;
+      // a short settle prevents NoModificationAllowedError on immediate OPFS reopen or delete.
+      if (isWindowsPlatform() && this.windowsTeardownSettleMs > 0) {
+        await sleepMs(this.windowsTeardownSettleMs);
+      }
     }
   }
 
@@ -517,10 +734,13 @@ export class ModelRunner {
   public async loadModel(
     modelKey: ModelKey,
     onProgress?: ProgressCallback,
-    forceReload: boolean | { forceReload?: boolean; signal?: AbortSignal } = false
+    forceReload:
+      | boolean
+      | { forceReload?: boolean; signal?: AbortSignal; knownCached?: boolean } = false
   ): Promise<void> {
     const isForce = typeof forceReload === 'boolean' ? forceReload : Boolean(forceReload?.forceReload);
     const callerSignal = typeof forceReload === 'object' ? forceReload?.signal : undefined;
+    const callerKnownCached = typeof forceReload === 'object' ? forceReload?.knownCached : undefined;
 
     if (callerSignal?.aborted) {
       throw new Error('Model loading aborted');
@@ -596,7 +816,7 @@ export class ModelRunner {
       return;
     }
 
-    const promise = this.loadModelInternal(modelKey, onProgress, callerSignal);
+    const promise = this.loadModelInternal(modelKey, onProgress, callerSignal, callerKnownCached);
     this.loadPromise = promise;
     this.loadingModelKey = modelKey;
     try {
@@ -622,7 +842,8 @@ export class ModelRunner {
   private async loadModelInternal(
     modelKey: ModelKey,
     onProgress?: ProgressCallback,
-    callerSignal?: AbortSignal
+    callerSignal?: AbortSignal,
+    callerKnownCached?: boolean
   ): Promise<void> {
     const config = MODEL_CONFIGS[modelKey];
     if (!config) throw new Error(`Unknown model key: ${modelKey}`);
@@ -642,7 +863,22 @@ export class ModelRunner {
         throw new Error('Model loading aborted');
       }
 
-      const knownCached = this.cachedModelStatus[modelKey] === true;
+      const isWindows = isWindowsPlatform();
+      let knownCached =
+        callerKnownCached !== undefined
+          ? callerKnownCached
+          : this.cachedModelStatus[modelKey] === true;
+      if (isWindows && !knownCached) {
+        const opfsCached = await probeModelCachedInOpfs(modelKey).catch(() => null);
+        if (opfsCached === true) {
+          knownCached = true;
+          this.cachedModelStatus[modelKey] = true;
+        }
+      }
+      if (localLoadController.signal.aborted) {
+        throw new Error('Model loading aborted');
+      }
+
       this.emitLoadProgress({
         phase: knownCached ? 'loading' : 'downloading',
         percent: 0,
@@ -653,23 +889,28 @@ export class ModelRunner {
           : `Connecting to Hugging Face for ${config.name}...`,
       });
 
-      // Unload existing model if different (keep single-microtask hop for concurrent callers)
+      // Unload existing model if different (on Windows, full worker teardown + NTFS settle;
+      // on Linux/Ubuntu, preserve exact unloadModel/exit cleanup semantics and single-microtask hop).
       if (this.wllama) {
-        const prevWllama = this.wllama;
-        this.isLoaded = false;
-        this.usingWebGpu = false;
-        this.currentModelKey = null;
-        try {
-          if (typeof prevWllama.unloadModel === 'function') {
-            await prevWllama.unloadModel();
-          } else if (typeof prevWllama.exit === 'function') {
-            await prevWllama.exit();
+        if (isWindows) {
+          await this.teardownWllama();
+        } else {
+          const prevWllama = this.wllama;
+          this.isLoaded = false;
+          this.usingWebGpu = false;
+          this.currentModelKey = null;
+          try {
+            if (typeof prevWllama.unloadModel === 'function') {
+              await prevWllama.unloadModel();
+            } else if (typeof prevWllama.exit === 'function') {
+              await prevWllama.exit();
+            }
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
-        }
-        if (!this.customWllamaInstance && this.wllama === prevWllama) {
-          this.wllama = null;
+          if (!this.customWllamaInstance && this.wllama === prevWllama) {
+            this.wllama = null;
+          }
         }
       }
 
@@ -721,19 +962,21 @@ export class ModelRunner {
         });
       };
 
-      const isModelForcedCpu = this.cpuFallbackModels.has(modelKey);
+      const isModelForcedCpu = !this.webGpuUserEnabled || this.cpuFallbackModels.has(modelKey);
       const hasGpuApi =
         !isModelForcedCpu &&
         typeof navigator !== 'undefined' &&
         'gpu' in navigator &&
         Boolean((navigator as any).gpu);
-      const hw = hasGpuApi ? await ModelRunner.checkHardware() : null;
+      const hw = hasGpuApi || isWindows ? await ModelRunner.checkHardware() : null;
+      this.lastAdapterInfo = hw?.adapterInfo;
       if (localLoadController.signal.aborted) {
         throw new Error('Model loading aborted');
       }
 
       const canUseWebGpu = Boolean(
-        hw &&
+        this.webGpuUserEnabled &&
+          hw &&
           hw.webGpuSupported &&
           (hw.maxBufferSize === undefined || hw.maxBufferSize >= 256 * 1024 * 1024) &&
           !isModelForcedCpu
@@ -746,6 +989,7 @@ export class ModelRunner {
         gpuLayerOverride?: number,
         tokenEmbdGpuOverride?: boolean
       ): Promise<void> => {
+        this.reachedModelInit = false;
         if (!this.customWllamaInstance) {
           this.wllama = this.createWllamaInstance(true);
         }
@@ -755,26 +999,53 @@ export class ModelRunner {
         const threads = computeOptimalThreads(rawThreads, {
           useWebGpu: useWebGpu && !isPartialHybrid,
           approxSizeMB: config.approxSizeMB,
+          isWindows,
+          is32BitWindows: hw?.is32BitWindows,
         });
         this.activeThreads = threads;
         // Use f16 KV cache on compact models (<=2.5 GB) and large-VRAM WebGPU for max speed & native FlashAttention;
-        // switch to q8_0 on future large models (>2.5 GB) on CPU or tight-VRAM GPUs to halve KV footprint.
+        // switch to q8_0 on future large models (>2.5 GB) on CPU/tight-VRAM GPUs, or on 32-bit/low-RAM Windows.
         const tightGpuVram =
           hw?.maxBufferSize !== undefined && hw.maxBufferSize < 1024 * 1024 * 1024;
+        const tightWindowsMemory = Boolean(
+          isWindows &&
+            (hw?.is32BitWindows || (hw?.deviceMemoryGB !== undefined && hw.deviceMemoryGB <= 4))
+        );
         const kvCacheType: 'f16' | 'q8_0' =
-          config.approxSizeMB > 2500 && (!useWebGpu || tightGpuVram) ? 'q8_0' : 'f16';
+          tightWindowsMemory || (config.approxSizeMB > 2500 && (!useWebGpu || tightGpuVram))
+            ? 'q8_0'
+            : 'f16';
         // Guard large-vocab token_embd buffers (e.g. Qwen3.5 248K vocab = ~285 MB) against 128 MiB iGPU limits
+        // and Windows shared-VRAM integrated GPUs where large GPU embeddings cause TDR/OOM.
         const storageAllowsTokenEmbd =
           hw?.maxStorageBufferBindingSize === undefined ||
           hw.maxStorageBufferBindingSize >= 256 * 1024 * 1024;
+        const isConstrainedWindowsGpu = Boolean(
+          isWindows && (hw?.isWindowsIntegratedGpu || tightGpuVram)
+        );
         const tokenEmbdOnGpu =
           tokenEmbdGpuOverride !== undefined
             ? tokenEmbdGpuOverride
-            : useWebGpu && storageAllowsTokenEmbd;
+            : useWebGpu && storageAllowsTokenEmbd && !isConstrainedWindowsGpu;
 
-        // Intercept loadModel to report buffer init progress and (ONLY for models explicitly flagged
-        // `needsMtpHeaderPatch: true`) patch missing Qwen3.5 MTP header metadata before WASM parses it.
-        // Reads `this.pendingLoadConfig` dynamically so reused wllama instances never read stale closures.
+        // On Windows WebGPU (Dawn D3D12), smaller microbatches keep individual GPU compute passes
+        // well below Windows' 2-second WDDM TDR driver-reset threshold.
+        const nBatch = isWindows && useWebGpu ? 256 : 512;
+        const nUbatch = isWindows && useWebGpu ? 128 : 512;
+        const flashAttn = Boolean(
+          !(
+            isWindows &&
+            useWebGpu &&
+            hw?.isWindowsIntegratedGpu &&
+            hw?.maxComputeWorkgroupStorageSize !== undefined &&
+            hw.maxComputeWorkgroupStorageSize < 32768
+          )
+        );
+        const downloadConnections = isWindows ? 2 : 4;
+
+        // Intercept loadModel to report buffer init progress, guard Windows WebGPU init against
+        // D3D12 shader-compile hangs, and (ONLY for models explicitly flagged `needsMtpHeaderPatch: true`)
+        // patch missing Qwen3.5 MTP header metadata before WASM parses it.
         if (this.wllama && typeof this.wllama.loadModel === 'function' && !this.wllama.__ggufPatchHooked) {
           const origLoadModel = this.wllama.loadModel.bind(this.wllama);
           this.wllama.loadModel = async (blobsOrModel: Blob[] | any, loadParams?: any) => {
@@ -785,15 +1056,83 @@ export class ModelRunner {
               totalBytes: 0,
               message: 'Initializing WebAssembly runtime buffers...',
             });
+            const invokeLoad = async (input: Blob[] | any) => {
+              // Flip reachedModelInit only after OPFS header patch / blob open succeeds so OPFS
+              // read/lock errors never falsely disable WebGPU.
+              this.reachedModelInit = true;
+              const activeSignal = this.loadAbortController?.signal;
+              if (activeSignal?.aborted) {
+                throw new Error('Model loading aborted');
+              }
+              const shouldGuardWinWebGpu = Boolean(
+                isWindowsPlatform() &&
+                  loadParams?.n_gpu_layers > 0 &&
+                  this.windowsWebGpuLoadTimeoutMs > 0
+              );
+              const shouldRaceAbort = Boolean(isWindowsPlatform() && activeSignal);
+              if (!shouldGuardWinWebGpu && !shouldRaceAbort) {
+                return origLoadModel(input, loadParams);
+              }
+              let timer: ReturnType<typeof setTimeout> | null = null;
+              let onAbort: (() => void) | null = null;
+              const currentInstance = this.wllama;
+              const loadTask = Promise.resolve().then(() => origLoadModel(input, loadParams));
+              // If abort/timeout fired while prepareBlobs() was still running before wllama created
+              // its worker, immediately terminate any late-spawned worker to avoid leaking ~1 GB+.
+              void loadTask.then(
+                () => {
+                  if (
+                    isWindowsPlatform() &&
+                    !this.customWllamaInstance &&
+                    currentInstance &&
+                    this.wllama !== currentInstance
+                  ) {
+                    void currentInstance.exit?.().catch?.(() => {});
+                  }
+                },
+                () => {}
+              );
+              try {
+                return await Promise.race([
+                  loadTask,
+                  new Promise<never>((_resolve, reject) => {
+                    if (activeSignal) {
+                      onAbort = () => reject(new Error('Model loading aborted'));
+                      if (activeSignal.aborted) {
+                        onAbort();
+                        return;
+                      }
+                      activeSignal.addEventListener('abort', onAbort, { once: true });
+                    }
+                    if (shouldGuardWinWebGpu) {
+                      timer = setTimeout(() => {
+                        timer = null;
+                        const secs = Math.max(1, Math.round(this.windowsWebGpuLoadTimeoutMs / 1000));
+                        reject(
+                          new Error(
+                            `Windows WebGPU initialization timed out after ${secs}s (possible D3D12 driver stall).`
+                          )
+                        );
+                      }, this.windowsWebGpuLoadTimeoutMs);
+                    }
+                  }),
+                ]);
+              } finally {
+                if (timer !== null) clearTimeout(timer);
+                if (onAbort && activeSignal) {
+                  activeSignal.removeEventListener('abort', onAbort);
+                }
+              }
+            };
             if (!this.pendingLoadConfig?.needsMtpHeaderPatch) {
-              return origLoadModel(blobsOrModel, loadParams);
+              return invokeLoad(blobsOrModel);
             }
             if (Array.isArray(blobsOrModel)) {
               const patchedBlobs = [...blobsOrModel];
               if (patchedBlobs.length > 0) {
                 patchedBlobs[0] = await patchGgufHeaderBlob(patchedBlobs[0]);
               }
-              return origLoadModel(patchedBlobs, loadParams);
+              return invokeLoad(patchedBlobs);
             }
             if (blobsOrModel && typeof blobsOrModel.open === 'function') {
               const primaryFile =
@@ -806,9 +1145,13 @@ export class ModelRunner {
                 primaryFile?.metadata?.originalURL || blobsOrModel.url;
               const firstKey: string | undefined = primaryFile?.name;
               if (firstUrl) {
-                const status = await patchOpfsHeaderInPlace(firstUrl, firstKey);
+                const status = await patchOpfsHeaderInPlace(
+                  firstUrl,
+                  firstKey,
+                  this.windowsOpfsRetryDelaysMs
+                );
                 if (status === 'clean' || status === 'patched') {
-                  return origLoadModel(blobsOrModel, loadParams);
+                  return invokeLoad(blobsOrModel);
                 }
               }
               // Fallback if OPFS in-place write is unavailable
@@ -816,33 +1159,86 @@ export class ModelRunner {
               if (Array.isArray(opened) && opened.length > 0) {
                 opened[0] = await patchGgufHeaderBlob(opened[0]);
               }
-              return origLoadModel(opened, loadParams);
+              return invokeLoad(opened);
             }
-            return origLoadModel(blobsOrModel, loadParams);
+            return invokeLoad(blobsOrModel);
           };
           this.wllama.__ggufPatchHooked = true;
         }
 
-        await this.wllama.loadModelFromUrl(modelUrl, {
-          progressCallback,
-          signal: localLoadController.signal,
-          connections: 4,
-          retries: 5,
-          n_ctx: config.nCtx ?? 1536,
-          n_parallel: 1,
-          n_threads: threads,
-          n_batch: 512,
-          n_ubatch: 512,
-          n_gpu_layers: useWebGpu ? (gpuLayerOverride ?? 99999) : 0,
-          token_embd_on_gpu: tokenEmbdOnGpu,
-          flash_attn: true,
-          cache_type_k: kvCacheType,
-          cache_type_v: kvCacheType,
-          cache_idle_slots: true,
-          reasoning: false,
-          reasoning_budget_tokens: 0,
-          warmup: false,
-        });
+        if (typeof this.wllama?.loadModel !== 'function') {
+          // Test mocks without a separate loadModel hook invoke loadModelFromUrl directly
+          this.reachedModelInit = true;
+        }
+
+        const runUrlLoad = () =>
+          this.wllama.loadModelFromUrl(modelUrl, {
+            progressCallback,
+            signal: localLoadController.signal,
+            connections: downloadConnections,
+            retries: 5,
+            n_ctx: config.nCtx ?? 1536,
+            n_parallel: 1,
+            n_threads: threads,
+            n_batch: nBatch,
+            n_ubatch: nUbatch,
+            n_gpu_layers: useWebGpu ? (gpuLayerOverride ?? 99999) : 0,
+            token_embd_on_gpu: tokenEmbdOnGpu,
+            flash_attn: flashAttn,
+            cache_type_k: kvCacheType,
+            cache_type_v: flashAttn ? kvCacheType : 'f16',
+            cache_idle_slots: true,
+            reasoning: false,
+            reasoning_budget_tokens: 0,
+            warmup: false,
+          });
+
+        const runUrlLoadAbortable = async () => {
+          if (!isWindows) {
+            await runUrlLoad();
+            return;
+          }
+          // Race against localLoadController.signal so clicking Cancel during a stalled
+          // wllama HEAD request (which doesn't forward AbortSignal) settles immediately.
+          let onAbort: (() => void) | null = null;
+          const urlTask = Promise.resolve().then(() => runUrlLoad());
+          void urlTask.catch(() => {});
+          try {
+            await Promise.race([
+              urlTask,
+              new Promise<never>((_resolve, reject) => {
+                onAbort = () => reject(new Error('Model loading aborted'));
+                if (localLoadController.signal.aborted) {
+                  onAbort();
+                  return;
+                }
+                localLoadController.signal.addEventListener('abort', onAbort, { once: true });
+              }),
+            ]);
+          } finally {
+            if (onAbort) {
+              localLoadController.signal.removeEventListener('abort', onAbort);
+            }
+          }
+        };
+
+        if (isWindows) {
+          await withWindowsOpfsLock('second-opfs-model-io', runUrlLoadAbortable, {
+            mode: knownCached ? 'shared' : 'exclusive',
+            signal: localLoadController.signal,
+            onWaitingForLock: () => {
+              this.emitLoadProgress({
+                phase: knownCached ? 'loading' : 'downloading',
+                percent: 0,
+                loadedBytes: 0,
+                totalBytes: config.approxSizeMB * 1024 * 1024,
+                message: 'Waiting for another Second window to finish model I/O...',
+              });
+            },
+          });
+        } else {
+          await runUrlLoad();
+        }
 
         if (localLoadController.signal.aborted) {
           throw new Error('Model loading aborted');
@@ -866,14 +1262,22 @@ export class ModelRunner {
           await runLoadAttempt(true);
           this.usingWebGpu = true;
         } catch (webGpuErr: any) {
+          const errName = String(webGpuErr?.name || '');
+          const errMsg = String(webGpuErr?.message || '');
           const isAbort =
             localLoadController.signal.aborted ||
-            webGpuErr?.name === 'AbortError' ||
-            webGpuErr?.message === 'Model loading aborted';
-          const isNetworkErr = /Failed to fetch|HTTP \d+|NetworkError/i.test(
-            String(webGpuErr?.message || '')
-          );
-          if (isAbort || isNetworkErr) {
+            errName === 'AbortError' ||
+            errMsg === 'Model loading aborted';
+          const isDownloadOrStorageErr =
+            errName === 'QuotaExceededError' ||
+            errName === 'NoModificationAllowedError' ||
+            errName === 'DownloadHttpError' ||
+            /Failed to fetch|HTTP \d+|NetworkError|QuotaExceededError|NoModificationAllowedError|Incomplete download|storage is full|Cannot write past|ERR_[A-Z_]+/i.test(
+              errMsg
+            );
+          // Never blame/disable WebGPU or retry downloads when the failure happened before model init
+          // or was a network/disk-quota/OPFS-lock error.
+          if (isAbort || isDownloadOrStorageErr || (isWindows && !this.reachedModelInit)) {
             throw webGpuErr;
           }
           // For future large models (>2.5 GB), try adaptive hybrid GPU+CPU offload proportional to GPU buffer size
@@ -908,7 +1312,20 @@ export class ModelRunner {
           if (!hybridSucceeded) {
             console.warn('[ModelRunner] WebGPU load failed. Falling back to CPU runtime:', webGpuErr);
             this.cpuFallbackModels.add(modelKey);
+            if (isWindows) {
+              try {
+                this.onWebGpuFallback?.({
+                  reason: String(webGpuErr?.message || webGpuErr || 'WebGPU load failed'),
+                  adapterInfo: hw?.adapterInfo,
+                });
+              } catch {
+                // isolate callback errors
+              }
+            }
             await this.teardownWllama();
+            if (localLoadController.signal.aborted) {
+              throw new Error('Model loading aborted');
+            }
             this.emitLoadProgress({
               phase: 'loading',
               percent: 95,
@@ -967,7 +1384,8 @@ export class ModelRunner {
       throw new Error('Model is not loaded. Please download or load the model first.');
     }
 
-    const prevGenPromise = this.activeGenPromise;
+    const initialModelKey = this.currentModelKey;
+    let prevGenPromise = this.activeGenPromise;
     if (this.isGenerating) {
       this.stop();
     }
@@ -1068,6 +1486,7 @@ export class ModelRunner {
       }
     };
 
+    let onChunkActivity: (() => void) | null = null;
     const processChunk = (chunk: any) => {
       if (localController.signal.aborted) {
         throw new Error('Generation aborted');
@@ -1080,6 +1499,7 @@ export class ModelRunner {
         '';
       if (!piece) return;
       receivedAnyChunk = true;
+      onChunkActivity?.();
       flushAnswerChunk(piece, false);
     };
 
@@ -1197,36 +1617,184 @@ export class ModelRunner {
       // On the real Wllama runtime, ProxyToWorker uses a single FIFO taskQueue: awaiting
       // prevGenPromise BEFORE calling startStream guarantees the prior cancel IPC finishes
       // before the new completion IPC is queued (eliminating slot contention on slow prefills).
-      if (!this.customWllamaInstance && prevGenPromise) {
+      // On Windows, bound this wait so a wedged D3D12 worker that ignores abortSignal cannot
+      // permanently freeze subsequent Explain Move clicks.
+      if (prevGenPromise && (!this.customWllamaInstance || isWindowsPlatform())) {
+        const prevToWait = prevGenPromise;
+        prevGenPromise = null;
         waitedPrev = true;
-        await waitForPromiseOrAbort(prevGenPromise);
+        if (isWindowsPlatform() && this.windowsWedgedWaitTimeoutMs > 0) {
+          let prevSettled = false;
+          const trackedPrev = prevToWait.then(
+            () => {
+              prevSettled = true;
+            },
+            () => {
+              prevSettled = true;
+            }
+          );
+          await waitForPromiseOrAbort(trackedPrev, this.windowsWedgedWaitTimeoutMs);
+          if (!prevSettled || !this.isLoaded || !this.wllama) {
+            const wasGpu = this.usingWebGpu;
+            const modelToRecover = this.currentModelKey ?? initialModelKey;
+            if (!prevSettled) {
+              console.warn(
+                '[ModelRunner] Previous Windows generation did not settle in time; resetting wedged worker.'
+              );
+              if (wasGpu && modelToRecover) {
+                this.cpuFallbackModels.add(modelToRecover);
+                try {
+                  this.onWebGpuFallback?.({
+                    reason: 'Windows WebGPU worker stopped responding after cancel.',
+                    adapterInfo: this.lastAdapterInfo,
+                  });
+                } catch {
+                  // isolate callback errors
+                }
+              }
+              await this.teardownWllama();
+            }
+            if (modelToRecover) {
+              await this.loadModel(modelToRecover, undefined, {
+                forceReload: true,
+                knownCached: true,
+                signal: localController.signal,
+              });
+            } else {
+              throw new Error(
+                'Windows WebGPU worker stopped responding and was reset. Click Explain move to retry.'
+              );
+            }
+          }
+        } else {
+          await waitForPromiseOrAbort(prevToWait);
+        }
       }
 
-      for (let attempt = 0; ; attempt++) {
+      const guardWindowsGpuStream = Boolean(
+        isWindowsPlatform() &&
+          this.usingWebGpu &&
+          (this.windowsWebGpuFirstTokenTimeoutMs > 0 || this.windowsWebGpuStallTimeoutMs > 0)
+      );
+      let streamWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearStreamWatchdog = () => {
+        if (streamWatchdogTimer !== null) {
+          clearTimeout(streamWatchdogTimer);
+          streamWatchdogTimer = null;
+        }
+      };
+
+      const executeStream = async () => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            stream = await startStream();
+            break;
+          } catch (startErr: any) {
+            const isSlotContention =
+              !localController.signal.aborted &&
+              startErr?.message?.includes('Model failed to start inference');
+            if (!isSlotContention || attempt >= retryDelaysMs.length) {
+              throw startErr;
+            }
+            if (!waitedPrev && prevGenPromise) {
+              waitedPrev = true;
+              await waitForPromiseOrAbort(prevGenPromise);
+            } else {
+              await waitForSlotRelease(retryDelaysMs[attempt]);
+            }
+          }
+        }
+
+        // Support AsyncIterable fallback for test mocks that return a stream instead of calling onData.
+        if (stream && typeof (stream as any)[Symbol.asyncIterator] === 'function') {
+          for await (const chunk of stream) {
+            processChunk(chunk);
+          }
+        }
+      };
+
+      if (guardWindowsGpuStream) {
+        let rejectWatchdog!: (err: Error) => void;
+        let abortGraceTimer: ReturnType<typeof setTimeout> | null = null;
+        let streamSettled = false;
+        const watchdogPromise = new Promise<never>((_resolve, reject) => {
+          rejectWatchdog = reject;
+        });
+        const teardownWedgedGpuAndReject = async () => {
+          const wedgedModel = this.currentModelKey ?? initialModelKey;
+          if (this.usingWebGpu && wedgedModel) {
+            this.cpuFallbackModels.add(wedgedModel);
+            try {
+              this.onWebGpuFallback?.({
+                reason: 'Windows WebGPU worker stopped responding after cancel.',
+                adapterInfo: this.lastAdapterInfo,
+              });
+            } catch {
+              // isolate callback errors
+            }
+          }
+          // Await full worker teardown + NTFS settle BEFORE settling this generation so any
+          // overlapping next generate() never races into startStream() on a torn-down instance.
+          await this.teardownWllama();
+          rejectWatchdog(new Error('Generation aborted'));
+        };
+        const onStopDuringGpu = () => {
+          clearStreamWatchdog();
+          if (streamSettled || abortGraceTimer !== null) return;
+          const graceMs = Math.max(0, this.windowsWedgedWaitTimeoutMs);
+          if (graceMs <= 0) {
+            void teardownWedgedGpuAndReject();
+            return;
+          }
+          abortGraceTimer = setTimeout(() => {
+            abortGraceTimer = null;
+            if (streamSettled) return;
+            // Worker ignored abortSignal after user clicked Stop: terminate wedged GPU worker to free VRAM
+            void teardownWedgedGpuAndReject();
+          }, graceMs);
+        };
+        localController.signal.addEventListener('abort', onStopDuringGpu, { once: true });
+        const armStallWatchdog = () => {
+          clearStreamWatchdog();
+          if (localController.signal.aborted || this.windowsWebGpuStallTimeoutMs <= 0) return;
+          streamWatchdogTimer = setTimeout(() => {
+            streamWatchdogTimer = null;
+            if (localController.signal.aborted) return;
+            const secs = Math.max(1, Math.round(this.windowsWebGpuStallTimeoutMs / 1000));
+            rejectWatchdog(
+              new Error(
+                `Windows WebGPU generation stalled after ${secs}s without new tokens (possible D3D12 TDR deadlock).`
+              )
+            );
+          }, this.windowsWebGpuStallTimeoutMs);
+        };
+        if (this.windowsWebGpuFirstTokenTimeoutMs > 0) {
+          streamWatchdogTimer = setTimeout(() => {
+            streamWatchdogTimer = null;
+            if (receivedAnyChunk || localController.signal.aborted) return;
+            const secs = Math.max(1, Math.round(this.windowsWebGpuFirstTokenTimeoutMs / 1000));
+            rejectWatchdog(
+              new Error(
+                `Windows WebGPU generation timed out after ${secs}s before first token (possible D3D12 TDR reset).`
+              )
+            );
+          }, this.windowsWebGpuFirstTokenTimeoutMs);
+        }
+        onChunkActivity = armStallWatchdog;
+        const streamTask = executeStream().finally(() => {
+          streamSettled = true;
+        });
+        void streamTask.catch(() => {});
         try {
-          stream = await startStream();
-          break;
-        } catch (startErr: any) {
-          const isSlotContention =
-            !localController.signal.aborted &&
-            startErr?.message?.includes('Model failed to start inference');
-          if (!isSlotContention || attempt >= retryDelaysMs.length) {
-            throw startErr;
-          }
-          if (!waitedPrev && prevGenPromise) {
-            waitedPrev = true;
-            await waitForPromiseOrAbort(prevGenPromise);
-          } else {
-            await waitForSlotRelease(retryDelaysMs[attempt]);
-          }
+          await Promise.race([streamTask, watchdogPromise]);
+        } finally {
+          onChunkActivity = null;
+          clearStreamWatchdog();
+          if (abortGraceTimer !== null) clearTimeout(abortGraceTimer);
+          localController.signal.removeEventListener('abort', onStopDuringGpu);
         }
-      }
-
-      // Support AsyncIterable fallback for test mocks that return a stream instead of calling onData.
-      if (stream && typeof (stream as any)[Symbol.asyncIterator] === 'function') {
-        for await (const chunk of stream) {
-          processChunk(chunk);
-        }
+      } else {
+        await executeStream();
       }
 
       if (localController.signal.aborted) {
@@ -1249,6 +1817,7 @@ export class ModelRunner {
         err?.message === 'Generation aborted' ||
         err?.message === 'Model loading aborted';
 
+      let handledWindowsMidStreamGpu = false;
       if (
         this.usingWebGpu &&
         this.currentModelKey &&
@@ -1260,6 +1829,16 @@ export class ModelRunner {
         const modelToReload = this.currentModelKey;
         console.warn('[ModelRunner] WebGPU inference failed. Falling back to CPU runtime:', err);
         this.cpuFallbackModels.add(modelToReload);
+        if (isWindowsPlatform()) {
+          try {
+            this.onWebGpuFallback?.({
+              reason: String(err?.message || err || 'WebGPU inference failed'),
+              adapterInfo: this.lastAdapterInfo,
+            });
+          } catch {
+            // isolate callback errors
+          }
+        }
         try {
           await this.teardownWllama();
           // Route through loadModel() so loadPromise serialization protects against concurrent
@@ -1281,24 +1860,50 @@ export class ModelRunner {
         } catch (retryErr: any) {
           activeErr = retryErr;
         }
+      } else if (
+        isWindowsPlatform() &&
+        this.usingWebGpu &&
+        this.currentModelKey &&
+        !isUserAbort &&
+        isWindowsGpuFailureError(err)
+      ) {
+        // Mid-stream Windows D3D12 device loss / TDR / stall: persist fallback AND teardown the poisoned
+        // WebGPU worker immediately so the next click reloads cleanly on CPU WASM.
+        handledWindowsMidStreamGpu = true;
+        this.cpuFallbackModels.add(this.currentModelKey);
+        const rawReason = String(err?.message || err || 'Windows WebGPU mid-stream failure');
+        try {
+          this.onWebGpuFallback?.({
+            reason: rawReason,
+            adapterInfo: this.lastAdapterInfo,
+          });
+        } catch {
+          // isolate callback errors
+        }
+        await this.teardownWllama();
+        activeErr = new Error(
+          `Windows WebGPU error during generation (${rawReason}). Switched to CPU mode; click Explain move to retry.`
+        );
       }
 
       if (activeErr) {
         console.warn('[ModelRunner] Inference error:', activeErr);
         const isWasmCrash =
-          activeErr instanceof RangeError ||
-          activeErr?.name === 'RangeError' ||
-          activeErr?.name === 'RuntimeError' ||
-          activeErr?.name === 'WllamaRuntimeError' ||
-          activeErr?.message?.includes('1163217991') ||
-          activeErr?.message?.includes('(ABORT)') ||
-          activeErr?.message?.includes('RuntimeError');
+          !handledWindowsMidStreamGpu &&
+          (activeErr instanceof RangeError ||
+            activeErr?.name === 'RangeError' ||
+            activeErr?.name === 'RuntimeError' ||
+            activeErr?.name === 'WllamaRuntimeError' ||
+            activeErr?.message?.includes('1163217991') ||
+            activeErr?.message?.includes('(ABORT)') ||
+            activeErr?.message?.includes('RuntimeError'));
 
         if (isWasmCrash) {
           // Teardown poisoned runtime so subsequent requests can reinitialize cleanly.
           await this.teardownWllama();
+          const btnLabel = isWindowsPlatform() ? 'Explain move' : 'Explain Move';
           throw new Error(
-            `WebAssembly runtime encountered an abort or memory limit (${activeErr?.message || activeErr}). The runtime has been reset. Please click "Explain Move" again to reload.`
+            `WebAssembly runtime encountered an abort or memory limit (${activeErr?.message || activeErr}). The runtime has been reset. Please click "${btnLabel}" again to reload.`
           );
         }
         throw activeErr;
@@ -1349,46 +1954,142 @@ export class ModelRunner {
     this.cachedModelStatus = {};
     if (this.activeGenPromise) {
       try {
-        await this.activeGenPromise;
+        if (isWindowsPlatform() && this.windowsWedgedWaitTimeoutMs > 0) {
+          let genWaitTimer: ReturnType<typeof setTimeout> | null = null;
+          try {
+            await Promise.race([
+              this.activeGenPromise,
+              new Promise<void>((resolve) => {
+                genWaitTimer = setTimeout(resolve, this.windowsWedgedWaitTimeoutMs);
+              }),
+            ]);
+          } finally {
+            if (genWaitTimer !== null) clearTimeout(genWaitTimer);
+          }
+        } else {
+          await this.activeGenPromise;
+        }
       } catch {
         // ignore aborted generation errors
       }
     }
-    if (this.loadPromise) {
+    const pendingLoad = this.loadPromise;
+    let loadSettled = !pendingLoad;
+    if (pendingLoad) {
       try {
-        await this.loadPromise;
+        if (isWindowsPlatform() && this.windowsWedgedWaitTimeoutMs > 0) {
+          let loadWaitTimer: ReturnType<typeof setTimeout> | null = null;
+          const trackedLoad = pendingLoad.then(
+            () => {
+              loadSettled = true;
+            },
+            () => {
+              loadSettled = true;
+            }
+          );
+          try {
+            await Promise.race([
+              trackedLoad,
+              new Promise<void>((resolve) => {
+                loadWaitTimer = setTimeout(resolve, this.windowsWedgedWaitTimeoutMs);
+              }),
+            ]);
+          } finally {
+            if (loadWaitTimer !== null) clearTimeout(loadWaitTimer);
+          }
+        } else {
+          await pendingLoad;
+          loadSettled = true;
+        }
       } catch {
-        // ignore aborted load errors
+        loadSettled = true;
       }
     }
 
     const activeWllama = this.wllama;
     await this.teardownWllama();
 
-    if (activeWllama) {
+    // If a local Windows loadPromise was still unwinding its Web Lock after teardownWllama(),
+    // give it a brief microtask/timer grace to release 'second-opfs-model-io' before acquiring it.
+    if (isWindowsPlatform() && pendingLoad && !loadSettled) {
+      let releaseTimer: ReturnType<typeof setTimeout> | null = null;
       try {
-        if (activeWllama.modelManager?.clear) {
-          await activeWllama.modelManager.clear();
-        } else if (activeWllama.cacheManager?.clear) {
-          await activeWllama.cacheManager.clear();
-        }
-      } catch {
-        // ignore
-      }
-    } else {
-      try {
-        const tempWllama: any = this.createWllamaInstance(true);
-        if (tempWllama?.modelManager?.clear) {
-          await tempWllama.modelManager.clear();
-        } else if (tempWllama?.cacheManager?.clear) {
-          await tempWllama.cacheManager.clear();
-        }
-      } catch {
-        // ignore
+        await Promise.race([
+          pendingLoad.catch(() => {}),
+          new Promise<void>((resolve) => {
+            releaseTimer = setTimeout(resolve, Math.min(500, Math.max(25, this.windowsWedgedWaitTimeoutMs)));
+          }),
+        ]);
+      } finally {
+        if (releaseTimer !== null) clearTimeout(releaseTimer);
       }
     }
 
-    // Clear CacheStorage if available
+    const isWindows = isWindowsPlatform();
+    const runClearWithWindowsRetry = async (target: any) => {
+      const clearFn = target?.modelManager?.clear
+        ? () => target.modelManager.clear()
+        : target?.cacheManager?.clear
+          ? () => target.cacheManager.clear()
+          : null;
+      if (!clearFn) return;
+      if (!isWindows) {
+        try {
+          await clearFn();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      const delays = this.windowsOpfsRetryDelaysMs;
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          await clearFn();
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (isWindowsOpfsLockError(err) && attempt < delays.length) {
+            await sleepMs(delays[attempt]);
+            continue;
+          }
+          break;
+        }
+      }
+      if (lastErr) {
+        throw lastErr;
+      }
+    };
+
+    let opfsClearErr: unknown = null;
+    const performOpfsClear = async () => {
+      if (activeWllama) {
+        await runClearWithWindowsRetry(activeWllama);
+      } else {
+        try {
+          const tempWllama: any = this.createWllamaInstance(true);
+          await runClearWithWindowsRetry(tempWllama);
+        } catch (err) {
+          if (isWindows && isWindowsOpfsLockError(err)) {
+            throw err;
+          }
+        }
+      }
+    };
+
+    try {
+      if (isWindows) {
+        await withWindowsOpfsLock('second-opfs-model-io', performOpfsClear, {
+          ifAvailable: true,
+        });
+      } else {
+        await performOpfsClear();
+      }
+    } catch (err) {
+      opfsClearErr = err;
+    }
+
+    // Clear CacheStorage even if OPFS had a partial lock error
     if (typeof caches !== 'undefined') {
       try {
         const keys = await caches.keys();
@@ -1400,6 +2101,10 @@ export class ModelRunner {
       } catch (err) {
         console.warn('Failed to delete cache storage:', err);
       }
+    }
+
+    if (opfsClearErr) {
+      throw opfsClearErr;
     }
   }
 }

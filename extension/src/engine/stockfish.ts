@@ -10,6 +10,11 @@
  */
 
 import type { EngineEval, EnginePv, EngineScore } from '../types.js';
+import {
+  detectWindows32Bit,
+  isWindows32BitSync,
+  isWindowsPlatform,
+} from '../runtime/platform.js';
 
 export interface StockfishOptions {
   workerScriptUrl?: string;
@@ -48,8 +53,18 @@ export function computeStockfishThreads(hardwareConcurrency?: number): number {
   return Math.min(4, Math.max(2, Math.floor(hc / 2)));
 }
 
+function isConstrainedWindowsMemory(): boolean {
+  if (!isWindowsPlatform()) return false;
+  if (isWindows32BitSync()) return true;
+  const dm = typeof navigator !== 'undefined' ? (navigator as any).deviceMemory : undefined;
+  return typeof dm === 'number' && Number.isFinite(dm) && dm > 0 && dm <= 4;
+}
+
 function canUseMultiThreadedStockfish(): boolean {
   const hc = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1;
+  if (isConstrainedWindowsMemory()) {
+    return false;
+  }
   return (
     hc >= 2 &&
     typeof SharedArrayBuffer === 'function' &&
@@ -96,6 +111,9 @@ export class StockfishEngine {
   private workerScriptUrl: string;
   private fallbackWorkerUrl: string | null;
   private usingMultiThread: boolean;
+  private constrainedWindowsMemory: boolean | null = null;
+  private readonly customWorkerUrlProvided: boolean;
+  private readonly singleThreadWasmUrl: string;
   private readonly engineThreads: number;
   private readonly defaultDepth: number;
   private readonly defaultTimeMs: number;
@@ -116,13 +134,15 @@ export class StockfishEngine {
   private preemptActiveSearch: (() => void) | null = null;
   private isSearchRunning: boolean = false;
   private pendingTasks: QueuedSearchTask[] = [];
+  private initGeneration: number = 0;
 
   constructor(options: StockfishOptions = {}) {
     this.defaultDepth = options.defaultDepth ?? 18;
     this.defaultTimeMs = options.defaultTimeMs ?? 2000;
     this.multiPv = options.multiPv ?? 3;
     this.maxCacheSize = options.maxCacheSize ?? 500;
-    this.initTimeoutMs = options.initTimeoutMs ?? 5000;
+    // Windows cold WASM compilation + Defender scan on nested pthread workers can exceed 5s
+    this.initTimeoutMs = options.initTimeoutMs ?? (isWindowsPlatform() ? 8000 : 5000);
     this.safetyGraceMs = options.safetyGraceMs ?? 400;
     this.stopTimeoutMs = options.stopTimeoutMs ?? 1200;
     const rawCores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
@@ -130,6 +150,8 @@ export class StockfishEngine {
 
     const singleThreadWasmUrl = resolveExtensionAssetUrl('engine/stockfish.wasm.js');
     const mtEntryUrl = resolveExtensionAssetUrl('engine/mt/worker-entry.js');
+    this.singleThreadWasmUrl = singleThreadWasmUrl;
+    this.customWorkerUrlProvided = Boolean(options.workerScriptUrl);
 
     if (options.workerScriptUrl) {
       this.workerScriptUrl = options.workerScriptUrl;
@@ -152,13 +174,50 @@ export class StockfishEngine {
   }
 
   /**
+   * Explicitly marks Windows constrained memory (e.g. 32-bit Chrome discovered via async
+   * Client Hints `bitness`/`wow64` or <=4 GB RAM) so Stockfish avoids MT pthread pools and aux workers.
+   */
+  public setConstrainedMemory(constrained: boolean): void {
+    this.constrainedWindowsMemory = constrained;
+    if (constrained && !this.isReady && !this.worker && !this.customWorkerUrlProvided) {
+      this.usingMultiThread = false;
+      this.workerScriptUrl = this.singleThreadWasmUrl;
+      this.fallbackWorkerUrl = null;
+    }
+  }
+
+  private isConstrainedMemoryActive(): boolean {
+    if (this.constrainedWindowsMemory !== null) {
+      return this.constrainedWindowsMemory;
+    }
+    return isConstrainedWindowsMemory();
+  }
+
+  /**
    * Initializes the Stockfish Web Worker and waits for uciok / readyok.
    */
   public async init(): Promise<void> {
     if (this.isReady) return;
     if (this.readyPromise) return this.readyPromise;
 
-    this.readyPromise = new Promise<void>((resolve, reject) => {
+    const myGeneration = this.initGeneration;
+    this.readyPromise = (async () => {
+      // On Windows Chrome 110+, UA strings are frozen to Win64; resolve authoritative Client Hints
+      // before spawning a multi-threaded SharedArrayBuffer worker pool.
+      if (isWindowsPlatform() && this.constrainedWindowsMemory === null) {
+        const is32Bit = await detectWindows32Bit();
+        if (myGeneration !== this.initGeneration) {
+          throw new Error('Stockfish engine terminated');
+        }
+        const lowRam = isConstrainedWindowsMemory();
+        this.setConstrainedMemory(is32Bit || lowRam);
+      }
+
+      if (myGeneration !== this.initGeneration) {
+        throw new Error('Stockfish engine terminated');
+      }
+
+      await new Promise<void>((resolve, reject) => {
       let settled = false;
       let activeWorker: Worker | null = null;
       let initTimer: ReturnType<typeof setTimeout> | null = null;
@@ -212,7 +271,8 @@ export class StockfishEngine {
           if (this.usingMultiThread && this.engineThreads > 1) {
             activeWorker?.postMessage(`setoption name Threads value ${this.engineThreads}`);
           }
-          activeWorker?.postMessage('setoption name Hash value 32');
+          const hashMB = this.isConstrainedMemoryActive() ? 16 : 32;
+          activeWorker?.postMessage(`setoption name Hash value ${hashMB}`);
           activeWorker?.postMessage('isready');
         } else if (line.includes('readyok')) {
           finishResolve();
@@ -292,7 +352,8 @@ export class StockfishEngine {
       } catch (err) {
         onPrimaryError(err);
       }
-    });
+      });
+    })();
 
     return this.readyPromise;
   }
@@ -677,7 +738,12 @@ export class StockfishEngine {
     }
 
     const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1;
-    if (this.usingMultiThread || typeof Worker === 'undefined' || cores < 4) {
+    if (
+      this.usingMultiThread ||
+      typeof Worker === 'undefined' ||
+      cores < 4 ||
+      this.isConstrainedMemoryActive()
+    ) {
       return this.evaluate(fen, { ...options, multiPv });
     }
 
@@ -1071,9 +1137,11 @@ export class StockfishEngine {
    * Terminate the engine worker.
    */
   public terminate(): void {
+    this.initGeneration++;
     if (this.rejectPendingInit) {
       this.rejectPendingInit(new Error('Stockfish engine terminated'));
     }
+    this.readyPromise = null;
     this.pendingTasks.length = 0;
     if (this.abortActiveSearch) {
       this.abortActiveSearch();
