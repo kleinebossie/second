@@ -15,6 +15,7 @@ This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add
 - **Small promo tile (`440x280`):** `extension/store/assets/promo-small-440x280.png`.
 - **Marquee promo tile (`1400x560`):** `extension/store/assets/promo-marquee-1400x560.png`.
 - **Store text:** Copy from `extension/store/description.txt`.
+- **Demo video (YouTube URL for slide #1):** Upload `media/second-demo-showcase.mp4` to YouTube and paste the video URL into the Chrome Web Store listing media section.
 
 ## 2. Listing Metadata
 
@@ -70,7 +71,7 @@ Paste these notes in the **Reviewer notes** field:
 4. Fill in **Store listing**, **Privacy practices**, and **Distribution** (set visibility to **Unlisted** for quiet beta, or **Public**).
 5. Submit for review.
 
-## 8. Microsoft Edge Add-ons (Skipped — Edge Users Install via Chrome Web Store)
+## 8. Microsoft Edge Add-ons (Skipped - Edge Users Install via Chrome Web Store)
 
 Microsoft Partner Center account verification failed during Phase 10, so Edge Add-ons is skipped and Edge users install directly from the Chrome Web Store. If Partner Center ever unblocks later:
 

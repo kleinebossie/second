@@ -14,6 +14,14 @@ models:
   - joebos/Second-1.1-4B-GGUF
   - joebos/Second-1.1-2B
   - joebos/Second-1.1-0.8B
+  - joebos/Second-1.1-4B
+  - joebos/Second-1.1-27B
+  - joebos/Second-1.0-2B-GGUF
+  - joebos/Second-1.0-2B
+  - mradermacher/Second-1.1-4B-GGUF
+  - mradermacher/Second-1.1-2B-GGUF
+  - mradermacher/Second-1.1-0.8B-GGUF
+  - mradermacher/Second-1.0-2B-GGUF
 tags:
   - chess
   - lichess

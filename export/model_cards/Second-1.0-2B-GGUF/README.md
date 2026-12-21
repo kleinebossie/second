@@ -18,6 +18,10 @@ pipeline_tag: text-generation
 
 # Second-1.0-2B-GGUF: In-Browser Quantized Chess Model
 
+> **Superseded by Second v1.1:** Use [joebos/Second-1.1-2B-GGUF](https://huggingface.co/joebos/Second-1.1-2B-GGUF) for lower hard-fail rates and stronger positional explanations.
+> Try it without installing in the [Web Demo](https://huggingface.co/spaces/joebos/second-chess-demo).
+> Install the free Lichess side-panel extension on the [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb) (Chrome and Edge).
+
 This repository provides **`Q4_K_M` GGUF** weights for **Second-1.0-2B**, optimized for client-side in-browser execution with **[wllama](https://github.com/ngxson/wllama)** (WebAssembly).
 
 - **Base Model**: [joebos/Second-1.0-2B](https://huggingface.co/joebos/Second-1.0-2B)
@@ -57,7 +61,7 @@ Tested in Chrome Manifest V3 Side Panel on Intel Core Ultra 7 CPU:
 Evaluated across 100 stratified test prompts from `eval/testset-1.0.jsonl` with greedy decoding (`temperature = 0`):
 
 - **Baseline Hard-Fail Rate (`bfloat16`)**: 2.00% on the 100-item stratified sample (4.67% on full 300-item frozen test set)
-- **Quantized Hard-Fail Rate (`Q4_K_M`)**: **4.00%** (+2.00% delta, &le; 6.70% release gate — **PASSED**)
+- **Quantized Hard-Fail Rate (`Q4_K_M`)**: **4.00%** (+2.00% delta, &le; 6.70% release gate, **PASSED**)
 - **Target Length Compliance**: 99.00% in-band (61.7 avg words)
 - **Format Pass Rate**: 100.00%
 - **First-Person Diary Voice**: 0.00%

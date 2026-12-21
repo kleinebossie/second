@@ -17,7 +17,6 @@ tags:
 - qwen3.5
 - grpo
 - dapo
-- reinforcement-learning
 - verifiable-rewards
 - local-llm
 ---

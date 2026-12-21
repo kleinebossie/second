@@ -7,7 +7,6 @@ tags:
 - qwen
 - grpo
 - dapo
-- reinforcement-learning
 - reasoning
 - lichess
 base_model: Qwen/Qwen3.5-2B
@@ -16,6 +15,10 @@ pipeline_tag: text-generation
 ---
 
 # Second-1.0-2B: Grounded Chess Explanation Model
+
+> **Superseded by Second v1.1:** Use [joebos/Second-1.1-2B-GGUF](https://huggingface.co/joebos/Second-1.1-2B-GGUF) for lower hard-fail rates and stronger positional explanations.
+> Try it without installing in the [Web Demo](https://huggingface.co/spaces/joebos/second-chess-demo).
+> Install the free Lichess side-panel extension on the [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb) (Chrome and Edge).
 
 **Second** is an open-source line of small language models that explain chess clearly. It is based on `Qwen/Qwen3.5-2B`. It turns engine facts into clear human coaching explanations for chess players.
 
@@ -84,9 +87,9 @@ Second-1.0-2B was evaluated on the frozen 300-item test set (`eval/testset-1.0.j
 | **Key-Point Soft Score** | 0.2100 | 0.3860 | **0.9790** |
 | **Better-Move Soft Score** | 0.0800 | 0.1560 | **1.0000** |
 | **Aggressive Terminology Over-Refusal** | 15.0% | 0.0% | **0.00%** (0 / 20) |
-| **Pairwise Win Rate vs Base Qwen 2B** | — | — | **100.0%** (86.2% LC-WR) |
-| **Pairwise Win Rate vs Second v1** | — | — | **100.0%** (97.5% LC-WR) |
-| **Pairwise Win Rate vs Gemini Flash** | — | — | **91.0%** (74.5% LC-WR) |
+| **Pairwise Win Rate vs Base Qwen 2B** | - | - | **100.0%** (86.2% LC-WR) |
+| **Pairwise Win Rate vs Second v1** | - | - | **100.0%** (97.5% LC-WR) |
+| **Pairwise Win Rate vs Gemini Flash** | - | - | **91.0%** (74.5% LC-WR) |
 
 ---
 

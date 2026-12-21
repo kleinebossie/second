@@ -3,23 +3,48 @@
 from __future__ import annotations
 
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = Path(__file__).resolve().parent
 DIST_DIR = SITE_DIR / "dist"
+SITE_URL = "https://kleinebossie.github.io/second/"
 
 
 def build_site() -> Path:
-    """Assemble site/index.html and referenced local media, fonts, and brand assets."""
+    """Assemble site/index.html, SEO files, and referenced local media, fonts, and brand assets."""
     if DIST_DIR.exists():
         shutil.rmtree(DIST_DIR)
     assets_dir = DIST_DIR / "assets"
     fonts_dir = assets_dir / "fonts"
     fonts_dir.mkdir(parents=True, exist_ok=True)
 
-    shutil.copy2(SITE_DIR / "index.html", DIST_DIR / "index.html")
+    index_src = SITE_DIR / "index.html"
+    shutil.copy2(index_src, DIST_DIR / "index.html")
     (DIST_DIR / ".nojekyll").write_text("", encoding="utf-8")
+
+    lastmod = datetime.fromtimestamp(index_src.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
+    sitemap_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <url>\n"
+        f"    <loc>{SITE_URL}</loc>\n"
+        f"    <lastmod>{lastmod}</lastmod>\n"
+        "    <changefreq>weekly</changefreq>\n"
+        "    <priority>1.0</priority>\n"
+        "  </url>\n"
+        "</urlset>\n"
+    )
+    (DIST_DIR / "sitemap.xml").write_text(sitemap_xml, encoding="utf-8")
+
+    robots_txt = (
+        "User-agent: *\n"
+        "Allow: /\n"
+        "\n"
+        f"Sitemap: {SITE_URL}sitemap.xml\n"
+    )
+    (DIST_DIR / "robots.txt").write_text(robots_txt, encoding="utf-8")
 
     asset_copies = (
         (REPO_ROOT / "docs/brand/logo-mark.svg", assets_dir / "logo-mark.svg"),

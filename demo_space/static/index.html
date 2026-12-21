@@ -451,6 +451,25 @@
     .legend span { display: inline-flex; align-items: center; gap: 5px; }
     .dot-gold { width: 9px; height: 9px; border-radius: 2px; background: rgba(229, 192, 123, 0.7); }
     .dot-emerald { width: 12px; height: 3px; border-radius: 2px; background: var(--emerald); }
+    .input-hint {
+      margin: -2px 0 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .install-cta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text-warm);
+    }
   </style>
 </head>
 <body>
@@ -478,6 +497,7 @@
         <hr class="divider" />
 
         <label for="chess-input">2. Custom PGN / FEN</label>
+        <p class="input-hint">Playing on Chess.com? Paste any PGN here for free local explanations.</p>
         <textarea id="chess-input" rows="4" placeholder="Paste PGN or FEN..."></textarea>
 
         <label for="model-select">Local Browser Model (Custom PGN / FEN)</label>
@@ -557,6 +577,10 @@
           <span id="source-badge" class="mode-pill">Instant Example</span>
         </div>
         <div id="output" class="output"></div>
+        <div class="install-cta-strip" role="region" aria-label="Browser extension">
+          <span>Review your own finished Lichess games in one click.</span>
+          <a class="link-btn link-btn-primary" href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb" target="_blank" rel="noopener">Install free Chrome / Edge extension</a>
+        </div>
         <details>
           <summary>Prompt &amp; Stockfish Facts Sent to Model</summary>
           <pre id="prompt-debug">(none yet)</pre>
