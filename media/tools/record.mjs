@@ -1,6 +1,6 @@
 // Records the shipped side panel and a local analysis board from Chrome, in real time, then cuts the demo videos.
 // Usage: see README.md. The model text is whatever Second-1.1-0.8B writes during the take. Nothing is typed in or sped up.
-import fs from 'fs'; import path from 'path'; import {execFileSync} from 'child_process';
+import fs from 'fs'; import path from 'path'; import {execFile,execFileSync} from 'child_process';
 import {launch,openPanel,serve,sleep,txt} from './lib.mjs';
 
 const [,,profile,work,outDir]=process.argv; const FPS=60, W=1920, H=1080, PANEL=680, BOARD=W-PANEL, PS=PANEL/400;
@@ -41,7 +41,9 @@ try{
   const rb=await screencast(b,`${work}/b`), rp=await screencast(p,`${work}/p`); await sleep(300); place(cx,cy);
   mark('start'); await cap('White attacks the knight on e4.','Black moves it away. That looks natural.'); await sleep(2000);
   await click(b,'move[data-ply="8"]',700); await sleep(1700);
+  await p.waitForFunction(()=>/4\u2026|4\.\.\./.test(document.body.innerText)&&/Blunder/.test(document.body.innerText),{polling:100,timeout:20000}); await sleep(500); // the caption quotes the settled evaluation
   const ev=await p.evaluate(()=>[...document.querySelectorAll('[id*=eval]')].map(e=>e.textContent.trim()).find(t=>/^[+-]\d/.test(t))); 
+  if(!(parseFloat(ev)>5)) throw new Error(`unexpected evaluation ${ev}`);
   await cap(`Stockfish says ${ev}.`,'It does not say why.'); await sleep(2200);
   await click(p,'#btn-explain-move'); mark('explain1'); await sleep(300); await cap('Second explains the move in plain English.','A side panel for Lichess analysis.'); await done(); mark('done1'); await sleep(6000);
   await cap('5. Nc6+ checks the king and hits the queen.','Black loses the queen.'); await click(b,'move[data-ply="9"]',800); await sleep(2600);
@@ -63,3 +65,9 @@ const D=marks.end-marks.start, ff=a=>execFileSync('ffmpeg',['-v','error','-y',..
 ff(['-f','concat','-safe','0','-i',`${work}/b.txt`,'-f','concat','-safe','0','-i',`${work}/p.txt`,'-loop','1','-t','3.6','-r',`${FPS}`,'-i',`${work}/end.png`,'-loop','1','-r',`${FPS}`,'-i',`${work}/cur.png`,'-filter_complex',
  `[0]scale=${BOARD}:${H}:flags=lanczos,fps=${FPS},setsar=1[b];[1]scale=${PANEL}:${H}:flags=lanczos,fps=${FPS},setsar=1[p];[b][p]hstack=shortest=1,drawbox=x=${BOARD}:y=0:w=1:h=${H}:color=0x383d4e:t=fill,sendcmd=f=${work}/cur.txt[bg];[bg][3]overlay@cur=x=700:y=1000:shortest=1:eval=frame,format=yuv420p[m];[2]format=yuv420p,setsar=1,fps=${FPS}[e];[m][e]xfade=transition=fade:duration=0.35:offset=${(D-0.5).toFixed(2)}[v]`,
  '-map','[v]','-c:v','libx264','-preset','slow','-crf','16','-movflags','+faststart',`${outDir}/second-demo-showcase.mp4`]);
+// The short loop for the README and the site: one explanation in real time, then the live lock.
+const at=n=>marks[n]-marks.start, cut=`[0]split[x][y];[x]trim=${(at('explain1')-1.3).toFixed(2)}:${(at('done1')+3).toFixed(2)},setpts=PTS-STARTPTS[a];[y]trim=${(at('live')+0.5).toFixed(2)}:${(at('live')+4).toFixed(2)},setpts=PTS-STARTPTS[b];[a][b]concat=n=2`;
+const src=`${outDir}/second-demo-showcase.mp4`, loop=`${outDir}/second-demo-12s`;
+await Promise.all([['-filter_complex',`${cut},scale=1280:-2:flags=lanczos,fps=30[v]`,'-map','[v]','-c:v','libx264','-preset','slow','-crf','21','-movflags','+faststart',`${loop}.mp4`],
+ ['-filter_complex',`${cut},scale=1280:-2:flags=lanczos,fps=30[v]`,'-map','[v]','-c:v','libvpx-vp9','-row-mt','1','-crf','33','-b:v','0',`${loop}.webm`],
+ ['-filter_complex',`${cut},scale=960:-2:flags=lanczos,fps=12,split[g][h];[h]palettegen=max_colors=160:stats_mode=diff[q];[g][q]paletteuse=dither=none:diff_mode=rectangle`,`${loop}.gif`]].map(a=>new Promise((ok,no)=>execFile('ffmpeg',['-v','error','-y','-i',src,...a],e=>e?no(e):ok()))));

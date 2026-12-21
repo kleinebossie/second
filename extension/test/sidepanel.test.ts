@@ -1394,6 +1394,28 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(document.getElementById('status-indicator')!.textContent).toBe('Locked');
   });
 
+  it('never shows the score from before a move as the score of that move', async () => {
+    mockIsModelCached.mockResolvedValue(true);
+    mockIsModelLoaded.mockReturnValue(true);
+    mockLoadSettings.mockResolvedValueOnce({ level: 'club', modelSize: '0.8B', cloudEval: false });
+    const finish: Array<() => void> = [];
+    mockStockfishEvaluate.mockImplementation((fen: string) => {
+      const value = fen.split(' ')[1] === 'b' ? 40 : 810; // the side to move tells the two positions apart
+      const res = { fen, depth: 18, pvs: [{ moves: [value === 40 ? 'g8f6' : 'f1b5'], score: { type: 'cp', value } }] };
+      if (value === 40) return Promise.resolve(res);
+      return new Promise((ok) => finish.push(() => ok(res)));
+    });
+    await initSidepanel();
+    const badge = () => document.getElementById('eval-score-badge')!.textContent;
+    const strip = document.getElementById('engine-intel-strip')!;
+    await vi.waitFor(() => expect(finish.length).toBeGreaterThan(0), { timeout: 3000 });
+    await vi.waitFor(() => expect(badge()).toBe('\u2026'));
+    expect(strip.classList.contains('is-score-pending')).toBe(true);
+    finish.forEach((f) => f());
+    await vi.waitFor(() => expect(badge()).toBe('+8.1'));
+    expect(strip.classList.contains('is-score-pending')).toBe(false);
+  });
+
   it('speculatively pre-evaluates while idle, preserves Cloud Eval within 300ms window, keeps Cloud vs local caches isolated, and aborts warmup on lock', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);

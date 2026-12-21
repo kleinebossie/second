@@ -138,6 +138,33 @@ describe('claim guard', () => {
     expect(drops(trade, 'Ne3 is good. White has an extra knight. White is ahead in material.')).toEqual([]);
   });
 
+  it('drops moves that nobody can play and pieces that a move does not develop', () => {
+    expect(drops(QUIET, 'Nc6 develops the knight. White can play Qxh7+ soon.')).toEqual(['White can play Qxh7+ soon.']);
+    expect(drops(QUIET, 'Nc6 is good. It keeps the threat of Qd4 alive.')).toEqual(['It keeps the threat of Qd4 alive.']);
+    expect(drops(QUIET, 'Nc6, which develops the bishop, is good. White plays Bb5 next.')).toEqual([
+      'Nc6, which develops the bishop, is good.',
+    ]);
+    expect(drops(QUIET, 'Nc6 is good. White plays Bb5, developing the bishop.')).toEqual([]);
+  });
+
+  it('does not call a piece free when the engine line takes back', () => {
+    const trade: ClaimContext = {
+      fen: '4k3/8/2p5/3n4/8/4N3/8/4K3 w - - 0 1',
+      moveUci: 'e3d5',
+      evalBefore: cp(-80, 'e3d5 c6d5'),
+      evalAfter: cp(-80, 'c6d5'),
+      facts: [],
+      verdict: 'Best',
+    };
+    expect(drops(trade, 'White starts a trade. Nxd5 wins a knight for free.')).toEqual(['Nxd5 wins a knight for free.']);
+    expect(drops({ ...trade, evalAfter: cp(300, 'e8d7') , evalBefore: cp(300, 'e3d5 e8d7') }, 'Good. Nxd5 wins a knight for free.')).toEqual([]);
+  });
+
+  it('does not call an equal game a win', () => {
+    expect(drops(QUIET, 'Nc6 develops the knight. It secures the win.')).toEqual(['It secures the win.']);
+    expect(drops(QUIET, 'Nc6 is good. The game has good chances for both sides.')).toEqual([]);
+  });
+
   it('drops a sentence that leans on a dropped one', () => {
     const { text } = createClaimGuard(QUIET)!.check(
       'Nc6 develops the knight. It forks the queen and rook. This wins material. White plays Bb5 next.',

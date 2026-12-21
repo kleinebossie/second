@@ -153,6 +153,15 @@ const CAPTURE_SAN_RE = /\b(?:[KQRBN][a-h]?[1-8]?|[a-h])x[a-h][1-8](?:=[QRBN])?[+
 /** "captures the knight", not "captures the knight's defender" or "attacks the knight". */
 const TAKES_RE =
   /\b(?:captures?|capturing|takes?|taking|wins?|winning) (?:the |an? )(?:(?:white|black|undefended|loose|central|full|free|enemy) )*(pawn|knight|bishop|rook|queen|piece)\b(?!')/i;
+const SAN_RE = /\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)(?![a-z0-9])[+#]?/g;
+/** "creates a threat of Qb5+", "keeps the threat of Qh5 alive". */
+const THREAT_SAN_RE = /\bthreat (?:of|to play) ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]))/i;
+/** "for free", "a free piece", "wins a full rook": nothing may take back. */
+const FREE_RE = /\bfor free\b|\bfree (?:pawn|piece|knight|bishop|rook|queen|material)\b|\bwins? (?:a |the )?(?:full|whole|clean) (?:piece|knight|bishop|rook|queen)\b/i;
+const WINS_GAME_RE = /\bsecures? (?:the |a |an )?(?:easy |quick )?(?:win|victory)\b|\bforced win\b|\bwins? (?:the game|easily)\b|\bwinning easily\b|\beasy win\b/i;
+const GOOD_CHANCES_RE = /\b(?:good|strong|excellent|high|great) winning chances\b|\bwinning chances (?:very )?(?:high|strong|good)\b/i;
+const BOTH_SIDES_RE = /\bchances for both (?:sides|players)\b/i;
+const DEVELOPS_RE = /\b([KQRBN]?)[a-h]?[1-8]?x?[a-h][1-8][+#]?,? (?:which |safely |also |simply |quickly )*(?:develops|developing) (?:the |a |its |their )?(?:(?:white|black|light-squared|dark-squared|kingside|queenside|king's|queen's) )*(knight|bishop|rook|queen)\b/i;
 const PINNED_TO_RE =
   /\bpin(?:s|ning)? (?:the |a )?(?:(?:white|black|undefended) )*(pawn|knight|bishop|rook|queen)(?: on [a-h][1-8])? (?:to|against) (?:the |its |their )?(?:(?:white|black|uncastled) )*(rook|queen|king)\b/i;
 const QUEEN_TRADE_RE = /\b(?:trade|trades|trading|exchange|exchanges|exchanging) (?:of )?(?:the )?queens\b|\bqueen (?:trade|exchange)\b/i;
@@ -217,6 +226,46 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     return sides;
   };
 
+  /** The known positions, and the same positions with the other side to move, for threats. */
+  const reachable = positions.flatMap((p) => {
+    const flipped = p.clone();
+    flipped.turn = opposite(p.turn);
+    flipped.epSquare = undefined;
+    return p.isCheck() ? [p] : [p, flipped];
+  });
+  const isPossible = (san: string): boolean => reachable.some((p) => parseSan(p, san) !== undefined);
+  /** A threat must be a legal move right after the played or the best move. */
+  const isThreat = (san: string): boolean =>
+    [before, played.all[1], best.all[1]].some((p, i) => {
+      if (!p || (i === 0 && moveSan)) return false;
+      const flipped = p.clone();
+      flipped.turn = opposite(p.turn);
+      return parseSan(p, san) !== undefined || parseSan(flipped, san) !== undefined;
+    });
+  /** Return true when the engine line takes back right after this capture. */
+  const isRetaken = (san: string): boolean =>
+    [
+      [ctx.moveUci, ...(pvAfter?.moves ?? [])],
+      pvBest?.moves ?? [],
+    ].some((line) => {
+      let pos = before;
+      for (const [i, uci] of line.slice(0, MAX_LINE_PLIES).entries()) {
+        const m = uci ? parseUci(uci) : undefined;
+        if (!m || !isNormal(m) || !pos.isLegal(m)) return false;
+        if (makeSan(pos, m).replace(/[+#]$/, '') === san) {
+          return line[i + 1]?.slice(2, 4) === uci!.slice(2, 4) && pos.board.occupied.has(m.to);
+        }
+        const next = pos.clone();
+        next.play(m);
+        pos = next;
+      }
+      return false;
+    });
+  /** The best win chance that a side has in the positions the text is about. */
+  const reaches = (side: Color | null, min: number): boolean =>
+    chances.length === 0 ||
+    chances.some((c) => (side === null ? Math.max(c, 100 - c) : side === mover ? c : 100 - c) >= min);
+
   /** Return the reason why a sentence is false, or null when nothing contradicts it. */
   function contradiction(sentence: string): string | null {
     for (const [re, word] of MOTIFS) {
@@ -248,6 +297,16 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       const said = taken[1].toLowerCase();
       const fits = said === 'piece' ? [...roles].some((r) => r !== 'pawn') : roles.has(said as Role);
       if (roles.size > 0 && !fits) return 'captured piece';
+    }
+    // "keeps the threat of Qb5+" when no queen can go there
+    if ([...sentence.matchAll(SAN_RE)].some((m) => !isPossible(m[0].replace(/[+#]$/, '')))) return 'move';
+    const threat = THREAT_SAN_RE.exec(sentence);
+    if (threat && !isNegated(sentence, threat.index) && !isThreat(threat[1])) return 'threat';
+    const free = FREE_RE.exec(sentence);
+    if (free && sans.length === 1 && !isNegated(sentence, free.index) && isRetaken(sans[0])) return 'free';
+    const develops = DEVELOPS_RE.exec(sentence);
+    if (develops && (!develops[1] || develops[1].toLowerCase() !== (develops[2].toLowerCase() === 'knight' ? 'n' : develops[2][0].toLowerCase()))) {
+      return 'develops';
     }
     const pinned = PINNED_TO_RE.exec(sentence);
     if (pinned) {
@@ -338,10 +397,13 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     const advantage = ADVANTAGE_RE.exec(sentence);
     if (advantage && !isNegated(sentence, advantage.index) && chances.length > 0) {
       const min = /winning|decisive/i.test(advantage[1]) ? ADVANTAGE_MIN_CHANCE.winning : ADVANTAGE_MIN_CHANCE.other;
-      const side = sideNear(sentence, advantage.index);
-      const reached = chances.some((c) => (side === null ? Math.max(c, 100 - c) : side === mover ? c : 100 - c) >= min);
-      if (!reached) return 'advantage';
+      if (!reaches(sideNear(sentence, advantage.index), min)) return 'advantage';
     }
+    const wins = WINS_GAME_RE.exec(sentence);
+    if (wins && !isNegated(sentence, wins.index) && !reaches(null, ADVANTAGE_MIN_CHANCE.winning)) return 'win';
+    const good = GOOD_CHANCES_RE.exec(sentence);
+    if (good && !isNegated(sentence, good.index) && !reaches(sideNear(sentence, good.index), 50)) return 'chances';
+    if (BOTH_SIDES_RE.test(sentence) && chances.length > 0 && !chancesFor(sentence).some(inBand)) return 'balance';
     return null;
   }
 

@@ -1075,6 +1075,14 @@ function renderEngineIntelligence(
       (whitePct >= 56 ? ' is-white-adv' : whitePct <= 44 ? ' is-black-adv' : '');
     evalBarWhite.style.width = `${whitePct}%`;
 
+    // Until the played move has its own score, do not show the score from before it.
+    const isScorePending = Boolean(moveCtx.moveUci && !evalAfter);
+    engineIntelStrip.classList.toggle('is-score-pending', isScorePending);
+    if (isScorePending) {
+      evalScoreBadge.textContent = '\u2026';
+      evalScoreBadge.className = 'eval-score-badge';
+    }
+
     // 2. Verdict (only when both evalBefore and evalAfter exist for a played move)
     if (evalBefore && evalAfter && moveCtx.moveUci && !options.isPartial) {
       const moverColor = moveCtx.fenBefore.trim().split(/\s+/)[1] === 'b' ? 'black' : 'white';

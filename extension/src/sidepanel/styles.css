@@ -930,6 +930,10 @@ body {
   transition: width 0.34s var(--ease-out-expo);
 }
 
+.is-score-pending .eval-bar-white {
+  opacity: 0.25;
+}
+
 /* Crisp burnished-bronze single-stroke 0.0 vernier tick — high contrast over both ivory & obsidian */
 .eval-bar-midline {
   position: absolute;
