@@ -9,7 +9,7 @@ export function html({moves=OPERA,ply=18,white='Paul Morphy',black='Duke Karl / 
   *{box-sizing:border-box}body{margin:0;background:#161512;color:#bababa;font:15px 'Noto Sans',system-ui,sans-serif}
   #stage{display:flex;gap:18px;align-items:flex-start;justify-content:center;padding:28px;height:100vh}
   .main-board{width:${board}px;height:${board}px}.cg-wrap{width:100%;height:100%}
-  .side{width:290px}.game__meta{padding:12px 14px;background:#262421;border-radius:6px;margin-bottom:12px;line-height:1.6;font-size:14px}
+  .cg-wrap coords{text-transform:none!important}.cg-wrap coords coord{text-transform:none!important;font-weight:700;opacity:.9}.side{width:290px}.game__meta{padding:12px 14px;background:#262421;border-radius:6px;margin-bottom:12px;line-height:1.6;font-size:14px}
   .analyse__moves,.rm6{background:#262421;border-radius:6px;overflow:hidden}.tview2{display:grid;grid-template-columns:44px 1fr 1fr}
   index{background:#302e2c;color:#7a7876;text-align:center;padding:6px 0}move{padding:6px 10px;cursor:pointer}move.active{background:#3a5a7a;color:#fff}</style>
   <div id=stage><div class="main-board"><div class="cg-wrap"></div></div><div class=side><div class=game__meta><div><span class="user-link white">${white}</span></div><div><span class="user-link black">${black}</span></div></div>

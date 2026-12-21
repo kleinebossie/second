@@ -235,16 +235,16 @@ describe("Material balance facts", () => {
 
   it("describes composite material advantages with fallbacks", () => {
     const b4 = setupBoard("4k3/8/8/8/8/8/4P3/4KN2 w - - 0 1");
-    expect(computeMaterialFact(b4)).toBe("White is up a minor piece and a pawn in material.");
+    expect(computeMaterialFact(b4)).toBe("White is up a knight and a pawn in material.");
 
     const b6 = setupBoard("4k3/8/8/8/8/8/8/4KBB1 w - - 0 1");
-    expect(computeMaterialFact(b6)).toBe("White is up two minor pieces in material.");
+    expect(computeMaterialFact(b6)).toBe("White is up two bishops.");
 
     const b7 = setupBoard("4k3/8/8/8/8/8/3PP3/4K1R1 w - - 0 1");
     expect(computeMaterialFact(b7)).toBe("White is up a rook and two pawns in material.");
 
     const b8 = setupBoard("4k3/8/8/8/8/8/8/4K1RN w - - 0 1");
-    expect(computeMaterialFact(b8)).toBe("White is up a rook and a minor piece in material.");
+    expect(computeMaterialFact(b8)).toBe("White is up a rook and a knight in material.");
   });
 });
 

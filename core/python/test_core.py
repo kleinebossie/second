@@ -273,11 +273,11 @@ def test_compute_material_fact_fallbacks() -> None:
     """Verify fallback descriptions for composite material advantages."""
     # White is up minor piece and a pawn (4 points)
     b4 = chess.Board("4k3/8/8/8/8/8/4P3/4KN2 w - - 0 1")
-    assert compute_material_fact(b4) == "White is up a minor piece and a pawn in material."
+    assert compute_material_fact(b4) == "White is up a knight and a pawn in material."
 
     # White is up two minor pieces (6 points)
     b6 = chess.Board("4k3/8/8/8/8/8/8/4KBB1 w - - 0 1")
-    assert compute_material_fact(b6) == "White is up two minor pieces in material."
+    assert compute_material_fact(b6) == "White is up two bishops."
 
     # White is up a rook and two pawns (7 points)
     b7 = chess.Board("4k3/8/8/8/8/8/3PP3/4K1R1 w - - 0 1")
@@ -285,7 +285,7 @@ def test_compute_material_fact_fallbacks() -> None:
 
     # White is up a rook and a minor piece (8 points)
     b8 = chess.Board("4k3/8/8/8/8/8/8/4K1RN w - - 0 1")
-    assert compute_material_fact(b8) == "White is up a rook and a minor piece in material."
+    assert compute_material_fact(b8) == "White is up a rook and a knight in material."
 
 
 # --- Tests for Game Phase Facts ---
@@ -987,3 +987,20 @@ def test_material_is_counted_after_the_exchange() -> None:
     assert "Material: equal." in _facts_after(fen, "c4d5", cp, ["e6d5", "c1g5"])
     # Nobody retakes, so the pawn stays won
     assert "White is up a pawn." in _facts_after(fen, "c4d5", cp, ["f8e7", "g1f3"])
+
+
+def test_material_fact_does_not_hide_a_trade() -> None:
+    # A knight for two pawns is not "a pawn up"
+    knight_for_two = chess.Board("4k3/pp6/8/8/8/8/8/4KN2 w - - 0 1")
+    assert compute_material_fact(knight_for_two) == "White is ahead in material."
+    # A bishop for a knight is even, so the extra pawn is what counts
+    swap = chess.Board("4k1n1/8/8/8/8/8/P7/4KB2 w - - 0 1")
+    assert compute_material_fact(swap) == "White is up a pawn."
+
+
+def test_capture_fact_names_the_taken_piece() -> None:
+    cp = {"type": "cp", "value": 0}
+    fen = "rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4"
+    assert _facts_after(fen, "c4d5", cp, ["e6d5"])[0] == "cxd5 captures the pawn on d5."
+    en_passant = "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3"
+    assert _facts_after(en_passant, "e5d6", cp, ["c7d6"])[0] == "exd6 captures the pawn on d5."

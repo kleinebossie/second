@@ -9,7 +9,7 @@
 
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
-import { makeSan } from 'chessops/san';
+import { makeSan, parseSan } from 'chessops/san';
 import { isNormal, type Color, type Role, type Square } from 'chessops/types';
 import { opposite, parseSquare, parseUci } from 'chessops/util';
 import { PIECE_VALUES, winChance, type EngineEval } from '../../../core/ts/src/facts.js';
@@ -42,7 +42,7 @@ const DEPENDENT_RE = /^(this|that|these|those|it|such|the (pin|fork|skewer|resul
 const NEGATED_RE = /\b(avoid|avoids|avoiding|without|prevent|prevents|preventing|stop|stops|stopping|no|not|never|cannot|instead of|risk|risks|threat|threats|threaten|threatens|could|would|might)\b/i;
 const MAX_LINE_PLIES = 10;
 /** A side with a win chance outside this band does not have a balanced game. */
-const BALANCED_BAND: readonly [number, number] = [32, 68];
+const BALANCED_BAND: readonly [number, number] = [35, 65];
 
 /** Return true when the words before a claim turn it around ("avoids losing a pawn"). */
 function isNegated(sentence: string, claimIndex: number): boolean {
@@ -97,19 +97,25 @@ function sideNear(sentence: string, index: number): Color | null {
   return found ? (found[1].toLowerCase() as Color) : null;
 }
 
-/** Range of balances, in pawns, that make "up <amount>" a fair description. */
-function amountRange(amount: string | undefined): [number, number] {
-  const a = (amount ?? '').toLowerCase();
-  if (/two pawns|two extra pawns/.test(a)) return [2, 2.5];
-  if (/two/.test(a)) return [5, 99];
-  if (/pawns/.test(a)) return [2, 99];
-  if (/pawn/.test(a)) return [1, 1.5];
-  if (/exchange/.test(a)) return [1, 3];
-  if (/knight|bishop|minor/.test(a)) return [2, 4];
-  if (/rook/.test(a)) return [4, 6];
-  if (/queen/.test(a)) return [5, 99];
-  if (/piece/.test(a)) return [2, 99];
-  return [0.5, 99];
+const MINORS = ['knight', 'bishop'] as const;
+const PIECES = ['knight', 'bishop', 'rook', 'queen'] as const;
+
+/** Return true when "`side` is up <amount>" is a fair description of the position. */
+function isUp(pos: Chess, side: Color, amount: string): boolean {
+  if (balance(pos, side) <= 0) return false;
+  const a = amount.toLowerCase();
+  const net = (role: Role) => pos.board.pieces(side, role).size() - pos.board.pieces(opposite(side), role).size();
+  const sum = (roles: readonly Role[], value: (role: Role) => number) =>
+    roles.reduce((total, role) => total + value(role) * net(role), 0);
+  const count = /\bthree\b/.test(a) ? 3 : /\btwo\b/.test(a) ? 2 : 1;
+  if (/pawn/.test(a)) {
+    return (count === 1 ? net('pawn') >= 1 : net('pawn') === count) && sum(PIECES, (r) => PIECE_VALUES[r]) >= 0;
+  }
+  if (/exchange/.test(a)) return net('rook') >= 1 && sum(MINORS, () => 1) <= -1;
+  if (/minor/.test(a)) return sum(MINORS, () => 1) >= count;
+  if (/piece/.test(a)) return sum(PIECES, () => 1) >= count || sum(PIECES, (r) => PIECE_VALUES[r]) >= 3 * count;
+  const role = PIECES.find((r) => a.includes(r));
+  return role ? net(role) >= count : true;
 }
 
 const AMOUNT = '((?:a |an |the |one |two |three )?(?:full |extra |clean |whole )*(?:minor |central )?(?:pawns?|pieces?|knights?|bishops?|rooks?|queens?|exchange|material))';
@@ -131,6 +137,16 @@ const MOTIFS: Array<[RegExp, string]> = [
 const PIN_RE = /\b(?:pin|pins|pinned|pinning)\b/i;
 const PIECE_ON_RE = new RegExp(`\\b(?:(white|black)(?:'s)? )?${ROLE} on ([a-h][1-8])\\b`, 'gi');
 const UNDEFENDED_RE = new RegExp(`\\bundefended (?:(white|black) )?${ROLE}(?: on ([a-h][1-8]))?\\b`, 'gi');
+const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five'];
+const MATE_IN_RE = /\bmate\w* in (?:just )?(one|two|three|four|five)\b/i;
+const PLAYS_RE =
+  /\b(white|black) (?:must |can |will |then |now |simply |likely |should )*(?:plays?|repl(?:y|ies) with|responds? with|delivers? (?:immediate )?(?:checkmate|check|mate) with|checks? with|continues? with) ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?)/gi;
+const CAPTURE_SAN_RE = /\b(?:[KQRBN][a-h]?[1-8]?|[a-h])x[a-h][1-8](?:=[QRBN])?[+#]?/g;
+/** "captures the knight", not "captures the knight's defender" or "attacks the knight". */
+const TAKES_RE =
+  /\b(?:captures?|capturing|takes?|taking|wins?|winning) (?:the |an? )(?:(?:white|black|undefended|loose|central|full|free|enemy) )*(pawn|knight|bishop|rook|queen|piece)\b(?!')/i;
+const PINNED_TO_RE =
+  /\bpin(?:s|ning)? (?:the |a )?(?:(?:white|black|undefended) )*(pawn|knight|bishop|rook|queen)(?: on [a-h][1-8])? (?:to|against) (?:the |its |their )?(?:(?:white|black|uncastled) )*(rook|queen|king)\b/i;
 const QUEEN_TRADE_RE = /\b(?:trade|trades|trading|exchange|exchanges|exchanging) (?:of )?(?:the )?queens\b|\bqueen (?:trade|exchange)\b/i;
 
 export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
@@ -150,20 +166,48 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
   const best = followLine(before, pvBest?.moves ?? []);
   const positions = [...played.all, ...best.all];
   // The root counts as settled only when nothing hangs on the move itself
+  const bestMove = pvBest?.moves?.[0] ? parseUci(pvBest.moves[0]) : undefined;
+  const bestSan = bestMove && isNormal(bestMove) && before.isLegal(bestMove) ? makeSan(before, bestMove) : null;
   const settled = [before, ...played.quiet, ...best.quiet];
   const after = played.all[1] ?? before;
   const factText = ctx.facts.join('\n').toLowerCase();
   const scores = [pvAfter?.score, pvBest?.score].filter((s) => s !== undefined);
   const hasMate = after.isCheckmate() || scores.some((s) => s!.type === 'mate') || /\bcheckmate\b|#/.test(factText);
+  const mateDistances = scores.filter((s) => s!.type === 'mate').map((s) => Math.abs(Number(s!.value)));
   const chances = scores.map((s) => winChance(s!, mover === 'white'));
   const inBand = (c: number) => c >= BALANCED_BAND[0] && c <= BALANCED_BAND[1];
-  const isBalanced = chances.length === 0 || chances.some(inBand);
+  const chanceAfter = pvAfter?.score ? winChance(pvAfter.score, mover === 'white') : undefined;
+  const chanceBest = pvBest?.score ? winChance(pvBest.score, mover === 'white') : undefined;
+  /** The win chances that a sentence talks about: after the best move, after the played one, or either. */
+  function chancesFor(sentence: string): number[] {
+    const named = (san: string | null) => Boolean(san && sentence.includes(san.replace(/[+#]$/, '')));
+    const both = [chanceAfter, chanceBest].filter((c) => c !== undefined) as number[];
+    if (!moveSan || !bestSan || bestSan === moveSan || named(moveSan) === named(bestSan)) return both;
+    const one = named(bestSan) ? chanceBest : chanceAfter;
+    return one === undefined ? both : [one];
+  }
 
-  const materialFits = (side: Color | null, sign: number, [lo, hi]: [number, number]): boolean =>
-    settled.some((p) => {
-      const b = side ? balance(p, side) * sign : Math.abs(balance(p, 'white'));
-      return b >= lo && b <= hi;
-    });
+  const materialFits = (side: Color | null, sign: number, amount: string): boolean =>
+    settled.some((p) =>
+      side ? isUp(p, sign > 0 ? side : opposite(side), amount) : isUp(p, 'white', amount) || isUp(p, 'black', amount)
+    );
+
+  /** Every move in the known positions that a SAN can stand for. */
+  const captured = new Map<string, Set<Role>>();
+  const sidesOf = (san: string): Set<Color> => {
+    const sides = new Set<Color>();
+    const roles = new Set<Role>();
+    for (const p of positions) {
+      const m = parseSan(p, san);
+      if (!m || !isNormal(m)) continue;
+      sides.add(p.turn);
+      const target = p.board.get(m.to);
+      if (target && target.color !== p.turn) roles.add(target.role);
+      else if (/x/.test(san)) roles.add('pawn');
+    }
+    captured.set(san, roles);
+    return sides;
+  };
 
   /** Return the reason why a sentence is false, or null when nothing contradicts it. */
   function contradiction(sentence: string): string | null {
@@ -178,6 +222,34 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       if (!real) return 'pin';
     }
     if (MATE_RE.test(sentence) && !hasMate) return 'mate';
+
+    const mateIn = MATE_IN_RE.exec(sentence);
+    if (mateIn && mateDistances.length > 0 && !mateDistances.includes(NUMBERS.indexOf(mateIn[1].toLowerCase()))) return 'mate';
+
+    // "White replies with Nd4" when only Black can play Nd4
+    for (const m of sentence.matchAll(PLAYS_RE)) {
+      const sides = sidesOf(m[2]);
+      if (sides.size > 0 && !sides.has(m[1].toLowerCase() as Color)) return 'side';
+    }
+    // "Nxe4 wins a pawn" when it takes a knight
+    const sans = [...sentence.matchAll(CAPTURE_SAN_RE)].map((m) => m[0].replace(/[+#]$/, ''));
+    const taken = TAKES_RE.exec(sentence);
+    if (taken && sans.length === 1 && !isNegated(sentence, taken.index)) {
+      sidesOf(sans[0]);
+      const roles = captured.get(sans[0])!;
+      const said = taken[1].toLowerCase();
+      const fits = said === 'piece' ? [...roles].some((r) => r !== 'pawn') : roles.has(said as Role);
+      if (roles.size > 0 && !fits) return 'captured piece';
+    }
+    const pinned = PINNED_TO_RE.exec(sentence);
+    if (pinned) {
+      const pair = `${pinned[1]} ${pinned[2]}`.toLowerCase();
+      const known = ctx.facts.flatMap((f) => {
+        const m = /pins the (\w+) on \w+ to the (\w+)/.exec(f);
+        return m ? [`${m[1]} ${m[2]}`] : [];
+      });
+      if (known.length > 0 && !known.includes(pair)) return 'pin';
+    }
 
     for (const m of sentence.matchAll(PIECE_ON_RE)) {
       const sq = parseSquare(m[3].toLowerCase())!;
@@ -208,19 +280,21 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     for (const m of sentence.matchAll(UP_RE)) {
       const sign = /up|ahead/i.test(m[1]) ? 1 : -1;
       if (isNegated(sentence, m.index)) continue;
-      if (!materialFits(sideNear(sentence, m.index), sign, amountRange(m[2]))) return 'material';
+      if (!materialFits(sideNear(sentence, m.index), sign, m[2])) return 'material';
     }
     for (const m of sentence.matchAll(EXTRA_RE)) {
       if (isNegated(sentence, m.index)) continue;
       const amount = /\btwo\b/i.test(m[0]) ? `two ${m[1]}` : m[1];
-      if (!materialFits(sideNear(sentence, m.index), 1, amountRange(amount))) return 'material';
+      if (!materialFits(sideNear(sentence, m.index), 1, amount)) return 'material';
     }
     const equal = EQUAL_MATERIAL_RE.exec(sentence);
     if (equal && !isNegated(sentence, equal.index) && !settled.some((p) => balance(p, 'white') === 0)) {
       return 'material';
     }
     const balanced = BALANCED_RE.exec(sentence) ?? EQUALIZE_RE.exec(sentence);
-    if (balanced && !isNegated(sentence, balanced.index) && !isBalanced) return 'balance';
+    if (balanced && !isNegated(sentence, balanced.index) && !chancesFor(sentence).some(inBand)) {
+      return 'balance';
+    }
     const advantage = ADVANTAGE_RE.exec(sentence);
     if (advantage && !isNegated(sentence, advantage.index) && chances.length > 0) {
       const min = /winning|decisive/i.test(advantage[1]) ? ADVANTAGE_MIN_CHANCE.winning : ADVANTAGE_MIN_CHANCE.other;
@@ -232,8 +306,6 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
   }
 
   const wasBad = ctx.verdict === 'Blunder' || ctx.verdict === 'Mistake' || ctx.verdict === 'Inaccuracy';
-  const bestMove = pvBest?.moves?.[0] ? parseUci(pvBest.moves[0]) : undefined;
-  const bestSan = bestMove && isNormal(bestMove) && before.isLegal(bestMove) ? makeSan(before, bestMove) : null;
   const replyFact = ctx.facts.find((f) => /best reply is/.test(f)) ?? '';
 
   /** Plain engine facts, used when the opening sentence of the model was false. */

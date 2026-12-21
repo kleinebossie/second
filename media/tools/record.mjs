@@ -21,14 +21,14 @@ async function screencast(page,dir){ fs.mkdirSync(dir,{recursive:true}); const c
 // Variable-rate frames to a constant-rate list: each output tick shows the newest frame at that moment.
 function cfr(frames,t0,t1,file){ let i=0,l=''; for(let t=t0;t<t1;t+=1/FPS){ while(i+1<frames.length&&frames[i+1].t<=t) i++; l+=`file '${frames[i].n}'\nduration ${1/FPS}\n`; } fs.writeFileSync(file,l); }
 
-const ctx=await launch({profile,w:BOARD,h:H}); ctx.routes={'/analysis/fried':{ply:9,board:780,moves:'e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5'.split(' '),white:'White',black:'Black'},'/analysis/opera':{ply:30,board:780},'/live0001':{live:true,ply:12,board:780,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' '),white:'White',black:'Black'}};
+const ctx=await launch({profile,w:BOARD,h:H}); ctx.routes={'/analysis/petrov':{ply:7,board:780,moves:'e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6 Nc6+'.split(' '),white:'White',black:'Black'},'/analysis/opera':{ply:30,board:780},'/live0001':{live:true,ply:12,board:780,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' '),white:'White',black:'Black'}};
 const marks={}; const mark=n=>{marks[n]=Date.now()/1000;};
 try{
   const b=ctx.board; await serve(b,ctx.routes);
   await b.evaluateOnNewDocument((css,cur)=>{document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent=css;document.head.append(s);
     document.body.insertAdjacentHTML('beforeend',`<div id=cap class=off></div><div id=cur style="position:fixed;left:0;top:0;z-index:99999;pointer-events:none;transform:translate(-99px,-99px)">${cur}</div>`);});
     addEventListener('DOMContentLoaded',()=>new MutationObserver(()=>{const m=document.querySelector('move.active');if(m)m.parentElement.parentElement.scrollTop=m.offsetTop-m.parentElement.parentElement.offsetTop-250;}).observe(document.querySelector('.tview2'),{subtree:true,attributes:true,attributeFilter:['class']}));},STAGE,CURSOR);
-  await b.goto('https://lichess.org/analysis/fried');
+  await b.goto('https://lichess.org/analysis/petrov');
   const {p}=await openPanel(ctx,{w:400,h:Math.round(H/PS),scale:PS});
   await p.evaluate(cur=>document.body.insertAdjacentHTML('beforeend',`<div id=cur style="position:fixed;left:0;top:0;z-index:99999;pointer-events:none;transform:translate(-99px,-99px)">${cur}</div>`),CURSOR.replace('width="26" height="30"',`width="${26/PS}" height="${30/PS}"`));
   let cx=700,cy=1000; const place=(x,y)=>Promise.all([b.evaluate((x,y)=>{document.querySelector('#cur').style.transform=`translate(${x}px,${y}px)`},x,y),p.evaluate((x,y)=>{document.querySelector('#cur').style.transform=`translate(${x}px,${y}px)`},(x-BOARD)/PS,y/PS)]);
@@ -40,8 +40,8 @@ try{
   const ready=()=>p.waitForFunction(()=>!document.querySelector('#btn-explain-move').disabled&&/Ready/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:60000});
   await ready(); await sleep(6000); // let the model warm up before the take, as it would be mid-review
   const rb=await screencast(b,`${work}/b`), rp=await screencast(p,`${work}/p`); await sleep(300); await place(cx,cy);
-  mark('start'); await cap('White just took on d5.','Black wants the pawn back.'); await sleep(2000);
-  await click(b,'move[data-ply="10"]',700); await sleep(1700);
+  mark('start'); await cap('White attacks the knight on e4.','Black moves it away. That looks natural.'); await sleep(2000);
+  await click(b,'move[data-ply="8"]',700); await sleep(1700);
   const ev=await p.evaluate(()=>[...document.querySelectorAll('[id*=eval]')].map(e=>e.textContent.trim()).find(t=>/^[+-]\d/.test(t))); 
   await cap(`Stockfish says ${ev}.`,'It does not say why.'); await sleep(2200);
   await click(p,'#btn-explain-move'); mark('explain1'); await sleep(300); await cap('Second explains the move in plain English.','A side panel for Lichess analysis.'); await done(); mark('done1'); await sleep(4200);

@@ -422,6 +422,8 @@ export function uciLineToSan(
   return sanList;
 }
 
+const COUNT_WORDS = ["", "a", "two", "three", "four", "five", "six", "seven", "eight"];
+
 /**
  * Compute the material balance fact.
  * When material is equal, return material equal.
@@ -457,32 +459,24 @@ export function computeMaterialFact(pos: Chess): string {
   const wWinner = diff > 0;
 
   const netP = Math.max(0, wWinner ? wP - bP : bP - wP);
-  const netN = Math.max(0, wWinner ? wN - bN : bN - wN);
-  const netB = Math.max(0, wWinner ? wB - bB : bB - wB);
+  let netN = Math.max(0, wWinner ? wN - bN : bN - wN);
+  let netB = Math.max(0, wWinner ? wB - bB : bB - wB);
   const netR = Math.max(0, wWinner ? wR - bR : bR - wR);
   const netQ = Math.max(0, wWinner ? wQ - bQ : bQ - wQ);
 
   const loserNetP = Math.max(0, wWinner ? bP - wP : wP - bP);
-  const loserNetN = Math.max(0, wWinner ? bN - wN : wN - bN);
-  const loserNetB = Math.max(0, wWinner ? bB - wB : wB - bB);
+  let loserNetN = Math.max(0, wWinner ? bN - wN : wN - bN);
+  let loserNetB = Math.max(0, wWinner ? bB - wB : wB - bB);
   const loserNetR = Math.max(0, wWinner ? bR - wR : wR - bR);
   const loserNetQ = Math.max(0, wWinner ? bQ - wQ : wQ - bQ);
 
-  // Single-type clean advantages
-  if (
-    loserNetP === 0 &&
-    loserNetN === 0 &&
-    loserNetB === 0 &&
-    loserNetR === 0 &&
-    loserNetQ === 0
-  ) {
-    if (adv === 1 && netP === 1) return `${winnerName} is up a pawn.`;
-    if (adv === 2 && netP === 2) return `${winnerName} is up two pawns.`;
-    if (adv === 3 && netN === 1) return `${winnerName} is up a knight.`;
-    if (adv === 3 && netB === 1) return `${winnerName} is up a bishop.`;
-    if (adv === 5 && netR === 1) return `${winnerName} is up a rook.`;
-    if (adv === 9 && netQ === 1) return `${winnerName} is up a queen.`;
-  }
+  // A bishop for a knight is an even swap
+  const bishopSwap = Math.min(netB, loserNetN);
+  netB -= bishopSwap;
+  loserNetN -= bishopSwap;
+  const knightSwap = Math.min(netN, loserNetB);
+  netN -= knightSwap;
+  loserNetB -= knightSwap;
 
   // Exchange advantage
   if (
@@ -497,16 +491,25 @@ export function computeMaterialFact(pos: Chess): string {
     return `${winnerName} is up the exchange.`;
   }
 
-  // Fallback descriptions
-  if (adv === 1) return `${winnerName} is up a pawn in material.`;
-  if (adv === 2) return `${winnerName} is up two pawns in material.`;
-  if (adv === 3) return `${winnerName} is up a minor piece in material.`;
-  if (adv === 4) return `${winnerName} is up a minor piece and a pawn in material.`;
-  if (adv === 5) return `${winnerName} is up a rook in material.`;
-  if (adv === 6) return `${winnerName} is up two minor pieces in material.`;
-  if (adv === 7) return `${winnerName} is up a rook and two pawns in material.`;
-  if (adv === 8) return `${winnerName} is up a rook and a minor piece in material.`;
-  return `${winnerName} is up a queen in material.`;
+  // Pieces against pawns or other pieces: "up a pawn" would hide what each side really has
+  if (loserNetP + loserNetN + loserNetB + loserNetR + loserNetQ > 0) {
+    return `${winnerName} is ahead in material.`;
+  }
+
+  const surplus = (
+    [
+      ["queen", netQ],
+      ["rook", netR],
+      ["bishop", netB],
+      ["knight", netN],
+      ["pawn", netP],
+    ] as Array<[string, number]>
+  )
+    .filter(([, count]) => count > 0)
+    .map(([name, count]) => `${COUNT_WORDS[count] ?? count} ${name}${count > 1 ? "s" : ""}`);
+  if (surplus.length > 2) return `${winnerName} is far ahead in material.`;
+  const suffix = surplus.length === 1 ? "" : " in material";
+  return `${winnerName} is up ${surplus.join(" and ")}${suffix}.`;
 }
 
 /**
@@ -2324,6 +2327,15 @@ export function computePositionStructureFact(pos: Chess): string | null {
   return null;
 }
 
+/** Name the piece that the played move captures. */
+function computeCaptureFact(posBefore: Chess, move: NormalMove): string | null {
+  if (!isCaptureMove(posBefore, move)) return null;
+  const target = posBefore.board.get(move.to);
+  // En passant takes the pawn beside the start square
+  const square = target ? move.to : (move.from & 56) | (move.to & 7);
+  return `${makeSan(posBefore, move)} captures the ${target?.role ?? "pawn"} on ${makeSquare(square)}.`;
+}
+
 const MAX_EXCHANGE_REPLIES = 3;
 
 /**
@@ -2443,7 +2455,8 @@ export function extractFacts(
     const posAfter = posBefore.clone();
     posAfter.play(move);
 
-    // 1. Moved-piece attack fact
+    // 1. What the move takes, then what the moved piece attacks
+    rawFacts.push(computeCaptureFact(posBefore, move));
     rawFacts.push(computeMovedPieceAttackFact(posBefore, move, posAfter));
 
     // 2 & 3. Reply and material change in line

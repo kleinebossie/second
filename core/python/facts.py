@@ -315,6 +315,9 @@ def uci_line_to_san(fen: str, uci_moves: list[str], max_plies: int = 6) -> list[
     return san_list
 
 
+_COUNT_WORDS = {1: "a", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
+
+
 def compute_material_fact(board: chess.Board) -> str:
     """Compute the material balance fact.
 
@@ -356,26 +359,11 @@ def compute_material_fact(board: chess.Board) -> str:
     loser_net_r = max(0, count_piece(loser_color, chess.ROOK) - count_piece(winner_color, chess.ROOK))
     loser_net_q = max(0, count_piece(loser_color, chess.QUEEN) - count_piece(winner_color, chess.QUEEN))
 
-    # Single-type clean advantages
-    if (
-        loser_net_p == 0
-        and loser_net_n == 0
-        and loser_net_b == 0
-        and loser_net_r == 0
-        and loser_net_q == 0
-    ):
-        if adv == 1 and net_p == 1:
-            return f"{winner_name} is up a pawn."
-        if adv == 2 and net_p == 2:
-            return f"{winner_name} is up two pawns."
-        if adv == 3 and net_n == 1:
-            return f"{winner_name} is up a knight."
-        if adv == 3 and net_b == 1:
-            return f"{winner_name} is up a bishop."
-        if adv == 5 and net_r == 1:
-            return f"{winner_name} is up a rook."
-        if adv == 9 and net_q == 1:
-            return f"{winner_name} is up a queen."
+    # A bishop for a knight is an even swap
+    swap = min(net_b, loser_net_n)
+    net_b, loser_net_n = net_b - swap, loser_net_n - swap
+    swap = min(net_n, loser_net_b)
+    net_n, loser_net_b = net_n - swap, loser_net_b - swap
 
     # Exchange advantage
     if (
@@ -389,24 +377,25 @@ def compute_material_fact(board: chess.Board) -> str:
     ):
         return f"{winner_name} is up the exchange."
 
-    # Fallback descriptions
-    if adv == 1:
-        return f"{winner_name} is up a pawn in material."
-    if adv == 2:
-        return f"{winner_name} is up two pawns in material."
-    if adv == 3:
-        return f"{winner_name} is up a minor piece in material."
-    if adv == 4:
-        return f"{winner_name} is up a minor piece and a pawn in material."
-    if adv == 5:
-        return f"{winner_name} is up a rook in material."
-    if adv == 6:
-        return f"{winner_name} is up two minor pieces in material."
-    if adv == 7:
-        return f"{winner_name} is up a rook and two pawns in material."
-    if adv == 8:
-        return f"{winner_name} is up a rook and a minor piece in material."
-    return f"{winner_name} is up a queen in material."
+    # Pieces against pawns or other pieces: "up a pawn" would hide what each side really has
+    if loser_net_p + loser_net_n + loser_net_b + loser_net_r + loser_net_q > 0:
+        return f"{winner_name} is ahead in material."
+
+    surplus = [
+        f"{_COUNT_WORDS.get(count, count)} {name}{'s' if count > 1 else ''}"
+        for name, count in (
+            ("queen", net_q),
+            ("rook", net_r),
+            ("bishop", net_b),
+            ("knight", net_n),
+            ("pawn", net_p),
+        )
+        if count > 0
+    ]
+    if len(surplus) > 2:
+        return f"{winner_name} is far ahead in material."
+    suffix = "" if len(surplus) == 1 else " in material"
+    return f"{winner_name} is up {' and '.join(surplus)}{suffix}."
 
 
 def compute_phase_fact(board: chess.Board) -> str:
@@ -1964,6 +1953,19 @@ def compute_position_structure_fact(board: chess.Board) -> str | None:
 MAX_EXCHANGE_REPLIES = 3
 
 
+def _compute_capture_fact(board_before: chess.Board, move: chess.Move) -> str | None:
+    """Name the piece that the played move captures."""
+    if not board_before.is_capture(move):
+        return None
+    square = move.to_square
+    piece_type = board_before.piece_type_at(square)
+    if piece_type is None:  # En passant
+        square = chess.square(chess.square_file(move.to_square), chess.square_rank(move.from_square))
+        piece_type = chess.PAWN
+    name = PIECE_NAMES[piece_type]
+    return f"{board_before.san(move)} captures the {name} on {chess.square_name(square)}."
+
+
 def _is_forced_mate(eval_after: dict[str, Any] | None) -> bool:
     """Return true when the engine sees a forced checkmate after the move."""
     pvs = (eval_after or {}).get("pvs") or []
@@ -2067,7 +2069,8 @@ def extract_facts(
         board_after = board_before.copy()
         board_after.push(move)
 
-        # 1. Moved-piece attack fact
+        # 1. What the move takes, then what the moved piece attacks
+        raw_facts.append(_compute_capture_fact(board_before, move))
         raw_facts.append(compute_moved_piece_attack_fact(board_before, move, board_after))
 
         # 2 & 3. Reply and material change in line

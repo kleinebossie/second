@@ -9,14 +9,14 @@ const logo=fs.readFileSync(`${ext}/public/icons/logo.svg`,'utf8');
 const W=1280,H=800,PANEL=500,PS=PANEL/400;
 const STAGE=`${FONT} body{background:#121316!important;overflow:hidden}#stage{padding:128px 0 0 40px!important;justify-content:flex-start!important}.side{display:none}
  #head{position:fixed;left:40px;top:34px;width:710px;font:650 34px/1.2 Inter;letter-spacing:-.025em;color:#fbfaf7}#head small{display:block;font:400 18px/1.4 Inter;letter-spacing:-.005em;color:#a2a3ab;margin-top:6px}`;
-const FRIED='e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5'.split(' '), B=636;
+const CARO='e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Qe2 Ngf6 Nd6#'.split(' '), B=636;
 const ctx=await launch({profile,w:W-PANEL,h:H});
 let side;
-ctx.routes={'/analysis/fried':{ply:10,board:B,moves:FRIED},'/analysis/opera':{ply:31,board:B},'/live0001':{live:true,ply:12,board:B,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' ')}};
+ctx.routes={'/analysis/caro':{ply:10,board:B,moves:CARO},'/analysis/opera':{ply:31,board:B},'/live0001':{live:true,ply:12,board:B,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' ')}};
 try{
   const b=ctx.board; await serve(b,ctx.routes);
   await b.evaluateOnNewDocument(css=>addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent=css;document.head.append(s);document.body.insertAdjacentHTML('beforeend','<div id=head></div>');}),STAGE);
-  await b.goto('https://lichess.org/analysis/fried'); const {p}=await openPanel(ctx,{w:400,h:H/PS,scale:PS}); side=p;
+  await b.goto('https://lichess.org/analysis/caro'); const {p}=await openPanel(ctx,{w:400,h:H/PS,scale:PS}); side=p;
   const head=(h,s)=>b.evaluate((h,s)=>{const e=document.querySelector('#head');e.textContent=h;const m=document.createElement('small');m.textContent=s;e.append(m);},h,s);
   const explain=async()=>{await p.waitForFunction(()=>!document.querySelector('#btn-explain-move').disabled,{polling:100,timeout:60000});await p.$eval('#btn-explain-move',e=>e.click());await sleep(400);await p.waitForFunction(()=>document.querySelector('#output-text').textContent.length>40&&/Ready/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:30000});await p.mouse.move(200,560);await sleep(900);};
   const comp=await ctx.browser.newPage({type:'window'});
