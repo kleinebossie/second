@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createClaimGuard, type ClaimContext } from '../src/core/claimGuard';
+import { type ClaimContext, createClaimGuard } from '../src/core/claimGuard';
 
 const cp = (value: number, moves: string) => ({ fen: '', pvs: [{ score: { type: 'cp' as const, value }, moves: moves.split(' ') }] });
 const mate = (value: number, moves: string) => ({ fen: '', pvs: [{ score: { type: 'mate' as const, value }, moves: moves.split(' ') }] });
@@ -50,6 +50,11 @@ describe('claim guard', () => {
     expect(drops(QUIET, `Nc6 develops the knight. ${claim}`)).toEqual([]);
   });
 
+  it('writes the check sign instead of the word plus', () => {
+    const text = 'Nxd7 allows Qb8 plus. The knight plus the bishop cannot help.';
+    expect(createClaimGuard(OPERA)!.check(text, true).text).toBe('Nxd7 allows Qb8+. The knight plus the bishop cannot help.');
+  });
+
   it('keeps a mate claim that the engine confirms', () => {
     expect(drops(OPERA, 'Nxd7 allows Qb8+ and checkmate.')).toEqual([]);
   });
@@ -57,6 +62,80 @@ describe('claim guard', () => {
   it('replaces a false opening with engine facts and still names the best move', () => {
     const { text } = createClaimGuard(OPERA)!.check('Nxd7 forks two pieces. This wins the game.', true);
     expect(text).toBe("Nxd7 is a mistake. After Nxd7, White's best reply is Qb8+. The best move is Qxd7.");
+  });
+
+  it('keeps the refutation when only the remark about it is false', () => {
+    // Caro-Kann smothered mate: 5... Ngf6 6. Nd6#
+    const smothered: ClaimContext = {
+      fen: 'r1bqkbnr/pp1npppp/2p5/8/3PN3/8/PPP1QPPP/R1B1KBNR b KQkq - 2 5',
+      moveUci: 'g8f6',
+      evalBefore: cp(30, 'd7f6 g1f3'),
+      evalAfter: mate(1, 'e4d6'),
+      facts: ["After Ngf6, White's best reply is Nd6#.", 'White threatens checkmate with Nd6#.'],
+      verdict: 'Blunder',
+    };
+    const { text } = createClaimGuard(smothered)!.check(
+      'Ngf6 is a blunder. White plays Nd6 to deliver mate in two moves. The best move is Ndf6.',
+      true
+    );
+    expect(text).toBe(
+      "Ngf6 is a blunder. After Ngf6, White's best reply is Nd6#, which is checkmate. The best move is Ndf6."
+    );
+  });
+
+  it('checks what a move captures, who plays it, and what a pin holds', () => {
+    // After 1. e4 d5: exd5 takes a pawn and Qxd5 takes it back
+    const scandi: ClaimContext = {
+      fen: 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+      moveUci: 'e4d5',
+      evalBefore: cp(60, 'e4d5 d8d5 b1c3'),
+      evalAfter: cp(60, 'd8d5 b1c3'),
+      facts: ["After exd5, Black's best reply is Qxd5.", 'Bb5 pins the knight on c6 to the king on e8.'],
+      verdict: 'Best',
+    };
+    const good = 'White plays exd5 to capture a pawn.';
+    for (const bad of [
+      'After exd5 White takes the knight.',
+      'White replies with Qxd5.',
+      'Later the bishop pins the knight to the queen.',
+    ]) {
+      expect(drops(scandi, `${good} ${bad}`)).toEqual([bad]);
+    }
+    expect(drops(scandi, `${good} Black replies with Qxd5. The bishop pins the knight to the king.`)).toEqual([]);
+  });
+
+  it('tells a trade from a loss, and knows who owns a file', () => {
+    // 1. e4 d5 2. exd5 Qxd5: an even trade of pawns
+    const trade: ClaimContext = {
+      fen: 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+      moveUci: 'e4d5',
+      evalBefore: cp(60, 'e4d5 d8d5 b1c3'),
+      evalAfter: cp(60, 'd8d5 b1c3'),
+      facts: ['exd5 is an even trade, because Black recaptures with Qxd5.'],
+      verdict: 'Best',
+    };
+    expect(drops(trade, 'exd5 opens the center. It loses a pawn.')).toEqual(['It loses a pawn.']);
+    expect(drops(trade, 'exd5 opens the center. The h-file helps White.')).toEqual([]);
+    expect(drops(trade, 'exd5 opens the center. The c-file helps Black.')).toEqual(['The c-file helps Black.']);
+    expect(drops(trade, 'exd5 opens the center. White is fine, but Black controls the d-file.')).toEqual([]);
+    expect(drops(trade, 'exd5 opens the center. The game is drawn.')).toEqual([]);
+    expect(drops({ ...trade, evalBefore: cp(900, 'e4d5'), evalAfter: cp(900, 'd8d5') }, 'exd5 opens. The game is drawn.')).toEqual([
+      'The game is drawn.',
+    ]);
+  });
+
+  it('reads "up a pawn" as a pawn, not as a point of material', () => {
+    // White has a knight for two pawns
+    const trade: ClaimContext = {
+      fen: '4k3/pp3ppp/8/8/8/8/5PPP/4KN2 w - - 0 30',
+      moveUci: 'f1e3',
+      evalBefore: cp(200, 'f1e3 e8e7'),
+      evalAfter: cp(200, 'e8e7'),
+      facts: ['White is ahead in material.'],
+      verdict: 'Best',
+    };
+    expect(drops(trade, 'Ne3 is good. White is up a pawn.')).toEqual(['White is up a pawn.']);
+    expect(drops(trade, 'Ne3 is good. White has an extra knight. White is ahead in material.')).toEqual([]);
   });
 
   it('drops a sentence that leans on a dropped one', () => {

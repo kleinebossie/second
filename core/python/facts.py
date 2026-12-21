@@ -1392,6 +1392,8 @@ def compute_mate_threat_fact(
         if next_move is None or next_move not in board_next.legal_moves:
             return f"{claim}."
         return f"{claim} starting with {board_next.san(next_move)}."
+    if n > 1:
+        return f"{opp_name} can force checkmate in {n} moves with {reply_san}."
     return f"{opp_name} threatens checkmate with {reply_san}."
 
 
@@ -1926,10 +1928,18 @@ def compute_position_structure_fact(board: chess.Board) -> str | None:
         leader = "White" if w_space > b_space else "Black"
         return f"{leader} has more central space."
 
-    # 3. Open central file (d-file, then e-file)
+    # 3. Open central file (d-file, then e-file) that belongs to one side
     for file_idx in (3, 4):
-        if _count_pawns_on_file(board, file_idx) == 0:
-            return f"The {FILE_LETTERS[file_idx]}-file is open."
+        if _count_pawns_on_file(board, file_idx) > 0:
+            continue
+        owners = {
+            piece.color
+            for sq, piece in board.piece_map().items()
+            if chess.square_file(sq) == file_idx and piece.piece_type in (chess.ROOK, chess.QUEEN)
+        }
+        if len(owners) == 1:
+            owner = "White" if chess.WHITE in owners else "Black"
+            return f"{owner} controls the open {FILE_LETTERS[file_idx]}-file."
 
     # 4. Opening development lead
     if board.fullmove_number <= 12:
@@ -1964,6 +1974,50 @@ def _compute_capture_fact(board_before: chess.Board, move: chess.Move) -> str | 
         piece_type = chess.PAWN
     name = PIECE_NAMES[piece_type]
     return f"{board_before.san(move)} captures the {name} on {chess.square_name(square)}."
+
+
+def _describe_trade(
+    board_before: chess.Board,
+    move: chess.Move,
+    board_after: chess.Board,
+    eval_after: dict[str, Any] | None,
+    facts: list[str | None],
+) -> list[str | None]:
+    """Report a capture that is taken back as a trade, not as a lost piece."""
+    target = board_before.piece_type_at(move.to_square)
+    mover = board_after.piece_type_at(move.to_square)
+    pvs = (eval_after or {}).get("pvs") or []
+    moves = pvs[0].get("moves") or [] if pvs else []
+    if target is None or mover is None or not moves or not board_before.is_capture(move):
+        return facts
+    try:
+        reply = chess.Move.from_uci(moves[0])
+    except ValueError:
+        return facts
+    if reply.to_square != move.to_square or reply not in board_after.legal_moves:
+        return facts
+    gain = PIECE_VALUES[target] - PIECE_VALUES.get(mover, 0)
+    if mover == chess.KING or gain < 0:
+        return facts
+
+    opp_name = "White" if board_after.turn == chess.WHITE else "Black"
+    reply_san = board_after.san(reply)
+    lost = f"the {PIECE_NAMES[mover]} on {chess.square_name(move.to_square)}"
+    kept = [
+        f
+        for f in facts
+        if not (
+            f
+            and lost in f.lower()
+            and ("not defended" in f or f" captures {lost}" in f or f"{opp_name} can capture" in f)
+        )
+        or f.startswith(board_before.san(move))
+    ]
+    text = f"{opp_name} recaptures with {reply_san}."
+    if gain == 0:
+        text = f"{board_before.san(move)} is an even trade, because {opp_name} recaptures with {reply_san}."
+    kept.insert(1, text)
+    return kept
 
 
 def _is_forced_mate(eval_after: dict[str, Any] | None) -> bool:
@@ -2131,6 +2185,9 @@ def extract_facts(
 
     else:
         raise ValueError(f"Unknown task: {task}")
+
+    if task == "explain_move":
+        raw_facts = _describe_trade(board_before, move, board_after, eval_after, raw_facts)
 
     unique_facts: list[str] = []
     seen: set[str] = set()

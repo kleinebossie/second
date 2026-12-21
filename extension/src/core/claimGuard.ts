@@ -3,16 +3,16 @@
  *
  * The model writes good sentences and, now and then, a false one. Many of its claims can be
  * checked on the board: who is up a pawn, whether a move forks, whether a mate exists. This
- * module drops each sentence that the position and the engine lines contradict. It never
- * rewrites a sentence, and it keeps every claim that it cannot check.
+ * module drops each sentence that the position and the engine lines contradict. It keeps every
+ * claim that it cannot check, and it changes no words except "Nc6 plus", which becomes "Nc6+".
  */
 
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
-import { isNormal, type Color, type Role, type Square } from 'chessops/types';
+import { type Color, isNormal, type Role, type Square } from 'chessops/types';
 import { opposite, parseSquare, parseUci } from 'chessops/util';
-import { PIECE_VALUES, winChance, type EngineEval } from '../../../core/ts/src/facts.js';
+import { type EngineEval, PIECE_VALUES, winChance } from '../../../core/ts/src/facts.js';
 
 export interface ClaimContext {
   fen: string;
@@ -138,6 +138,14 @@ const PIN_RE = /\b(?:pin|pins|pinned|pinning)\b/i;
 const PIECE_ON_RE = new RegExp(`\\b(?:(white|black)(?:'s)? )?${ROLE} on ([a-h][1-8])\\b`, 'gi');
 const UNDEFENDED_RE = new RegExp(`\\bundefended (?:(white|black) )?${ROLE}(?: on ([a-h][1-8]))?\\b`, 'gi');
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five'];
+/** The model sometimes spells out the check sign. */
+const SPELLED_CHECK_RE = /\b([KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x?[a-h]?[1-8](?:=[QRBN])?) plus\b(?! (?:the|a|an)\b)/g;
+/** "loses material", "loses a piece": a lasting loss, not a trade. */
+const LOSES_RE = /\b(?:loses|losing|lost) (?:material|a (?:full |whole |minor )?(?:piece|knight|bishop|rook|queen|pawn))\b/i;
+const FILE_RE = /\b([a-h])-file\b(?:[^.]*? (?:helps?|helping|favou?rs?|gives?|lets?|allows?|for) (?:the )?(white|black)\b)?/i;
+const DELIVERS_MATE_RE =
+  /((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?) (?:to deliver|delivers?|and delivers?|, delivering) (?:\w+ )?(?:check)?mate|(?:deliver|delivers|delivering) (?:\w+ )?(?:check)?mate with ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?)/i;
+const DRAWN_RE = /\bdrawn\b|\ba draw\b/i;
 const MATE_IN_RE = /\bmate\w* in (?:just )?(one|two|three|four|five)\b/i;
 const PLAYS_RE =
   /\b(white|black) (?:must |can |will |then |now |simply |likely |should )*(?:plays?|repl(?:y|ies) with|responds? with|delivers? (?:immediate )?(?:checkmate|check|mate) with|checks? with|continues? with) ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?)/gi;
@@ -272,9 +280,41 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       );
       if (!found) return 'undefended';
     }
+    const delivers = DELIVERS_MATE_RE.exec(sentence);
+    if (delivers) {
+      const mates = positions.some((p) => {
+        const m = parseSan(p, (delivers[1] ?? delivers[2]).replace(/[+#]$/, ''));
+        if (!m) return false;
+        const next = p.clone();
+        next.play(m);
+        return next.isCheckmate();
+      });
+      if (!mates) return 'mate';
+    }
+    if (DRAWN_RE.test(sentence) && chances.length > 0 && !chances.some((c) => c >= 40 && c <= 60)) return 'draw';
+    const file = FILE_RE.exec(sentence);
+    if (file) {
+      const before = [...sentence.slice(0, file.index).matchAll(/\b(white|black)\b/gi)].pop();
+      const color = (file[2] ?? before?.[1])?.toLowerCase();
+      const index = file[1].toLowerCase().charCodeAt(0) - 97;
+      const present = !color || positions.some((p) =>
+        [...p.board.rook.union(p.board.queen)].some((sq) => (sq & 7) === index && p.board.get(sq)!.color === color)
+      );
+      if (!present) return 'file';
+    }
+    const loses = LOSES_RE.exec(sentence);
+    if (loses && moveSan && !hasMate && played.quiet.length > 0 && !isNegated(sentence, loses.index)) {
+      // Compare with the start and with what the best move would have won
+      const reference = Math.max(...[before, ...best.quiet].map((p) => balance(p, mover)));
+      if (!played.quiet.some((p) => balance(p, mover) < reference)) return 'loss';
+    }
+
     const trade = QUEEN_TRADE_RE.exec(sentence);
-    if (trade && !HYPOTHETICAL_RE.test(sentence) && !isNegated(sentence, trade.index)) {
-      const traded = [played, best].some((l) => l.all.some((p) => p.board.queen.isEmpty()));
+    if (trade && !HYPOTHETICAL_RE.test(sentence)) {
+      // Losing the queen for a knight ends without queens too, but it is no trade
+      const traded = [played, best].some((l) =>
+        l.quiet.some((p) => p.board.queen.isEmpty() && Math.abs(balance(p, mover) - balance(before, mover)) < 3)
+      );
       if (!traded) return 'queen trade';
     }
     for (const m of sentence.matchAll(UP_RE)) {
@@ -305,8 +345,20 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     return null;
   }
 
+  const givesCheck = (san: string): boolean =>
+    positions.some((p) => {
+      const m = parseSan(p, san);
+      if (!m) return false;
+      const next = p.clone();
+      next.play(m);
+      return next.isCheck();
+    });
+  const fixCheckSigns = (sentence: string): string =>
+    sentence.replace(SPELLED_CHECK_RE, (all, san: string) => (givesCheck(san) ? `${san}+` : all));
+
   const wasBad = ctx.verdict === 'Blunder' || ctx.verdict === 'Mistake' || ctx.verdict === 'Inaccuracy';
-  const replyFact = ctx.facts.find((f) => /best reply is/.test(f)) ?? '';
+  const replyFact = ctx.facts.find((f) => /best reply is/.test(f))?.replace(/#\.$/, '#, which is checkmate.') ?? '';
+  const replySan = /best reply is ([^\s,]+?)[+#]?[.,]/.exec(replyFact)?.[1] ?? null;
 
   /** Plain engine facts, used when the opening sentence of the model was false. */
   function engineLead(): string {
@@ -352,9 +404,13 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
             previousDropped = true;
             const lead = isLead ? engineLead() : '';
             if (lead) kept.push(lead);
+            // Do not lose the refutation together with a false remark about it
+            else if (replySan && sentence.includes(replySan) && ![...paragraphs, ...kept].some((t) => t.includes(replySan))) {
+              kept.push(replyFact);
+            }
           } else {
             previousDropped = false;
-            kept.push(sentence);
+            kept.push(fixCheckSigns(sentence));
           }
           isLead = false;
         });

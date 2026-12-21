@@ -1,4 +1,4 @@
-# Second Extension Manual Browser QA (`v1.1.0`)
+# Second Extension Manual Browser QA (`v1.1.2`)
 
 URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move resolution, and UI state transitions are covered automatically by `cd extension && npm test`. Run this short checklist in real Chrome before packaging a Chrome Web Store release to cover what jsdom cannot verify.
 
@@ -6,7 +6,7 @@ URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move re
 
 1. Run `cd extension && npm run build`.
 2. Open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked** → `extension/dist`.
-3. Confirm **Second - Local AI Chess Coach for Lichess** loads as version `1.1.0` with zero console/CSP errors.
+3. Confirm **Second - Local AI Chess Coach for Lichess** loads as version `1.1.2` with zero console/CSP errors.
 
 ## 2. Live Browser Checks
 

@@ -168,8 +168,8 @@ Run `generate_icons.py` whenever you update `extension/public/icons/logo.svg` or
 
 ```bash
 python3 extension/generate_icons.py
-python3 extension/generate_screenshots.py
 ```
 
-Both scripts require Google Chrome or Chromium (`generate_icons.py` also requires Python `Pillow`).
-They render all four transparent extension icons (`16`, `32`, `48`, `128`), all three store promo PNGs (`440x280`, `1400x560`, `1280x640`), and all five `1280x800` Chrome Web Store screenshots.
+The script requires Google Chrome or Chromium and Python `Pillow`. It renders the four transparent extension icons (`16`, `32`, `48`, `128`) and the social preview (`1280x640`).
+
+The five `1280x800` store screenshots, both promo tiles (`440x280`, `1400x560`) and the demo videos are photographs of the real extension. See [`media/tools/README.md`](../media/tools/README.md). Do not draw them by hand.

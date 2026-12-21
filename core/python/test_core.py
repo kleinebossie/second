@@ -1004,3 +1004,18 @@ def test_capture_fact_names_the_taken_piece() -> None:
     assert _facts_after(fen, "c4d5", cp, ["e6d5"])[0] == "cxd5 captures the pawn on d5."
     en_passant = "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3"
     assert _facts_after(en_passant, "e5d6", cp, ["c7d6"])[0] == "exd6 captures the pawn on d5."
+
+
+def test_trade_is_not_reported_as_a_lost_piece() -> None:
+    cp = {"type": "cp", "value": 0}
+    fen = "rn1qkb1r/pp2pp1p/2pp2p1/5bB1/3Pn3/5N1P/PPPNQPP1/R3KB1R b KQkq - 3 7"
+    facts = _facts_after(fen, "e4d2", cp, ["e2d2", "f8g7"])
+    assert "Nxd2 is an even trade, because White recaptures with Qxd2." in facts
+    assert not any("captures the knight on d2 with" in f or "not defended" in f for f in facts)
+
+
+def test_open_file_fact_names_its_owner() -> None:
+    white_rook = chess.Board("4k3/ppp1pppp/8/8/8/8/PPP1PPPP/3RK3 w - - 0 20")
+    assert compute_position_structure_fact(white_rook) == "White controls the open d-file."
+    contested = chess.Board("3rk3/ppp1pppp/8/8/8/8/PPP1PPPP/3RK3 w - - 0 20")
+    assert compute_position_structure_fact(contested) is None

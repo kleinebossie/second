@@ -6,7 +6,7 @@ This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add
 
 - **Extension package:** `extension/release/second-extension-v<version>.zip` (`npm run package` in `extension/`).
 - **Store icon (`128x128`):** `extension/public/icons/icon128.png`.
-- **Screenshots (`1280x800`, 5 slides, generated via `python3 extension/generate_screenshots.py`):**
+- **Screenshots (`1280x800`, 5 slides, captured from the real extension with [`media/tools`](../../media/tools/README.md)):**
   - `extension/store/assets/screenshot-1-explanation-1280x800.png`
   - `extension/store/assets/screenshot-2-tactics-1280x800.png`
   - `extension/store/assets/screenshot-3-fair-play-lock-1280x800.png`

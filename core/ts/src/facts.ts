@@ -1683,6 +1683,7 @@ export function computeMateThreatFact(
     if (!nextMove || !isNormal(nextMove) || !boardNext.isLegal(nextMove)) return `${claim}.`;
     return `${claim} starting with ${makeSan(boardNext, nextMove)}.`;
   }
+  if (n > 1) return `${oppName} can force checkmate in ${n} moves with ${replySan}.`;
   return `${oppName} threatens checkmate with ${replySan}.`;
 }
 
@@ -2300,10 +2301,15 @@ export function computePositionStructureFact(pos: Chess): string | null {
     return `${leader} has more central space.`;
   }
 
-  // 3. Open central file (d-file, then e-file)
+  // 3. Open central file (d-file, then e-file) that belongs to one side
   for (const fileIdx of [3, 4]) {
-    if (countPawnsOnFile(pos, fileIdx) === 0) {
-      return `The ${FILE_LETTERS[fileIdx]}-file is open.`;
+    if (countPawnsOnFile(pos, fileIdx) > 0) continue;
+    const owners = new Set<Color>();
+    for (const sq of pos.board.rook.union(pos.board.queen)) {
+      if ((sq & 7) === fileIdx) owners.add(pos.board.get(sq)!.color);
+    }
+    if (owners.size === 1) {
+      return `${owners.has("white") ? "White" : "Black"} controls the open ${FILE_LETTERS[fileIdx]}-file.`;
     }
   }
 
@@ -2325,6 +2331,43 @@ export function computePositionStructureFact(pos: Chess): string | null {
   }
 
   return null;
+}
+
+/** Report a capture that is taken back as a trade, not as a lost piece. */
+function describeTrade(
+  posBefore: Chess,
+  move: NormalMove,
+  posAfter: Chess,
+  evalAfter: EngineEval | null | undefined,
+  facts: Array<string | null>
+): Array<string | null> {
+  const target = posBefore.board.get(move.to)?.role;
+  const mover = posAfter.board.get(move.to)?.role;
+  const uci = evalAfter?.pvs?.[0]?.moves?.[0];
+  const reply = uci ? parseUci(uci) : undefined;
+  if (!target || !mover || !reply || !isNormal(reply) || !isCaptureMove(posBefore, move)) return facts;
+  if (reply.to !== move.to || !posAfter.isLegal(reply)) return facts;
+  const gain = PIECE_VALUES[target] - PIECE_VALUES[mover];
+  if (mover === "king" || gain < 0) return facts;
+
+  const oppName = posAfter.turn === "white" ? "White" : "Black";
+  const moveSan = makeSan(posBefore, move);
+  const replySan = makeSan(posAfter, reply);
+  const lost = `the ${mover} on ${makeSquare(move.to)}`;
+  const kept = facts.filter(
+    (f) =>
+      !(
+        f &&
+        f.toLowerCase().includes(lost) &&
+        (f.includes("not defended") || f.includes(` captures ${lost}`) || f.includes(`${oppName} can capture`))
+      ) || f.startsWith(moveSan)
+  );
+  const text =
+    gain === 0
+      ? `${moveSan} is an even trade, because ${oppName} recaptures with ${replySan}.`
+      : `${oppName} recaptures with ${replySan}.`;
+  kept.splice(1, 0, text);
+  return kept;
 }
 
 /** Name the piece that the played move captures. */
@@ -2442,7 +2485,7 @@ export function extractFacts(
     }
     posBefore = chessRes.value;
   }
-  const rawFacts: Array<string | null> = [];
+  let rawFacts: Array<string | null> = [];
 
   if (task === "explain_move") {
     if (!moveUci) {
@@ -2486,6 +2529,7 @@ export function extractFacts(
     // 8. Shared position facts
     const settled = posAfterExchange(posBefore, move, posAfter, evalAfter);
     appendPositionFacts(posAfter, fen, moveUci, rawFacts, posBefore, evalAfter, settled);
+    rawFacts = describeTrade(posBefore, move, posAfter, evalAfter, rawFacts);
   } else if (task === "explain_position") {
     // 1. Candidate moves fact
     const pvs = evalBefore.pvs ?? [];
