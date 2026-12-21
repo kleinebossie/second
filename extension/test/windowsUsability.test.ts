@@ -1527,3 +1527,234 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     }
   });
 });
+
+describe('Slow but healthy Windows PCs (default timeouts)', () => {
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+  let restoreNav: () => void = () => {};
+  let origSuspending: unknown;
+
+  function useWindowsPc(withGpu: boolean, extra: Record<string, unknown> = {}): void {
+    origSuspending = (WebAssembly as any).Suspending;
+    (WebAssembly as any).Suspending = function () {};
+    restoreNav = stubNavigatorProps({
+      userAgent: WIN_CHROME_131_FROZEN_UA,
+      userAgentData: {
+        platform: 'Windows',
+        getHighEntropyValues: async () => ({ bitness: '64', wow64: false }),
+      },
+      hardwareConcurrency: 4,
+      deviceMemory: 8,
+      gpu: withGpu
+        ? {
+            requestAdapter: async () => ({
+              info: { vendor: 'nvidia', architecture: 'turing', description: '' },
+              limits: {
+                maxBufferSize: 1024 * 1024 * 1024,
+                maxStorageBufferBindingSize: 512 * 1024 * 1024,
+                maxComputeInvocationsPerWorkgroup: 1024,
+                maxComputeWorkgroupStorageSize: 32768,
+              },
+              requestDevice: async () => ({ destroy: () => {} }),
+            }),
+          }
+        : undefined,
+      ...extra,
+    });
+  }
+
+  // Like wllama: abort is only noticed once the running prompt batch returns.
+  function makeSlowWllama(prefillMs: () => number, loadMs = 0): any {
+    const mock: any = {
+      exit: vi.fn(async () => {}),
+      loadModel: vi.fn(async () => sleep(loadMs)),
+      loadModelFromUrl: vi.fn((_url: string, opts: any) =>
+        mock.loadModel([new Blob([new Uint8Array(64)])], opts)
+      ),
+      createCompletion: vi.fn(async ({ onData, abortSignal }: any) => {
+        await sleep(prefillMs());
+        if (abortSignal.aborted) throw new Error('Operation aborted');
+        onData({ choices: [{ text: 'Fine move.' }] });
+      }),
+    };
+    return mock;
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    restoreNav();
+    if (origSuspending === undefined) delete (WebAssembly as any).Suspending;
+    else (WebAssembly as any).Suspending = origSuspending;
+  });
+
+  for (const backend of ['webgpu', 'cpu'] as const) {
+    it(`picking another move during a 6s prompt keeps the loaded ${backend} model`, async () => {
+      useWindowsPc(backend === 'webgpu');
+      vi.useFakeTimers();
+      const mock = makeSlowWllama(() => 6_000);
+      const runner = new ModelRunner(mock);
+      const fallbackCb = vi.fn();
+      runner.setWebGpuFallbackCallback(fallbackCb);
+      const load = runner.loadModel('0.8B');
+      await vi.advanceTimersByTimeAsync(1_000);
+      await load;
+      expect(runner.getRuntimeInfo().backend).toBe(backend);
+      mock.exit.mockClear();
+
+      const first = runner.generate('<|im_start|>assistant\n', () => {});
+      void first.catch(() => {});
+      await vi.advanceTimersByTimeAsync(500);
+      const second = runner.generate('<|im_start|>assistant\n', () => {});
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect((await second).text).toBe('Fine move.');
+      await expect(first).rejects.toThrow(/aborted/i);
+      expect(fallbackCb).not.toHaveBeenCalled();
+      expect(mock.exit).not.toHaveBeenCalled();
+      expect(mock.loadModelFromUrl).toHaveBeenCalledTimes(1);
+      expect(runner.getRuntimeInfo().backend).toBe(backend);
+    });
+  }
+
+  it('three quick move clicks never run two prompts at once', async () => {
+    useWindowsPc(false);
+    vi.useFakeTimers();
+    let running = 0;
+    let maxRunning = 0;
+    const mock = makeSlowWllama(() => 6_000);
+    const complete = mock.createCompletion;
+    mock.createCompletion = async (opts: any) => {
+      maxRunning = Math.max(maxRunning, ++running);
+      try {
+        return await complete(opts);
+      } finally {
+        running--;
+      }
+    };
+    const runner = new ModelRunner(mock);
+    const load = runner.loadModel('0.8B');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await load;
+    const results = [];
+    for (let i = 0; i < 3; i++) {
+      results.push(runner.generate('<|im_start|>assistant\n', () => {}).catch((e) => e));
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(((await results[2]) as any).text).toBe('Fine move.');
+    expect(maxRunning).toBe(1);
+  });
+
+  it('keeps WebGPU when a slow disk needs 40s to read the 0.8B model', async () => {
+    useWindowsPc(true);
+    vi.useFakeTimers();
+    const mock = makeSlowWllama(() => 100, 40_000);
+    const runner = new ModelRunner(mock);
+    const load = runner.loadModel('0.8B');
+    await vi.advanceTimersByTimeAsync(120_000);
+    await load;
+    expect(runner.getRuntimeInfo().backend).toBe('webgpu');
+    expect(mock.loadModelFromUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows 45s of shader compilation for the first prompt, but only 30s for later ones', async () => {
+    useWindowsPc(true);
+    vi.useFakeTimers();
+    let prefillMs = 45_000;
+    const mock = makeSlowWllama(() => prefillMs);
+    const runner = new ModelRunner(mock);
+    const fallbackCb = vi.fn();
+    runner.setWebGpuFallbackCallback(fallbackCb);
+    const load = runner.loadModel('0.8B');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await load;
+
+    const first = runner.generate('<|im_start|>assistant\n', () => {});
+    await vi.advanceTimersByTimeAsync(46_000);
+    expect((await first).text).toBe('Fine move.');
+    expect(fallbackCb).not.toHaveBeenCalled();
+
+    const second = runner.generate('<|im_start|>assistant\n', () => {});
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(fallbackCb).not.toHaveBeenCalled();
+    prefillMs = 100;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await second).metrics.backend).toBe('cpu');
+    expect(fallbackCb).toHaveBeenCalledTimes(1);
+  });
+
+  it('never starts the old model after a cancelled cached load continues in the background', async () => {
+    useWindowsPc(false);
+    const started: string[] = [];
+    let releaseOld!: () => void;
+    const oldGate = new Promise<void>((r) => (releaseOld = r));
+    const make = (name: string, gate?: Promise<void>) => {
+      const inst: any = {
+        exit: vi.fn(async () => {}),
+        loadModel: vi.fn(async () => {
+          started.push(name);
+        }),
+        loadModelFromUrl: vi.fn(async (_url: string, opts: any) => {
+          await gate; // wllama does not look at the signal while it lists cached files
+          return inst.loadModel([new Blob([new Uint8Array(64)])], opts);
+        }),
+      };
+      return inst;
+    };
+    const instances = [make('old', oldGate), make('new')];
+    vi.spyOn(ModelRunner.prototype as any, 'createWllamaInstance').mockImplementation(() =>
+      instances.shift()
+    );
+    const runner = new ModelRunner(undefined, { windowsTeardownSettleMs: 0 });
+    const old = runner.loadModel('2B', undefined, { knownCached: true });
+    void old.catch(() => {});
+    await sleep(20);
+    await runner.loadModel('0.8B', undefined, { knownCached: true });
+    releaseOld();
+    await sleep(20);
+    expect(started).toEqual(['new']);
+    await expect(old).rejects.toThrow(/aborted/i);
+  });
+
+  it('holds the model I/O lock until a cancelled download has closed its file', async () => {
+    let held: Promise<unknown> = Promise.resolve();
+    let busy = false;
+    useWindowsPc(false, {
+      locks: {
+        request: async (_name: string, opts: any, cb: any) => {
+          if (opts.ifAvailable && busy) return cb(null);
+          while (busy) await held.catch(() => {});
+          busy = true;
+          const run = Promise.resolve(cb({})).finally(() => (busy = false));
+          held = run;
+          return run;
+        },
+      },
+    });
+    const events: string[] = [];
+    let n = 0;
+    const mock: any = {
+      exit: async () => {},
+      loadModelFromUrl: async (_url: string, opts: any) => {
+        const id = ++n;
+        events.push(`open${id}`);
+        if (id === 1) {
+          await new Promise<void>((r) => opts.signal.addEventListener('abort', () => r()));
+          await sleep(60); // flush() on a slow disk
+          events.push('close1');
+          throw new Error('Aborted');
+        }
+      },
+    };
+    const runner = new ModelRunner(mock, { windowsTeardownSettleMs: 0 });
+    const first = runner.loadModel('0.8B');
+    void first.catch(() => {});
+    await sleep(20);
+    runner.cancelDownload();
+    const t0 = Date.now();
+    await expect(first).rejects.toThrow(/aborted/i);
+    expect(Date.now() - t0).toBeLessThan(50); // Cancel still answers at once
+    await runner.loadModel('0.8B');
+    expect(events).toEqual(['open1', 'close1', 'open2']);
+  });
+});

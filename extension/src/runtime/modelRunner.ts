@@ -9,7 +9,7 @@
  * - Caches weights and allows deleting model files.
  */
 
-import { Wllama } from '@wllama/wllama';
+import { DOWNLOAD_CONFIG, Wllama } from '@wllama/wllama';
 import {
   HardwareSupport,
   ModelConfig,
@@ -17,7 +17,9 @@ import {
   MODEL_CONFIGS,
   checkHardwareCapabilities,
   probeModelCachedInOpfs,
+  removeObsoleteModelFiles,
 } from './modelMetadata.js';
+import { MODEL_SHARDS } from './modelShards.js';
 import { isWindows32BitSync, isWindowsPlatform, withWindowsOpfsLock } from './platform.js';
 
 export type { HardwareSupport, ModelConfig, ModelKey };
@@ -44,15 +46,46 @@ export interface WebGpuFallbackEvent {
   adapterInfo?: string;
 }
 
+// Load budget = fixed part (driver start, shaders) + time to read the file from a slow disk (20 MB/s).
 const DEFAULT_WIN_WEBGPU_LOAD_TIMEOUT_MS = 25_000;
+const WIN_WEBGPU_LOAD_TIMEOUT_MS_PER_MB = 50;
 const DEFAULT_WIN_WEBGPU_FIRST_TOKEN_TIMEOUT_MS = 30_000;
+// The first prompt after a load also compiles the WebGPU shaders (the model loads with warmup: false).
+const DEFAULT_WIN_WEBGPU_COLD_FIRST_TOKEN_TIMEOUT_MS = 60_000;
 const DEFAULT_WIN_WEBGPU_STALL_TIMEOUT_MS = 25_000;
 const DEFAULT_WIN_WEDGED_WAIT_TIMEOUT_MS = 2_500;
+const DEFAULT_WIN_CANCELLED_IO_TIMEOUT_MS = 10_000;
 const DEFAULT_WIN_TEARDOWN_SETTLE_MS = 120;
 const DEFAULT_WIN_OPFS_RETRY_DELAYS_MS = [150, 300, 600, 1200];
 
 function sleepMs(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** A promise that rejects `delayMs` after `signal` aborts. Call `dispose` once the race is over. */
+function rejectAfterAbort(
+  signal: AbortSignal,
+  delayMs = 0
+): { promise: Promise<never>; dispose: () => void } {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let onAbort = () => {};
+  const promise = new Promise<never>((_resolve, reject) => {
+    const fail = () => reject(new Error('Model loading aborted'));
+    onAbort = () => {
+      if (delayMs > 0) timer = setTimeout(fail, delayMs);
+      else fail();
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  void promise.catch(() => {});
+  return {
+    promise,
+    dispose: () => {
+      if (timer !== null) clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    },
+  };
 }
 
 function isWindowsOpfsLockError(err: unknown): boolean {
@@ -453,6 +486,24 @@ export async function patchGgufHeaderBlob(blob: Blob): Promise<Blob> {
   return patchedBlob;
 }
 
+// wllama saves the resume position every 256 MB, so closing the panel or cancelling at 250 MB of
+// 508 MB lost everything. Save it after each 32 MB part instead (one tiny metadata file).
+DOWNLOAD_CONFIG.savePrefixEvery = DOWNLOAD_CONFIG.partSize;
+
+/**
+ * wllama stores the model in OPFS itself, but fetches it with the default cache mode and has no
+ * option to change that. Chrome then keeps a second full copy (508 MB for 0.8B) in its HTTP cache.
+ */
+function keepModelOutOfHttpCache(): void {
+  const original = globalThis.fetch as typeof fetch & { bypassesModelCache?: boolean };
+  if (typeof original !== 'function' || original.bypassesModelCache) return;
+  const modelUrls = new Set<unknown>(Object.values(MODEL_SHARDS).flat());
+  const wrapped: typeof original = (input, init) =>
+    original(input, modelUrls.has(input) ? { ...init, cache: 'no-store' } : init);
+  wrapped.bypassesModelCache = true;
+  globalThis.fetch = wrapped;
+}
+
 const DEFAULT_STOP_TOKENS = ['<|im_end|>', '<|endoftext|>'];
 
 function escapeRegexChars(str: string): string {
@@ -499,22 +550,29 @@ export class ModelRunner {
   private onWebGpuFallback: ((event: WebGpuFallbackEvent) => void) | null = null;
   private lastAdapterInfo: string | undefined = undefined;
   private reachedModelInit: boolean = false;
-  private readonly windowsWebGpuLoadTimeoutMs: number;
-  private readonly windowsWebGpuFirstTokenTimeoutMs: number;
+  /** False until the loaded model has produced a token: its first prompt compiles shaders. */
+  private hasProducedToken: boolean = false;
+  /** Settles when the last Windows model download/load has let go of its files and lock. */
+  private modelIoTask: Promise<unknown> | null = null;
+  private readonly windowsWebGpuLoadTimeoutMs: number | undefined;
+  private readonly windowsWebGpuFirstTokenTimeoutMs: number | undefined;
   private readonly windowsWebGpuStallTimeoutMs: number;
   private readonly windowsWedgedWaitTimeoutMs: number;
+  private readonly windowsPrefillStopGraceMs: number | undefined;
+  private readonly windowsCancelledIoTimeoutMs: number;
   private readonly windowsTeardownSettleMs: number;
   private readonly windowsOpfsRetryDelaysMs: number[];
 
   constructor(wllamaInstance?: any, options: ModelRunnerOptions = {}) {
-    this.windowsWebGpuLoadTimeoutMs =
-      options.windowsWebGpuLoadTimeoutMs ?? DEFAULT_WIN_WEBGPU_LOAD_TIMEOUT_MS;
-    this.windowsWebGpuFirstTokenTimeoutMs =
-      options.windowsWebGpuFirstTokenTimeoutMs ?? DEFAULT_WIN_WEBGPU_FIRST_TOKEN_TIMEOUT_MS;
+    this.windowsWebGpuLoadTimeoutMs = options.windowsWebGpuLoadTimeoutMs;
+    this.windowsWebGpuFirstTokenTimeoutMs = options.windowsWebGpuFirstTokenTimeoutMs;
     this.windowsWebGpuStallTimeoutMs =
       options.windowsWebGpuStallTimeoutMs ?? DEFAULT_WIN_WEBGPU_STALL_TIMEOUT_MS;
     this.windowsWedgedWaitTimeoutMs =
       options.windowsWedgedWaitTimeoutMs ?? DEFAULT_WIN_WEDGED_WAIT_TIMEOUT_MS;
+    this.windowsPrefillStopGraceMs = options.windowsWedgedWaitTimeoutMs;
+    this.windowsCancelledIoTimeoutMs =
+      options.windowsWedgedWaitTimeoutMs ?? DEFAULT_WIN_CANCELLED_IO_TIMEOUT_MS;
     this.windowsTeardownSettleMs =
       options.windowsTeardownSettleMs ?? DEFAULT_WIN_TEARDOWN_SETTLE_MS;
     this.windowsOpfsRetryDelaysMs =
@@ -543,6 +601,7 @@ export class ModelRunner {
   }
 
   private createWllamaInstance(suppressNativeLog: boolean): Wllama {
+    keepModelOutOfHttpCache();
     const wasmUrl =
       typeof chrome !== 'undefined' && chrome.runtime?.getURL
         ? chrome.runtime.getURL('wasm/wllama.wasm')
@@ -914,6 +973,13 @@ export class ModelRunner {
         }
       }
 
+      if (!this.customWllamaInstance) {
+        await removeObsoleteModelFiles();
+        if (localLoadController.signal.aborted) {
+          throw new Error('Model loading aborted');
+        }
+      }
+
       const downloadStartMs = Date.now();
       let lastSampleTimeMs = downloadStartMs;
       let lastSampleBytes = 0;
@@ -1057,17 +1123,21 @@ export class ModelRunner {
               message: 'Initializing WebAssembly runtime buffers...',
             });
             const invokeLoad = async (input: Blob[] | any) => {
-              // Flip reachedModelInit only after OPFS header patch / blob open succeeds so OPFS
-              // read/lock errors never falsely disable WebGPU.
-              this.reachedModelInit = true;
-              const activeSignal = this.loadAbortController?.signal;
+              // Use the signal of this very load: a cancelled load can get here after a newer one started.
+              const activeSignal: AbortSignal | undefined =
+                loadParams?.signal ?? this.loadAbortController?.signal;
               if (activeSignal?.aborted) {
                 throw new Error('Model loading aborted');
               }
+              // Flip reachedModelInit only after OPFS header patch / blob open succeeds so OPFS
+              // read/lock errors never falsely disable WebGPU.
+              this.reachedModelInit = true;
+              const loadTimeoutMs =
+                this.windowsWebGpuLoadTimeoutMs ??
+                DEFAULT_WIN_WEBGPU_LOAD_TIMEOUT_MS +
+                  config.approxSizeMB * WIN_WEBGPU_LOAD_TIMEOUT_MS_PER_MB;
               const shouldGuardWinWebGpu = Boolean(
-                isWindowsPlatform() &&
-                  loadParams?.n_gpu_layers > 0 &&
-                  this.windowsWebGpuLoadTimeoutMs > 0
+                isWindowsPlatform() && loadParams?.n_gpu_layers > 0 && loadTimeoutMs > 0
               );
               const shouldRaceAbort = Boolean(isWindowsPlatform() && activeSignal);
               if (!shouldGuardWinWebGpu && !shouldRaceAbort) {
@@ -1107,13 +1177,13 @@ export class ModelRunner {
                     if (shouldGuardWinWebGpu) {
                       timer = setTimeout(() => {
                         timer = null;
-                        const secs = Math.max(1, Math.round(this.windowsWebGpuLoadTimeoutMs / 1000));
+                        const secs = Math.max(1, Math.round(loadTimeoutMs / 1000));
                         reject(
                           new Error(
                             `Windows WebGPU initialization timed out after ${secs}s (possible D3D12 driver stall).`
                           )
                         );
-                      }, this.windowsWebGpuLoadTimeoutMs);
+                      }, loadTimeoutMs);
                     }
                   }),
                 ]);
@@ -1193,39 +1263,22 @@ export class ModelRunner {
             warmup: false,
           });
 
-        const runUrlLoadAbortable = async () => {
-          if (!isWindows) {
-            await runUrlLoad();
-            return;
-          }
-          // Race against localLoadController.signal so clicking Cancel during a stalled
-          // wllama HEAD request (which doesn't forward AbortSignal) settles immediately.
-          let onAbort: (() => void) | null = null;
-          const urlTask = Promise.resolve().then(() => runUrlLoad());
-          void urlTask.catch(() => {});
-          try {
-            await Promise.race([
-              urlTask,
-              new Promise<never>((_resolve, reject) => {
-                onAbort = () => reject(new Error('Model loading aborted'));
-                if (localLoadController.signal.aborted) {
-                  onAbort();
-                  return;
-                }
-                localLoadController.signal.addEventListener('abort', onAbort, { once: true });
-              }),
-            ]);
-          } finally {
-            if (onAbort) {
-              localLoadController.signal.removeEventListener('abort', onAbort);
-            }
-          }
-        };
-
         if (isWindows) {
-          await withWindowsOpfsLock('second-opfs-model-io', runUrlLoadAbortable, {
+          // Cancel answers at once, but the lock is kept until wllama has really stopped (bounded,
+          // because its HEAD requests ignore the signal). Otherwise an immediate retry opens a file
+          // that the old download is still flushing.
+          const { signal } = localLoadController;
+          const runUntilStopped = async () => {
+            const giveUp = rejectAfterAbort(signal, this.windowsCancelledIoTimeoutMs);
+            try {
+              await Promise.race([runUrlLoad(), giveUp.promise]);
+            } finally {
+              giveUp.dispose();
+            }
+          };
+          const ioTask = withWindowsOpfsLock('second-opfs-model-io', runUntilStopped, {
             mode: knownCached ? 'shared' : 'exclusive',
-            signal: localLoadController.signal,
+            signal,
             onWaitingForLock: () => {
               this.emitLoadProgress({
                 phase: knownCached ? 'loading' : 'downloading',
@@ -1236,6 +1289,13 @@ export class ModelRunner {
               });
             },
           });
+          this.modelIoTask = ioTask.catch(() => {});
+          const cancelled = rejectAfterAbort(signal);
+          try {
+            await Promise.race([ioTask, cancelled.promise]);
+          } finally {
+            cancelled.dispose();
+          }
         } else {
           await runUrlLoad();
         }
@@ -1344,6 +1404,7 @@ export class ModelRunner {
 
       this.currentModelKey = modelKey;
       this.isLoaded = true;
+      this.hasProducedToken = false;
       this.cachedModelStatus[modelKey] = true;
 
       this.emitLoadProgress({
@@ -1398,7 +1459,10 @@ export class ModelRunner {
     const thisGenPromise = new Promise<void>((resolve) => {
       resolveThisGen = resolve;
     });
-    this.activeGenPromise = thisGenPromise;
+    // Includes earlier generations: one that is stopped while it still waits for its predecessor
+    // settles at once, but the predecessor may keep the only slot busy for seconds.
+    const allGensSettled = Promise.all([prevGenPromise, thisGenPromise]).then(() => {});
+    this.activeGenPromise = allGensSettled;
 
     const maxTokens = options.maxTokens ?? 256;
     const temperature = options.temperature ?? 0.0;
@@ -1499,6 +1563,7 @@ export class ModelRunner {
         '';
       if (!piece) return;
       receivedAnyChunk = true;
+      this.hasProducedToken = true;
       onChunkActivity?.();
       flushAnswerChunk(piece, false);
     };
@@ -1617,64 +1682,36 @@ export class ModelRunner {
       // On the real Wllama runtime, ProxyToWorker uses a single FIFO taskQueue: awaiting
       // prevGenPromise BEFORE calling startStream guarantees the prior cancel IPC finishes
       // before the new completion IPC is queued (eliminating slot contention on slow prefills).
-      // On Windows, bound this wait so a wedged D3D12 worker that ignores abortSignal cannot
-      // permanently freeze subsequent Explain Move clicks.
+      // This wait needs no timeout: on CPU the old prompt always ends, and on Windows WebGPU the
+      // previous generation has its own watchdog, which tears the worker down and settles it.
       if (prevGenPromise && (!this.customWllamaInstance || isWindowsPlatform())) {
         const prevToWait = prevGenPromise;
         prevGenPromise = null;
         waitedPrev = true;
-        if (isWindowsPlatform() && this.windowsWedgedWaitTimeoutMs > 0) {
-          let prevSettled = false;
-          const trackedPrev = prevToWait.then(
-            () => {
-              prevSettled = true;
-            },
-            () => {
-              prevSettled = true;
-            }
-          );
-          await waitForPromiseOrAbort(trackedPrev, this.windowsWedgedWaitTimeoutMs);
-          if (!prevSettled || !this.isLoaded || !this.wllama) {
-            const wasGpu = this.usingWebGpu;
-            const modelToRecover = this.currentModelKey ?? initialModelKey;
-            if (!prevSettled) {
-              console.warn(
-                '[ModelRunner] Previous Windows generation did not settle in time; resetting wedged worker.'
-              );
-              if (wasGpu && modelToRecover) {
-                this.cpuFallbackModels.add(modelToRecover);
-                try {
-                  this.onWebGpuFallback?.({
-                    reason: 'Windows WebGPU worker stopped responding after cancel.',
-                    adapterInfo: this.lastAdapterInfo,
-                  });
-                } catch {
-                  // isolate callback errors
-                }
-              }
-              await this.teardownWllama();
-            }
-            if (modelToRecover) {
-              await this.loadModel(modelToRecover, undefined, {
-                forceReload: true,
-                knownCached: true,
-                signal: localController.signal,
-              });
-            } else {
-              throw new Error(
-                'Windows WebGPU worker stopped responding and was reset. Click Explain move to retry.'
-              );
-            }
+        await waitForPromiseOrAbort(prevToWait);
+        if (isWindowsPlatform() && (!this.isLoaded || !this.wllama)) {
+          const modelToRecover = this.currentModelKey ?? initialModelKey;
+          if (!modelToRecover) {
+            throw new Error(
+              'Windows WebGPU worker stopped responding and was reset. Click Explain move to retry.'
+            );
           }
-        } else {
-          await waitForPromiseOrAbort(prevToWait);
+          await this.loadModel(modelToRecover, undefined, {
+            knownCached: true,
+            signal: localController.signal,
+          });
         }
       }
 
+      const firstTokenTimeoutMs =
+        this.windowsWebGpuFirstTokenTimeoutMs ??
+        (this.hasProducedToken
+          ? DEFAULT_WIN_WEBGPU_FIRST_TOKEN_TIMEOUT_MS
+          : DEFAULT_WIN_WEBGPU_COLD_FIRST_TOKEN_TIMEOUT_MS);
       const guardWindowsGpuStream = Boolean(
         isWindowsPlatform() &&
           this.usingWebGpu &&
-          (this.windowsWebGpuFirstTokenTimeoutMs > 0 || this.windowsWebGpuStallTimeoutMs > 0)
+          (firstTokenTimeoutMs > 0 || this.windowsWebGpuStallTimeoutMs > 0)
       );
       let streamWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
       const clearStreamWatchdog = () => {
@@ -1741,7 +1778,11 @@ export class ModelRunner {
         const onStopDuringGpu = () => {
           clearStreamWatchdog();
           if (streamSettled || abortGraceTimer !== null) return;
-          const graceMs = Math.max(0, this.windowsWedgedWaitTimeoutMs);
+          // wllama only notices the abort between batches. Before the first token that can take as
+          // long as the prompt itself, so do not call a healthy GPU wedged any sooner than that.
+          const graceMs = receivedAnyChunk
+            ? this.windowsWedgedWaitTimeoutMs
+            : (this.windowsPrefillStopGraceMs ?? firstTokenTimeoutMs);
           if (graceMs <= 0) {
             void teardownWedgedGpuAndReject();
             return;
@@ -1768,17 +1809,17 @@ export class ModelRunner {
             );
           }, this.windowsWebGpuStallTimeoutMs);
         };
-        if (this.windowsWebGpuFirstTokenTimeoutMs > 0) {
+        if (firstTokenTimeoutMs > 0) {
           streamWatchdogTimer = setTimeout(() => {
             streamWatchdogTimer = null;
             if (receivedAnyChunk || localController.signal.aborted) return;
-            const secs = Math.max(1, Math.round(this.windowsWebGpuFirstTokenTimeoutMs / 1000));
+            const secs = Math.max(1, Math.round(firstTokenTimeoutMs / 1000));
             rejectWatchdog(
               new Error(
                 `Windows WebGPU generation timed out after ${secs}s before first token (possible D3D12 TDR reset).`
               )
             );
-          }, this.windowsWebGpuFirstTokenTimeoutMs);
+          }, firstTokenTimeoutMs);
         }
         onChunkActivity = armStallWatchdog;
         const streamTask = executeStream().finally(() => {
@@ -1913,10 +1954,10 @@ export class ModelRunner {
         this.isGenerating = false;
         this.abortController = null;
       }
-      if (this.activeGenPromise === thisGenPromise) {
-        this.activeGenPromise = null;
-      }
       resolveThisGen();
+      void allGensSettled.then(() => {
+        if (this.activeGenPromise === allGensSettled) this.activeGenPromise = null;
+      });
     }
 
     const finalMetrics = buildMetrics(nowHighResMs());
@@ -1974,56 +2015,20 @@ export class ModelRunner {
       }
     }
     const pendingLoad = this.loadPromise;
-    let loadSettled = !pendingLoad;
     if (pendingLoad) {
-      try {
-        if (isWindowsPlatform() && this.windowsWedgedWaitTimeoutMs > 0) {
-          let loadWaitTimer: ReturnType<typeof setTimeout> | null = null;
-          const trackedLoad = pendingLoad.then(
-            () => {
-              loadSettled = true;
-            },
-            () => {
-              loadSettled = true;
-            }
-          );
-          try {
-            await Promise.race([
-              trackedLoad,
-              new Promise<void>((resolve) => {
-                loadWaitTimer = setTimeout(resolve, this.windowsWedgedWaitTimeoutMs);
-              }),
-            ]);
-          } finally {
-            if (loadWaitTimer !== null) clearTimeout(loadWaitTimer);
-          }
-        } else {
-          await pendingLoad;
-          loadSettled = true;
-        }
-      } catch {
-        loadSettled = true;
+      const loadSettled = pendingLoad.catch(() => {});
+      if (isWindowsPlatform() && this.windowsWedgedWaitTimeoutMs > 0) {
+        await Promise.race([loadSettled, sleepMs(this.windowsWedgedWaitTimeoutMs)]);
+      } else {
+        await loadSettled;
       }
     }
 
     const activeWllama = this.wllama;
     await this.teardownWllama();
 
-    // If a local Windows loadPromise was still unwinding its Web Lock after teardownWllama(),
-    // give it a brief microtask/timer grace to release 'second-opfs-model-io' before acquiring it.
-    if (isWindowsPlatform() && pendingLoad && !loadSettled) {
-      let releaseTimer: ReturnType<typeof setTimeout> | null = null;
-      try {
-        await Promise.race([
-          pendingLoad.catch(() => {}),
-          new Promise<void>((resolve) => {
-            releaseTimer = setTimeout(resolve, Math.min(500, Math.max(25, this.windowsWedgedWaitTimeoutMs)));
-          }),
-        ]);
-      } finally {
-        if (releaseTimer !== null) clearTimeout(releaseTimer);
-      }
-    }
+    // Our own cancelled download may still hold 'second-opfs-model-io' (see runUntilStopped).
+    await this.modelIoTask;
 
     const isWindows = isWindowsPlatform();
     const runClearWithWindowsRetry = async (target: any) => {
