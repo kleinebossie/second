@@ -216,6 +216,34 @@ def round_pct(val: float) -> int:
     return int(math.floor(val + 0.5))
 
 
+def _allowed_mate_verdict(
+    score_before: dict[str, Any],
+    eval_after: dict[str, Any] | None,
+    is_white: bool,
+) -> Verdict | None:
+    """Grade a move that lets the opponent force mate, as Lichess does.
+
+    Win chance barely moves in lost positions, so the drop alone calls these moves Good.
+    If the opponent already had a forced mate, return None.
+    """
+    if not (eval_after and eval_after.get("pvs") and "score" in eval_after["pvs"][0]):
+        return None
+
+    def opponent_mates(score: dict[str, Any]) -> bool:
+        value = score.get("value", 0)
+        return score.get("type") == "mate" and (value < 0 if is_white else value > 0)
+
+    if opponent_mates(score_before) or not opponent_mates(eval_after["pvs"][0]["score"]):
+        return None
+    white_cp = score_to_white_cp(score_before)
+    own_cp = white_cp if is_white else -white_cp
+    if own_cp < -999:
+        return "Inaccuracy"
+    if own_cp < -700:
+        return "Mistake"
+    return "Blunder"
+
+
 def classify_verdict(
     eval_before: dict[str, Any],
     eval_after: dict[str, Any] | None,
@@ -227,6 +255,7 @@ def classify_verdict(
     If the win chance drop is at least twenty percent, return Blunder.
     If the drop is at least ten percent, return Mistake.
     If the drop is at least five percent, return Inaccuracy.
+    If the move lets the opponent force mate, grade it by the score before the move.
     When the drop is small, return Best or Good.
     """
     board = chess.Board(eval_before["fen"])
@@ -253,6 +282,10 @@ def classify_verdict(
     drop = wc_before - wc_after
     if norm_move_uci == norm_best_uci and drop <= 2.0:
         return "Best"
+    if norm_move_uci != norm_best_uci and pvs and "score" in pvs[0]:
+        mate_verdict = _allowed_mate_verdict(pvs[0]["score"], eval_after, is_white)
+        if mate_verdict:
+            return mate_verdict
     if drop >= 20.0:
         return "Blunder"
     if drop >= 10.0:

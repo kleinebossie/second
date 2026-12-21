@@ -18,6 +18,7 @@ import {
   squareFile,
   squareRank,
 } from "chessops/util";
+import { allowedMateVerdict } from "./mateVerdict.js";
 import { lookupOpening } from "./openings.js";
 
 export interface EngineScore {
@@ -315,6 +316,7 @@ function hasSingleLegalMove(pos: Chess): boolean {
  * If the win chance drop is at least twenty percent, return Blunder.
  * If the drop is at least ten percent, return Mistake.
  * If the drop is at least five percent, return Inaccuracy.
+ * If the move lets the opponent force mate, grade it by the score before the move.
  * When the drop is small, return Best or Good.
  */
 export function classifyVerdict(
@@ -371,6 +373,10 @@ export function classifyVerdict(
   const drop = wcBefore - wcAfter;
   if (normMoveUci === normBestUci && drop <= 2.0) {
     return "Best";
+  }
+  if (normMoveUci !== normBestUci && pvs[0]?.score) {
+    const mateVerdict = allowedMateVerdict(pvs[0].score, evalAfter, isWhite);
+    if (mateVerdict) return mateVerdict;
   }
   if (drop >= 20.0) {
     return "Blunder";

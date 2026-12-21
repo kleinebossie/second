@@ -112,6 +112,21 @@ describe("Move quality verdict classification", () => {
     expect(classifyVerdict(evalBefore, evalAfter, "e2e4")).toBe("Only move");
   });
 
+  it("grades moves that allow a forced mate by the score before the move", () => {
+    for (const [fen, best, played, sign] of [
+      ["4k3/8/8/8/8/8/8/R3K2R w - - 0 1", "e1e2", "e1d1", 1],
+      ["r3k2r/8/8/8/8/8/8/4K3 b - - 0 1", "e8e7", "e8d8", -1],
+    ] as const) {
+      const after: EngineEval = { fen, pvs: [{ score: { type: "mate", value: -2 * sign }, moves: [] }] };
+      for (const [ownCp, expected] of [[-300, "Blunder"], [-914, "Mistake"], [-1400, "Inaccuracy"]] as const) {
+        const before: EngineEval = { fen, pvs: [{ score: { type: "cp", value: ownCp * sign }, moves: [best] }] };
+        expect(classifyVerdict(before, after, played)).toBe(expected);
+      }
+      const already: EngineEval = { fen, pvs: [{ score: { type: "mate", value: -4 * sign }, moves: [best] }] };
+      expect(classifyVerdict(already, after, played)).toBe("Good");
+    }
+  });
+
   it("classifies Only move when the board has only one legal move", () => {
     const evalBefore: EngineEval = {
       fen: "7K/r7/8/8/8/8/8/7k w - - 0 1",

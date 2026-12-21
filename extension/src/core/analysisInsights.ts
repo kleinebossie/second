@@ -18,6 +18,7 @@ import { makeSan, makeSanAndPlay, parseSan } from 'chessops/san';
 import type { Color, NormalMove, Role } from 'chessops/types';
 import { isNormal } from 'chessops/types';
 import { kingCastlesTo, parseUci, roleToChar, squareFile, squareRank } from 'chessops/util';
+import { allowedMateVerdict } from '../../../core/ts/src/mateVerdict.js';
 import { lookupOpening } from '../../../core/ts/src/openings.js';
 import type { EngineEval, EngineScore } from '../types.js';
 
@@ -475,6 +476,19 @@ export function classifyMoveVerdict(
     return {
       verdict: 'Best',
       tone: 'best',
+      winChanceBefore,
+      winChanceAfter,
+      cpLossEstimate,
+      scoreBeforeText,
+      scoreAfterText,
+    };
+  }
+  const mateVerdict =
+    !isBestMove && scoreBefore ? allowedMateVerdict(scoreBefore, evalAfter, isWhite) : null;
+  if (mateVerdict) {
+    return {
+      verdict: mateVerdict,
+      tone: mateVerdict.toLowerCase() as VerdictTone,
       winChanceBefore,
       winChanceAfter,
       cpLossEstimate,

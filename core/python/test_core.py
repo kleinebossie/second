@@ -126,6 +126,19 @@ def test_classify_verdict_only_move() -> None:
     assert verdict == "Only move"
 
 
+def test_classify_verdict_allowed_mate_uses_score_before() -> None:
+    """Verify that allowing a forced mate is never called Good, for both colors."""
+    for turn, sign in (("w", 1), ("b", -1)):
+        fen = f"4k3/8/8/8/8/8/8/R3K2R {turn} - - 0 1" if turn == "w" else "r3k2r/8/8/8/8/8/8/4K3 b - - 0 1"
+        best, played = ("e1e2", "e1d1") if turn == "w" else ("e8e7", "e8d8")
+        for own_cp, expected in ((-300, "Blunder"), (-914, "Mistake"), (-1400, "Inaccuracy")):
+            before = {"fen": fen, "pvs": [{"score": {"type": "cp", "value": own_cp * sign}, "moves": [best]}]}
+            after = {"fen": fen, "pvs": [{"score": {"type": "mate", "value": -2 * sign}, "moves": []}]}
+            assert classify_verdict(before, after, played) == expected
+        already = {"fen": fen, "pvs": [{"score": {"type": "mate", "value": -4 * sign}, "moves": [best]}]}
+        assert classify_verdict(already, after, played) == "Good"
+
+
 def test_classify_verdict_only_move_single_legal_move() -> None:
     """Verify Only move verdict when the board has only one legal move."""
     fen = "7K/r7/8/8/8/8/8/7k w - - 0 1"
