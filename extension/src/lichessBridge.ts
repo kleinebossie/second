@@ -1,8 +1,8 @@
 /**
  * Minimal MAIN-world bridge for Lichess's official JS Public API (`window.lichess`).
  *
- * Strictly read-only event observation (`analysis.change`, `ply`) plus safe
- * analysis-board navigation (`analysis.navigate.{prev,next,first,last}`).
+ * Strictly read-only observation (`analysis.change`, `ply`, and the start position and
+ * variant from `analysis.data()`) plus safe analysis-board navigation (`analysis.navigate.{prev,next,first,last}`).
  * Never references or calls `playUci`, `chessground`, `chat`, `socket`, or `overrides`.
  */
 
@@ -24,6 +24,10 @@ export interface LichessBridgePayload {
   fen?: string;
   path?: string;
   ply?: number;
+  /** True when Lichess described the loaded game, so a missing `initialFen` means the standard start. */
+  hasGameData?: boolean;
+  initialFen?: string;
+  variant?: string;
 }
 
 interface LichessPublicApi {
@@ -33,6 +37,7 @@ interface LichessPublicApi {
   };
   analysis?: {
     navigate?: Partial<Record<BridgeNavDirection, () => void>>;
+    data?: () => { game?: { initialFen?: unknown; variant?: { key?: unknown } } } | undefined;
   };
 }
 
@@ -54,6 +59,22 @@ function getLichessApi(win: Window): LichessPublicApi | undefined {
   return (win as unknown as { lichess?: LichessPublicApi }).lichess;
 }
 
+function readGameData(
+  api: LichessPublicApi | undefined
+): Pick<LichessBridgePayload, 'hasGameData' | 'initialFen' | 'variant'> {
+  try {
+    const game = api?.analysis?.data?.()?.game;
+    if (!game) return { hasGameData: false };
+    return {
+      hasGameData: true,
+      initialFen: typeof game.initialFen === 'string' ? game.initialFen : undefined,
+      variant: typeof game.variant?.key === 'string' ? game.variant.key : undefined,
+    };
+  } catch {
+    return { hasGameData: false };
+  }
+}
+
 function buildSnapshot(
   win: Window,
   extra: Partial<Pick<LichessBridgePayload, 'fen' | 'path' | 'ply'>> = {}
@@ -66,6 +87,7 @@ function buildSnapshot(
     url: win.location?.href ?? '',
     hasLichessApi,
     hasAnalysisApi,
+    ...readGameData(api),
     ...extra,
   };
 }
@@ -146,14 +168,18 @@ export function initLichessBridge(win: Window = window): () => void {
 
   win.addEventListener('message', onWindowMessage);
 
-  if (!tryAttachApi()) {
+  // Lichess creates the events API first and the analysis API later, after its first position
+  // event, so poll for both and report again once the start position can be read.
+  const hasAnalysis = () => Boolean(getLichessApi(win)?.analysis);
+  if (!tryAttachApi() || !hasAnalysis()) {
     pollTimer = setInterval(() => {
       pollAttempts++;
-      if (tryAttachApi() || pollAttempts >= MAX_POLL_ATTEMPTS) {
-        if (pollTimer !== null) {
-          clearInterval(pollTimer);
-          pollTimer = null;
-        }
+      const wasAttached = Boolean(attachedApi);
+      const ready = tryAttachApi() && hasAnalysis();
+      if (ready && wasAttached) postSnapshot();
+      if ((ready || pollAttempts >= MAX_POLL_ATTEMPTS) && pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
       }
     }, POLL_INTERVAL_MS);
   }

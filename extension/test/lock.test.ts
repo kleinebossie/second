@@ -152,7 +152,84 @@ describe('Live-Game Lock: URL & Page Type Detection', () => {
   });
 });
 
+describe('Live-Game Lock: only the real Lichess site is trusted', () => {
+  it.each([
+    'http://localhost:3000/analysis',
+    'http://127.0.0.1/AbCd1234',
+    'http://lichess.org/analysis',
+    'https://beta.lichess.org/analysis',
+    'https://lichess.org./analysis',
+    'https://lichess.org:8443/analysis',
+  ])('locks %s', (url) => {
+    expect(detectPageType(url)).toEqual({ pageType: 'other', isAllowedType: false });
+  });
+
+  it.each([
+    'https://lichess.org/fr/training',
+    'https://lichess.org/pt-br/training/mix',
+    'https://lichess.org/fr/analysis',
+    'https://lichess.org//analysis',
+    'https://lichess.org/Analysis',
+    'https://lichess.org/analysis%2F..%2Ftraining',
+    'https://lichess.org/analysis/../training',
+    'https://lichess.org/analysis/%2e%2e/storm',
+    'https://lichess.org/tv/rapid',
+    'https://lichess.org/@/someone/tv',
+    'https://lichess.org/games',
+    'https://lichess.org/simul/AbCd1234',
+    'https://lichess.org/swiss/AbCd1234',
+    'https://lichess.org/tournament/AbCd1234',
+    'https://lichess.org/broadcast/some-event/round-1/AbCd1234/EfGh5678',
+    'https://lichess.org/broadcast/some-event/round-1/AbCd1234',
+    'https://lichess.org/study/embed/AbCd1234/EfGh5678',
+    'https://lichess.org/embed/game/AbCd1234',
+    'https://lichess.org/practice/checkmates/piece-checkmates-i/BJy6fEDf',
+    'https://lichess.org/game/AbCd1234/white/analysis',
+    'https://lichess.org/round-next/AbCd1234',
+    'https://lichess.org/AbCd1234wxyz/forecasts',
+  ])('never unlocks %s by its address', (url) => {
+    expect(detectPageType(url).isAllowedType).toBe(false);
+  });
+});
+
 describe('Live-Game Lock: Fail-Closed Game Status Verification', () => {
+  it('locks when the API answers for a different game', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ id: 'Other123', status: 'mate' }),
+    });
+    expect((await checkGameStatus('aBcD1234', mockFetch as any)).isFinished).toBe(false);
+  });
+
+  it('accepts every finished status Lichess documents', () => {
+    for (const s of ['noStart', 'unknownFinish', 'insufficientMaterialClaim', 'variantEnd']) {
+      expect(FINISHED_GAME_STATUSES.has(s.toLowerCase())).toBe(true);
+    }
+  });
+
+  it.each([null, [], 'mate', 7, { status: 7 }, { status: ['mate'] }, { status: { name: 'mate' } }])(
+    'fails closed on malformed body %j',
+    async (body) => {
+      const mockFetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body });
+      expect((await checkGameStatus('aBcD1234', mockFetch as any)).isFinished).toBe(false);
+    }
+  );
+
+  it('fails closed when the request never finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      const mockFetch = vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted'))))
+      );
+      const res = checkGameStatus('aBcD1234', mockFetch as any);
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect((await res).isFinished).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('approves all recognized finished game statuses', async () => {
     for (const status of Array.from(FINISHED_GAME_STATUSES)) {
       clearGameStatusCache();

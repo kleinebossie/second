@@ -11,9 +11,12 @@ import {
   detectPageType,
   checkGameStatus,
   getCachedFinishedGameData,
+  isGameConfirmedFinished,
+  wasGameLiveAtLastCheck,
   LOCK_OFF_MESSAGE,
   PUZZLE_OFF_MESSAGE,
   OTHER_PAGE_MESSAGE,
+  VERIFYING_GAME_MESSAGE,
 } from './lock.js';
 import type {
   ExtensionMessage,
@@ -30,6 +33,7 @@ import {
   renderBoardHighlight,
   clearBoardHighlight,
   destroyBoardOverlay,
+  hasActiveBoardHighlight,
   OVERLAY_ELEMENT_ID,
 } from './boardOverlay.js';
 import {
@@ -50,6 +54,9 @@ export interface BridgeObservedState {
   fen?: string;
   path?: string;
   ply?: number;
+  hasGameData?: boolean;
+  initialFen?: string;
+  variant?: string;
   updatedAt: number;
 }
 
@@ -67,10 +74,7 @@ function normalizeBridgeUrlKey(rawUrl: string): string {
 
 export function getBridgeStateForUrl(url: string): BridgeObservedState | null {
   if (!latestBridgeState) return null;
-  if (normalizeBridgeUrlKey(latestBridgeState.url) !== normalizeBridgeUrlKey(url)) {
-    return null;
-  }
-  return latestBridgeState;
+  return isSamePage(latestBridgeState.url, url) ? latestBridgeState : null;
 }
 
 export function resetBridgeState(): void {
@@ -96,11 +100,28 @@ export function handleBridgeMessage(event: MessageEvent): void {
 
   const currentUrl = typeof data.url === 'string' && data.url ? data.url : window.location?.href ?? '';
   const prev = getBridgeStateForUrl(currentUrl);
-  const nextFen = typeof data.fen === 'string' && isLikelyFen(data.fen) ? data.fen.trim() : prev?.fen;
-  const nextPath = typeof data.path === 'string' ? data.path : prev?.path;
+  // FEN and path describe one position, so they are only ever replaced together.
+  const hasPosition = data.fen !== undefined || data.path !== undefined;
+  const nextFen = hasPosition
+    ? typeof data.fen === 'string' && isLikelyFen(data.fen)
+      ? data.fen.trim()
+      : undefined
+    : prev?.fen;
+  const nextPath = hasPosition
+    ? typeof data.path === 'string'
+      ? data.path
+      : undefined
+    : prev?.path;
   const nextPly =
     typeof data.ply === 'number' && Number.isFinite(data.ply) ? data.ply : prev?.ply;
+  const gameSource = typeof data.hasGameData === 'boolean' ? data : prev;
+  const initialFen =
+    typeof gameSource?.initialFen === 'string' && isLikelyFen(gameSource.initialFen)
+      ? customStartFen(gameSource.initialFen)
+      : undefined;
+  const variant = typeof gameSource?.variant === 'string' ? gameSource.variant : undefined;
 
+  const gameChanged = prev?.initialFen !== initialFen || prev?.variant !== variant;
   const changed =
     !prev ||
     prev.fen !== nextFen ||
@@ -115,10 +136,13 @@ export function handleBridgeMessage(event: MessageEvent): void {
     fen: nextFen,
     path: nextPath,
     ply: nextPly,
+    hasGameData: Boolean(gameSource?.hasGameData),
+    initialFen,
+    variant,
     updatedAt: Date.now(),
   };
 
-  if (changed && (data.fen !== undefined || data.ply !== undefined)) {
+  if (gameChanged || (changed && (data.fen !== undefined || data.ply !== undefined))) {
     onBridgeStateUpdated?.();
   }
 }
@@ -129,9 +153,43 @@ export function handleBridgeMessage(event: MessageEvent): void {
 export function isLikelyFen(candidate: string): boolean {
   const trimmed = candidate.trim();
   if (!trimmed || /^https?:\/\//i.test(trimmed)) return false;
-  return /^[prnbqkPRNBQK1-8]{1,8}(?:\/[prnbqkPRNBQK1-8]{1,8}){7}\s+[wb]\s+(?:-|[KQkq]{1,4})\s+(?:-|[a-h][36])(?:\s+\d+\s+\d+)?$/.test(
+  return /^[prnbqkPRNBQK1-8]{1,8}(?:\/[prnbqkPRNBQK1-8]{1,8}){7}\s+[wb]\s+(?:-|[KQA-Hkqa-h]{1,4})\s+(?:-|[a-h][36])(?:\s+\d+\s+\d+)?$/.test(
     trimmed
   );
+}
+
+/** Returns the FEN only when it differs from the standard start position. */
+function customStartFen(fen: string): string | undefined {
+  const trimmed = fen.trim();
+  return trimmed.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -') ? undefined : trimmed;
+}
+
+/** Absolute ply of a start position, matching how Lichess numbers plies. */
+function startPlyOf(initialFen: string | undefined): number {
+  if (!initialFen) return 0;
+  const [, turn, , , , fullmove] = initialFen.split(/\s+/);
+  return (Math.max(1, Number(fullmove) || 1) - 1) * 2 + (turn === 'b' ? 1 : 0);
+}
+
+const VARIANT_KEYS = new Set([
+  'chess960',
+  'crazyhouse',
+  'antichess',
+  'atomic',
+  'horde',
+  'kingOfTheHill',
+  'racingKings',
+  'threeCheck',
+]);
+
+/** Reads a non-standard variant from the board page (`main.analyse.variant-atomic`) or its URL. */
+function detectVariantFromPage(url: string): string | undefined {
+  const app = document.querySelector('main.analyse, .round__app');
+  for (const cls of app?.classList ?? []) {
+    if (cls.startsWith('variant-') && VARIANT_KEYS.has(cls.slice(8))) return cls.slice(8);
+  }
+  const urlKey = url.match(/\/analysis\/([A-Za-z0-9]+)/)?.[1];
+  return urlKey && VARIANT_KEYS.has(urlKey) ? urlKey : undefined;
 }
 
 let cachedFenInput: HTMLInputElement | null = null;
@@ -255,8 +313,6 @@ interface DomMoveNode {
   inVariation: boolean;
   isMainline: boolean;
   mainlineIndex: number;
-  isActive: boolean;
-  isCurrent: boolean;
 }
 
 const VARIATION_CONTAINER_TAGS = new Set(['INTERRUPT', 'LINES', 'LINE', 'INLINE', 'VARIATION']);
@@ -439,11 +495,13 @@ function collectMoveElements(scope: ParentNode): {
 
 const ACTIVE_MOVE_SELECTOR =
   'move.active, move.a1t, kwdb.active, kwdb.a1t, m2.active, m2.a1t, u5i.active, u5i.a1t';
-const CURRENT_MOVE_SELECTOR =
-  'move.current, kwdb.current, m2.current, u5i.current';
 const MOVE_CONTAINER_SELECTOR =
   '.tview2, .analyse__moves, .rm6, .game__moves, l4x, .analyse__fen, .study__fen';
 
+/**
+ * Finds the move on the board. Only `.active` counts: Lichess also marks a `.current` move
+ * (last game move, or the mistake being retried) that is not necessarily on the board.
+ */
 function findActiveCachedNode(
   scope: ParentNode,
   cache: ParsedMoveCache
@@ -462,18 +520,10 @@ function findActiveCachedNode(
       const node = cache.nodeByEl.get(el);
       if (node) return { activeEl: el, activeNode: node };
     }
-    const currents = elScope.getElementsByClassName('current');
-    for (let i = 0; i < currents.length; i++) {
-      const el = currents[i] as HTMLElement;
-      const node = cache.nodeByEl.get(el);
-      if (node) return { activeEl: el, activeNode: node };
-    }
     return { activeEl: null, activeNode: undefined };
   }
 
-  const activeEl =
-    scope.querySelector<HTMLElement>(ACTIVE_MOVE_SELECTOR) ||
-    scope.querySelector<HTMLElement>(CURRENT_MOVE_SELECTOR);
+  const activeEl = scope.querySelector<HTMLElement>(ACTIVE_MOVE_SELECTOR);
   return {
     activeEl,
     activeNode: activeEl ? cache.nodeByEl.get(activeEl) : undefined,
@@ -563,7 +613,6 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
   const nodeByEl = new Map<HTMLElement, DomMoveNode>();
   const byPath = new Map<string, DomMoveNode>();
   let firstActive: DomMoveNode | undefined;
-  let firstCurrent: DomMoveNode | undefined;
 
   for (let i = 0; i < elements.length; i++) {
     const el = elements[i];
@@ -577,7 +626,6 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
     // anything outside a variation container belongs to the mainline.
     const isMainline = hasMainlineClass ? el.classList.contains('mainline') : !inVariation;
     const isActive = el.classList.contains('active') || el.classList.contains('a1t');
-    const isCurrent = el.classList.contains('current');
     const path = el.getAttribute('p') || el.dataset.path || undefined;
 
     const node: DomMoveNode = {
@@ -587,8 +635,6 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
       inVariation,
       isMainline,
       mainlineIndex: isMainline ? mainlineNodes.length : -1,
-      isActive,
-      isCurrent,
     };
     nodes.push(node);
     nodeByEl.set(el, node);
@@ -599,7 +645,6 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
       }
     }
     if (isActive && !firstActive) firstActive = node;
-    if (isCurrent && !firstCurrent) firstCurrent = node;
     if (isMainline) {
       mainlineNodes.push(node);
       moves.push(san);
@@ -618,7 +663,7 @@ function getMoveNodesWithFastPath(scope: ParentNode): {
     byPath,
   };
 
-  return { nodes, mainlineNodes, moves, byPath, activeNode: firstActive || firstCurrent };
+  return { nodes, mainlineNodes, moves, byPath, activeNode: firstActive };
 }
 
 /**
@@ -697,26 +742,8 @@ export function extractMovesFromDom(): {
     }
   }
 
-  // Fallback: check URL hash for an explicit ply. Lichess writes the current
-  // ply into the hash and removes/updates it while navigating.
-  if (!activeNode && typeof window !== 'undefined' && window.location?.hash) {
-    const hashMatch = window.location.hash.match(/^#(\d+)$/);
-    if (hashMatch) {
-      const ply = parseInt(hashMatch[1], 10);
-      if (ply === 0) {
-        activePly = 0;
-        activeLine = [];
-        selectedMoveSan = undefined;
-      } else if (ply > 0 && moves.length >= ply) {
-        activePly = ply;
-        activeLine = moves.slice(0, ply);
-        selectedMoveSan = moves[ply - 1];
-      }
-    }
-  }
-
-  // When a DOM move list exists with no active/current move and no positive hash ply,
-  // the board is at the starting position (ply 0). Never jump to the final move.
+  // When a DOM move list exists with no active move, the board is at the starting position
+  // (ply 0). The URL hash is not used here: Lichess updates it up to a second later.
   if (!activeNode && activePly === undefined && moves.length > 0) {
     activePly = 0;
     activeLine = [];
@@ -888,6 +915,19 @@ export function navigateLichessMove(direction: NavigateMoveDirection, ply?: numb
   return false;
 }
 
+function isSamePage(a: string, b: string): boolean {
+  return a === b || normalizeBridgeUrlKey(a) === normalizeBridgeUrlKey(b);
+}
+
+/**
+ * Fail-closed veto for analysis and study URLs: the address looks safe, but the page shows a
+ * running broadcast, a round board or a puzzle. This can only lock, never unlock.
+ */
+function hasUnsafePageInDom(pageType: PageType): boolean {
+  if (typeof document === 'undefined' || (pageType !== 'analysis' && pageType !== 'study')) return false;
+  return document.querySelector('main.is-relay, .round__app, main.puzzle, .storm, .racer') !== null;
+}
+
 export interface GetLichessGameStateOptions {
   bypassLiveCache?: boolean;
 }
@@ -921,7 +961,7 @@ export async function getLichessGameState(
     };
   }
 
-  if (detection.pageType === 'other') {
+  if (detection.pageType === 'other' || hasUnsafePageInDom(detection.pageType)) {
     return {
       url,
       pageType: 'other',
@@ -937,11 +977,16 @@ export async function getLichessGameState(
     const status = await checkGameStatus(detection.gameId, fetchFn, {
       bypassLiveCache: options.bypassLiveCache,
     });
+    const apiData = status.isFinished
+      ? (getCachedFinishedGameData(detection.gameId) ??
+        (await fetchLichessGameApi(detection.gameId, fetchFn)))
+      : null;
+    // The page may have moved on while the API answered; never report the old page's result.
+    if (typeof window !== 'undefined' && !isSamePage(window.location.href, url)) {
+      return getLichessGameState(fetchFn, options);
+    }
     if (status.isFinished) {
       isAllowed = true;
-      const apiData =
-        getCachedFinishedGameData(detection.gameId) ??
-        (await fetchLichessGameApi(detection.gameId, fetchFn));
       if (apiData) {
         if (apiData.moves.length > 0) apiMoves = apiData.moves;
         if (apiData.whitePlayer) whitePlayer = apiData.whitePlayer;
@@ -1015,10 +1060,22 @@ export async function getLichessGameState(
   }
 
   const bridge = getBridgeStateForUrl(url);
-  const fen = extractFenFromDom() || bridge?.fen;
-  const initialFen = extractInitialFenFromUrlAndDom(url) || apiInitialFen;
   const domMovesResult = extractMovesFromDom();
-  const moves = apiMoves && apiMoves.length > 0 ? apiMoves : domMovesResult.moves;
+  // Lichess throttles position events, so its FEN counts only while it is for the selected move.
+  const bridgeFenIsCurrent =
+    domMovesResult.moves.length === 0 ||
+    bridge?.path === (domMovesResult.activePath ?? (domMovesResult.selectedMoveSan ? undefined : ''));
+  const fen = (bridgeFenIsCurrent ? bridge?.fen : undefined) || extractFenFromDom();
+  // The loaded game is the best source: a PGN import can leave an old FEN in the URL.
+  const initialFen =
+    apiInitialFen ||
+    (bridge?.hasGameData ? bridge.initialFen : extractInitialFenFromUrlAndDom(url));
+  if (!variant) {
+    const pageVariant =
+      bridge?.variant ?? (typeof document !== 'undefined' ? detectVariantFromPage(url) : undefined);
+    if (pageVariant !== 'standard') variant = pageVariant;
+  }
+  let moves = apiMoves && apiMoves.length > 0 ? apiMoves : domMovesResult.moves;
 
   let activePly = domMovesResult.activePly;
   let selectedMoveSan = domMovesResult.selectedMoveSan;
@@ -1026,10 +1083,14 @@ export async function getLichessGameState(
   const activePath = domMovesResult.activePath;
   const activeIsVariation = domMovesResult.activeIsVariation;
 
-  // When the selected move is on the game's mainline, rebuild the active line
-  // from the authoritative API move list. This avoids DOM truncation issues and
-  // guarantees that the ply and SAN always agree.
+  // When the DOM could not give the full line to a mainline move, rebuild it from the
+  // API move list. A complete tree path is exact and wins: the user may have promoted
+  // their own line over the game's moves.
+  const domLineIsComplete = Boolean(
+    activePath && activeLine && activeLine.length * 2 === activePath.length
+  );
   if (
+    !domLineIsComplete &&
     apiMoves &&
     apiMoves.length > 0 &&
     selectedMoveSan &&
@@ -1051,30 +1112,34 @@ export async function getLichessGameState(
     }
   }
 
-  // If the selected move is a variation but its line could not be rebuilt,
-  // never apply its ply to the game mainline (that would silently analyze a
-  // different game move).
+  // If the selected move is a variation but its line could not be rebuilt, offer only
+  // the board position. A game move with the same name would be a different move.
   if (activeIsVariation && (!activeLine || activeLine.length === 0)) {
     activePly = undefined;
+    selectedMoveSan = undefined;
+    moves = [];
   }
 
-  // If DOM had no move list at all, resolve hash ply or final move from API moves.
+  // If DOM had no move list at all, use the ply Lichess reports (round pages scramble their
+  // move list markup), then the hash ply, then the final move from API moves.
   if (activePly === undefined && !selectedMoveSan && moves.length > 0 && !activeIsVariation) {
-    let hashPly: number | undefined;
-    if (typeof window !== 'undefined' && window.location?.hash) {
-      const hashMatch = window.location.hash.match(/^#(\d+)$/);
-      if (hashMatch) {
-        hashPly = parseInt(hashMatch[1], 10);
-      }
+    let reportedPly: number | undefined;
+    if (typeof document !== 'undefined' && document.querySelector('.round__app')) {
+      reportedPly = bridge?.ply;
     }
-    if (hashPly === 0) {
+    if (reportedPly === undefined && typeof window !== 'undefined') {
+      const hashMatch = window.location?.hash.match(/^#(\d+)$/);
+      if (hashMatch) reportedPly = parseInt(hashMatch[1], 10);
+    }
+    const linePly = reportedPly === undefined ? undefined : reportedPly - startPlyOf(initialFen);
+    if (linePly === 0) {
       activePly = 0;
       activeLine = [];
       selectedMoveSan = undefined;
-    } else if (hashPly && hashPly > 0 && hashPly <= moves.length) {
-      activePly = hashPly;
-      activeLine = moves.slice(0, hashPly);
-      selectedMoveSan = moves[hashPly - 1];
+    } else if (linePly && linePly > 0 && linePly <= moves.length) {
+      activePly = linePly;
+      activeLine = moves.slice(0, linePly);
+      selectedMoveSan = moves[linePly - 1];
     } else {
       selectedMoveSan = moves[moves.length - 1];
       activePly = moves.length;
@@ -1110,13 +1175,21 @@ let broadcastSequenceId = 0;
 let lastBroadcastSignature: string | null = null;
 let sidepanelListening = true;
 let lastObservedAllowed = false;
+let lastAllowedUrl = '';
+/** A provisional lock was sent, so the panel still needs the real result even if it is unchanged. */
+let provisionalLockSent = false;
+/** Move that was selected when the current arrows were drawn. */
+let highlightedMoveKey: string | null = null;
 let lastLockedLiveGameId: string | null = null;
+let lastLiveCheckAt = 0;
 let gameEndRecheckAttempts = 0;
 let gameEndRecheckTimer: ReturnType<typeof setTimeout> | null = null;
 let lastGameEndRecheckAt = 0;
 
 const MAX_GAME_END_RECHECK_ATTEMPTS = 3;
 const GAME_END_RECHECK_COOLDOWN_MS = 2000;
+/** Without a game-end cue, board changes in a live game ask the API again at most this often. */
+const LIVE_GAME_RECHECK_MS = 20_000;
 
 function clearGameEndRecheckState(): void {
   if (gameEndRecheckTimer !== null) {
@@ -1129,7 +1202,7 @@ function clearGameEndRecheckState(): void {
 
 function computeBroadcastSignature(state: LichessGameState): string {
   return [
-    state.url,
+    normalizeBridgeUrlKey(state.url), // without the hash, which Lichess rewrites after every move
     state.pageType,
     state.gameId ?? '',
     state.isAllowed ? '1' : '0',
@@ -1147,31 +1220,104 @@ function computeBroadcastSignature(state: LichessGameState): string {
 
 function recordObservedState(state: LichessGameState): void {
   lastObservedAllowed = Boolean(state.isAllowed);
+  lastAllowedUrl = state.isAllowed ? state.url : '';
   if (state.pageType === 'game' && !state.isAllowed && state.gameId) {
     if (lastLockedLiveGameId !== state.gameId) {
       lastLockedLiveGameId = state.gameId;
       clearGameEndRecheckState();
     }
+    lastLiveCheckAt = Date.now();
   } else {
     lastLockedLiveGameId = null;
     clearGameEndRecheckState();
   }
 }
 
+/** True only while the page on screen is the exact page that was last verified as allowed. */
+function isCurrentPageUnlocked(): boolean {
+  if (!lastObservedAllowed || typeof window === 'undefined') return false;
+  const url = window.location.href;
+  const detection = detectPageType(url);
+  return (
+    detection.isAllowedType &&
+    isSamePage(url, lastAllowedUrl) &&
+    !hasUnsafePageInDom(detection.pageType)
+  );
+}
+
+/** Identifies the move on the board, so arrows for another move can be removed at once. */
+function currentMoveKey(): string {
+  const { moves, activePath, activePly, selectedMoveSan } = extractMovesFromDom();
+  const ply = moves.length > 0 ? activePly : getBridgeStateForUrl(window.location.href)?.ply;
+  return `${activePath ?? ''}|${ply ?? ''}|${selectedMoveSan ?? ''}`;
+}
+
+function clearHighlightIfMoveChanged(): void {
+  if (hasActiveBoardHighlight() && currentMoveKey() !== highlightedMoveKey) {
+    clearBoardHighlight();
+  }
+}
+
+function lockedState(pageType: PageType, lockReason: string, gameId?: string): LichessGameState {
+  return {
+    url: window.location.href,
+    pageType,
+    gameId,
+    isAllowed: false,
+    lockReason,
+    timestamp: Date.now(),
+  };
+}
+
+/** Sends state to the side panel. Resolves to false when no panel is listening to this tab. */
+async function sendState(state: LichessGameState): Promise<boolean> {
+  if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return true;
+  const message: ExtensionMessage = { type: 'LICHESS_STATE_UPDATE', payload: state };
+  try {
+    const resp: any = await chrome.runtime.sendMessage(message);
+    sidepanelListening = resp?.ack === true;
+  } catch {
+    sidepanelListening = false;
+  }
+  if (!sidepanelListening) {
+    // Side panel is closed or on another tab: pause background work and drop stale DOM caches
+    clearGameEndRecheckState();
+    clearBoardHighlight();
+    invalidateMoveCaches();
+  }
+  return sidepanelListening;
+}
+
 /**
  * Broadcast current state to extension runtime, dropping stale async results and duplicate payloads.
+ *
+ * On a game that is not yet confirmed as finished, the panel is locked first and the API is asked
+ * second. Otherwise the panel would keep the previous page unlocked while the request runs.
  */
 export async function broadcastState(
-  options: GetLichessGameStateOptions = {}
+  options: GetLichessGameStateOptions & { announceLock?: boolean } = {}
 ): Promise<void> {
   const seq = ++broadcastSequenceId;
   try {
+    const page = detectPageType(window.location.href);
+    if (
+      page.pageType === 'game' &&
+      !isGameConfirmedFinished(page.gameId) &&
+      (options.announceLock || lastLockedLiveGameId !== page.gameId)
+    ) {
+      lastObservedAllowed = false;
+      provisionalLockSent = true;
+      clearBoardHighlight();
+      const listening = await sendState(lockedState('game', VERIFYING_GAME_MESSAGE, page.gameId));
+      if (!listening || seq !== broadcastSequenceId) return;
+    }
+
     const state = await getLichessGameState(fetch, options);
     if (seq !== broadcastSequenceId) return;
     recordObservedState(state);
 
     const signature = computeBroadcastSignature(state);
-    if (signature === lastBroadcastSignature) {
+    if (signature === lastBroadcastSignature && !provisionalLockSent) {
       // If a live game DOM shows a game-end cue but Lichess export API hasn't caught up yet,
       // schedule a bounded polite follow-up verification so the user unlocks automatically.
       if (
@@ -1191,41 +1337,24 @@ export async function broadcastState(
       return;
     }
 
-    const hadPreviousSignature = lastBroadcastSignature !== null;
     lastBroadcastSignature = signature;
+    provisionalLockSent = false;
 
-    // Clear board highlight when moving to a new position/move or becoming locked
-    if (hadPreviousSignature || !state.isAllowed) {
+    if (state.isAllowed) {
+      clearHighlightIfMoveChanged();
+    } else {
       clearBoardHighlight();
     }
 
-    if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-      const message: ExtensionMessage = {
-        type: 'LICHESS_STATE_UPDATE',
-        payload: state,
-      };
-      Promise.resolve(chrome.runtime.sendMessage(message))
-        .then((resp: any) => {
-          if (resp && resp.ack === true) {
-            sidepanelListening = true;
-          } else {
-            // No sidepanel acknowledged the state update -> pause background polling & drop stale DOM caches
-            sidepanelListening = false;
-            clearGameEndRecheckState();
-            clearBoardHighlight();
-            invalidateMoveCaches();
-          }
-        })
-        .catch(() => {
-          // Side panel is closed; suppress background mutation polling until side panel reconnects
-          sidepanelListening = false;
-          clearGameEndRecheckState();
-          clearBoardHighlight();
-          invalidateMoveCaches();
-        });
-    }
+    void sendState(state);
   } catch (err) {
+    // A page that cannot be read is not verified: lock until the next successful read.
     console.debug('Failed to broadcast Lichess state:', err);
+    if (seq !== broadcastSequenceId) return;
+    lastObservedAllowed = false;
+    lastBroadcastSignature = null;
+    clearBoardHighlight();
+    void sendState(lockedState('other', OTHER_PAGE_MESSAGE));
   }
 }
 
@@ -1272,12 +1401,16 @@ function invalidateMoveCaches(): void {
   cachedPlayerOrientation = null;
 }
 
-function isRelevantMutation(mutation: MutationRecord, moveScope: ParentNode | null): boolean {
-  if (isIgnoredMutationTarget(mutation.target)) return false;
-  if (!moveScope) return true;
+const RELEVANT_AREA_SELECTOR =
+  '.analyse__fen, .study__fen, input.fen, input.copyable, .pgn, .cg-wrap, .game__meta, .result-wrap, .rcontrols, .follow-up, .status';
+const RELEVANT_ADDED_SELECTOR = `${MOVE_CONTAINER_SELECTOR}, .result-wrap, .follow-up`;
 
+function isRelevantMutation(mutation: MutationRecord, moveScope: ParentNode | null): boolean {
   const target = mutation.target;
+  if (!moveScope) return !isIgnoredMutationTarget(target);
+
   if (moveScope.contains(target)) {
+    if (isIgnoredMutationTarget(target)) return false;
     if (
       mutation.type === 'childList' ||
       mutation.type === 'characterData' ||
@@ -1300,33 +1433,29 @@ function isRelevantMutation(mutation: MutationRecord, moveScope: ParentNode | nu
     return true;
   }
 
+  // Most page noise (engine lines, chat, clocks) ends at this one native lookup.
   const el = target instanceof Element ? target : target.parentElement;
   if (!el) return true;
-  if (
-    el.closest(
-      '.analyse__fen, .study__fen, input.fen, input.copyable, .pgn, .cg-wrap, .game__meta, .result-wrap, .rcontrols, .follow-up, .status'
-    )
-  ) {
-    return true;
-  }
+  if (el.closest(RELEVANT_AREA_SELECTOR)) return !isIgnoredMutationTarget(target);
+
+  // `main` carries the variant and broadcast classes; other attribute changes here are noise
+  if (mutation.type === 'attributes') return el.tagName === 'MAIN';
 
   // Detect SPA swap of move list container on childList mutations (check both root and descendants)
   if (mutation.type === 'childList') {
+    if (!(moveScope as Element).isConnected) {
+      invalidateMoveCaches();
+      return true;
+    }
     for (const node of mutation.addedNodes) {
       if (
         node instanceof Element &&
-        (node.matches?.(MOVE_CONTAINER_SELECTOR) ||
-          node.querySelector?.(MOVE_CONTAINER_SELECTOR) ||
-          node.matches?.('.result-wrap, .follow-up') ||
-          node.querySelector?.('.result-wrap, .follow-up'))
+        (node.matches(RELEVANT_ADDED_SELECTOR) ||
+          (node.firstElementChild && node.querySelector(RELEVANT_ADDED_SELECTOR)))
       ) {
         invalidateMoveCaches();
         return true;
       }
-    }
-    if (!document.contains(moveScope as Node)) {
-      invalidateMoveCaches();
-      return true;
     }
   }
 
@@ -1340,6 +1469,7 @@ export function initContentScript(): void {
   lastBroadcastSignature = null;
   sidepanelListening = true;
   lastObservedAllowed = false;
+  provisionalLockSent = false;
   lastLockedLiveGameId = null;
   invalidateMoveCaches();
   clearGameEndRecheckState();
@@ -1387,8 +1517,42 @@ export function initContentScript(): void {
   let lastCheckedHref = typeof window !== 'undefined' ? window.location.href : '';
   let lastUrlAllowedType = detectPageType(lastCheckedHref).isAllowedType;
 
+  const resetForNavigation = () => {
+    lastObservedAllowed = false;
+    latestBridgeState = null;
+    invalidateMoveCaches();
+    clearBoardHighlight();
+    clearGameEndRecheckState();
+    pingBridge();
+  };
+
+  /** Drops everything known about the old page. Returns false when only the hash changed. */
+  const handleUrlChange = (): boolean => {
+    const href = window.location.href;
+    if (href === lastCheckedHref) return false;
+    const samePage = isSamePage(href, lastCheckedHref);
+    lastCheckedHref = href;
+    if (samePage) return false;
+    lastUrlAllowedType = detectPageType(href).isAllowedType;
+    resetForNavigation();
+    return true;
+  };
+
+  // Boards need a moment to render after navigation; locking does not.
+  const scheduleNavigationBroadcast = () => {
+    if (!sidepanelListening) return;
+    const { pageType } = detectPageType(window.location.href);
+    scheduleBroadcast(pageType === 'analysis' || pageType === 'study' ? 80 : 0);
+  };
+
+  const isLiveGameRecentlyChecked = () =>
+    lastLockedLiveGameId !== null &&
+    wasGameLiveAtLastCheck(lastLockedLiveGameId) &&
+    Date.now() - lastLiveCheckAt < LIVE_GAME_RECHECK_MS;
+
   onBridgeStateUpdated = () => {
-    if (sidepanelListening && lastUrlAllowedType) {
+    if (sidepanelListening && lastUrlAllowedType && !isLiveGameRecentlyChecked()) {
+      clearHighlightIfMoveChanged();
       scheduleBroadcast(25);
     }
   };
@@ -1406,27 +1570,36 @@ export function initContentScript(): void {
           invalidateMoveCaches();
         }
         sidepanelListening = true;
+        handleUrlChange();
         const shouldBypass = Boolean(lastLockedLiveGameId && hasLichessGameEndCueInDom());
-        getLichessGameState(fetch, shouldBypass ? { bypassLiveCache: true } : {})
+        const reply = getLichessGameState(fetch, shouldBypass ? { bypassLiveCache: true } : {});
+        const page = detectPageType(window.location.href);
+        if (page.pageType === 'game' && !isGameConfirmedFinished(page.gameId)) {
+          // The panel may still show another tab as unlocked, so lock it while the API answers.
+          void broadcastState({ announceLock: true });
+        }
+        reply
           .then((state) => {
-            lastCheckedHref = state.url;
-            lastUrlAllowedType = detectPageType(state.url).isAllowedType;
             recordObservedState(state);
             lastBroadcastSignature = computeBroadcastSignature(state);
             sendResponse(state);
           })
-          .catch(() => sendResponse(undefined));
+          .catch(() => {
+            lastObservedAllowed = false;
+            clearBoardHighlight();
+            sendResponse(lockedState('other', OTHER_PAGE_MESSAGE));
+          });
         return true; // async response
       }
 
       if (message?.type === 'HIGHLIGHT_BOARD') {
-        const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
-        if (!lastObservedAllowed || !detectPageType(currentUrl).isAllowedType) {
+        if (!isCurrentPageUnlocked()) {
           clearBoardHighlight();
           sendResponse({ ok: false });
           return false;
         }
         const ok = renderBoardHighlight(message.payload);
+        highlightedMoveKey = currentMoveKey();
         sendResponse({ ok });
         return false;
       }
@@ -1438,8 +1611,7 @@ export function initContentScript(): void {
       }
 
       if (message?.type === 'NAVIGATE_MOVE') {
-        const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
-        if (!lastObservedAllowed || !detectPageType(currentUrl).isAllowedType) {
+        if (!isCurrentPageUnlocked()) {
           clearBoardHighlight();
           sendResponse({ ok: false });
           return false;
@@ -1464,29 +1636,24 @@ export function initContentScript(): void {
       if (typeof window === 'undefined' || typeof document === 'undefined') {
         return;
       }
-      const currentHref = window.location.href;
-      const urlChanged = currentHref !== lastCheckedHref;
-      if (urlChanged) {
-        lastCheckedHref = currentHref;
-        lastUrlAllowedType = detectPageType(currentHref).isAllowedType;
-        lastObservedAllowed = false;
-        latestBridgeState = null;
-        invalidateMoveCaches();
-        clearBoardHighlight();
-        clearGameEndRecheckState();
-        pingBridge();
-      }
-      if (!sidepanelListening) {
+      if (handleUrlChange()) {
+        scheduleNavigationBroadcast();
         return;
       }
-      if (!urlChanged && !lastUrlAllowedType) {
+      if (!sidepanelListening || !lastUrlAllowedType) {
         return;
       }
 
+      // Check every record: each one can invalidate a cache, not only the first relevant one.
       const moveScope = findMoveListScope();
-      if (!urlChanged && !mutations.some((m) => isRelevantMutation(m, moveScope))) {
+      let relevant = false;
+      for (const mutation of mutations) {
+        if (isRelevantMutation(mutation, moveScope)) relevant = true;
+      }
+      if (!relevant) {
         return;
       }
+      clearHighlightIfMoveChanged();
 
       // If currently locked on a live game and Lichess renders game-end cues, bypass the 5s live cache
       // (throttled) so Second auto-unlocks immediately once the API confirms termination.
@@ -1501,9 +1668,11 @@ export function initContentScript(): void {
           scheduleBroadcast(120, { bypassLiveCache: true });
           return;
         }
+      } else if (isLiveGameRecentlyChecked()) {
+        return;
       }
 
-      scheduleBroadcast(urlChanged ? 80 : 45);
+      scheduleBroadcast(45);
     });
 
     observer.observe(targetNode, {
@@ -1516,24 +1685,32 @@ export function initContentScript(): void {
     activeMutationObserver = observer;
   }
 
-  // Handle URL navigation inside Lichess SPA (popstate & hashchange; SPA pushState is caught via URL check on DOM mutations).
+  // Handle URL navigation inside Lichess SPA. The Navigation API also reports pushState and
+  // replaceState; without it they are caught by the URL check on the next DOM mutation.
+  (window as any).navigation?.addEventListener?.('currententrychange', () => {
+    if (handleUrlChange()) scheduleNavigationBroadcast();
+  });
   window.addEventListener('popstate', () => {
-    lastObservedAllowed = false;
-    latestBridgeState = null;
-    invalidateMoveCaches();
-    clearBoardHighlight();
-    clearGameEndRecheckState();
-    pingBridge();
-    if (!sidepanelListening) return;
-    scheduleBroadcast(80);
+    handleUrlChange();
+    resetForNavigation();
+    scheduleNavigationBroadcast();
   });
   window.addEventListener('hashchange', () => {
     if (!sidepanelListening || !detectPageType(window.location.href).isAllowedType) return;
     scheduleBroadcast(30);
   });
   window.addEventListener('pagehide', () => {
+    lastObservedAllowed = false;
     clearGameEndRecheckState();
     destroyBoardOverlay();
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    // Restored from the back/forward cache: verify the page again and tell the panel.
+    sidepanelListening = true;
+    lastBroadcastSignature = null;
+    resetForNavigation();
+    scheduleNavigationBroadcast();
   });
 
   // Initial broadcast
