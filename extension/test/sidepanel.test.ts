@@ -216,6 +216,10 @@ import {
   buildBadExplanationIssueUrl,
 } from '../src/sidepanel/main.js';
 
+import { buildEngineBrief } from '../src/sidepanel/engineBrief.js';
+import { resolveMoveContext } from '../src/core/moveResolution.js';
+import { classifyMoveVerdict } from '../src/core/analysisInsights.js';
+
 const sidepanelHtml = fs.readFileSync(
   path.resolve(__dirname, '../sidepanel.html'),
   'utf-8'
@@ -310,9 +314,12 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     // Must NOT call loadModel without user clicking Download Model
     expect(mockLoadModel).not.toHaveBeenCalled();
-    expect(document.getElementById('status-indicator')!.textContent).toBe('Model required');
-    expect(document.getElementById('output-text')!.textContent).toContain(
-      'Download Second 2B (~1.2 GB) above first.'
+    expect(document.getElementById('status-indicator')!.textContent).toBe('No model');
+    expect(document.getElementById('model-banner-desc')!.textContent).toContain('2B model (~1.2 GB)');
+    // The user lands on the next step, and is told what happens after it
+    expect(document.activeElement?.id).toBe('btn-download-model');
+    expect(document.getElementById('sr-announcer')!.textContent).toBe(
+      'Download the model above. Second then explains this move.'
     );
   });
 
@@ -538,7 +545,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockLoadModel.mockImplementationOnce(
       (_m: any, onProgress: any) =>
         new Promise((_resolve, reject) => {
-          onProgress({ phase: 'downloading', percent: 45, loadedBytes: 45, totalBytes: 100, message: '45% downloaded' });
+          onProgress({ phase: 'downloading', percent: 43, loadedBytes: 45 * 1048576, totalBytes: 100 * 1048576, message: '45% downloaded' });
           rejectDownload = reject;
         })
     );
@@ -552,7 +559,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(btnDownload.disabled).toBe(true);
     expect(progressTrack.style.display).toBe('block');
     expect(progressTrack.getAttribute('aria-valuenow')).toBe('45');
-    expect(progressText.textContent).toBe('45% downloaded');
+    expect(progressText.textContent).toBe('45% · 45.0 MB of 100 MB');
 
     // Clicking Explain Move mid-download must NOT wipe the progress bar
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
@@ -564,7 +571,9 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Simulate download failure -> error shown and download button re-enabled
     rejectDownload(new Error('Network offline'));
     await new Promise((r) => setTimeout(r, 20));
-    expect(progressText.textContent).toContain('Download failed: Network offline');
+    expect(progressText.textContent).toBe('Network offline');
+    expect(document.getElementById('model-banner-title')!.textContent).toBe('Download failed');
+    expect(document.getElementById('download-progress-row')!.getAttribute('role')).toBe('alert');
     expect(btnDownload.disabled).toBe(false);
     expect(document.getElementById('status-indicator')!.textContent).toBe('Download error');
 
@@ -866,10 +875,10 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     }
 
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
-    expect(document.getElementById('selected-move-pill')!.textContent).toBe('--');
+    expect(document.getElementById('selected-move-pill')!.textContent).toBe('Position, White to move');
     expect(btnExplain.disabled).toBe(false);
     expect(btnExplain.textContent).toContain('Explain position');
-    expect(document.getElementById('status-indicator')!.textContent).toBe('Position ready');
+    expect(document.getElementById('status-indicator')!.textContent).toBe('No model');
     expect(document.getElementById('output-text')!.textContent).toContain('Explain position');
 
     // Selecting a move switches back to Explain Move
@@ -904,6 +913,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       });
     }
     expect(btnExplain.disabled).toBe(true);
+    expect(document.getElementById('selected-move-pill')!.textContent).toBe('No move selected');
     expect(document.getElementById('status-indicator')!.textContent).toBe('Select a move');
   });
 
@@ -1758,8 +1768,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
 
-    // Tailored welcome copy mentions the currently selected move when idle
-    expect(document.getElementById('output-text')!.textContent).toContain('Explain ');
+    // Tailored welcome copy mentions the currently selected move when idle, and is honest without a model
+    expect(document.getElementById('output-text')!.textContent).toMatch(/Download the model to explain 2\.\.\. \S+\./);
 
     const sentMessages: any[] = [];
     (globalThis as any).chrome.tabs.sendMessage = vi.fn(
@@ -2043,6 +2053,13 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // 5th completed explanation shows neutral review prompt
     const reviewPrompt = document.getElementById('review-prompt')!;
     expect(reviewPrompt.style.display).toBe('flex');
+    // One open question, no satisfaction gate, and every route is offered at once
+    expect(reviewPrompt.querySelector('.review-prompt-text')!.textContent).toBe('Do you have feedback on Second?');
+    expect(Array.from(reviewPrompt.querySelectorAll('button')).map((b) => b.textContent)).toEqual([
+      'Write a review',
+      'Report a bug',
+      'No thanks',
+    ]);
 
     // Dismissing review prompt persists reviewPromptDismissed: true
     (document.getElementById('btn-review-dismiss') as HTMLButtonElement).click();
@@ -2052,6 +2069,15 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Copy menu formats (Lichess Study + Discord Share Card)
     (document.getElementById('btn-copy-menu') as HTMLButtonElement).click();
     expect(document.getElementById('copy-format-menu')!.style.display).toBe('flex');
+    expect(document.activeElement?.id).toBe('btn-copy-plain');
+
+    // Escape closes the menu, also from the checkbox inside it, and returns focus to its trigger
+    const toggle = document.getElementById('toggle-share-attribution')!;
+    toggle.focus();
+    toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.getElementById('copy-format-menu')!.style.display).toBe('none');
+    expect(document.activeElement?.id).toBe('btn-copy-menu');
+    (document.getElementById('btn-copy-menu') as HTMLButtonElement).click();
     (document.getElementById('btn-copy-lichess-study') as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 15));
     expect(writeText).toHaveBeenLastCalledWith(expect.stringMatching(/^\{ .*Playing Nc6 develops toward the center\. \}$/));
@@ -2074,5 +2100,202 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     btnDown.click();
     await new Promise((r) => setTimeout(r, 25));
     expect(downvotePrompt.style.display).toBe('none');
+  });
+
+  describe('first run without a model (v1.1.2)', () => {
+    beforeEach(() => {
+      const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+      const FEN_AFTER = 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+      vi.mocked(resolveMoveContext).mockImplementation((_moves, _ply, san) => ({
+        fenBefore: FEN,
+        fenAfter: FEN_AFTER,
+        moveSan: san || 'Nc6',
+        moveUci: san === 'Bb5' ? 'f1b5' : 'b8c6',
+      }));
+      mockGenerate.mockResolvedValue({ text: 'Moving the knight develops a piece.' });
+      push({ ...tabResponse });
+    });
+
+    const text = (id: string) => document.getElementById(id)!.textContent!.trim();
+    const click = (id: string) => (document.getElementById(id) as HTMLButtonElement).click();
+    const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const push = (payload: any) => messageListeners.forEach((fn) => fn({ type: 'LICHESS_STATE_UPDATE', payload }));
+    const liveGame = () => ({
+      url: 'https://lichess.org/abcdefgh',
+      pageType: 'game',
+      gameId: 'abcdefgh',
+      isAllowed: false,
+      lockReason: 'Second is off during live games. Open the game after it ends.',
+      timestamp: Date.now(),
+    });
+    const startDownload = () => {
+      const ctl: { progress: (p: any) => void; resolve: () => void } = { progress: () => {}, resolve: () => {} };
+      mockLoadModel.mockImplementationOnce(
+        (_m: any, onProgress: any) =>
+          new Promise<void>((resolve) => {
+            ctl.progress = onProgress;
+            ctl.resolve = resolve;
+          })
+      );
+      click('btn-download-model');
+      return ctl;
+    };
+
+    it('shows the engine result before and during the download, without calling the model', async () => {
+      await settle(600);
+      expect(text('output-text')).toContain('From Stockfish');
+      expect(text('output-text')).toContain('Download the model to read the reason in plain words.');
+      const verdict = text('selected-move-verdict');
+      expect(verdict).not.toBe('');
+
+      click('btn-explain-move');
+      await settle(30);
+      expect(text('selected-move-verdict')).toBe(verdict);
+      expect(text('output-text')).toContain('From Stockfish');
+
+      startDownload();
+      await settle(10);
+      expect(text('output-text')).toContain('From Stockfish');
+      expect(text('output-text')).toContain('Second explains this move when the download finishes.');
+
+      // A newly selected move is evaluated while the download is running
+      mockStockfishEvaluate.mockClear();
+      push({ ...tabResponse, moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'], selectedMoveSan: 'Bb5', activePly: 5 });
+      await settle(600);
+      expect(mockStockfishEvaluate).toHaveBeenCalled();
+      expect(text('output-text')).toContain('3. Bb5');
+      expect(text('output-text')).toContain('You can explain this move when the download finishes.');
+      expect(mockGenerate).not.toHaveBeenCalled();
+    });
+
+    it('hides engine results on a live game, also during the download', async () => {
+      await settle(600);
+      const dl = startDownload();
+      await settle(10);
+      push(liveGame());
+      dl.progress({ phase: 'downloading', percent: 10, loadedBytes: 10, totalBytes: 100, message: '' });
+      await settle(600);
+      expect(document.getElementById('app-shell')!.classList.contains('is-locked')).toBe(true);
+      expect(text('status-indicator')).toBe('Locked');
+      expect(document.getElementById('engine-intel-strip')!.style.display).toBe('none');
+      expect(text('output-text')).not.toContain('Stockfish');
+      expect(text('selected-move-verdict')).toBe('');
+      dl.resolve();
+      await settle(10);
+      expect(text('status-indicator')).toBe('Locked');
+      expect(mockGenerate).not.toHaveBeenCalled();
+    });
+
+    it('shows one consistent progress value, and names the start step', async () => {
+      const dl = startDownload();
+      await settle(10);
+      const MB = 1048576;
+      dl.progress({
+        phase: 'downloading', percent: 28, loadedBytes: 148 * MB, totalBytes: 510 * MB,
+        message: 'Downloading model weights: 28% (148.0 / 510.0 MB)', bytesPerSec: 15 * MB, etaSeconds: 23,
+      });
+      expect(text('status-indicator')).toBe('Downloading');
+      expect(text('model-banner').match(/29%/g)).toHaveLength(1);
+      expect(text('model-banner')).not.toContain('28%');
+      expect(text('download-progress-meta')).toBe('15.0 MB/s · about 25 s left');
+
+      dl.progress({ phase: 'loading', percent: 95, loadedBytes: 0, totalBytes: 0, message: 'Initializing' });
+      expect(text('status-indicator')).toBe('Starting model');
+      expect(document.getElementById('download-progress-track')!.getAttribute('aria-valuenow')).toBe('100');
+      dl.resolve();
+      await settle(10);
+    });
+
+    it('runs the explanation the user asked for once the download finishes', async () => {
+      click('btn-explain-move');
+      await settle(30);
+      const dl = startDownload();
+      await settle(10);
+      mockIsModelLoaded.mockReturnValue(true);
+      dl.resolve();
+      await settle(60);
+      expect(mockGenerate).toHaveBeenCalledTimes(1);
+      expect(text('sr-announcer')).toContain('Moving the knight');
+    });
+
+    it('does not start an explanation the user did not ask for', async () => {
+      const dl = startDownload();
+      await settle(10);
+      mockIsModelLoaded.mockReturnValue(true);
+      dl.resolve();
+      await settle(60);
+      expect(mockGenerate).not.toHaveBeenCalled();
+      expect(text('status-indicator')).toBe('Ready');
+    });
+
+    it('keeps keyboard focus on a usable control when the download starts and stops', async () => {
+      let reject: (e: Error) => void = () => {};
+      mockLoadModel.mockImplementationOnce(() => new Promise<void>((_r, rej) => (reject = rej)));
+      document.getElementById('btn-download-model')!.focus();
+      click('btn-download-model');
+      await settle(10);
+      expect(document.activeElement?.id).toBe('model-banner');
+      reject(new Error('Model loading aborted'));
+      await settle(10);
+      expect(document.activeElement?.id).toBe('btn-download-model');
+      expect(text('download-progress-text')).toBe('Download cancelled.');
+    });
+
+    it('uses a neutral card, not the fair-play lock, on pages without a game', () => {
+      push({ url: 'https://lichess.org/', pageType: 'other', isAllowed: false, timestamp: Date.now() });
+      expect(document.getElementById('lock-banner')!.classList.contains('is-neutral')).toBe(true);
+      expect(text('status-indicator')).toBe('Off');
+      push(liveGame());
+      expect(document.getElementById('lock-banner')!.classList.contains('is-neutral')).toBe(false);
+      expect(text('lock-banner-title')).toBe('Fair-Play Lock');
+      expect(text('status-indicator')).toBe('Locked');
+    });
+
+    it('keeps the commentary area out of the live regions', () => {
+      expect(document.getElementById('output-text')!.closest('[aria-live], [role="status"]')).toBeNull();
+      expect(document.getElementById('sr-announcer')!.getAttribute('aria-live')).toBe('polite');
+    });
+  });
+});
+
+describe('buildEngineBrief', () => {
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const AFTER_F3 = 'rnbqkbnr/pppppppp/8/8/8/5P2/PPPPP1PP/RNBQKBNR b KQkq - 0 1';
+  const ev = (fen: string, move: string, type: 'cp' | 'mate', value: number) => ({
+    fen,
+    pvs: [{ moves: [move], score: { type, value } }],
+  });
+
+  it('states the verdict, the change, the preferred move, and the reply', () => {
+    const before = ev(START, 'e2e4', 'cp', 30);
+    const after = ev(AFTER_F3, 'e7e5', 'cp', -80);
+    const brief = buildEngineBrief({
+      moveCtx: { fenBefore: START, fenAfter: AFTER_F3, moveUci: 'f2f3', moveSan: 'f3' },
+      moveLabel: '1. f3',
+      evalBefore: before,
+      evalAfter: after,
+      verdict: classifyMoveVerdict(before, after, 'white', 'f2f3', AFTER_F3),
+    });
+    expect(brief).toEqual({
+      summary: '1. f3 is a mistake. The evaluation goes from +0.3 to -0.8.',
+      detail: 'Stockfish prefers e4. The strongest reply is e5.',
+    });
+  });
+
+  it('describes a position and returns nothing without an evaluation', () => {
+    const position = (value: number, type: 'cp' | 'mate' = 'cp') =>
+      buildEngineBrief({
+        moveCtx: { fenBefore: START },
+        moveLabel: 'Position, White to move',
+        evalBefore: ev(START, 'e2e4', type, value),
+        evalAfter: null,
+        verdict: null,
+      });
+    expect(position(20)).toEqual({ summary: 'The position is about equal (+0.2).', detail: 'The best move is e4.' });
+    expect(position(-150)!.summary).toBe('Black is better (-1.5).');
+    expect(position(3, 'mate')!.summary).toBe('White can force mate in 3.');
+    expect(
+      buildEngineBrief({ moveCtx: { fenBefore: START }, moveLabel: '', evalBefore: null, evalAfter: null, verdict: null })
+    ).toBeNull();
   });
 });

@@ -481,6 +481,19 @@ body {
   opacity: 0.85;
 }
 
+/* Not a fair-play lock: the current page is simply not a game, board, or study */
+.lock-banner.is-neutral {
+  border-color: var(--border-dock);
+}
+
+.lock-banner.is-neutral::before {
+  background: var(--tok-move-color);
+}
+
+.lock-banner.is-neutral .lock-banner-icon {
+  display: none;
+}
+
 .lock-banner-header {
   display: flex;
   align-items: center;
@@ -515,8 +528,7 @@ body {
 }
 
 /* Safe optical vertical centering (margin: auto + bottom padding prevents short-viewport top clip) */
-.container.is-locked .panel-content,
-.container.is-downloading .panel-content {
+.container.is-locked .panel-content {
   padding: 16px 0 52px 0;
 }
 
@@ -685,13 +697,18 @@ body {
   margin-top: 2px;
 }
 
-/* Optical vertical centering when downloading — matches calm locked state safely at any height */
-.container.is-downloading .model-banner {
-  margin: auto var(--inset-x);
+/* The card takes focus by script when its Download button is hidden */
+.model-banner:focus {
+  outline: none;
 }
 
-.container.is-downloading .reading-room {
+.model-banner-desc:empty {
   display: none;
+}
+
+/* On a locked page, keep the download directly below the lock */
+.container.is-locked.is-downloading .lock-banner {
+  margin: 0 var(--inset-x);
 }
 
 /* Remove dead disabled 'Downloading...' slab during active download so live Cancel button leads */
@@ -784,6 +801,12 @@ body {
   color: var(--text-muted);
   font-family: var(--font-sans);
   font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.move-display.is-position {
+  font-family: var(--font-sans);
+  font-size: 14px;
   letter-spacing: -0.02em;
 }
 
@@ -1082,6 +1105,26 @@ body {
   border-radius: 5px;
   padding: 3px 6px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* Stockfish result shown while the model is not on this device */
+.engine-brief-source {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.engine-brief .commentary-para {
+  margin-bottom: 8px;
+}
+
+.engine-brief-next {
+  margin-top: 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 
 /* Quiet understated notice when a banner above already explains the state */
@@ -1568,7 +1611,7 @@ body {
 .copy-format-menu {
   position: absolute;
   bottom: calc(100% + 10px);
-  left: var(--menu-left, max(0px, min(114px, calc(100% - 216px))));
+  left: max(0px, min(var(--menu-left, 114px), calc(100% - 216px)));
   width: 216px;
   max-width: 100%;
   background: linear-gradient(180deg, var(--bg-chrome-top) 0%, var(--bg-dock) 100%);
@@ -1865,20 +1908,6 @@ body {
   color: var(--text-primary);
 }
 
-/* Restrained warm-gold emphasis for secondary prompt actions (clearly distinct from Bug, quieter than Explain move) */
-.btn-emphasis {
-  background: rgba(229, 192, 123, 0.12);
-  border-color: rgba(229, 192, 123, 0.3);
-  color: var(--text-warm-ghost);
-  box-shadow: none;
-}
-
-.btn-emphasis:hover:not(:disabled) {
-  background: rgba(229, 192, 123, 0.2);
-  border-color: rgba(229, 192, 123, 0.46);
-  color: var(--text-primary);
-}
-
 .btn-ghost {
   background: transparent;
   color: var(--text-muted);
@@ -2169,7 +2198,17 @@ body {
   }
 }
 
+@media (max-width: 370px) {
+  .container.is-downloading #btn-explain-move {
+    display: none;
+  }
+}
+
 @media (max-width: 340px) {
+  .review-prompt-actions .btn-compact {
+    padding-inline: 8px;
+  }
+
   :root {
     --panel-pad-x: 12px;
     --inset-x: 10px;
@@ -2184,16 +2223,23 @@ body {
     gap: 5px;
   }
 
+  /* The browser already shows the name above the panel. Keep the heading for screen readers. */
   .brand-title {
-    font-size: 13px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .status-text {
-    padding-left: 14px;
+    border-left: none;
+    margin-left: 0;
+    padding-left: 12px;
   }
 
   .status-text::before {
-    left: 5px;
+    left: 2px;
   }
 
   .btn-explain,
@@ -2243,14 +2289,14 @@ body {
    Windows-Specific Refinements (Scoped to html[data-platform="windows"] so
    Linux/Ubuntu rendering stays byte-for-byte identical)
    ========================================================================== */
-html[data-platform="windows"] .checkbox-label-stack {
+.checkbox-label-stack {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-html[data-platform="windows"] .checkbox-sub {
+.checkbox-sub {
   font-size: 10.5px;
   font-weight: 400;
   color: var(--text-muted);
@@ -2286,23 +2332,6 @@ html[data-platform="windows"] .checkbox-row {
   font-weight: 500;
 }
 
-/* Narrow Windows Chrome/Edge side panels (e.g. 125%-150% DPI laptops) */
-@media (max-width: 320px) {
-  html[data-platform="windows"] .brand-title {
-    display: none;
-  }
-
-  html[data-platform="windows"] .status-text {
-    border-left: none;
-    margin-left: 0;
-    padding-left: 12px;
-  }
-
-  html[data-platform="windows"] .status-text::before {
-    left: 2px;
-  }
-}
-
 /* Short CSS viewports on 150%-scaled Windows laptops (1920x1080 @ 150% = 1280x720) */
 @media (max-height: 620px) {
   html[data-platform="windows"] .welcome-card {
@@ -2310,8 +2339,7 @@ html[data-platform="windows"] .checkbox-row {
     gap: 10px;
   }
 
-  html[data-platform="windows"] .container.is-locked .panel-content,
-  html[data-platform="windows"] .container.is-downloading .panel-content {
+  html[data-platform="windows"] .container.is-locked .panel-content {
     padding: 10px 0 20px 0;
   }
 
