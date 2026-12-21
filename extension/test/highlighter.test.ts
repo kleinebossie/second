@@ -4,6 +4,7 @@ import {
   formatCommentaryHtml,
   formatParagraphInnerHtml,
   formatMoveWithNumber,
+  plyFromFen,
   extractSanFromMoveToken,
 } from '../src/sidepanel/highlighter.js';
 
@@ -91,6 +92,14 @@ describe('Semantic Chess Token Highlighter', () => {
 
     expect(formatCommentaryHtml('')).toBe('');
     expect(formatCommentaryHtml('   \n  ')).toBe('');
+  });
+
+  it('numbers moves from the FEN for custom start positions', () => {
+    const fen = (side: string, n: string) => `8/8/8/8/8/8/8/K1k5 ${side} - - 0 ${n}`;
+    expect(formatMoveWithNumber('Nd5', plyFromFen(fen('w', '11')))).toBe('11. Nd5');
+    expect(formatMoveWithNumber('Nd5', plyFromFen(fen('b', '11')))).toBe('11... Nd5');
+    expect(plyFromFen(fen('w', 'x'))).toBeUndefined();
+    expect(plyFromFen(undefined)).toBeUndefined();
   });
 
   it('formats moves with ply numbers accurately in formatMoveWithNumber', () => {

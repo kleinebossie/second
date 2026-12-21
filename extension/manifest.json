@@ -19,7 +19,6 @@
   ],
   "host_permissions": [
     "https://lichess.org/*",
-    "https://*.lichess.org/*",
     "https://huggingface.co/*",
     "https://*.huggingface.co/*",
     "https://*.hf.co/*"
@@ -34,8 +33,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://lichess.org/*",
-        "https://*.lichess.org/*"
+        "https://lichess.org/*"
       ],
       "js": [
         "content.js"
@@ -44,8 +42,7 @@
     },
     {
       "matches": [
-        "https://lichess.org/*",
-        "https://*.lichess.org/*"
+        "https://lichess.org/*"
       ],
       "js": [
         "lichessBridge.js"

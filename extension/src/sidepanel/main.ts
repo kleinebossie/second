@@ -38,9 +38,11 @@ import {
 import { StockfishEngine } from '../engine/stockfish.js';
 import { CloudEvalClient } from '../engine/cloudEval.js';
 import {
+  detectPageType,
   evaluatePageAccess,
   getCachedFinishedGameData,
   LOCK_OFF_MESSAGE,
+  VERIFYING_GAME_MESSAGE,
 } from '../lock.js';
 import {
   loadSettings,
@@ -90,6 +92,7 @@ import {
   formatCommentaryHtml,
   formatParagraphInnerHtml,
   formatMoveWithNumber,
+  plyFromFen,
   extractSanFromMoveToken,
   escapeHtml,
   type HighlightOptions,
@@ -101,7 +104,7 @@ export { formatMoveWithNumber };
 type CoachLevel = ExtensionSettings['level'];
 type ModelSize = ExtensionSettings['modelSize'];
 
-/** Completed explanations before the neutral, non-gated review prompt appears. */
+/** Completed explanations before a good moment (thumbs-up or copy) may show the review prompt. */
 const REVIEW_PROMPT_MIN_EXPLANATIONS = 5;
 
 // Controller Singletons (ModelRunner and promptBuilder are lazy-loaded to keep initial UI parse fast)
@@ -1172,6 +1175,7 @@ function applyCachedEntryToUi(
   setLongerButtonState(lastExplanation.detail === 'long' ? 'longer-complete' : 'ready');
   if (downvotePrompt) {
     downvotePrompt.style.display = currentVote === 'down' ? 'flex' : 'none';
+    if (currentVote === 'down' && reviewPrompt) reviewPrompt.style.display = 'none';
   }
 }
 
@@ -1294,7 +1298,7 @@ function getDefaultPlaceholderText(): string {
     return 'Select a move to explain.';
   }
   if (currentLichessState?.isAllowed && hasMoveSelected && lastResolvedSan) {
-    const move = formatMoveWithNumber(lastResolvedSan, lastResolvedPly);
+    const move = labelMove(lastResolvedSan, lastResolvedPly, currentMoveCtx);
     if (isDownloadingModel) return `You can explain ${move} when the download finishes.`;
     if (modelMissing) return `Download the model to explain ${move}.`;
     return `Explain ${move} (E).`;
@@ -1679,6 +1683,9 @@ async function init(): Promise<void> {
         }
         if (activeTabId !== null && tabId !== activeTabId) {
           return;
+        }
+        if (changeInfo.url) {
+          lockUntilVerified(changeInfo.url);
         }
         if (changeInfo.status === 'complete' || changeInfo.url) {
           queryActiveTab();
@@ -2512,6 +2519,21 @@ function resetCopyButtonIcon(): void {
   btnCopyCommentary.setAttribute('aria-label', 'Copy commentary');
 }
 
+/**
+ * Asks for a review after a useful moment, never next to an explanation the user rated down.
+ * A thumbs-down only offers the bug report. Both routes stay available in the prompt.
+ */
+function maybeShowReviewPrompt(): void {
+  if (
+    reviewPrompt &&
+    currentVote !== 'down' &&
+    !currentSettings.reviewPromptDismissed &&
+    (currentSettings.completedExplanationsCount ?? 0) >= REVIEW_PROMPT_MIN_EXPLANATIONS
+  ) {
+    reviewPrompt.style.display = 'flex';
+  }
+}
+
 async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'plain'): Promise<void> {
   if (!lastExplanation?.text) return;
   const moveLabel = selectedMovePill.classList.contains('is-empty')
@@ -2587,6 +2609,7 @@ async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'pl
     btnCopyCommentary.setAttribute('title', 'Copied');
     btnCopyCommentary.setAttribute('aria-label', 'Copied');
     announce('Copied.');
+    maybeShowReviewPrompt();
     if (copyFeedbackTimer !== null) clearTimeout(copyFeedbackTimer);
     copyFeedbackTimer = setTimeout(() => {
       copyFeedbackTimer = null;
@@ -3229,6 +3252,27 @@ function setupEventListeners(): void {
 // ============================================================================
 // Tab Query & Revalidation (Prioritizing currentWindow to stop multi-window hijacking)
 // ============================================================================
+/**
+ * Locks as soon as the tab leaves the verified page, before the new page has loaded.
+ * Analysis boards, studies and the game that was already verified stay open.
+ */
+function lockUntilVerified(url: string): void {
+  if (!currentLichessState?.isAllowed) return;
+  const page = detectPageType(url);
+  if (page.pageType === 'game') {
+    if (page.gameId && page.gameId === currentLichessState.gameId) return;
+  } else if (page.isAllowedType) {
+    return;
+  }
+  updateLichessState({
+    url,
+    pageType: page.pageType,
+    isAllowed: false,
+    lockReason: page.pageType === 'game' ? VERIFYING_GAME_MESSAGE : LOCK_OFF_MESSAGE,
+    timestamp: Date.now(),
+  });
+}
+
 function queryActiveTab(): void {
   if (typeof chrome === 'undefined' || !chrome.tabs?.query) return;
   const seq = ++stateEvalSequenceId;
@@ -3553,6 +3597,13 @@ async function revalidateFreshTabState(): Promise<LichessGameState | null> {
   }
 }
 
+/** Numbers a move by its ply. Custom start positions count from their own move number instead. */
+function labelMove(san?: string, ply?: number, ctx?: MoveContext | null): string {
+  const customPly =
+    currentLichessState?.initialFen && ctx?.moveUci ? plyFromFen(ctx.fenBefore) : undefined;
+  return formatMoveWithNumber(san, customPly ?? ply);
+}
+
 function resolveStateMoveContext(state: LichessGameState): MoveContext {
   const line =
     state.activeLine && state.activeLine.length > 0 ? state.activeLine : undefined;
@@ -3686,7 +3737,7 @@ function updateLichessState(
   canExplainPosition = Boolean(!hasMoveSelected && moveCtx.fenBefore && hasExplicitBoardContext);
 
   setMoveTitle(
-    rawSan ? formatMoveWithNumber(rawSan, activePly) : undefined,
+    rawSan ? labelMove(rawSan, activePly, moveCtx) : undefined,
     canExplainPosition ? moveCtx.fenBefore : undefined
   );
 
@@ -4557,9 +4608,6 @@ async function runExplanation(
     const nextCount = (currentSettings.completedExplanationsCount ?? 0) + 1;
     currentSettings.completedExplanationsCount = nextCount;
     void saveSettings({ completedExplanationsCount: nextCount }).catch(() => {});
-    if (nextCount >= REVIEW_PROMPT_MIN_EXPLANATIONS && !currentSettings.reviewPromptDismissed && reviewPrompt) {
-      reviewPrompt.style.display = 'flex';
-    }
   } catch (err: any) {
     if (thisEpoch !== generationEpoch) return;
     setStatusIndicator('Error', 'error');
@@ -4664,6 +4712,11 @@ async function recordRating(type: 'up' | 'down'): Promise<void> {
     setRatingVoteState(type, true);
     if (downvotePrompt) {
       downvotePrompt.style.display = type === 'down' ? 'flex' : 'none';
+    }
+    if (type === 'up') {
+      maybeShowReviewPrompt();
+    } else if (reviewPrompt) {
+      reviewPrompt.style.display = 'none';
     }
     setStatusIndicator('Rating saved', 'ready');
   } catch {

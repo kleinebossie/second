@@ -69,6 +69,16 @@ export function formatMoveWithNumber(moveSan?: string, activePly?: number): stri
   return cleaned;
 }
 
+/**
+ * Ply number of the next move according to the FEN, so custom start positions keep their own move numbers.
+ */
+export function plyFromFen(fenBefore?: string): number | undefined {
+  const fields = fenBefore?.trim().split(/\s+/) ?? [];
+  const fullMove = Number(fields[5]);
+  if (!Number.isInteger(fullMove) || fullMove < 1) return undefined;
+  return (fullMove - 1) * 2 + (fields[1] === 'b' ? 2 : 1);
+}
+
 // White move number prefix (e.g. `24.`, `1. `) vs Black ellipsis prefix (`24...`, `24…`)
 const WHITE_MOVE_NUM_PREFIX = '(?:\\d+\\.(?!\\.)\\s*)';
 const BLACK_MOVE_NUM_PREFIX = '(?:\\d+(?:\\.\\.\\.|\\u2026)\\s*)';

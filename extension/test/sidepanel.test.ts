@@ -103,7 +103,8 @@ vi.mock('../src/runtime/modelRunner.js', () => {
   };
 });
 
-vi.mock('../src/lock.js', () => ({
+vi.mock('../src/lock.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/lock.js')>()),
   LOCK_OFF_MESSAGE: 'Second is off during live games. Open the game after it ends.',
   getCachedFinishedGameData: vi.fn(() => undefined),
   evaluatePageAccess: vi.fn(async (url: string) => {
@@ -2050,8 +2051,26 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 50));
 
-    // 5th completed explanation shows neutral review prompt
+    // Finishing an explanation is not a reason to ask, and a thumbs-down only offers the bug report
     const reviewPrompt = document.getElementById('review-prompt')!;
+    expect(reviewPrompt.style.display).toBe('none');
+    (document.getElementById('btn-rate-down') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(document.getElementById('downvote-prompt')!.style.display).toBe('flex');
+    (document.getElementById('btn-copy-commentary') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(writeText).toHaveBeenCalled();
+    expect(reviewPrompt.style.display).toBe('none');
+
+    // A thumbs-up after 5 explanations shows it, and a later thumbs-down removes it
+    (document.getElementById('btn-rate-up') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(reviewPrompt.style.display).toBe('flex');
+    (document.getElementById('btn-rate-down') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(reviewPrompt.style.display).toBe('none');
+    (document.getElementById('btn-rate-up') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 25));
     expect(reviewPrompt.style.display).toBe('flex');
     // One open question, no satisfaction gate, and every route is offered at once
     expect(reviewPrompt.querySelector('.review-prompt-text')!.textContent).toBe('Do you have feedback on Second?');
@@ -2100,6 +2119,22 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     btnDown.click();
     await new Promise((r) => setTimeout(r, 25));
     expect(downvotePrompt.style.display).toBe('none');
+  });
+
+  it('locks as soon as the tab URL changes to an unverified page', async () => {
+    const onUpdated = (globalThis as any).chrome.tabs.onUpdated.addListener.mock.calls[0][0];
+    const status = () => document.getElementById('lock-banner')!.style.display;
+    const go = (url: string) => {
+      // The new page has not loaded yet, so it cannot answer
+      (globalThis as any).chrome.tabs.sendMessage = vi.fn();
+      onUpdated(1, { url, status: 'loading' }, { id: 1, active: true, url });
+    };
+    expect(status()).toBe('none');
+    go('https://lichess.org/analysis/standard');
+    expect(status()).toBe('none');
+    go('https://lichess.org/abcd1234');
+    expect(status()).toBe('flex');
+    expect((document.getElementById('btn-explain-move') as HTMLButtonElement).disabled).toBe(true);
   });
 
   describe('first run without a model (v1.1.2)', () => {
