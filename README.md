@@ -12,7 +12,7 @@ Second is a Chrome and Edge side panel for Lichess that explains moves like a co
   <img src="media/second-demo-12s.gif" alt="Second explaining 26. gxf4 on Lichess and locking on a live game" width="100%" />
 </p>
 
-> **Can you cheat with this?** No, obviously not. [`extension/src/lock.ts`](extension/src/lock.ts) only turns on for `/analysis`, `/study/...`, and games confirmed as finished via Lichess. Live games, puzzles, and failed checks stay locked.
+> **Can you cheat with this?** It is built to prevent that. [`extension/src/lock.ts`](extension/src/lock.ts) only turns on for `/analysis`, `/study/...`, and games confirmed as finished via Lichess. Live games, puzzles, broadcasts, and failed checks stay locked. The lock checks the tab next to the panel, not your other windows, so don't use Second while you have a live game open elsewhere.
 
 ## Example (`test_301`, `Second-1.1-2B`)
 

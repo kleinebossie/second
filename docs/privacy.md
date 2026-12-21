@@ -36,3 +36,5 @@ If you click a report button, Second opens a GitHub page in a new tab. For a bad
 ## 6. Fair Play
 
 Second works only on analysis boards, studies and finished Lichess games. It is off during live games, puzzles and broadcasts.
+
+The lock checks the tab next to the side panel. It does not check your other windows. If you have a live game open in another window, do not use Second until that game ends.
