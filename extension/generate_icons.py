@@ -9,7 +9,6 @@ from pathlib import Path
 from PIL import Image
 
 EXT_DIR = Path(__file__).resolve().parent
-REPO_DIR = EXT_DIR.parent
 ICONS_DIR = EXT_DIR / "public" / "icons"
 
 # Simplified 16x16 optical mark. Removes fine hairlines and tiny details that blur at 16 px.
@@ -121,7 +120,6 @@ def main() -> None:
 
     master_svg_path = ICONS_DIR / "logo.svg"
     master_svg = master_svg_path.read_text(encoding="utf-8")
-
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
