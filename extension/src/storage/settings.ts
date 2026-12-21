@@ -9,7 +9,7 @@ export type { ExtensionSettings };
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   level: 'club',
-  modelSize: '2B',
+  modelSize: '0.8B',
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,

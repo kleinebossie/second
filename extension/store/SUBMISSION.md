@@ -20,7 +20,7 @@ This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add
 ## 2. Listing Metadata
 
 - **Name:** `Second - Local AI Chess Coach for Lichess`
-- **Summary / Short description:** `Plain-English chess move explanations on Lichess, run locally in your browser. Active only after games end.`
+- **Summary / Short description:** `Free AI chess coach for Lichess post-game review. Explains Stockfish in plain English, locally. Active only after games end.`
 - **Category:** `Education` or `Productivity` (Edge: `Productivity`).
 - **Language:** `English`
 - **Homepage URL:** `https://kleinebossie.github.io/second`
@@ -39,7 +39,7 @@ Copy these answers when the store form asks why `manifest.json` requests each pe
 
 - **`sidePanel`:** Opens the coach interface in the browser side panel next to the Lichess board.
 - **`storage`:** Saves local user settings (skill level, detail length, Cloud Eval toggle) and thumbs up/down ratings.
-- **`unlimitedStorage`:** Caches the ~1.2 GB `Second-1.1-2B` (or ~508 MB `Second-1.1-0.8B`) GGUF model weights in browser storage after explicit user consent.
+- **`unlimitedStorage`:** Caches the ~508 MB `Second-1.1-0.8B` (or ~1.2 GB `Second-1.1-2B`) GGUF model weights in browser storage after explicit user consent.
 - **`activeTab`:** Reads the active Lichess tab URL to confirm that the page is an analysis board, study, or finished game before unlocking.
 - **`scripting`:** Injects `content.js` and the read-only Lichess public API listener `lichessBridge.js` into already-open allowed Lichess tabs when the user opens the side panel without reloading the tab.
 - **Host permission `https://lichess.org/*`:** Reads board moves from Lichess pages, verifies game completion via `/game/export/{id}`, and queries optional Lichess Cloud Eval.
@@ -59,7 +59,7 @@ Paste these notes in the **Reviewer notes** field:
 >
 > To test:
 > 1. Open `https://lichess.org/analysis` and open the Second side panel.
-> 2. Confirm the fair-play lock stays hidden. Click **Download Model** (~1.2 GB) when prompted.
+> 2. Confirm the fair-play lock stays hidden. Click **Download Model** (~508 MB) when prompted.
 > 3. Play or select any move on the board, then click **Explain Move**.
 > 4. Open a live game or `https://lichess.org/training` to confirm the red lock banner disables analysis.
 
@@ -67,7 +67,7 @@ Paste these notes in the **Reviewer notes** field:
 
 1. Open the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole).
 2. If you do not have a developer account yet, pay the one-time $5 registration fee.
-3. Click **New Item** and upload `extension/release/second-extension-v1.1.1.zip`.
+3. Click **New Item** and upload `extension/release/second-extension-v1.1.2.zip`.
 4. Fill in **Store listing**, **Privacy practices**, and **Distribution** (set visibility to **Unlisted** for quiet beta, or **Public**).
 5. Submit for review.
 

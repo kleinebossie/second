@@ -1274,13 +1274,13 @@ def build_slide_5_settings(sidepanel_css: str) -> str:
           </div>
           <div class="model-status-card">
             <div class="model-status-top">
-              <span class="model-status-name">Second 2B</span>
+              <span class="model-status-name">Second 0.8B</span>
               <span class="model-status-pill">WebAssembly</span>
             </div>
-            <div class="model-status-sub">Cached locally (~1.2 GB)</div>
+            <div class="model-status-sub">Cached locally (~508 MB)</div>
             <select aria-label="Model">
-              <option selected>2B (Default, ~1.2 GB)</option>
-              <option>0.8B (Fast, ~508 MB)</option>
+              <option selected>0.8B (Default, ~508 MB)</option>
+              <option>2B (Larger, ~1.2 GB)</option>
             </select>
           </div>
           <div class="settings-toggles">
@@ -1332,19 +1332,19 @@ def build_slide_5_settings(sidepanel_css: str) -> str:
         <div class="tier-grid">
           <div class="tier-card is-recommended">
             <div class="artifact-card-head">
-              <span class="tier-name">Second 2B</span>
+              <span class="tier-name">Second 0.8B</span>
               <span class="model-status-pill">Default</span>
             </div>
-            <div class="tier-size">~1.2 GB cached once</div>
-            <div class="tier-desc">Strongest in-browser explanations for club and beginner review. Runs offline via wllama WebAssembly.</div>
+            <div class="tier-size">~508 MB cached once</div>
+            <div class="tier-desc">Single-file download with fast startup. Runs offline via wllama WebAssembly.</div>
           </div>
           <div class="tier-card">
             <div class="artifact-card-head">
-              <span class="tier-name">Second 0.8B</span>
-              <span class="artifact-tag">Fast / Low RAM</span>
+              <span class="tier-name">Second 2B</span>
+              <span class="artifact-tag">Larger</span>
             </div>
-            <div class="tier-size">~508 MB cached once</div>
-            <div class="tier-desc">Single-file download built for older laptops and fast startup without sacrificing legal move accuracy.</div>
+            <div class="tier-size">~1.2 GB cached once</div>
+            <div class="tier-desc">Larger in-browser model for club and beginner review. Needs more disk space and memory.</div>
           </div>
         </div>
         <div class="privacy-row">

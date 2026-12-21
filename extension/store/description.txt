@@ -1,9 +1,9 @@
 Second - Local AI Chess Coach for Lichess
 =========================================
 
-Short Description (107 chars):
+Short Description (124 chars):
 ------------------------------
-Plain-English chess move explanations on Lichess, run locally in your browser. Active only after games end.
+Free AI chess coach for Lichess post-game review. Explains Stockfish in plain English, locally. Active only after games end.
 
 Detailed Description:
 ---------------------
@@ -19,7 +19,7 @@ How it works:
 - Local Stockfish WebAssembly (or optional Lichess Cloud Eval) computes the evaluation and best lines.
 - A fine-tuned local model (Second-1.1 via wllama WebAssembly) turns verified board facts into plain-English explanations.
 - Choose Beginner or Club skill levels, with short or detailed explanations.
-- Pick Second 2B (~1.2 GB, default) or Second 0.8B (~508 MB, faster on low-spec laptops).
+- Pick Second 0.8B (~508 MB, default) or Second 2B (~1.2 GB, larger model).
 - After weights cache once, post-game review works completely offline.
 - Delete cached model weights anytime in Settings.
 - Copy explanations as plain text, chess study comments ({ ... }), or Discord cards.

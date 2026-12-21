@@ -57,6 +57,7 @@ const {
   mockLoadSettings: vi.fn(async (): Promise<any> => ({
     level: 'club',
     modelSize: '2B',
+    modelSizeExplicit: true,
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -65,6 +66,7 @@ const {
   mockSaveSettings: vi.fn(async (partial: any) => ({
     level: 'club',
     modelSize: '2B',
+    modelSizeExplicit: true,
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -131,7 +133,7 @@ vi.mock('../src/engine/cloudEval.js', () => ({
 vi.mock('../src/storage/settings.js', () => ({
   DEFAULT_SETTINGS: {
     level: 'club',
-    modelSize: '2B',
+    modelSize: '0.8B',
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -207,6 +209,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockLoadSettings.mockResolvedValue({
       level: 'club',
       modelSize: '2B',
+      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -466,6 +469,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockLoadSettings.mockResolvedValue({
       level: 'club',
       modelSize: '2B',
+      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -501,6 +505,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockLoadSettings.mockResolvedValue({
       level: 'club',
       modelSize: '2B',
+      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -533,6 +538,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockLoadSettings.mockResolvedValue({
       level: 'club',
       modelSize: '2B',
+      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,

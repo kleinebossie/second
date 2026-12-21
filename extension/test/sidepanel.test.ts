@@ -179,6 +179,7 @@ vi.mock('../src/storage/ratings.js', () => ({
 const mockLoadSettings = vi.fn(async (): Promise<any> => ({
   level: 'club',
   modelSize: '2B',
+  modelSizeExplicit: true,
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
@@ -187,6 +188,7 @@ const mockLoadSettings = vi.fn(async (): Promise<any> => ({
 const mockSaveSettings = vi.fn(async (partial: any) => ({
   level: 'club',
   modelSize: '2B',
+  modelSizeExplicit: true,
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
@@ -197,7 +199,7 @@ const mockSaveSettings = vi.fn(async (partial: any) => ({
 vi.mock('../src/storage/settings.js', () => ({
   DEFAULT_SETTINGS: {
     level: 'club',
-    modelSize: '2B',
+    modelSize: '0.8B',
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -954,6 +956,14 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       adapterInfo: '',
       isWeakDevice: true,
     });
+    mockLoadSettings.mockResolvedValueOnce({
+      level: 'club',
+      modelSize: '2B',
+      cloudEval: true,
+      autoExplain: false,
+      showBoardArrows: true,
+      density: 'comfortable',
+    });
 
     document.documentElement.innerHTML = sidepanelHtml;
     await initSidepanel();
@@ -966,7 +976,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(deviceNote.textContent).toContain('0.8B');
     expect(settingModel.value).toBe('0.8B');
     expect(btnSwitch.style.display).toBe('none');
-    expect(Array.from(settingModel.options).map((o) => o.value)).toEqual(['2B', '0.8B']);
+    expect(Array.from(settingModel.options).map((o) => o.value)).toEqual(['0.8B', '2B']);
 
     // Explicitly switching back to 2B on a weak device surfaces the "Use 0.8B" quick switch
     settingModel.value = '2B';
@@ -992,6 +1002,73 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(wasmNote.classList.contains('is-error')).toBe(true);
     expect(wasmNote.textContent).toContain('WebAssembly unsupported');
     expect(btnDownload.disabled).toBe(true);
+  });
+
+  describe('inherited default model reconciliation (v1.1.2)', () => {
+    const boot = async (settings: Record<string, unknown>, cached: string[]) => {
+      mockSaveSettings.mockClear();
+      mockLoadSettings.mockResolvedValueOnce({
+        level: 'club',
+        cloudEval: true,
+        autoExplain: false,
+        showBoardArrows: true,
+        density: 'comfortable',
+        ...settings,
+      } as any);
+      mockIsModelCached.mockImplementation((async (key: string) => cached.includes(key)) as any);
+      document.documentElement.innerHTML = sidepanelHtml;
+      await initSidepanel();
+      await new Promise((r) => setTimeout(r, 20));
+      return (document.getElementById('setting-model') as HTMLSelectElement).value;
+    };
+
+    it.each([
+      ['fresh install stays on 0.8B', { modelSize: '0.8B' }, [], '0.8B', false],
+      ['inherited 2B without weights moves to 0.8B', { modelSize: '2B' }, [], '0.8B', true],
+      ['inherited 2B with only 0.8B weights moves to 0.8B', { modelSize: '2B' }, ['0.8B'], '0.8B', true],
+      ['inherited 2B with weights stays on 2B', { modelSize: '2B' }, ['2B'], '2B', false],
+      ['unsaved settings with only 2B weights keep 2B', { modelSize: '0.8B' }, ['2B'], '2B', true],
+      ['0.8B wins when both are cached', { modelSize: '0.8B' }, ['2B', '0.8B'], '0.8B', false],
+      ['explicit 2B is never changed', { modelSize: '2B', modelSizeExplicit: true }, [], '2B', false],
+      ['explicit 0.8B is never changed', { modelSize: '0.8B', modelSizeExplicit: true }, ['2B'], '0.8B', false],
+    ])('%s', async (_name, settings, cached, expected, saves) => {
+      expect(await boot(settings, cached)).toBe(expected);
+      if (saves) {
+        expect(mockSaveSettings).toHaveBeenCalledWith({ modelSize: expected });
+      } else {
+        expect(mockSaveSettings).not.toHaveBeenCalled();
+      }
+    });
+
+    it('does not override a model picked while the cache probe is running', async () => {
+      let releaseProbe!: (cached: boolean) => void;
+      mockSaveSettings.mockClear();
+      mockLoadSettings.mockResolvedValueOnce({
+        level: 'club',
+        modelSize: '2B',
+        cloudEval: true,
+        autoExplain: false,
+        showBoardArrows: true,
+        density: 'comfortable',
+      } as any);
+      mockIsModelCached.mockImplementation(
+        () => new Promise<boolean>((resolve) => { releaseProbe = resolve; })
+      );
+      document.documentElement.innerHTML = sidepanelHtml;
+      const booting = initSidepanel();
+      await vi.waitFor(() => expect(releaseProbe).toBeTypeOf('function'));
+
+      const settingModel = document.getElementById('setting-model') as HTMLSelectElement;
+      settingModel.value = '2B';
+      settingModel.dispatchEvent(new Event('change'));
+      await new Promise((r) => setTimeout(r, 10));
+      mockIsModelCached.mockResolvedValue(false);
+      releaseProbe(false);
+      await booting;
+
+      expect(settingModel.value).toBe('2B');
+      expect(mockSaveSettings).not.toHaveBeenCalledWith({ modelSize: '0.8B' });
+    });
   });
 
   it('sets Retry state on failure, handles empty ratings export, and locks when tab URL is undefined', async () => {
@@ -1931,11 +2008,12 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockLoadSettings.mockResolvedValueOnce({
       level: 'club',
       modelSize: '2B',
+      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
       density: 'comfortable',
-      completedExplanationsCount: 9,
+      completedExplanationsCount: 4,
       reviewPromptDismissed: false,
       shareIncludeAttribution: true,
     });
@@ -1962,7 +2040,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 50));
 
-    // 10th completed explanation shows neutral review prompt
+    // 5th completed explanation shows neutral review prompt
     const reviewPrompt = document.getElementById('review-prompt')!;
     expect(reviewPrompt.style.display).toBe('flex');
 

@@ -21,12 +21,12 @@ Second is a Chrome and Edge side panel for Lichess that explains moves like a co
 
 ## Models (`testset-1.1`, 320 Items)
 
-More parameters take more disk space and memory, and give better output in return. The extension ships with `0.8B` (older devices) and `2B` (default); `4B` is on Hugging Face for desktop runners.
+More parameters take more disk space and memory, and give better output in return. The extension ships with `0.8B` (default) and `2B` (larger); `4B` is on Hugging Face for desktop runners.
 
 | Model | Size (`Q4_K_M`) | Hard-Fail (`Reward v3`) | Verdict Acc. | Rubric (`gemini-3.8-flash`) | Report |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| [`Second-1.1-0.8B`](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) | ~508 MB | `2.81%` (9/320) | `99.48%` | `3.54 / 5.0` | [Report](eval/reports/Second-1.1-0.8B.md) |
-| [`Second-1.1-2B`](https://huggingface.co/joebos/Second-1.1-2B-GGUF) (Default) | ~1.2 GB | `2.81%` (9/320) | `100.0%` | `3.60 / 5.0` | [Report](eval/reports/Second-1.1-2B.md) |
+| [`Second-1.1-0.8B`](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) (Default) | ~508 MB | `2.81%` (9/320) | `99.48%` | `3.54 / 5.0` | [Report](eval/reports/Second-1.1-0.8B.md) |
+| [`Second-1.1-2B`](https://huggingface.co/joebos/Second-1.1-2B-GGUF) | ~1.2 GB | `2.81%` (9/320) | `100.0%` | `3.60 / 5.0` | [Report](eval/reports/Second-1.1-2B.md) |
 | [`Second-1.1-4B`](https://huggingface.co/joebos/Second-1.1-4B-GGUF) (Desktop) | ~2.5 GB | `3.75%` (12/320) | `99.44%` | `3.75 / 5.0` | [Report](eval/reports/Second-1.1-4B.md) |
 
 All three were distilled from [`Second-1.1-27B`](https://huggingface.co/joebos/Second-1.1-27B) and trained with SFT + GRPO under 11 deterministic chess checks (using byte-identical [`core/python`](core/python/) / [`core/ts`](core/ts/) fact extraction). Failure cases are public in [`eval/reports/`](eval/reports/).

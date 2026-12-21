@@ -41,4 +41,4 @@ Pre-computed `Second-1.1-2B` examples plus optional in-browser inference (`wllam
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
 - **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)
 - **Source Code & Chrome/Edge Extension:** [github.com/kleinebossie/second](https://github.com/kleinebossie/second)
-- **Models:** [Second-1.1-2B-GGUF](https://huggingface.co/joebos/Second-1.1-2B-GGUF) (Default) · [Second-1.1-0.8B-GGUF](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) (Fast) · [Second-1.1-4B-GGUF](https://huggingface.co/joebos/Second-1.1-4B-GGUF) (Desktop)
+- **Models:** [Second-1.1-2B-GGUF](https://huggingface.co/joebos/Second-1.1-2B-GGUF) (Larger) · [Second-1.1-0.8B-GGUF](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) (Extension default) · [Second-1.1-4B-GGUF](https://huggingface.co/joebos/Second-1.1-4B-GGUF) (Desktop)

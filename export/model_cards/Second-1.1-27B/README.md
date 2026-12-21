@@ -42,7 +42,7 @@ This repository holds a PEFT LoRA adapter (`adapter_model.safetensors`) for `Qwe
 To try the distilled `Second-1.1` student models locally with `llama.cpp`:
 
 ```bash
-# Default 2B tier (~1.2 GB)
+# Larger browser 2B tier (~1.2 GB)
 llama-cli -hf joebos/Second-1.1-2B-GGUF --hf-file Second-1.1-2B-Q4_K_M.gguf -c 1024 --temp 0.0
 
 # Desktop 4B tier (~2.5 GB)

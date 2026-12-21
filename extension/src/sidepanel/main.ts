@@ -100,6 +100,9 @@ export { formatMoveWithNumber };
 type CoachLevel = ExtensionSettings['level'];
 type ModelSize = ExtensionSettings['modelSize'];
 
+/** Completed explanations before the neutral, non-gated review prompt appears. */
+const REVIEW_PROMPT_MIN_EXPLANATIONS = 5;
+
 // Controller Singletons (ModelRunner and promptBuilder are lazy-loaded to keep initial UI parse fast)
 const stockfish = new StockfishEngine();
 const cloudEval = new CloudEvalClient();
@@ -1393,7 +1396,7 @@ function maybeRunPendingExplainCommand(): void {
     return;
   }
   // Wait until persisted settings (model size, WebGPU auto-disable) and Windows hardware probe
-  // settle so cold-open shortcuts never run against default 2B / stale GPU settings.
+  // settle so cold-open shortcuts never run against a default model / stale GPU settings.
   if (!settingsReady || (isWindowsPlatform() && !hardwareProbeSettled)) {
     return;
   }
@@ -1672,21 +1675,7 @@ async function init(): Promise<void> {
     });
 
   const bannerPromise = Promise.all([settingsPromise, hardwarePromise]).then(async () => {
-    if (
-      lastHardwareSupport?.isWeakDevice &&
-      !currentSettings.modelSizeExplicit &&
-      currentSettings.modelSize === '2B'
-    ) {
-      const is2bCached = await checkModelCachedDedup('2B');
-      if (!is2bCached) {
-        currentSettings = await saveSettings({ modelSize: '0.8B' }).catch(() => ({
-          ...currentSettings,
-          modelSize: '0.8B',
-        }));
-        applySettingsToUi();
-        updateModelBannerDeviceNote();
-      }
-    }
+    await reconcileInheritedModelSize();
     const cached = await checkModelBanner();
     updateSettingsModelCard(cached);
     if (cached && currentLichessState?.isAllowed) {
@@ -2357,6 +2346,40 @@ function closeCopyFormatMenu(): void {
     btnCopyMenu.setAttribute('aria-expanded', 'false');
   }
   readingRoom.classList.remove('has-copy-menu-open');
+}
+
+/**
+ * Aligns a model size the user never explicitly picked with what is on disk.
+ * - Inherited 2B (old default) without cached weights moves to 0.8B.
+ * - 0.8B default with only 2B cached stays on 2B, so upgrades never force a second download.
+ */
+async function reconcileInheritedModelSize(): Promise<void> {
+  if (currentSettings.modelSizeExplicit) return;
+  const initialSize = currentSettings.modelSize;
+  let nextSize: ModelSize;
+  try {
+    if (initialSize === '0.8B' && (await checkModelCachedDedup('0.8B'))) return;
+    nextSize = (await checkModelCachedDedup('2B')) ? '2B' : '0.8B';
+  } catch (err) {
+    console.debug('Model size reconciliation skipped:', err);
+    return;
+  }
+  // The user may have picked a model or started a download while the cache probe ran.
+  if (
+    nextSize === initialSize ||
+    currentSettings.modelSizeExplicit ||
+    currentSettings.modelSize !== initialSize ||
+    isDownloadingModel ||
+    isProbingDownload
+  ) {
+    return;
+  }
+  currentSettings = await saveSettings({ modelSize: nextSize }).catch(() => ({
+    ...currentSettings,
+    modelSize: nextSize,
+  }));
+  applySettingsToUi();
+  updateModelBannerDeviceNote();
 }
 
 async function switchModelSizeSetting(modelSize: ModelSize, explicit = true): Promise<void> {
@@ -4456,7 +4479,7 @@ async function runExplanation(
     const nextCount = (currentSettings.completedExplanationsCount ?? 0) + 1;
     currentSettings.completedExplanationsCount = nextCount;
     void saveSettings({ completedExplanationsCount: nextCount }).catch(() => {});
-    if (nextCount >= 10 && !currentSettings.reviewPromptDismissed && reviewPrompt) {
+    if (nextCount >= REVIEW_PROMPT_MIN_EXPLANATIONS && !currentSettings.reviewPromptDismissed && reviewPrompt) {
       reviewPrompt.style.display = 'flex';
     }
   } catch (err: any) {

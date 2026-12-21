@@ -24,7 +24,7 @@ tags:
 
 # Second-1.1-2B-GGUF
 
-`Q4_K_M` GGUF weights and `< 500 MB` browser shards for **Second-1.1-2B**, the default browser model for Second. Runs locally in Chrome and Edge via [`wllama`](https://github.com/ngxson/wllama) WebAssembly or on desktop with `llama.cpp`.
+`Q4_K_M` GGUF weights and `< 500 MB` browser shards for **Second-1.1-2B**, the larger browser model for Second (`0.8B` is the default). Runs locally in Chrome and Edge via [`wllama`](https://github.com/ngxson/wllama) WebAssembly or on desktop with `llama.cpp`.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)

@@ -23,7 +23,7 @@ tags:
 
 # Second-1.1-2B
 
-Default browser-tier model for **Second**, a local post-game chess move explainer for Lichess. Stockfish computes the evaluation and best lines; `Second-1.1-2B` turns those verified facts into 2 to 4 plain-English sentences.
+Larger browser-tier model for **Second**, a local post-game chess move explainer for Lichess. Stockfish computes the evaluation and best lines; `Second-1.1-2B` turns those verified facts into 2 to 4 plain-English sentences.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
@@ -50,7 +50,7 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 Evaluated on `eval/testset-1.1.jsonl` with 11 deterministic chess checks (`Reward v3`) and the debiased `gemini-3.8-flash` rubric judge:
 
-| Metric | `Second-1.1-0.8B` (Fast) | `Second-1.1-2B` (Default) | `Second-1.1-4B` (Desktop) |
+| Metric | `Second-1.1-0.8B` (Default) | `Second-1.1-2B` (Larger) | `Second-1.1-4B` (Desktop) |
 | :--- | :--- | :--- | :--- |
 | **Hard-Fail Rate (`Reward v3`)** | 2.81% (9/320) | **2.81% (9/320)** | 3.75% (12/320) |
 | **Mean Reward** | 0.9519 | **0.9530** | 0.9418 |
