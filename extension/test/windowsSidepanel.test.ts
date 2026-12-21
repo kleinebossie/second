@@ -79,6 +79,7 @@ const {
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
   probeModelCachedInOpfs: vi.fn(async () => null),
+  removeObsoleteModelFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => ({

@@ -23,6 +23,7 @@ import type {
 import {
   checkHardwareCapabilities,
   probeModelCachedInOpfs,
+  removeObsoleteModelFiles,
   type HardwareSupport,
 } from '../runtime/modelMetadata.js';
 import {
@@ -2860,6 +2861,8 @@ function setupEventListeners(): void {
         isLikelyPrivateMode: false,
       };
       try {
+        // Files from older versions must not count against the free space for this download
+        await removeObsoleteModelFiles();
         const partialInfo = await probePartialDownloadBytes(targetModel);
         const reclaimableBytes = Math.max(0, partialInfo.physicalBytes - partialInfo.resumableBytes);
         quotaCheck = await checkStorageQuotaForModel(
