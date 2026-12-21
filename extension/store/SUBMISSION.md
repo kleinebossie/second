@@ -15,7 +15,7 @@ This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add
 - **Small promo tile (`440x280`):** `extension/store/assets/promo-small-440x280.png`.
 - **Marquee promo tile (`1400x560`):** `extension/store/assets/promo-marquee-1400x560.png`.
 - **Store text:** Copy from `extension/store/description.txt`.
-- **Demo video (YouTube URL for slide #1):** Upload `media/second-demo-showcase.mp4` to YouTube and paste the video URL into the Chrome Web Store listing media section.
+- **Demo video (YouTube URL for slide #1):** Upload `media/second-demo-showcase.mp4` to YouTube, say in its description that the board is a local demo board, and paste the video URL into the Chrome Web Store listing media section.
 
 ## 2. Listing Metadata
 
@@ -47,7 +47,7 @@ Copy these answers when the store form asks why `manifest.json` requests each pe
 
 ## 5. Privacy Practices (Data Use)
 
-- **Does the extension collect user data?** No. It sends two things to `lichess.org`: the chess position (FEN), when Cloud Eval is on (the default), and the ID of the open game, to check that it has finished. It sends no account data and no identifiers.
+- **Does the extension collect user data?** No. It sends two things to `lichess.org`: the chess position (FEN), when Cloud Eval is on (the default), and the ID of the open game, to check that it has finished. The game check comes from the Lichess page, so the browser can add the user's own Lichess cookies. Second does not read them.
 - **Remote code?** No. All JavaScript and WebAssembly files (`wllama.wasm`, `stockfish.wasm`) are bundled inside the zip package. Model weights are static GGUF data files, not executable code.
 - **Data disclosures:** Select no user data categories. Chess positions stay local, except optional anonymous FEN lookups to Lichess Cloud Eval.
 
@@ -67,7 +67,7 @@ Paste these notes in the **Reviewer notes** field:
 
 1. Open the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole).
 2. If you do not have a developer account yet, pay the one-time $5 registration fee.
-3. Click **New Item** and upload `extension/release/second-extension-v1.1.2.zip`.
+3. Open the existing Second item, then **Package** > **Upload new package**, and select `extension/release/second-extension-v1.1.2.zip`. Do not click **New Item**: that makes a second listing.
 4. Fill in **Store listing**, **Privacy practices**, and **Distribution** (set visibility to **Unlisted** for quiet beta, or **Public**).
 5. Submit for review.
 

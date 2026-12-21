@@ -16,10 +16,14 @@ Second is a Chrome and Edge side panel for Lichess that explains moves like a co
 
 > **Is it always right?** No. Stockfish sets the evaluation, verdict and best move. A small model writes the words. Second drops each sentence that the board proves false ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but a wrong detail can still get through. On 124 test positions, a blind check by an AI reviewer found 93 false claims in the `0.8B` explanations, against 130 before v1.1.2 ([data](eval/reports/claim-check-v1.1.2.json)).
 
-## Example (`test_301`, `Second-1.1-2B`)
+## Example (Petrov Defense, `Second-1.1-0.8B`)
 
-- **Stockfish (`6... exd4`):** `Inaccuracy` (`53% → 44%`), best move `e4`.
-- **Second:** *"The move exd4 is an inaccuracy because it releases central tension too early. White responds with Nxd4, centralizing the knight and gaining space. This trade allows White to equalize more easily. The best move is e4. This keeps strong pawn control and attacks the white knight on f3. Playing e4 maintains the advantage and avoids giving White a comfortable setup in the center."*
+After `1. e4 e5 2. Nf3 Nf6 3. Nxe5 Nxe4 4. Qe2`, Black plays `4... Nf6`.
+
+- **Stockfish:** `Blunder`, `+8.2`, best move `Qe7`.
+- **Second:** *"The move Nf6 is a blunder because it allows White to play Nc6+. This check forces Black to lose the queen immediately. Playing Qe7 avoids the tactical disaster that follows Nf6. White already controls the open e-file, so Black must be careful. The correct path leads to a balanced game instead of a lost position."*
+
+"Balanced" is generous here: White stays a little better after `Qe7`. That is a typical small error.
 
 ## Models (`testset-1.1`, 320 Items)
 

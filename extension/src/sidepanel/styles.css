@@ -2301,7 +2301,7 @@ body {
 }
 
 .checkbox-sub {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--text-muted);
   line-height: 1.3;

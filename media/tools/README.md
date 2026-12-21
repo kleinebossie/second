@@ -13,6 +13,14 @@ node prep.mjs ../../extension/dist /tmp/second-build
 
 `prep.mjs` pins a test-only extension ID, so all builds share one cached model.
 
+## Check the build
+
+```bash
+EXT=/tmp/second-build node check.mjs
+```
+
+This loads the built extension in Chrome and checks the fair-play lock and the engine result. It needs no model and takes about 20 seconds.
+
 ## Run
 
 Use an empty profile directory once to download the model, then copy that profile for each take. An old profile holds cached explanations, so the text would appear at once instead of streaming.

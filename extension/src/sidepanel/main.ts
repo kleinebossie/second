@@ -43,6 +43,8 @@ import {
   evaluatePageAccess,
   getCachedFinishedGameData,
   LOCK_OFF_MESSAGE,
+  OTHER_PAGE_MESSAGE,
+  PUZZLE_OFF_MESSAGE,
   VERIFYING_GAME_MESSAGE,
 } from '../lock.js';
 import {
@@ -2359,7 +2361,6 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
   }
 }
 
-// TODO(Dec 8): replace with exact CWS listing /reviews URL once assigned
 const CWS_REVIEW_URL =
   'https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb/reviews';
 const GITHUB_NEW_ISSUE_URL = 'https://github.com/kleinebossie/second/issues/new';
@@ -2988,7 +2989,9 @@ function setupEventListeners(): void {
       } else {
         downloadProgressText.textContent = /Failed to fetch|NetworkError|network error/i.test(msg)
           ? 'Could not reach Hugging Face. Check your internet connection, then retry.'
-          : msg;
+          : /quota|no space|disk is full/i.test(msg)
+            ? `Not enough free disk space. The model needs about ${approxSizeMB} MB. Free some space, then retry.`
+            : msg;
       }
       downloadProgressMeta.textContent = '';
       downloadFailed = !wasCancelled;
@@ -3287,7 +3290,12 @@ function lockUntilVerified(url: string): void {
     url,
     pageType: page.pageType,
     isAllowed: false,
-    lockReason: page.pageType === 'game' ? VERIFYING_GAME_MESSAGE : LOCK_OFF_MESSAGE,
+    lockReason:
+      page.pageType === 'game'
+        ? VERIFYING_GAME_MESSAGE
+        : page.pageType === 'puzzle'
+          ? PUZZLE_OFF_MESSAGE
+          : OTHER_PAGE_MESSAGE,
     timestamp: Date.now(),
   });
 }

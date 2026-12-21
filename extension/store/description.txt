@@ -18,7 +18,7 @@ It requires no accounts, API keys, subscriptions, or telemetry.
 How it works:
 - Local Stockfish WebAssembly (or optional Lichess Cloud Eval) computes the evaluation and best lines.
 - A fine-tuned local model (Second-1.1 via wllama WebAssembly) turns verified board facts into plain-English explanations.
-- Second checks each sentence against the board and drops the ones it can prove false. The model can still get a detail wrong. The evaluation, verdict and best move come from Stockfish.
+- Second checks each sentence against the board and drops the ones it can prove false. The model is small and still gets details wrong: in our test, about half of the explanations had at least one wrong detail. The evaluation, verdict and best move come from Stockfish.
 - Read a short explanation, or press Longer for more detail.
 - Pick Second 0.8B (~508 MB, default) or Second 2B (~1.2 GB, larger model).
 - After the model download, the engine and the model need no internet connection. Second asks Lichess only whether a game has finished, and for a Cloud Eval if you leave that on.

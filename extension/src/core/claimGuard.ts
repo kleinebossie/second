@@ -49,10 +49,14 @@ function isNegated(sentence: string, claimIndex: number): boolean {
   return NEGATED_RE.test(sentence.slice(0, claimIndex));
 }
 
-/** "no fork", "without a mate": the sentence denies the motif. */
+const DENIED_RE =
+  /(?:\b(?:no|not an?|without|never)|(?<!\b(?:cannot|can't|not|never|to) )\b(?:avoid|prevent|stop|sidestep|block|end)(?:s|ed|ing|ped|ping)?|\bto (?:avoid|prevent|stop|sidestep|block))\b(?: [\w']+){0,4} $/i;
+/** Words that move a claim into the future: "hopes to place a knight on d5". */
+const PLAN_RE = /\b(?:plans?|wants?|hopes?|aims?|prepar(?:e|es|ing)|ideas?|later|eventually|could|would|might|if|bring|place|put|reach|maneuver|reroute|goal)\b/i;
+/** "no fork", "avoids a fork", "stops Black from forking": the sentence denies the motif. */
 function isDenied(sentence: string, re: RegExp): boolean {
   const claim = re.exec(sentence);
-  return Boolean(claim) && /\b(?:no|not an?|without(?: an?)?|never an?)(?: \w+)?(?: \w+)? $/i.test(sentence.slice(0, claim!.index));
+  return Boolean(claim) && DENIED_RE.test(sentence.slice(0, claim!.index));
 }
 
 interface Line {
@@ -166,8 +170,8 @@ const THREAT_SAN_RE = /\bthreat (?:of|to play) ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-
 const FREE_RE = /\bfor free\b|\bfree (?:pawn|piece|knight|bishop|rook|queen|material)\b/i;
 /** "wins a piece": an even trade does not win one. */
 const WINS_PIECE_RE = /\b(?:wins?|winning) (?:an? |the )?(?:full |whole |clean |minor )?(?:piece|knight|bishop|rook|queen)\b/i;
-const WRONG_WING_RE = /(?<!-)\bO-O\b(?!-O)[^.]*\bqueenside\b|\bO-O-O\b[^.]*\bkingside\b/;
-const WINS_GAME_RE = /\bsecures? (?:the |a |an )?(?:easy |quick )?(?:win|victory)\b|\bforced win\b|\bwins? (?:the game|easily)\b|\bwinning easily\b|\beasy win\b/i;
+const WRONG_WING_RE = /(?<!-)\bO-O\b(?!-O)[^.]*\b(?:king|castl\w+)\b[^.]* (?:to|on) the queenside\b|\bO-O-O\b[^.]*\b(?:king|castl\w+)\b[^.]* (?:to|on) the kingside\b/;
+const WINS_GAME_RE = /\bsecures? (?:the |a |an )?(?:easy |quick )?(?:win|victory)\b|\bforced win\b|\bwins? (?:the game|easily)\b|\bwinning easily\b|\beasy win\b|\b(?:completely|totally|clearly|easily|simply) (?:winning|won|lost|losing)\b/i;
 const GOOD_CHANCES_RE = /\b(?:good|strong|excellent|high|great) winning chances\b|\bwinning chances (?:very )?(?:high|strong|good)\b/i;
 const BOTH_SIDES_RE = /\bchances for both (?:sides|players)\b/i;
 const DEVELOPS_RE = /\b(([KQRBN]?)[a-h]?[1-8]?x?[a-h][1-8])[+#]?,? (?:which |safely |also |simply |quickly )*(?:develops|developing) (?:the |a |its |their )?(?:(?:white|black|light-squared|dark-squared|kingside|queenside|king's|queen's) )*(knight|bishop|rook|queen)\b/i;
@@ -282,6 +286,12 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       }
       return false;
     });
+  /** A capture that is taken back can still win a piece a few moves later. */
+  const gainsMaterial = (): boolean =>
+    [played, best].some((l) => {
+      const end = l.all[l.all.length - 1];
+      return end.isCheckmate() || l.quiet.some((p) => Math.abs(balance(p, mover) - balance(before, mover)) >= 2);
+    });
   /** The best win chance that a side has in the positions the text is about. */
   const reaches = (side: Color | null, min: number): boolean =>
     chances.length === 0 ||
@@ -324,7 +334,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     const free = FREE_RE.exec(sentence);
     if (free && sans.length === 1 && !isNegated(sentence, free.index) && isRetaken(sans[0])) return 'free';
     const winsPiece = WINS_PIECE_RE.exec(sentence);
-    if (winsPiece && sans.length === 1 && !isNegated(sentence, winsPiece.index) && isRetaken(sans[0], true)) return 'even trade';
+    if (winsPiece && sans.length === 1 && !isNegated(sentence, winsPiece.index) && isRetaken(sans[0], true) && !gainsMaterial()) return 'even trade';
     if (WRONG_WING_RE.test(sentence)) return 'castling side';
     const develops = DEVELOPS_RE.exec(sentence);
     if (develops && (develops[2].toLowerCase() !== (develops[3].toLowerCase() === 'knight' ? 'n' : develops[3][0].toLowerCase()) || !leavesHome(develops[1]))) {
@@ -341,6 +351,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     }
 
     for (const m of sentence.matchAll(PIECE_ON_RE)) {
+      if (PLAN_RE.test(sentence.slice(0, m.index))) continue;
       const sq = parseSquare(m[3].toLowerCase())!;
       const role = m[2].toLowerCase() as Role;
       const color = m[1]?.toLowerCase();

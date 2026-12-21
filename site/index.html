@@ -754,7 +754,7 @@
             </video>
           </div>
           <figcaption class="demo-bar">
-            <span><code>4... Nf6</code> explained on this computer in real time, then locked on a live game.</span>
+            <span><code>4... Nf6</code> explained on this computer in real time, then locked on a live game. Recorded on a local demo board.</span>
             <button id="video-toggle" class="video-toggle" type="button" aria-pressed="false">
               Pause
             </button>
@@ -767,7 +767,7 @@
       <div class="container">
         <h2>What it actually outputs</h2>
         <p class="section-intro">
-          Stockfish finds the evaluation and best line, a fact extractor checks the board, and <code>Second-1.1</code> turns that into plain English. Everything below is unedited output from the frozen test set.
+          Stockfish finds the evaluation and best line, a fact extractor checks the board, and <code>Second-1.1</code> turns that into plain English. Everything below is unedited output of the larger <code>2B</code> model on the frozen test set.
         </p>
 
         <div class="example-tabs" role="tablist" aria-label="Sample chess positions">
@@ -915,7 +915,7 @@
         </div>
 
         <p class="honest-note">
-          It still makes mistakes sometimes (for example, even the <a href="https://huggingface.co/joebos/Second-1.1-27B">27B teacher</a> mixed up a pawn square on <code>dev_101</code>). All eval reports and failure logs are in <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
+          These scores count only errors that a script can find. A stricter check by an AI reviewer found at least one wrong detail in about half of the <code>0.8B</code> explanations. Trust Stockfish for the evaluation and best move. All eval reports and failure logs are in <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
         </p>
       </div>
     </section>

@@ -184,6 +184,38 @@ describe('claim guard', () => {
     expect(drops(QUIET, 'Nc6 is good. White gives up a pawn in some lines.')).toEqual([]);
   });
 
+  it('keeps true sentences about avoided motifs, plans and castling', () => {
+    const start: ClaimContext = {
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      moveUci: 'e2e4',
+      evalBefore: cp(30, 'e2e4 e7e5'),
+      evalAfter: cp(30, 'e7e5 g1f3 b8c6'),
+      facts: [],
+      verdict: 'Best',
+    };
+    for (const text of [
+      'White avoids a fork on c7.',
+      'This stops Black from forking the king and rook.',
+      'White prevents any mating attack.',
+      'It is played to avoid the pin on the knight.',
+      'White hopes to place a knight on d5.',
+      'White wants a strong knight on f5 later.',
+      'This move prepares O-O and keeps the queenside flexible.',
+      'After O-O the king is safe and the queenside pawns can advance.',
+      'Black cannot win a piece here.',
+    ]) {
+      expect(drops(start, `e4 is good. ${text}`)).toEqual([]);
+    }
+    for (const text of [
+      'Black cannot stop the fork on c7.',
+      'White forks the king and rook.',
+      'White has a knight on d5.',
+      'White is completely winning.',
+    ]) {
+      expect(drops(start, `e4 is good. ${text}`)).toEqual([text]);
+    }
+  });
+
   it('checks material after the move that the sentence names', () => {
     // Petrov: 4... Nf6 loses the queen, and 4... Qe7 costs a pawn
     const petrov: ClaimContext = {
