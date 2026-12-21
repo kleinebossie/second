@@ -12,16 +12,16 @@ It explains Stockfish evaluations in plain English during post-game analysis and
 Stockfish shows +1.4 or -2.8.
 Second explains why a move is a blunder, mistake, inaccuracy, or best move in 2 to 4 clear sentences.
 
-Second runs offline inside your Chrome or Edge side panel.
+Second runs on your computer, inside the Chrome or Edge side panel.
 It requires no accounts, API keys, subscriptions, or telemetry.
 
 How it works:
 - Local Stockfish WebAssembly (or optional Lichess Cloud Eval) computes the evaluation and best lines.
 - A fine-tuned local model (Second-1.1 via wllama WebAssembly) turns verified board facts into plain-English explanations.
 - Second checks each sentence against the board and drops the ones it can prove false. The model can still get a detail wrong. The evaluation, verdict and best move come from Stockfish.
-- Choose Beginner or Club skill levels, with short or detailed explanations.
+- Read a short explanation, or press Longer for more detail.
 - Pick Second 0.8B (~508 MB, default) or Second 2B (~1.2 GB, larger model).
-- After weights cache once, post-game review works completely offline.
+- After the model download, the engine and the model need no internet connection. Second asks Lichess only whether a game has finished, and for a Cloud Eval if you leave that on.
 - Delete cached model weights anytime in Settings.
 - Copy explanations as plain text, chess study comments ({ ... }), or Discord cards.
 - Press Ctrl+Shift+2 on Windows (Alt+Shift+S on Linux/macOS) to open the side panel.

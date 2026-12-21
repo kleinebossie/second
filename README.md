@@ -14,7 +14,7 @@ Second is a Chrome and Edge side panel for Lichess that explains moves like a co
 
 > **Can you cheat with this?** It is built to prevent that. [`extension/src/lock.ts`](extension/src/lock.ts) only turns on for `/analysis`, `/study/...`, and games confirmed as finished via Lichess. Live games, puzzles, broadcasts, and failed checks stay locked. The lock checks the tab next to the panel, not your other windows, so don't use Second while you have a live game open elsewhere.
 
-> **Is it always right?** No. Stockfish sets the evaluation, verdict and best move. A small model writes the words. Second drops each sentence that the board proves false ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but a wrong detail can still get through. On 60 test positions, a blind check by an AI reviewer found 37 false claims in the `0.8B` explanations. Without these checks it found 64.
+> **Is it always right?** No. Stockfish sets the evaluation, verdict and best move. A small model writes the words. Second drops each sentence that the board proves false ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but a wrong detail can still get through. On 124 test positions, a blind check by an AI reviewer found 93 false claims in the `0.8B` explanations, against 130 before v1.1.2 ([data](eval/reports/claim-check-v1.1.2.json)).
 
 ## Example (`test_301`, `Second-1.1-2B`)
 

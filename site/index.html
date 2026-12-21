@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Second - Free Local AI Chess Coach &amp; Stockfish Move Explainer for Lichess</title>
-  <meta name="description" content="Free, open-source AI chess coach and Stockfish move explainer for Lichess. Runs locally in Chrome and Edge for offline post-game analysis. Active only after games end. Independent project by Joe Bos (kleinebossie), unaffiliated with chess-second.com." />
+  <meta name="description" content="Free, open-source AI chess coach and Stockfish move explainer for Lichess. Runs locally in Chrome and Edge for post-game analysis. Active only after games end. Independent project by Joe Bos (kleinebossie), unaffiliated with chess-second.com." />
   <meta name="google-site-verification" content="Efm7lRQ1XeHKr8TZvHjyhZ4CfqcT1RZTO_iRqCT5rAE" />
   <link rel="canonical" href="https://kleinebossie.github.io/second/" />
   <link rel="icon" type="image/svg+xml" href="./assets/logo-mark.svg" />
@@ -715,7 +715,7 @@
         <div class="hero-copy">
           <h1>Free local AI chess coach &amp; Stockfish move explainer for Lichess.</h1>
           <p class="hero-lead">
-            Second explains moves on Lichess like a coach would, using Stockfish as guidance. Everything runs locally on your device for offline post-game review, with no logins, API keys, or subscriptions.
+            Second explains moves on Lichess like a coach would, using Stockfish as guidance. The engine and the model run on your device for post-game review, with no logins, API keys, or subscriptions.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb">
@@ -861,7 +861,7 @@
       <div class="container">
         <h2>Which model should I pick?</h2>
         <p class="section-intro">
-          More parameters mean more disk space and memory, and better explanations in return. The extension includes <code>0.8B</code> and <code>2B</code> (cached once, removable anytime in Settings); <code>4B</code> is available on Hugging Face for desktop runners.
+          Start with <code>0.8B</code>. It made as many hard errors as <code>2B</code> in our test (9 of 320), at less than half the size. The extension includes <code>0.8B</code> and <code>2B</code> (cached once, removable anytime in Settings); <code>4B</code> is available on Hugging Face for desktop runners.
         </p>
 
         <div class="table-wrap">
@@ -880,7 +880,7 @@
               <tr>
                 <td>
                   <a href="https://huggingface.co/joebos/Second-1.1-0.8B-GGUF">Second-1.1-0.8B</a>
-                  <span class="tier-badge">Older devices</span>
+                  <span class="tier-badge">Default</span>
                 </td>
                 <td class="num">~508 MB</td>
                 <td class="num">2.81% (9/320)</td>
@@ -891,7 +891,7 @@
               <tr>
                 <td>
                   <a href="https://huggingface.co/joebos/Second-1.1-2B-GGUF">Second-1.1-2B</a>
-                  <span class="tier-badge">Default</span>
+                  <span class="tier-badge">Larger</span>
                 </td>
                 <td class="num">~1.2 GB</td>
                 <td class="num">2.81% (9/320)</td>

@@ -38,7 +38,7 @@ Use this text in the Chrome Web Store **Privacy practices** tab:
 Copy these answers when the store form asks why `manifest.json` requests each permission:
 
 - **`sidePanel`:** Opens the coach interface in the browser side panel next to the Lichess board.
-- **`storage`:** Saves local user settings (skill level, detail length, Cloud Eval toggle) and thumbs up/down ratings.
+- **`storage`:** Saves local user settings (model, Cloud Eval, board arrows, auto-explain) and thumbs up/down ratings.
 - **`unlimitedStorage`:** Caches the ~508 MB `Second-1.1-0.8B` (or ~1.2 GB `Second-1.1-2B`) GGUF model weights in browser storage after explicit user consent.
 - **`activeTab`:** Reads the active Lichess tab URL to confirm that the page is an analysis board, study, or finished game before unlocking.
 - **`scripting`:** Injects `content.js` and the read-only Lichess public API listener `lichessBridge.js` into already-open allowed Lichess tabs when the user opens the side panel without reloading the tab.
@@ -47,7 +47,7 @@ Copy these answers when the store form asks why `manifest.json` requests each pe
 
 ## 5. Privacy Practices (Data Use)
 
-- **Does the extension collect or transmit user data?** No.
+- **Does the extension collect user data?** No. It sends two things to `lichess.org`: the chess position (FEN), when Cloud Eval is on (the default), and the ID of the open game, to check that it has finished. It sends no account data and no identifiers.
 - **Remote code?** No. All JavaScript and WebAssembly files (`wllama.wasm`, `stockfish.wasm`) are bundled inside the zip package. Model weights are static GGUF data files, not executable code.
 - **Data disclosures:** Select no user data categories. Chess positions stay local, except optional anonymous FEN lookups to Lichess Cloud Eval.
 
@@ -59,7 +59,7 @@ Paste these notes in the **Reviewer notes** field:
 >
 > To test:
 > 1. Open `https://lichess.org/analysis` and open the Second side panel.
-> 2. Confirm the fair-play lock stays hidden. Click **Download Model** (~508 MB) when prompted.
+> 2. Confirm the fair-play lock stays hidden. Click **Download** (~508 MB) when prompted.
 > 3. Play or select any move on the board, then click **Explain Move**.
 > 4. Open a live game or `https://lichess.org/training` to confirm the red lock banner disables analysis.
 

@@ -49,6 +49,12 @@ function isNegated(sentence: string, claimIndex: number): boolean {
   return NEGATED_RE.test(sentence.slice(0, claimIndex));
 }
 
+/** "no fork", "without a mate": the sentence denies the motif. */
+function isDenied(sentence: string, re: RegExp): boolean {
+  const claim = re.exec(sentence);
+  return Boolean(claim) && /\b(?:no|not an?|without(?: an?)?|never an?)(?: \w+)?(?: \w+)? $/i.test(sentence.slice(0, claim!.index));
+}
+
 interface Line {
   /** Every position on the line, first the one before its first move. */
   all: Chess[];
@@ -119,7 +125,8 @@ function isUp(pos: Chess, side: Color, amount: string): boolean {
 }
 
 const AMOUNT = '((?:a |an |the |one |two |three )?(?:full |extra |clean |whole )*(?:minor |central )?(?:pawns?|pieces?|knights?|bishops?|rooks?|queens?|exchange|material))';
-const UP_RE = new RegExp(`\\b(up|ahead|down|behind)(?: by)?(?: in)? ${AMOUNT}\\b`, 'gi');
+/** Not "gives up a pawn" or "picks up a queen". */
+const UP_RE = new RegExp(`(?<!\\b(?:giv(?:e|es|ing|en)|gave|pick(?:s|ed|ing)?|end(?:s|ed|ing)?|set(?:s|ting)?) )\\b(up|ahead|down|behind)(?: by)?(?: in)? ${AMOUNT}\\b`, 'gi');
 const EXTRA_RE = /\b(?:an? |the |its |their |two |with )*extra (pawns?|(?:minor )?pieces?|knights?|bishops?|rooks?|queens?|material)\b/gi;
 const EQUAL_MATERIAL_RE = /\b(?:equal material|material (?:\w+ )?(?:is |remains |stays |stay |remain )?(?:\w+ )?(?:equal|balanced|even|level))\b/i;
 const BALANCED_RE = /\b(?:(?:position|game)(?: \w+)? (?:balanced|equal)|(?:balanced|equal) (?:position|game|middlegame|endgame)|equal (?:winning )?chances)\b(?! in material)/i;
@@ -156,11 +163,16 @@ const TAKES_RE =
 /** "creates a threat of Qb5+", "keeps the threat of Qh5 alive". */
 const THREAT_SAN_RE = /\bthreat (?:of|to play) ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]))/i;
 /** "for free", "a free piece", "wins a full rook": nothing may take back. */
-const FREE_RE = /\bfor free\b|\bfree (?:pawn|piece|knight|bishop|rook|queen|material)\b|\bwins? (?:a |the )?(?:full|whole|clean) (?:piece|knight|bishop|rook|queen)\b/i;
+const FREE_RE = /\bfor free\b|\bfree (?:pawn|piece|knight|bishop|rook|queen|material)\b/i;
+/** "wins a piece": an even trade does not win one. */
+const WINS_PIECE_RE = /\b(?:wins?|winning) (?:an? |the )?(?:full |whole |clean |minor )?(?:piece|knight|bishop|rook|queen)\b/i;
+const WRONG_WING_RE = /(?<!-)\bO-O\b(?!-O)[^.]*\bqueenside\b|\bO-O-O\b[^.]*\bkingside\b/;
 const WINS_GAME_RE = /\bsecures? (?:the |a |an )?(?:easy |quick )?(?:win|victory)\b|\bforced win\b|\bwins? (?:the game|easily)\b|\bwinning easily\b|\beasy win\b/i;
 const GOOD_CHANCES_RE = /\b(?:good|strong|excellent|high|great) winning chances\b|\bwinning chances (?:very )?(?:high|strong|good)\b/i;
 const BOTH_SIDES_RE = /\bchances for both (?:sides|players)\b/i;
-const DEVELOPS_RE = /\b([KQRBN]?)[a-h]?[1-8]?x?[a-h][1-8][+#]?,? (?:which |safely |also |simply |quickly )*(?:develops|developing) (?:the |a |its |their )?(?:(?:white|black|light-squared|dark-squared|kingside|queenside|king's|queen's) )*(knight|bishop|rook|queen)\b/i;
+const DEVELOPS_RE = /\b(([KQRBN]?)[a-h]?[1-8]?x?[a-h][1-8])[+#]?,? (?:which |safely |also |simply |quickly )*(?:develops|developing) (?:the |a |its |their )?(?:(?:white|black|light-squared|dark-squared|kingside|queenside|king's|queen's) )*(knight|bishop|rook|queen)\b/i;
+/** "after losing the queen" talks about the played line. */
+const AFTER_LOSS_RE = /\bafter (?:losing|the loss)\b/i;
 const PINNED_TO_RE =
   /\bpin(?:s|ning)? (?:the |a )?(?:(?:white|black|undefended) )*(pawn|knight|bishop|rook|queen)(?: on [a-h][1-8])? (?:to|against) (?:the |its |their )?(?:(?:white|black|uncastled) )*(rook|queen|king)\b/i;
 const QUEEN_TRADE_RE = /\b(?:trade|trades|trading|exchange|exchanges|exchanging) (?:of )?(?:the )?queens\b|\bqueen (?:trade|exchange)\b/i;
@@ -181,10 +193,17 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
   const played = followLine(before, ctx.moveUci ? [ctx.moveUci, ...(pvAfter?.moves ?? [])] : []);
   const best = followLine(before, pvBest?.moves ?? []);
   const positions = [...played.all, ...best.all];
-  // The root counts as settled only when nothing hangs on the move itself
   const bestMove = pvBest?.moves?.[0] ? parseUci(pvBest.moves[0]) : undefined;
   const bestSan = bestMove && isNormal(bestMove) && before.isLegal(bestMove) ? makeSan(before, bestMove) : null;
   const settled = [before, ...played.quiet, ...best.quiet];
+  /** The settled positions that a sentence talks about. A named move rules out the position before it. */
+  function settledFor(sentence: string): Chess[] {
+    if (!moveSan || !bestSan || bestSan === moveSan) return settled;
+    const names = (san: string) => sentence.includes(san.replace(/[+#]$/, ''));
+    const line = names(moveSan) === names(bestSan) ? (AFTER_LOSS_RE.test(sentence) ? played : null) : names(bestSan) ? best : played;
+    const later = line?.quiet.filter((p) => p !== before) ?? [];
+    return later.length > 0 ? later : settled;
+  }
   const after = played.all[1] ?? before;
   const factText = ctx.facts.join('\n').toLowerCase();
   const scores = [pvAfter?.score, pvBest?.score].filter((s) => s !== undefined);
@@ -203,8 +222,8 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     return one === undefined ? both : [one];
   }
 
-  const materialFits = (side: Color | null, sign: number, amount: string): boolean =>
-    settled.some((p) =>
+  const materialFits = (sentence: string, side: Color | null, sign: number, amount: string): boolean =>
+    settledFor(sentence).some((p) =>
       side ? isUp(p, sign > 0 ? side : opposite(side), amount) : isUp(p, 'white', amount) || isUp(p, 'black', amount)
     );
 
@@ -225,6 +244,14 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     return sides;
   };
 
+  /** Return false when the piece that plays this move has already left its first rank. */
+  const leavesHome = (san: string): boolean => {
+    const from = positions.flatMap((p) => {
+      const m = parseSan(p, san);
+      return m && isNormal(m) ? [m.from >> 3] : [];
+    });
+    return from.length === 0 || from.some((rank) => rank === 0 || rank === 7);
+  };
   /** A threat must be a legal move right after the played or the best move. */
   const isThreat = (san: string): boolean =>
     [before, played.all[1], best.all[1]].some((p, i) => {
@@ -234,7 +261,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       return parseSan(p, san) !== undefined || parseSan(flipped, san) !== undefined;
     });
   /** Return true when the engine line takes back right after this capture. */
-  const isRetaken = (san: string): boolean =>
+  const isRetaken = (san: string, onlyEvenTrades = false): boolean =>
     [
       [ctx.moveUci, ...(pvAfter?.moves ?? [])],
       pvBest?.moves ?? [],
@@ -244,7 +271,10 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
         const m = uci ? parseUci(uci) : undefined;
         if (!m || !isNormal(m) || !pos.isLegal(m)) return false;
         if (makeSan(pos, m).replace(/[+#]$/, '') === san) {
-          return line[i + 1]?.slice(2, 4) === uci!.slice(2, 4) && pos.board.occupied.has(m.to);
+          const taken = pos.board.get(m.to);
+          const taker = pos.board.get(m.from);
+          if (!taken || !taker || line[i + 1]?.slice(2, 4) !== uci!.slice(2, 4)) return false;
+          return !onlyEvenTrades || (PIECE_VALUES[taken.role] ?? 0) - (PIECE_VALUES[taker.role] ?? 0) < 2;
         }
         const next = pos.clone();
         next.play(m);
@@ -260,16 +290,16 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
   /** Return the reason why a sentence is false, or null when nothing contradicts it. */
   function contradiction(sentence: string): string | null {
     for (const [re, word] of MOTIFS) {
-      if (re.test(sentence) && !factText.includes(word)) return word;
+      if (re.test(sentence) && !isDenied(sentence, re) && !factText.includes(word)) return word;
     }
-    if (PIN_RE.test(sentence) && !/\bpins\b/.test(factText)) {
+    if (PIN_RE.test(sentence) && !isDenied(sentence, PIN_RE) && !/\bpins\b/.test(factText)) {
       const real = positions.some((p) => {
         const c = p.ctx();
         return c.king !== undefined && c.blockers.intersect(p.board[p.turn]).nonEmpty();
       });
       if (!real) return 'pin';
     }
-    if (MATE_RE.test(sentence) && !hasMate) return 'mate';
+    if (MATE_RE.test(sentence) && !hasMate && !isDenied(sentence, MATE_RE)) return 'mate';
 
     const mateIn = MATE_IN_RE.exec(sentence);
     if (mateIn && mateDistances.length > 0 && !mateDistances.includes(NUMBERS.indexOf(mateIn[1].toLowerCase()))) return 'mate';
@@ -293,8 +323,11 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     if (threat && !isNegated(sentence, threat.index) && !isThreat(threat[1])) return 'threat';
     const free = FREE_RE.exec(sentence);
     if (free && sans.length === 1 && !isNegated(sentence, free.index) && isRetaken(sans[0])) return 'free';
+    const winsPiece = WINS_PIECE_RE.exec(sentence);
+    if (winsPiece && sans.length === 1 && !isNegated(sentence, winsPiece.index) && isRetaken(sans[0], true)) return 'even trade';
+    if (WRONG_WING_RE.test(sentence)) return 'castling side';
     const develops = DEVELOPS_RE.exec(sentence);
-    if (develops && (!develops[1] || develops[1].toLowerCase() !== (develops[2].toLowerCase() === 'knight' ? 'n' : develops[2][0].toLowerCase()))) {
+    if (develops && (develops[2].toLowerCase() !== (develops[3].toLowerCase() === 'knight' ? 'n' : develops[3][0].toLowerCase()) || !leavesHome(develops[1]))) {
       return 'develops';
     }
     const pinned = PINNED_TO_RE.exec(sentence);
@@ -368,15 +401,15 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     for (const m of sentence.matchAll(UP_RE)) {
       const sign = /up|ahead/i.test(m[1]) ? 1 : -1;
       if (isNegated(sentence, m.index)) continue;
-      if (!materialFits(sideNear(sentence, m.index), sign, m[2])) return 'material';
+      if (!materialFits(sentence, sideNear(sentence, m.index), sign, m[2])) return 'material';
     }
     for (const m of sentence.matchAll(EXTRA_RE)) {
       if (isNegated(sentence, m.index)) continue;
       const amount = /\btwo\b/i.test(m[0]) ? `two ${m[1]}` : m[1];
-      if (!materialFits(sideNear(sentence, m.index), 1, amount)) return 'material';
+      if (!materialFits(sentence, sideNear(sentence, m.index), 1, amount)) return 'material';
     }
     const equal = EQUAL_MATERIAL_RE.exec(sentence);
-    if (equal && !isNegated(sentence, equal.index) && !settled.some((p) => balance(p, 'white') === 0)) {
+    if (equal && !isNegated(sentence, equal.index) && !settledFor(sentence).some((p) => balance(p, 'white') === 0)) {
       return 'material';
     }
     const balanced = BALANCED_RE.exec(sentence) ?? EQUALIZE_RE.exec(sentence);

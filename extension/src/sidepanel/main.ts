@@ -2063,20 +2063,18 @@ function checkModelBanner(): Promise<boolean> {
       modelBanner.style.display = 'flex';
       syncShellBannerClasses();
       setModelMissing(true);
-      if (isWindows) {
-        const partial = await probePartialDownloadBytes(targetModel);
-        if (
-          partial.hasPartial &&
-          partial.resumableBytes > 0 &&
-          targetModel === currentSettings.modelSize &&
-          !isDownloadingModel
-        ) {
-          setDownloadButtonText('Resume download');
-          const savedMb = formatBytesMb(partial.resumableBytes);
-          const descEl = document.getElementById('model-banner-desc');
-          if (descEl) {
-            descEl.textContent = `Paused download found (${savedMb} saved). Resume it to continue.`;
-          }
+      const partial = await probePartialDownloadBytes(targetModel);
+      if (
+        partial.hasPartial &&
+        partial.resumableBytes > 0 &&
+        targetModel === currentSettings.modelSize &&
+        !isDownloadingModel
+      ) {
+        setDownloadButtonText('Resume download');
+        const savedMb = formatBytesMb(partial.resumableBytes);
+        const descEl = document.getElementById('model-banner-desc');
+        if (descEl) {
+          descEl.textContent = `Paused download found (${savedMb} saved). Resume it to continue.`;
         }
       }
       return false;
@@ -3033,7 +3031,7 @@ function setupEventListeners(): void {
       }
       if (targetModel !== currentSettings.modelSize) {
         void checkModelBanner();
-      } else if (isWindows && !downloadSucceeded) {
+      } else if (!downloadSucceeded) {
         void probePartialDownloadBytes(targetModel).then((partial) => {
           if (
             partial.hasPartial &&

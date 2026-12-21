@@ -1,0 +1,2376 @@
+{
+ "about": "Second-1.1-0.8B (Q4_K_M, temperature 0) on 124 move explanations from testset-1.1 that were not used to write the claim checks. before = facts at commit 30c8fee, no claim check. after = v1.1.2 facts and claim check as of Dec 22, 2026. Each pair was shuffled and graded by an AI reviewer that did not know which text was which. Counts are judgement calls, not exact measurements.",
+ "summary": {
+  "positions": 124,
+  "before": {
+   "false_claims": 130,
+   "texts_without_false_claims": 48,
+   "main_reason_correct": 92,
+   "preferred": 22
+  },
+  "after": {
+   "false_claims": 93,
+   "texts_without_false_claims": 58,
+   "main_reason_correct": 103,
+   "preferred": 46
+  }
+ },
+ "items": [
+  {
+   "set": 1,
+   "id": "test_230",
+   "before": {
+    "text": "White plays Nxe4 to take the central pawn. This move places the knight right in the middle of the board. Black must respond carefully, usually with Nf6. White also threatens a strong check with Bb5. The open d-file helps White control the center. This strong move keeps White ahead in material. The position remains very good for White after this best choice.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White plays Nxe4 to take the central pawn. This move places the knight in a strong spot. Black must respond carefully, usually with Nf6. White also threatens a check with the bishop soon. The position gives White an extra pawn. This is the best choice for White right now. The game continues with good chances for both sides.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[A] 'good chances for both sides' at +2.4",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_243",
+   "before": {
+    "text": "The move cxd4 is a mistake because it releases central tension. Black simply replies with cxd4 to capture the pawn. This exchange leaves White without a solid pawn structure and allows Black to equalize easily. The best move is Nd2. This develops the knight safely and prepares for castling while keeping the center under control. Playing Nd2 maintains White's extra pawn advantage without creating new weaknesses.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Capturing the d4 pawn is a mistake because it releases central tension. After cxd4, Black's best reply is cxd4. The best move is Nd2, which develops the knight safely. This prepares for castling and keeps the tension in the center. Playing Nd2 maintains better control over key squares and avoids unnecessary simplification in this early phase.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] 'White's extra pawn' (material is level); 'Black equalizes' (Black already better)",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_248",
+   "before": {
+    "text": "White plays Qxg8 to win the black rook. This move secures a massive material advantage with an extra queen. Black must respond with Rf5 to pin the f2 pawn against the white rook. The position remains a winning endgame for White. The pin creates immediate pressure but does not change the outcome. White controls the board completely. This capture is the only way to convert the material lead into a full point.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White plays Qxg8 to capture the black rook. This move secures a winning material advantage in the endgame. Black must respond with Rf5 to create counterplay. White remains ahead in pieces and has a clear path to victory. The position is now completely won for White with no real threats against the black king.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[B] Rf5 'pins' the f2 pawn; 'only way' to convert",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_262",
+   "before": {
+    "text": "White plays Qxg3 to take the black knight. This move also pins the g4 pawn to the queen. Black must reply with gxf3+ to check the king. White then captures back with Qxg3+. The king moves to g3 and takes the queen. This sequence wins material for White. The position remains balanced in material but gives White a clear advantage.",
+    "false_claims": 4,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "White plays Qxg3 to take the black bishop. This move also attacks the black knight on b8. Black must respond with a check using gxf3. The white king then moves to f2. White captures the bishop again with the queen. The move is the best choice available here.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "preferred": "after",
+   "note": "[A] 'White captures the bishop again'. [B] captured piece is a bishop not a knight; Qxg3+ is Black's move; material not balanced; White not better",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_260",
+   "before": {
+    "text": "Capturing the pawn with dxc4 is a solid choice in this opening phase. Black immediately gains material by being up a pawn. This advantage creates a strong threat of Bb4+ against White. White must respond carefully, likely with e3 to secure the center. While Nf6 is technically the best move, taking the pawn is still a good option that keeps Black's winning chances near fifty percent.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Capturing the c4 pawn is a solid choice in this opening phase. Black immediately gains material by being up a pawn. This advantage allows Black to develop pieces quickly while White must respond carefully. The move also creates a threat of Bb4+ against the white king.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "[B] Bb4+ called a strong threat",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_268",
+   "before": {
+    "text": "Black plays Re7 to control the open d-file effectively. This move secures the position in the endgame with equal material. White must respond with g3 to create counterplay. The position remains balanced after this best move. Black maintains strong pressure while keeping the king safe. The open file allows the rook to exert influence over key squares. This precise choice preserves Black's winning chances without creating new weaknesses.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Black plays Re7 to secure the win in this endgame. This move prepares to meet White's g3 with a strong rook lift. Material remains equal, but the rook activity creates decisive pressure. This precise move keeps the winning chances steady at fifty percent.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "preferred": "before",
+   "note": "[A] 'secures the win', 'rook lift', 'decisive pressure' in an equal position. [B] rook is on the e-file, not the d-file",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_237",
+   "before": {
+    "text": "The move Nd6+ is a mistake because Black simply captures the knight with Nxd6. This trade helps Black keep extra material. The better choice is Ne5. This move places the knight in the center and keeps the king safer. It avoids the easy trade and keeps White's chances higher. Playing Ne5 leads to a much stronger position than the risky check.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nd6+ is a mistake because Black simply captures the knight with Nxd6. This exchange helps Black keep extra material. The best move is Ne5. This places the knight in the center and keeps the king safer. White should avoid giving away pieces for free.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[A] knight given 'for free' (Bxd6 recaptures)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_223",
+   "before": {
+    "text": "The move Bb5 is a mistake because it allows Black to castle safely. This reply neutralizes the pin and equalizes the position. The best move is Ng5, which forces a sequence where White wins a pawn. Playing Ng5 keeps the pressure high and secures an advantage. Bb5 fails to create enough threats to justify the risk of losing material.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bb5 is a mistake because it allows Black to castle safely. While this bishop move pins the knight, Black can simply capture it with the queen. The best move is Ng5, which wins a pawn immediately. This aggressive knight jump creates strong threats that Bb5 fails to achieve. Playing Ng5 keeps White's winning chances high, whereas Bb5 lets Black equalize the position easily.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[B] Qxb5 loses the queen to axb5",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_217",
+   "before": {
+    "text": "The move dxc3 is a mistake because it lets White play Nxc3. This reply makes the white knight much stronger. The best move is O-O. This castles the king to safety and keeps Black's pieces active. Black is already winning with extra material. Playing O-O avoids giving White an easy counterattack. Do not trade pawns when the king is still in the center.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move dxc3 is a mistake because it lets White improve their position. White simply replies with Nxc3 to trade pieces. This trade makes the white knight much stronger. The best move is O-O to castle the king to safety. Castling keeps Black's pieces active and safe. It also keeps Black up two pawns. Playing O-O is much better than capturing the pawn here.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[A] Nxc3 'trades pieces' (it only recaptures a pawn)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_241",
+   "before": {
+    "text": "The move Nxd4 is a blunder because White simply captures back with exd4. This exchange leaves Black down material and ruins their winning chances. The best move is Bxg7. This captures the undefended knight on g7 and wins extra material. Unlike the played move, taking the knight creates a clear advantage for Black in this middlegame position.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nxd4 is a blunder because White simply captures back with exd4. This exchange leaves Black with less material and worse chances. The best move is Bxg7. This captures the undefended knight and wins extra material. Playing Bxg7 keeps Black ahead in the game. Do not trade pieces when a simple capture wins material.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] 'clear advantage' for Black at -0.6 while still behind in material",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_264",
+   "before": {
+    "text": "Black plays Kb5 to stay in the game despite being down a queen. This move is the best choice because it creates a direct checkmate threat. White must respond with Qc6+ to check the king. The open e-file allows the black king to advance safely. Even with this precise move, White cannot escape the forced mate sequence. The position remains a forced win for Black after this correct king move.",
+    "false_claims": 5,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "Black plays Kb5 to stay in the game despite being down material. White holds a huge advantage with two extra queens, but this king move creates a forced sequence. The line leads to a quick checkmate for White after Qc6+. This move is the best choice available because it forces the immediate mate rather than allowing White to win easily. The position remains a forced mate for White after this precise king step.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "preferred": "after",
+   "note": "[A] Black has a mate threat, down one queen (two), e-file helps king, White cannot escape mate, forced win for Black. [B] Kb5 best because it forces immediate mate",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_242",
+   "before": {
+    "text": "Black plays hxg6 to take the pawn. This move is the best choice here. White has more space in the center right now. Both sides have equal material. The game is now in the middlegame phase. White will likely reply with Ng5 to challenge the position. This exchange helps Black keep equal chances. The position remains balanced after this solid move.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Black plays hxg6 to take the white bishop. This move is the best choice here. White will likely reply with Ng5 to fight back. Black keeps equal material while holding a strong position. White controls more space in the center right now. Both sides have equal pieces on the board. This capture simplifies the game for Black to handle well. The position remains balanced with good chances for both players.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] hxg6 takes a bishop, not a pawn",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_233",
+   "before": {
+    "text": "The move Qd7 is a mistake because it blocks the bishop. White can reply with Be2 to improve the position. Black already has better development than White. The best move is a5 to fight for space on the queenside. This move keeps Black's winning chances higher. Playing a5 leads to a stronger game for Black.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qd7 is a mistake because it blocks the bishop. White can reply with Be2 to improve the position. Black already has better development than White. The best move is a5 to fight for space on the queenside. This move keeps Black's winning chances higher. Playing a5 leads to a stronger game for Black.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Qd7 'blocks the bishop'",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_251",
+   "before": {
+    "text": "The move Bf6 is a blunder because it allows White to play Rxd2 immediately. This capture wins a pawn and leaves White up material. Black loses winning chances by choosing this passive bishop move. The best move is d1=Q. This queen move avoids losing material and keeps the position balanced. Playing d1=Q leads to a complex line where Black can fight back effectively.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bf6 is a blunder because it allows White to play Rxd2 immediately. This capture wins a pawn and leaves White up material. Black loses winning chances by choosing this passive bishop move. The best move is d1=Q. This queen move avoids losing material and keeps the position balanced. Playing d1=Q leads to a complex line where Black can fight back effectively.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: d1=Q 'balanced' (Black clearly better)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_250",
+   "before": {
+    "text": "Black plays Nh6 to develop the knight safely. This move prepares to castle and controls the center. White must respond with Na3 to keep the game balanced. Both sides have equal material right now. The position remains open for future attacks. This is the strongest choice available for Black in this opening phase. It avoids early trouble while building a strong position.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Black plays Nh6 to develop the knight safely. This move prepares to castle and controls the center. White must respond with Na3 to keep the game balanced. Both sides have equal material right now. The position remains open for future plans. This is the strongest choice available for Black. It avoids early trouble while building a strong setup. The game stays equal after this solid move.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_249",
+   "before": {
+    "text": "The move b3 is a blunder because it lets Black play Nh5. This strong knight jump wins the white rook on the first rank. White loses material and the game. The best move is Qa4. This move keeps the material equal and stops Black from winning the rook. Black is already developing faster, so White must be careful. Playing Qa4 gives White a much better chance to stay in the game.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move b3 is a blunder because it lets Black play Nh5. This strong knight jump wins the white rook on the first rank. White loses material and the game. The best move is Qa4. This move keeps the material equal and stops Black from winning the rook. Black is already developing faster, so White must be careful. Playing Qa4 gives White a much better chance to fight back.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_219",
+   "before": {
+    "text": "The move Bd5 is a blunder because it allows White to capture the bishop with cxb8=N. This exchange wins material and ruins Black's position. The best move is Na6, which develops the knight safely. This choice avoids losing the bishop and keeps Black up a pawn. Playing Na6 leads to a strong position where Black can castle and maintain their material advantage without unnecessary risks.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Bd5 is a blunder. After Bd5, White's best reply is cxb8=N. The best move is Na6, which develops the knight safely. This choice avoids the material loss and keeps Black ahead in the opening. Playing Na6 leads to a strong position where Black maintains their extra material and better chances.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[B] cxb8=N captures a knight, not the bishop; Na6 'avoids losing the bishop'",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_254",
+   "before": {
+    "text": "White plays Qxg6 to win immediately. This move captures a pawn and creates a deadly threat. Black must reply with Qg1+ to check the king. That check also hits the rook and pins the g2 pawn. White then delivers checkmate with Qg4. The game ends in three moves. White holds a huge material advantage with an extra queen. This sequence ends the game right away.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White plays Qxg6 to win the black pawn. This move creates a deadly threat of checkmate. Black must reply with Qg1+ to stay in the game. The black queen cannot stop the final check. White delivers checkmate in just three moves. This sequence ends the game immediately. White wins completely because the black king has no safe squares.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] Qg1+ 'pins the g2 pawn'; White has no extra queen",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_216",
+   "before": {
+    "text": "The move Kg3 is a solid choice in this middlegame position. Black holds an extra pawn, so White must stay calm. The open d-file offers chances for both sides. Black will likely respond with Nc8 to defend. While Kg1 is technically the best move, Kg3 keeps the position balanced. White should focus on piece activity rather than chasing the extra pawn immediately.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Kg3 is a solid choice in this middlegame position. Black holds a material advantage and controls the open d-file. This king step prepares for future activity while keeping the position flexible. Although Kg1 is technically the best move, Kg3 remains a good option. Black will likely respond with Nc8 to challenge White.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] Black has no extra pawn (piece for two pawns); 'balanced' at -4.3",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_236",
+   "before": {
+    "text": "White must play Kg1 because it is the only move to survive. Black holds a material advantage with two extra pawns. The open d-file creates tension, but the king needs safety. After Kg1, Black will likely capture the rook with Bxf1. This exchange leads to a complex middlegame where White fights for chances. The position remains difficult, yet this move secures the position for the remaining game.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White must play Kg1 because it is the only move to survive. Black holds a material advantage with two extra pawns and controls the open d-file. If White ignores the threat, Black will capture the rook with Bxf1. This exchange leads to a position where White remains in the game despite the difficult middlegame. The king move secures the position and prevents immediate loss.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "both: 'secures the position' at -7.4. [B] Bxf1 only if White ignores the threat (it comes anyway)",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_244",
+   "before": {
+    "text": "The move Nc3 is a solid developing choice that brings the knight into the center. This setup creates immediate pressure by threatening Qe2 check. Black must respond carefully, with Bd6 being the best reply to handle the threat. While castling is technically the best move, Nc3 remains a good option. It keeps the position balanced with equal material and maintains White's active stance in this opening phase.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nc3 is a solid developing choice that brings the knight into the center. This setup creates immediate pressure by threatening Qe2 check. Black holds more space in the middle, so White must act quickly. The best reply for Black is Bd6 to solidify the position. While castling is technically the best move, Nc3 remains a good option that keeps the game balanced with equal material.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_258",
+   "before": {
+    "text": "White must play Rxe3 because it is the only move. This capture wins material by attacking the e4 pawn with both the rook and queen. Black must respond with Qg5 to fork the rook and bishop. White remains up two pawns and holds a winning advantage. The open d-file helps White control the board. This simple exchange secures the win in the endgame.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White must play Rxe3 to win. This move captures the black bishop and creates a strong attack. Black must reply with Qg5 to fork the white pieces. White then takes the queen back with the queen. The position remains winning for White. This is the only correct choice in this endgame.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "preferred": "before",
+   "note": "[A] 'up two pawns' (up a bishop for a pawn). [B] White 'takes the queen' (Qxe4 takes a pawn)",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_259",
+   "before": {
+    "text": "The move g5 is a blunder because it ignores the immediate threat of checkmate. White responds with Qh5, which pins the h7 pawn and delivers instant checkmate. This ends the game immediately. The correct move is e6. This solidifies the center and prevents the mate. Playing e6 keeps the position balanced and allows Black to develop normally instead of losing right away.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move g5 is a blunder because it ignores the immediate threat of checkmate. White responds with Qh5, delivering instant checkmate and ending the game. This error drops Black's winning chances to zero. The correct move is e6, which develops the bishop safely and avoids the mate threat. Playing e6 allows Black to continue the game with equal material and good prospects.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] e6 'develops the bishop'. [B] Qh5 'pins the h7 pawn'",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_269",
+   "before": {
+    "text": "The move Qd3 is a mistake because it lets Black play Qc7. This reply stops White from winning easily. The best move is Qg4. This move keeps the queen safe and creates a strong threat of Qb5 plus. Playing Qg4 gives White a better chance to win the game. Avoid Qd3 to stay in control of the position.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qd3 is a mistake because it lets Black play Qc7. This reply stops White from winning easily. The best move is Qg4. This move keeps the queen safe and creates a strong threat of Qb5+. Playing Qg4 keeps White in control of the game. Do not move the queen back to d3.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Qb5+ is impossible from g4; White was not winning easily (+0.4)",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_261",
+   "before": {
+    "text": "The move f6 is a mistake because it weakens the kingside. White simply plays Bxc4 to take the pawn. This gives White a strong advantage. The best move is Nf6. This develops the knight quickly. It prepares to castle and keeps the position balanced. Black is already up a pawn, so developing pieces is key. Playing Nf6 leads to a better game than the played move.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move f6 is a mistake because it weakens the kingside. White simply plays Bxc4 to take the pawn. This gives White a strong advantage. The best move is Nf6. This develops the knight quickly. It helps Black fight back better. White is already ahead in development. Playing Nf6 keeps the game balanced. Do not push the f pawn yet.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] Nf6 'prepares to castle' (king on d8 already moved)",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_215",
+   "before": {
+    "text": "The move Ne5 is an inaccuracy because it allows White to simply capture the knight with Nxe5. This exchange removes Black's active knight and weakens central control. The best move is e5, which immediately claims vital central space. Playing e5 keeps strong pawn tension and limits White's counterplay. Unlike the knight move, e5 maintains better control over the center without unnecessary risks.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Ne5 is an inaccuracy because it allows White to simply capture the knight with Nxe5. This exchange removes Black's active knight and weakens central control. The best move is e5, which immediately claims vital central space. Playing e5 keeps strong pawn tension and limits White's options. Unlike the knight move, e5 maintains better control over the center without giving White a free piece.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[B] 'free piece' (Qxe5 recaptures)",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_256",
+   "before": {
+    "text": "The move bxc5 is the best choice here. It captures a central pawn to open lines for the rook. Black must respond with Ne4 to stay in the game. This exchange leads to a balanced middlegame where material remains equal. White has not yet castled, but the position stays solid. The resulting line allows White to develop pieces actively while keeping the king safe. This sequence maintains White's slight edge in the game.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move bxc5 is the best choice here. It immediately captures the black pawn on c5, equalizing the material count. Black must respond with Ne4 to create counterplay. White has not yet castled, but the position remains balanced. This exchange simplifies the middlegame while keeping White's winning chances steady at sixty-three percent. The resulting line leads to a complex position where both sides have active pieces.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] opens lines for the rook (the only rook is on h1)",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_240",
+   "before": {
+    "text": "Black plays Bxc3+ to force a favorable exchange. This move checks the white king while removing a dangerous bishop. White must respond with bxc3 to capture the undefended piece. This sequence leaves Black with an extra knight and a safer position. The pin on the b2 pawn also creates tension. This is the best move available in this opening phase.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Black plays Bxc3+ to force an immediate exchange. This move captures the knight while checking the white king on e1. White must respond with bxc3 to avoid losing material. The resulting trade leaves both sides with equal material in this opening phase. This precise sequence simplifies the position and removes early tactical threats. The move is the best choice available here.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[B] removes a 'bishop' (knight); 'extra knight'; pin on the b2 pawn",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_222",
+   "before": {
+    "text": "The move Ke4 is a solid choice in this endgame. Black holds more space in the center of the board. White has extra material with an extra piece and pawn. The best reply for White is a check with Re7. This check attacks both the king and the a7 pawn. Black remains safe despite the material deficit. The position stays balanced with good chances for both sides.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "The move Ke4 is a solid choice in this endgame. Black holds more space in the center of the board. White has more material but cannot stop the black king easily. The best reply for White is a check with Re7. The game remains difficult for White to win.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] 'extra piece and pawn' (two pieces up, two pawns down); 'Black remains safe'; 'balanced' at +7. [B] 'difficult for White to win'",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_234",
+   "before": {
+    "text": "Black plays Nf6 to bring the knight into the center. This move is the best choice here. It prepares to control important squares and supports future plans. White will likely respond with d3 to build their own structure. Both sides have equal material right now. This strong developing move keeps the game balanced and gives Black good chances to fight.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Black plays Nf6 to bring the knight into the center. This move is the best choice here. It prepares to control important squares and supports future plans. White will likely respond with d3 to build their own structure. Both sides have equal material right now. This strong developing move keeps the game balanced and gives Black good chances to fight.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_245",
+   "before": {
+    "text": "The move Qd7 is a blunder because it loses material. White simply plays Qxc4 to take the undefended bishop. This exchange leaves Black down a piece. The best move is Nd7. This develops the knight safely and prepares to castle. Playing Nd7 keeps Black ahead in material and maintains a strong position in the opening.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qd7 is a blunder because it loses material. White simply plays Qxc4 to take the undefended bishop. The best move is Nd7. This develops the knight safely and prepares to castle. Playing Nd7 keeps Black ahead in material and maintains a strong position in the opening.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "both: bishop falls after Nd7 as well, so Qd7 is not what loses it; Nd7 'keeps Black ahead in material'. B also: 'down a piece' (material is level)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_224",
+   "before": {
+    "text": "Capturing the knight with bxc3 is the only correct choice here. This move wins a pawn while keeping White ahead in development. Black must respond by taking the d5 pawn with the queen. White then recaptures and threatens to capture the rook on d8. This sequence leaves White with a clear material advantage and better piece activity. The position remains winning for White after this forced sequence.",
+    "false_claims": 5,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "Capturing the bishop with bxc3 is the only correct choice here. This move wins a full piece by forcing Black to respond. After bxc3, Black's best reply is Qxd5. Black cannot stop the loss of the bishop or the resulting material deficit.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] 'wins a full piece' (recapture); Black material deficit (level after Qxd5). [B] 'knight', 'wins a pawn', rook on d8 threat, clear material advantage, 'winning' at +0.8",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_263",
+   "before": {
+    "text": "The move f4 is a blunder because it loses a pawn. Black replies with Nxe4 to capture the pawn immediately. This weakens White's position significantly. The best move is f3. This choice keeps the material equal and avoids the pawn loss. Playing f3 allows White to maintain a solid structure without giving Black an easy target. The position remains balanced after the correct choice.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move f4 is a blunder because it loses a pawn. Black replies with Nxe4 to capture the central pawn immediately. This error drops White's winning chances significantly. The best move is f3. This choice keeps the material equal and avoids the pawn loss. Playing f3 allows White to maintain a solid position without giving Black an easy target.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_238",
+   "before": {
+    "text": "Black plays fxe6 to win the game. This move keeps the extra material advantage. White has no good way to stop the black rook. Black controls more space in the center. The game is now in the endgame phase. White must play Ra1 to stay in the game. Black will keep pushing with the a pawn. This simple move secures the victory for Black.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Black plays fxe6 to take the white pawn. This move keeps Black ahead in material. White must reply with Ra1 to stay in the game. Black holds more space in the center of the board. The position is now an endgame where Black wins easily. This capture is the best choice available. It secures the advantage without risk.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_213",
+   "before": {
+    "text": "The move h4 is a mistake because it lets Black take the knight. Black replies with Nxc3 to win material. The best move is Ngxe4. This captures the e4 pawn and keeps the material equal. Playing h4 gives Black a clear advantage. White should take the pawn instead to stay in the game.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move h4 is a mistake because it lets Black take the knight. Black replies with Nxc3 to win material. The best move is Ngxe4. This captures the e4 pawn and keeps the material equal. Playing h4 gives Black an easy advantage. White should take the pawn instead to stay in the game.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: easy/clear advantage for Black at only -0.7",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_218",
+   "before": {
+    "text": "White plays Rf1 to control the open d-file. This move keeps the position balanced with equal material. Black must respond with b5 to create space. The rook now eyes the center and limits Black's options. This is the best move because it secures the position. White maintains a strong stance in this endgame. The game remains equal after this solid choice.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White plays Rf1 to keep the rook safe. This move is the best choice here. Black controls the open e-file but cannot stop White easily. The material is equal between both sides. Black will likely push the b-pawn next. White remains in a strong position with good winning chances. The endgame stays balanced but White holds a slight edge.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "preferred": "before",
+   "note": "[A] rook was not in danger; White 'slight edge/good winning chances' at -0.3. [B] rook goes to the f-file, not the d-file",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_214",
+   "before": {
+    "text": "The move Qd6 is a solid choice for Black in this opening. It prepares to develop the queen safely while keeping the king secure. White will likely respond with c4 to control the center. Black still holds a strong position with equal material. This move avoids early complications and keeps the game balanced. The best alternative is Nf6, but Qd6 remains a good and safe option here.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qd6 is a solid choice for Black in this opening. It prepares to develop the queen safely while keeping the king secure. White will likely respond with c4 to control the center. Black also creates a threat of Qb4+ check. This active play keeps the game balanced with equal material. The position remains open for both sides to fight for space.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_227",
+   "before": {
+    "text": "The move Qd1 is a mistake because it allows Black to defend easily with Qd8. This passive choice drops White's winning chances significantly. The best move is Qa4+, which saves the queen and creates immediate threats. This active play forces Black into a difficult defense while winning a pawn. Playing Qa4+ keeps the pressure high and leads to a much stronger position than the quiet Qd1.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qd1 is a mistake because it allows Black to defend easily with Qd8. This passive choice drops White's winning chances significantly. The best move is Qa4+, which saves the queen and creates immediate threats. This active play forces Black into a difficult defense where White wins a pawn. Playing Qa4+ keeps the pressure high and leads to a clear advantage in this middlegame position.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_267",
+   "before": {
+    "text": "Capturing the pawn with dxc3 is a mistake because it allows White to recapture with Nxc3. This exchange increases White's knight activity and improves their position. The best move is Nc6, which develops the knight safely. This choice keeps strong control over the center and prepares for castling. Playing Nc6 maintains Black's extra pawn advantage better than the played move.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Capturing the c3 pawn is a mistake because it allows White to recapture with the knight. This exchange increases White's knight activity and weakens Black's central control. The best move is Nc6, which develops the knight safely and maintains strong pawn tension in the center. Playing Nc6 keeps Black's position solid and avoids giving White an easy advantage in this opening phase.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[B] Black's 'extra pawn' (material was level)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_231",
+   "before": {
+    "text": "The move Qe7 is an inaccuracy because it allows White to play Ba4. This pin traps the black knight on c6 against the rook. The best move is Nxe4, which captures the knight and stops White from centralizing. Playing Nxe4 keeps the position balanced and avoids the pin. The open e-file remains important for both sides. Choosing Qe7 lowers Black's winning chances significantly in this middlegame.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qe7 is an inaccuracy because it allows White to play Ba4. This pin traps the black knight on c6 against the rook. The best move is Nxe4, which captures the knight and stops White from centralizing. Playing Nxe4 keeps Black's winning chances higher. After Nxe4, White cannot easily create counterplay. The position remains equal in material, but Black should have taken the knight immediately.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_252",
+   "before": {
+    "text": "The move d6 is a solid choice that prepares to develop the dark-squared bishop. White holds an extra pawn, so Black must focus on piece activity. While Nf6 is technically the best move, d6 remains a good option. It stops White from immediately gaining an advantage with the extra material. The position stays balanced as both sides continue their middlegame plans without castling rights.",
+    "false_claims": 5,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "The move d6 is a solid choice that prepares to develop the dark-squared bishop. White holds a material advantage with the queen active. Black must stay alert because White can check with Qb5+. The alternative Nf6 is technically the best move, but d6 remains a good option to maintain structure.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "both: Black's only bishop is light-squared. B also: White 'extra pawn' (piece for two pawns), d6 stops White's advantage, 'balanced' at +6, no castling rights (Black has them)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_220",
+   "before": {
+    "text": "The move Qxd4 is a solid choice that centralizes the white queen immediately. This capture creates a pin on the d7 pawn against the black queen. Black must respond carefully, with Nc6 being the best reply to challenge the position. While Nf3 is technically the best move, taking the pawn is a good option that keeps material equal. The position remains balanced with equal winning chances for both sides in this opening phase.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qxd4 is a solid choice that centralizes the white queen immediately. This capture wins a pawn while keeping material equal. Black must respond carefully, with Nc6 being the best reply to challenge the center. Although Nf3 is technically the best move, taking the pawn is perfectly acceptable here. The position remains balanced with equal winning chances for both sides in this opening phase.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] 'pin' on the d7 pawn",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_239",
+   "before": {
+    "text": "The move Bg5+ is a blunder because it allows Black to reply with Ke8, drastically reducing White's winning chances. This check fails to secure the extra pawn needed in the opening. The best move is O-O-O, which defends the c2 pawn and leads to a winning material advantage. Since the d-file remains open, White should prioritize king safety and pawn structure over an unnecessary check.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bg5+ is a blunder because it allows Black to reply with Ke8, drastically reducing White's winning chances. This check fails to secure the extra pawn needed in the opening. The best move is O-O-O, which defends the c2 pawn and leads to a winning material advantage. Playing O-O-O keeps the king safe while Black struggles to create counterplay against the exposed position.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_212",
+   "before": {
+    "text": "Capturing the h7 pawn is a mistake because it allows Black to play e1=Q immediately. This move creates a direct checkmate threat that White cannot stop. The position is already lost since Black holds extra material. The best move is Kg7, which keeps the king safe and avoids the immediate mate. White must prioritize king safety over the temporary pawn gain.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Capturing the h7 pawn is a mistake because it allows Black to force checkmate. Black replies with e1=Q to win the game. The best move is Kg7, which keeps the king safe. This move avoids the immediate mate threat and preserves White's winning chances. The position is now an endgame where Black holds extra material. Playing Kg7 is essential to survive the coming attack.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[B] preserves White's 'winning chances' (White is a bare king)",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_253",
+   "before": {
+    "text": "The move Bd7 is a mistake because it slows down Black's attack. White can reply with Na3 to stop the threat. The best move is Bf5. This keeps Black's pieces active and creates strong threats. Black is already up a pawn and has better development. Playing Bf5 keeps the pressure high. Do not play Bd7 here.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bd7 is a mistake because it slows down Black's attack. White can simply play Na3 to stop the threat. The best move is Bf5. This keeps Black's pieces active and creates strong threats. Black is already up a pawn and has better development. Playing Bf5 keeps the pressure high. Do not play Bd7 here.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_226",
+   "before": {
+    "text": "The move Rxe6 is good because White keeps a huge material advantage. Black must respond with a check using the knight. This forces White to trade pieces to stay safe. The open e-file helps White control the center. Even though Nxd5 is the best move, taking the rook is still very strong. White remains up a queen and has a winning position.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White plays Rxe6 to take the black rook. This move is good because White already has more material. Black must respond with a check using the knight. The knight check forces White to trade pieces. After the trade, White keeps a strong advantage. The open e-file helps White control the board. This sequence keeps White in a winning position.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_211",
+   "before": {
+    "text": "Castling is a mistake here because it ignores the immediate tactical opportunity. Black can reply with Nf6 to develop a knight safely. The best move is g4, which forces Black into a passive defense. This aggressive pawn push creates immediate pressure and keeps White's development lead. Playing g4 leads to a much stronger position where White maintains better winning chances.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Castling is a mistake here because it ignores the immediate tactical opportunity. White should play g4 to challenge Black's knight and gain space. After g4, Black must respond carefully, often with Nh6. This move keeps White's development lead strong. Castling allows Black to equalize easily with Nf6. The position shifts from a winning edge to a drawn game if White delays the attack.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[B] g4 'challenges Black's knight' (f5 is a pawn); 'drawn' at +0.9",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_265",
+   "before": {
+    "text": "The move Kb7 is a mistake because it lets White play Rxf6. This capture pins the e6 pawn to the black queen. White can then take the rook with Rxf6. Black loses material and the advantage drops. The best move is Qd8. This keeps the position balanced and avoids the pin. Playing Qd8 leads to a safer game for Black.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "The move Kb7 is a mistake because it lets White play Rxf6. This capture wins a full rook for free. Black loses material and the winning chance drops sharply. The best move is Qd8. Playing Qd8 leads to a much better game for Black.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] second Rxf6 capture is impossible; Qd8 'balanced' at +3.8. [B] 'full rook for free' (Bxf6 recaptures)",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_257",
+   "before": {
+    "text": "The move Nc6 is a mistake because it lets Black play e6. This reply stops White from winning material easily. The best move is c4. This move takes more space in the center and attacks the black knight. It also forces Black to lose a pawn in the main line. Playing c4 keeps White ahead in the game.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nc6 is a mistake because it lets Black play e6. This reply stops White from winning material easily. The best move is c4. This move takes more space in the center and attacks the black knight. It also forces Black to lose a pawn in the main line. Playing c4 gives White a clear advantage instead of a lower one.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_266",
+   "before": {
+    "text": "The move axb4 is a solid choice for White. It captures a pawn to gain space in the center. Black will likely respond with b5 to challenge the position. Both sides have equal material right now. Black holds more space in the middle of the board. Neither player has moved their king to safety yet. This move keeps the game balanced and active for both sides.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move axb4 is a solid choice for White. It takes the black pawn on b4 to equalize the material count. Black will likely respond with b5 to challenge the center. Both sides remain in the middlegame with equal pieces on the board. White has not yet moved the king to safety, but the position stays balanced. This capture helps White fight for control in the center.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[B] axb4 'gains space in the center'",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_228",
+   "before": {
+    "text": "Black plays Rf7 to secure the position in this endgame. White holds more central space and an extra pawn, yet Black remains solid. The move Qc3 is White's best reply, pinning the f6 pawn to the king. This pin creates tension but does not change the outcome. Black's position stays balanced with equal winning chances. The move avoids immediate tactical disasters while keeping the king safe.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Black plays Rf7 to secure the position in this endgame. White holds more central space and an extra pawn, so Black must be precise. The move pins the f6 pawn to the king, creating immediate tension. White will likely respond with Qc3 to pin the f6 pawn further. This sequence keeps Black's winning chances steady at forty-five percent. The rook now controls key squares while the queen remains active.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[A] Rf7 'pins' Black's own f6 pawn",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_246",
+   "before": {
+    "text": "The move Re8 is a solid choice for Black. It brings the rook to the open e-file to fight for space. White can respond with Na3 to create threats. While Nbc6 is the top move, Re8 remains a good option. Both sides have equal material in this middlegame position. The open file gives Black chances to activate pieces quickly.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Re8 is a solid choice for Black. It brings the rook to the open e-file to fight for space. White can respond with Na3 to create threats. While Nbc6 is the best move, Re8 remains a good option. Both sides have equal material in this middlegame position. The game continues with careful play from both players.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_229",
+   "before": {
+    "text": "The move Bg5 is a mistake because it lets Black play Bf5. This reply stops White from controlling the center easily. The best move is e4. This move grabs important space in the middle of the board. It keeps strong control over key squares. Playing e4 leads to a better game for White. Do not play Bg5 yet.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bg5 is a mistake because it lets Black play Bf5. This reply stops White from controlling the center easily. The best move is e4. This move grabs important space in the middle of the board. It keeps strong control over key squares. Playing e4 leads to a better game for White. Do not play Bg5 yet.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_255",
+   "before": {
+    "text": "The move Ke1 is a blunder because it allows Black to play Bxd2 plus immediately. This check forces White into a passive defense and drastically reduces winning chances. The best move is Qe2, which keeps the queen active and prepares for the dangerous threat of Qh5 plus. By choosing Qe2, White maintains better piece activity and avoids the immediate tactical disaster that follows the played move.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Ke1 is a blunder because it allows Black to play Bxd2+ immediately. This check forces White into a passive defense and drastically reduces winning chances. The best move is Qe2, which keeps the queen active and avoids the dangerous check. By choosing Qe2, White maintains better piece activity and keeps the threat of Qh5+ alive. This simple change preserves White's advantage in the middlegame.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[A] 'preserves White's advantage' (Black is better, -1.0)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_247",
+   "before": {
+    "text": "The move Qa5 is an inaccuracy because it allows White to capture the b4 pawn with cxb4. This exchange reduces Black's winning chances significantly. The best move is bxa3, which immediately takes the a3 pawn. Unlike the played move, bxa3 keeps Black's pieces more active and creates immediate threats. Playing bxa3 leads to a stronger position where Black maintains better control over the middlegame.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qa5 is an inaccuracy because it allows White to capture the b4 pawn with cxb4. This exchange reduces Black's winning chances significantly. The best move is bxa3, which captures the a3 pawn and keeps Black's pieces more active. Playing bxa3 leads to a stronger position where Black maintains better control over the middlegame.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_270",
+   "before": {
+    "text": "The move h6 is a solid choice for Black in this opening position. It prepares to develop the kingside pieces safely. White will likely respond with f3 to control the center. Both sides have equal material right now. This move keeps the game balanced and avoids early complications. It is a good way to continue the game without taking unnecessary risks.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move h6 is a solid choice for Black in this opening position. It prepares to develop the kingside pieces safely. White will likely respond with f3 to control the center. Both sides have equal material right now. This move keeps the game balanced and avoids early complications. It is a good way to continue the game without taking unnecessary risks.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "",
+   "after_was": "B"
+  },
+  {
+   "set": 1,
+   "id": "test_221",
+   "before": {
+    "text": "The move Qf5+ is a mistake because it lets Black escape with Kb7. This reply saves the game for Black. The best move is Qxa8. This captures the black rook on a8 immediately. White wins extra material and keeps a strong advantage. Playing Qf5+ instead loses the winning chance. Always take the free piece when possible.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qf5+ is a mistake because it lets Black escape with Kb7. This reply saves the game for Black. The best move is Qxa8. This captures the black rook on a8 immediately. White wins extra material and keeps a strong advantage. Playing Qf5+ instead loses the winning chance. Always take the free piece when possible.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Kb7 'saves the game' and White 'loses the winning chance' (still +3.9)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_225",
+   "before": {
+    "text": "The move Nc6 is a mistake because it weakens Black's king safety. White can reply with Nb5 to gain an advantage. The best move is Ng4. This move protects the e5 pawn and keeps the king safer. It creates better tension in the center. Playing Ng4 leads to a much stronger position for Black compared to the played move.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nc6 is a mistake because it weakens Black's king safety. White can reply with Nb5 to gain an advantage. The best move is Ng4. This move protects the e5 pawn and keeps the king safer. It creates better tension in the center. Playing Ng4 leads to a much stronger position for Black compared to the played move.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Nc6 'weakens king safety' (the problem is Nb5-c7 fork)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_232",
+   "before": {
+    "text": "White plays exd6 to capture the undefended knight on c5. This move wins material immediately because the piece has no defenders. Black must respond with Qh4 to stay in the game. White already holds a clear advantage with an extra minor piece and more space in the center. This capture secures the winning endgame position effectively.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White plays exd6 to capture the d6 pawn and secure the extra material. This move keeps the advantage in the endgame while Black faces a difficult position. The knight on c5 remains undefended, allowing White to threaten Qxc5 immediately. Black must respond with Qh4 to stay in the game. White holds more central space and controls the position effectively. This capture is the best choice to maintain the winning edge.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[B] exd6 'captures the knight on c5' (takes a pawn); 'extra minor piece' (White has rook for knight)",
+   "after_was": "A"
+  },
+  {
+   "set": 1,
+   "id": "test_235",
+   "before": {
+    "text": "The move Qf6 is an inaccuracy because it delays development. White responds well with Nb5 to challenge the center. The best move is Ne7, which brings the knight forward and prepares for safe castling. This setup also keeps the threat of Qe5+ alive. Since White holds more space in the center, Black needs active piece play. Playing Ne7 maintains better control and keeps the position balanced rather than giving White an advantage.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qf6 is an inaccuracy because it delays development. White responds well with Nb5 to challenge the center. The best move is Ne7, which brings the knight forward and prepares for safe castling. This setup also keeps the threat of Qe5+ alive. Since White holds more space in the center, Black needs active piece play. Ne7 ensures better piece activity while maintaining equal material in this opening phase.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Qe5+ is not possible after Ne7 (queen on d8)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_311",
+   "before": {
+    "text": "The move Nc3 is a solid developing step that brings the knight into the center. This setup prepares for future central control while keeping material equal. Although d4 is technically the best move, Nc3 remains a good choice. Black will likely respond with g6 to challenge the center. The position stays balanced with equal chances for both sides in this opening phase.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nc3 is a solid developing step that brings the knight into the center. This setup prepares for future central control while keeping material equal. Although d4 is technically the best move to fight for space, Nc3 remains a good choice. Black will likely respond with g6 to challenge the center. The position stays balanced with equal chances for both sides in this opening phase.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_306",
+   "before": {
+    "text": "The move dxe5 is a good choice for White. It opens the center by taking the pawn. Black will likely push d5 next to stop this. Both sides have equal material right now. This simple exchange helps White control the board better. The game is still in the opening phase. White keeps a slight edge with this solid plan.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move dxe5 is a good choice for White. It takes the black pawn in the center. This helps White control the middle squares. Black will likely push d5 next to stop the capture. Both sides have equal material right now. The game is still in the opening phase. This solid move keeps the position balanced and safe for the king.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: d5 does not stop a capture that already happened",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_040",
+   "before": {
+    "text": "The move a3 is a mistake because it lets Black play b6. This reply helps Black defend well. The better move is Rhe1. This move keeps the king safer on the board. It also stops Black from taking the knight with the queen. White still has strong control of the center. The threat of Nd6 plus remains very strong. Black has not moved the king to safety yet. Playing a3 lowers White's winning chances. The best path leads to a better position. White should focus on keeping the king secure first. This move helps White keep the advantage.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move a3 is a mistake because it lets Black play b6. This reply helps Black defend well. The better move is Rhe1. This move keeps the king safer on the board. It also stops Black from taking the knight with the queen. White still has a strong attack with the knight. Black has not moved the king to safety yet. White controls more space in the center. Both sides have equal material right now. Playing a3 lowers White's winning chances. The best path leads to a stronger position. White should focus on safety first. This move keeps the advantage. The game is still in the middle stage. Black has a knight on g5 that is under pressure. White must be careful not to lose that piece.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "preferred": "before",
+   "note": "both: Rhe1 stops Qxg5 (Ng5 is defended three times anyway). [A] Nd6+ as strong threat (cxd6 wins the knight). [B] 'Black has a knight on g5' (it is White's)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_046",
+   "before": {
+    "text": "The move g6 is a blunder that drastically reduces Black's winning chances. This pawn push allows White to play Bxf6, capturing the f6 pawn and securing a strong advantage. The position is an equal material endgame with an open d-file, yet the king position matters. The best move is Kf7, which keeps the king active and avoids losing the f6 pawn. Following Kf7, Black can maintain better chances by playing Ne7 and Bxe7, followed by Kxe7 and Ke3. This sequence preserves the pawn structure and keeps the position balanced. Playing g6 instead lets White dominate the game, dropping the winning probability significantly. The open d-file offers chances, but the king safety issue is too large to ignore.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move g6 is a blunder that drastically reduces Black's winning chances. This pawn push allows White to play Bxf6, capturing the f6 pawn and securing a strong advantage. The position is an endgame with equal material, but the king position matters. The best move is Kf7, which keeps the king active and avoids losing the f6 pawn. Following Kf7, Black can maintain better piece activity and survival. Playing g6 lets White dominate the board with a clear material edge. The king move preserves the pawn structure and prevents White from easily converting the advantage. This error drops the winning probability significantly, turning a likely win into a drawn or lost game.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] gives White's Bxe7/Ke3 as Black's moves. [B] 'likely win' (position was equal)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_010",
+   "before": {
+    "text": "The move Nd7 is a blunder that destroys Black's winning chances. This knight move fails to capitalize on the immediate tactical opportunity. Instead, Black should play Rxe1+ to capture the undefended rook on e1. This simple exchange wins material and secures a winning advantage. After Rxe1+, White must respond with Nf1, allowing Black to continue with Re7. The follow-up Ne3 and Qxb7 leads to a decisive material gain. The open d-file and active pieces support this strong attack. Playing Nd7 allows White to respond with Rxe8, which neutralizes Black's threat and keeps the position balanced. The difference between the two lines is stark: Rxe1+ forces a sequence that leads to victory, while Nd7 lets White escape with equal material.",
+    "false_claims": 3,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "The move Nd7 is a blunder that collapses Black's winning chances. This knight move fails to exploit the immediate tactical opportunity. White simply replies with Rxe8, capturing the undefended rook and securing a winning advantage. The correct play is Rxe1+, which forces the white knight to move and wins the rook. After the exchange, Black can continue with Re7 to maintain pressure. This sequence leaves Black with extra material and a clear path to victory. The mistake of playing Nd7 instead of the winning rook sacrifice allows White to equalize and turn the game around completely.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] Re8 'undefended' (Ra8 guards it); 'rook sacrifice'. [B] Ne3/Qxb7 as gain for Black; Rxe8 'keeps balanced'; 'equal material'",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_294",
+   "before": {
+    "text": "The move f6 is a mistake because it ignores the undefended rook. White simply plays Bxa8 to win the rook for free. This loses material and ruins Black's position. The best move is c6. This move keeps the rook safe and avoids the trap. Playing c6 leads to a much better game where both sides have equal material. Do not play f6 when the rook is hanging.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move f6 is a mistake because it ignores the undefended rook. White simply plays Bxa8 to win the rook for free. This loses material and ruins Black's position. The best move is c6. This move keeps the rook safe and avoids the trap. Playing c6 leads to a much better game where both sides have equal material. Do not play f6 when the rook is hanging.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_304",
+   "before": {
+    "text": "White plays Nxc6 to take the undefended black knight. This move wins a full piece because the knight has no defenders. Black must reply by capturing back with the b pawn. White now holds an extra knight and leads in development. This simple capture gives White a clear advantage early in the game. The position becomes very strong for White after this exchange.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "White plays Nxc6 to take the black knight. This move also attacks the black queen. Black must reply by capturing back with the b pawn. The material stays equal after this exchange. White now has better development of pieces. This is the best move in the opening. It creates strong threats against the black king. The position remains balanced but favors White slightly.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] strong threats against the king. [B] Nc6 'undefended'; White holds an extra knight; clear/very strong advantage",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_309",
+   "before": {
+    "text": "The move O-O is the best choice here. It safely castles the king to the queenside while keeping material equal. White already holds more space in the center of the board. Black will likely respond with Nc6 to develop a knight. This solid setup prepares for the middlegame without creating any new weaknesses. The position remains balanced with good prospects for both sides.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move O-O is the best choice here. It safely castles the king to the queenside while keeping material equal. White already holds more space in the center of the board. Black will likely respond with Nc6 to develop a knight. This solid setup prepares for the middlegame without creating any new weaknesses. The position remains balanced with good prospects for both sides.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: castles 'queenside' (it is kingside)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_317",
+   "before": {
+    "text": "Capturing the knight with bxc3 is the only correct choice here. This move wins a full piece by removing the dangerous knight. White now holds more space in the center of the board. The position remains equal in material, but White controls the game better. Black must respond carefully, likely with Bg7 to defend. This sequence leads to a solid opening structure for White.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Capturing the knight with bxc3 is the only correct choice here. This move wins a piece and keeps material equal while securing more central space for White. Black must respond with Bg7 to defend effectively. White now threatens a strong check with Qa4+.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: 'wins a piece' (it is a recapture, material equal)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_275",
+   "before": {
+    "text": "The move Bb7 is a blunder because it ignores the immediate threat to the queen. White simply plays Bxd8 to capture the queen for free. This error drops Black's winning chances drastically. The best move is Be7. This develops the bishop safely and prepares for castling without losing material. Playing Be7 keeps Black up a pawn and maintains a solid position in this opening phase.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bb7 is a blunder because it ignores the immediate threat to the queen. White simply plays Bxd8 to capture the queen for free. This error drops Black's winning chances drastically. The best move is Be7. This develops the bishop safely and prepares for castling without losing material. Playing Be7 keeps Black up a pawn and maintains a solid position in this opening phase.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: queen 'for free' (Kxd8 regains the bishop)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_315",
+   "before": {
+    "text": "The move c5 is a solid choice that grabs central space. It immediately challenges Black's position in the middle of the board. This aggressive step forces Black to react carefully, often with Bh5. While the engine suggests Nxg6 is technically the best move, c5 remains a good option. It keeps the game balanced with equal material and creates immediate tension. White maintains a flexible structure while Black struggles to find a comfortable defense.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move c5 is a solid choice that grabs central space. It immediately challenges Black's position in the middle of the board. This aggressive push forces Black to react carefully, often with Bh5. While the engine suggests Nxg6 is technically the best move, c5 remains a good option. It keeps the game balanced with equal material and creates immediate tension. White maintains a flexible setup while Black struggles to find a comfortable defense.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Black struggles for a defence / c5 creates tension (Black is fine, c5 releases tension)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_279",
+   "before": {
+    "text": "The move h3 is an inaccuracy because it delays capturing the d4 pawn. Black responds well with Qf6 to challenge White's center. The best move is cxd4, which immediately takes the extra pawn. This simple capture removes Black's material advantage and keeps White's position balanced. Playing cxd4 leads to a more equal game, while h3 allows Black to gain time and improve their position significantly.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move h3 is an inaccuracy because it delays the capture of the d4 pawn. Black responds effectively with Qf6 to challenge White's center. The best move is cxd4, which immediately resolves the pawn tension. This exchange helps White equalize the material count despite being down two pawns. Playing cxd4 leads to a more balanced position where both sides have equal chances in this opening phase.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "both: cxd4 equalises material (White is still a pawn down)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_004",
+   "before": {
+    "text": "The move e5 is a blunder because it ignores a better choice. White should play Nxd5 instead to take the central pawn. This simple capture wins material and keeps the advantage. Playing e5 tries to take space but fails. Black responds with Nc6 to defend well. Black already has extra pawns, so White loses that edge. The best path is Nxd5, which leads to a winning position. White should focus on capturing pieces first. Taking the pawn now is much stronger than pushing the pawn. This mistake drops the winning chances significantly. Always take free material before pushing pawns. The game is still in the opening phase. Black has more space, so White must act fast. Capturing the pawn is the right decision here.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "The move e5 is a blunder because it ignores a better choice. White should play Nxd5 instead to take the central pawn. This simple capture wins material and keeps the advantage. Playing e5 creates a problem but fails to secure the win. Black can now reply with Nc6 to defend well. The position becomes much harder for White after this error. The best move is clearly Nxd5. This captures the pawn and leads to a strong attack. Do not push the pawn yet when a piece can take it. The game is still in the opening phase. Focus on capturing first to stay ahead.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "no clear false claim; A has a non sequitur about extra pawns and losing 'that edge'",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_017",
+   "before": {
+    "text": "Black plays Nf6 to develop the knight and prepare for the endgame. This move is the best choice because it keeps the advantage of being up a pawn. White must respond with Nbd4 to create counterplay. The position remains in the middlegame with Black holding a clear edge. The knight on f6 controls key squares and supports future plans. White's best reply leads to a sequence where Black maintains the material lead. The rook and queen work together effectively to secure the win. Black has no better option than this developing move. The position stays winning with this solid plan.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Black plays Nf6 to develop the knight and prepare for the endgame. This move is the best choice because it keeps the extra pawn advantage secure. White must respond with Nbd4 to maintain their position. The game is now in the middlegame phase, and Black holds a clear winning edge. The knight on f6 controls key squares and supports future plans. White's strongest reply keeps the tension high but does not change the outcome. Black can follow up with Qc5 to create threats. The position remains very favorable for Black with good winning chances. The plan involves advancing the d-pawn while keeping the queen active. This solid development ensures Black remains in control of the board.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "none",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_023",
+   "before": {
+    "text": "White must play Kh1 because it is the only safe square for the king. This move protects the king from immediate danger while keeping the position solid. Black will likely reply with Rc1 to pin the white rook against the king. This pin creates a tension that White can handle carefully. Even though Black has an extra pawn, White holds a strong attack with the queen and bishop. The black knight on f3 is under threat to be taken by the queen. White must stay alert to avoid losing more material or allowing Black to improve their position. The endgame phase requires precise play to maintain the advantage.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White must play Kh1 because it is the only safe square for the king. This move protects the king from immediate danger while keeping the position solid. Black is currently up one pawn, but White has strong chances to fight back. The black rook on c1 pins the white rook on f1, creating tension. If Black tries to take the knight with the queen, White can recapture and keep the advantage. The bishop on d7 remains under pressure but is not currently in danger. This endgame position requires careful play from both sides. White holds a slight edge with good winning chances. The king move secures the position and prepares for future attacks. Black must respond carefully to avoid losing more material. The game remains balanced but favors White due to better piece activity.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "preferred": "tie",
+   "note": "[A] White 'bishop' does not exist; 'black knight on f3' (White's). [B] rook already on c1; White holds an edge (engine equal, White a pawn down)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_296",
+   "before": {
+    "text": "The move Bd2 is a mistake because it blocks the queen. Black can reply with Nf4 to attack the queen. The best move is Nc3. This develops the knight quickly and prepares to castle safely. It keeps White's pieces active for the game. Playing Nc3 leads to a better position than the played move.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bd2 is a mistake because it blocks the bishop. Black can reply with Nf4 to attack the bishop. The best move is Nc3. This develops the knight quickly and prepares to castle safely. Playing Nc3 keeps White's pieces active and strong. It avoids the trouble that happens after Bd2. White should focus on getting pieces out instead of delaying.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] Bd2 'blocks the bishop'. [B] Nf4 'attacks the queen' (it hits d3 and g2)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_308",
+   "before": {
+    "text": "The move e4 is the best choice here. It grabs important space in the center of the board. This strong pawn also creates a threat against the black king. Black must respond carefully, usually with g6 to stop the attack. White keeps equal material while controlling key squares. This solid opening move helps White build a strong position early in the game.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move e4 is the best choice here. It grabs important space in the center of the board. White also creates a threat against the black king with the queen. Black must respond carefully, usually by playing g6. This strong move helps White control the game early on. Both sides have equal material right now. The position remains balanced but White holds a slight edge.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: invented threat against the black king",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_281",
+   "before": {
+    "text": "The move Ndf3 is an inaccuracy because it allows Black to reply with Qh5. This reply pins the knight to the white queen, creating a strong defensive resource. The best move is Nhf3, which improves the knight's activity and keeps the attack alive. White remains up a pawn, but the pin makes the position harder to handle. Playing Nhf3 maintains better winning chances compared to the played move.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Ndf3 is an inaccuracy because it allows Black to reply with Qh5. This reply pins the knight to the white queen, creating a strong defensive resource. The best move is Nhf3, which improves the knight's activity and keeps the attack alive. White remains up a pawn, but the pin makes the position more difficult for Black to handle.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "preferred": "before",
+   "note": "both: Nhf3 keeps an attack alive / avoids Qh5 pin (same Qh5 follows). [B] pin is harder 'for Black'",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_297",
+   "before": {
+    "text": "The move Bc6 is a blunder because it allows White to play Bxf5. This capture forks the black rooks and pins the g6 rook to the king. Black loses material and the advantage drops sharply. The best move is Qf6, which keeps the position balanced. Black holds more central space, but White remains a pawn up. Playing Qf6 avoids the tactical disaster and preserves Black's chances in this middlegame.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bc6 is a blunder because it allows White to play Bxf5. This capture forks the black rooks and pins the g6 rook to the king. Black loses material and the advantage drops sharply. The best move is Qf6, which keeps the position balanced. Black holds more central space but White remains a pawn up. Playing Qf6 avoids the tactical disaster and preserves Black's chances in this middlegame.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_274",
+   "before": {
+    "text": "Capturing the pawn is a mistake because it weakens the center. Black replies with Bg7 to pin the b2 pawn. This creates trouble for White. The best move is Ne5. This places the knight in the center immediately. White already has extra pawns and more space. Playing Ne5 keeps the advantage strong. Do not take the pawn yet.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Capturing the pawn with exf5 is a mistake because it weakens the center. Black can reply with Bg7 to defend well. The best move is Ne5. This places the knight in the very center of the board. White already holds more space and has extra pawns. Moving the knight now keeps that advantage strong. Do not trade pawns yet when the center matters most.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "none (b2 is pinned to Ra1 only in a relative sense)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_298",
+   "before": {
+    "text": "The move Qd4 is a mistake because it allows White to play Nxc5. This capture wins a piece and ruins Black's position. The best move is Bb6. This move saves the bishop from attack and keeps the king safer. Playing Bb6 leads to a much better game for Black. Avoiding the knight capture is the most important goal here.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qd4 is a mistake because it allows White to play Nxc5. This capture wins a piece and ruins Black's position. The best move is Bb6. This move saves the bishop from attack and keeps the king safer. Playing Bb6 leads to a much better game for Black. Avoiding the knight capture is the most important goal here.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Nxc5 'wins a piece' (Qxc5 recaptures)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_029",
+   "before": {
+    "text": "White plays Kg2 to secure the king in this endgame where material advantage dominates. The position features an open d-file and a massive lead of two minor pieces. This king move prevents immediate tactical threats while keeping the position solid. Black must respond with Re3 to create counterplay, but White remains clearly ahead. The threat of Rb8+ stays active, yet the material edge ensures White holds a winning advantage. The plan involves pushing the a-pawn to restrict Black's pieces. With such a large material lead, precise play is essential. The king safety ensures the rook can later support the attack. This move is the best choice because it maintains the winning position without creating new weaknesses. The open file and active pieces make this endgame nearly certain.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "White plays Kg2 to secure the king in this winning endgame. The position features a massive material advantage with an extra rook and pawn. Black holds control of the open e-file, but White can still win. The move Kg2 prepares for the immediate threat of Rb8 check. Black must respond with Re3 to defend against this attack. White then continues with a6 to restrict Black's pieces. This sequence keeps the pressure high while the material lead remains decisive. The king safety ensures White can convert the winning chances without risk. The plan is solid and leads to a clear victory.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] lead of 'two minor pieces' (it is rook and pawn). [B] Re3 defends against Rb8+",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_290",
+   "before": {
+    "text": "The move Kh7 is a blunder because it misses a free queen. Black should play Qxe6 instead. This move captures the undefended white queen on e6. After Qxe6, Black wins material and keeps a winning advantage. Playing Kh7 allows White to reply with Qxb6, which saves the game. Always take free pieces when they are hanging.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Kh7 is a blunder because it misses a free queen. Black should play Qxe6 instead. This move captures the undefended white queen on e6. After Qxe6, Black wins material and keeps a winning advantage. Playing Kh7 allows White to reply with Qxb6, which saves the game. Always take free pieces when they are hanging.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_285",
+   "before": {
+    "text": "The move Ng5 is a blunder because it loses material immediately. Black simply plays Qxg5 to capture the knight. This exchange leaves White down a piece and ruins the winning advantage. The best move is Kg2, which keeps the king safe and avoids the tactical loss. Playing Kg2 allows White to maintain the extra pawn and keep the position winning.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Ng5 is a blunder because it loses material immediately. Black simply plays Qxg5 to capture the knight. The best move is Kg2, which keeps the king safe and avoids the tactical loss. Playing Kg2 allows White to maintain their material edge and control the open e-file without unnecessary risks.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] White had a 'winning' position (was about -2)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_005",
+   "before": {
+    "text": "The move Nf6 is a solid choice that brings the knight into the center. This development helps Black control key squares and prepares for future piece activity. Black already holds more space in the middle of the board, which is a strong advantage. The position remains balanced with equal material on the board. While Nc6 is technically the best move, Nf6 is still a good option. It keeps the game flexible and avoids early complications. White will likely respond with Nf3 to challenge the center. This setup allows Black to continue developing smoothly. The position stays favorable for Black with good winning chances.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nf6 is a solid choice that brings the knight into the center. This development helps Black control key squares and prepares for future piece activity. Black already holds more space in the middle of the board, which is a strong advantage. The position remains balanced with equal material on the board. While Nc6 is technically the best move, Nf6 is still a good option. It keeps the game flexible and avoids early complications. White will likely respond with Nf3 to challenge the center. This setup allows Black to maintain their spatial edge without creating immediate weaknesses. The opening phase continues with healthy development for both sides.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "none",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_293",
+   "before": {
+    "text": "The move Nbd2 is a mistake because it misses a strong attack. White should play Bg6+ immediately to force the black king back. This check starts a winning sequence involving knight moves. Playing Nbd2 allows Black to defend with Qc8, reducing White's winning chances significantly. The position requires active play to exploit the uncastled black king.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nbd2 is a mistake because it misses a strong attack. White should play Bg6+ immediately to force the black king back. This check starts a winning sequence involving knight moves. Playing Nbd2 allows Black to defend with Qc8, reducing White's winning chances significantly. The position requires active play to exploit the uncastled black king.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_300",
+   "before": {
+    "text": "The move b4 is a mistake because White simply captures the pawn with cxb4. This trade leaves Black down material and reduces winning chances. The best move is a5. This move keeps all pawns safe and avoids losing material. Playing a5 leads to a better position where Black stays equal. Do not play b4 when a safer option exists.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move b4 is a mistake because White simply captures the pawn with cxb4. The best move is a5 instead. This move keeps the material equal and stops White from winning easily. Playing a5 leads to a much stronger position for Black. Do not play b4 when a safer option exists.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "none",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_299",
+   "before": {
+    "text": "The move d5 is an inaccuracy because it allows Black to play Nf6, which creates immediate problems. While d5 grabs central space, it leaves White without a safe pawn structure. The best move is Nf3, which develops the knight safely and prepares for castling. This choice avoids losing material and keeps White's winning chances higher. Playing Nf3 leads to a more solid position where White maintains equal material without unnecessary risks.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move d5 is an inaccuracy because it allows Black to play Nf6, which creates strong counterplay. While d5 grabs central space, it leaves White vulnerable to tactical threats. The best move is Nf3, which develops the knight safely and prepares for castling. This choice avoids losing a pawn and keeps White's winning chances higher. Playing Nf3 leads to a more solid position where White maintains equal material without unnecessary risks.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Nf3 avoids losing a pawn/material (d5 loses none; Bxe4 Bxb5 also follows Nf3)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_273",
+   "before": {
+    "text": "The move Be2 is a mistake because it allows Black to capture the f4 pawn with the queen. This capture creates a pin against the white queen and king. The best move is f5, which gains central space and avoids losing material. Playing f5 keeps the position balanced while Be2 lets Black equalize too easily. White should focus on the center instead of the side.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Be2 is a mistake because it allows Black to capture the f4 pawn with the queen. This capture creates a pin against the white queen and king. The best move is f5, which gains central space and avoids losing material. The current position has central tension, but Be2 weakens White's setup too early in the game.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] f5 'keeps balanced' (+4.5); Be2 lets Black 'equalize' (+2.3)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_277",
+   "before": {
+    "text": "The move Bg4 is an inaccuracy because it allows White to play f4, gaining space and restricting Black's pieces. This choice lowers Black's winning chances significantly. The best move is c6, which solidifies the center and prepares for future development. Playing c6 keeps the position balanced and avoids giving White an advantage in the opening phase.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bg4 is an inaccuracy because it allows White to play f4, gaining space and restricting Black's pieces. This choice lowers Black's winning chances significantly. The best move is c6, which solidifies the center and prepares for future development. Playing c6 keeps the position balanced and avoids giving White an advantage in the opening phase.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_022",
+   "before": {
+    "text": "The move Nf4 is an inaccuracy because it allows White to play Rd2. This reply creates a pin on the bishop against the rook, limiting Black's activity. The best move is c5, which seizes central space and keeps pieces active. Playing c5 leads to a sequence where Black maintains better control. Although Nf4 attacks the rook, White's response is strong. The open d-file offers chances, but White's extra exchange makes Black's position difficult. The move c5 is superior because it avoids the pin and keeps the game balanced. Black should focus on central tension rather than premature attacks that fail to secure the position.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nf4 is an inaccuracy because it allows White to play Rd2. This reply creates a pin on the bishop against the rook, limiting Black's piece activity. The best move is c5, which seizes central space and keeps Black's pieces more active. Playing c5 leads to a sequence where Black maintains better control. Although Nf4 attacks the rook, White's response is strong. The position is an endgame where White holds the exchange advantage. Black needs to fight for the center rather than chasing the rook. The move c5 creates immediate tension and offers better winning chances than the played move.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[B] c5 'keeps the game balanced' (+3.4)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_284",
+   "before": {
+    "text": "The move Ne4 is a mistake because it loses a pawn. White simply plays Nxe4 to take the knight. This leaves Black with less material than before. The best move is dxc4. This captures the white pawn and keeps the material equal. Playing dxc4 avoids the trap and keeps the game balanced. Do not move the knight yet.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Ne4 is a mistake because it loses a pawn. White simply plays Nxe4 to take the knight. This weakens Black's position significantly. The best move is dxc4. This captures the white pawn and keeps the material equal. Playing dxc4 leads to a better game for Black. Avoid moving the knight here to prevent losing a piece of material early in the opening.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "preferred": "tie",
+   "note": "both: Ne4 loses a pawn; Nxe4 wins material (dxe4 recaptures); dxc4 'keeps material equal' (wins a pawn)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_035",
+   "before": {
+    "text": "The move Nf6 is a solid choice for Black in this opening position. This knight move brings a piece into the center to control important squares. Black already holds an extra pawn, which helps build a strong advantage early on. White will likely respond by pushing the e pawn to e4 to challenge the center. While the best move is actually c6, playing Nf6 is still very good. It keeps the game balanced and prepares for future attacks. The position remains favorable for Black with good chances to win. Both sides have developed their pieces, and the extra material gives Black a clear path to victory if they play carefully.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "The move Nf6 is a solid choice for Black in this opening position. This knight move brings a piece into the center to control important squares. White can respond by pushing the e pawn to e4 to challenge the knight. Alternatively, White might take the knight with the bishop. However, Black holds an extra pawn, which is a strong advantage. The position remains balanced with good chances for both sides. While c6 is the best move, Nf6 is still very good. It follows standard opening principles by developing a piece safely. Black keeps the king safe and prepares for future attacks.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] 'strong advantage' for Black. [B] favourable for Black; clear path to victory",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_287",
+   "before": {
+    "text": "The move f4 is an inaccuracy because it allows Black to capture the e5 pawn immediately. This exchange reduces White's winning chances significantly. The best move is exd6, which resolves the central tension and secures better king safety. While f4 creates space, it ignores the immediate need to handle the pawn structure. Playing exd6 keeps the position balanced and avoids the complications that arise after the pawn capture.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move f4 is an inaccuracy because it allows Black to capture the e5 pawn immediately. This exchange reduces White's winning chances significantly. The best move is exd6, which resolves the central tension and secures better king safety. While f4 creates space, it ignores the immediate need to handle the pawn structure. Playing exd6 keeps the position balanced and avoids the complications that arise after the pawn capture.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_276",
+   "before": {
+    "text": "The move Qh5 is a mistake because it puts the queen in danger. Black can simply capture the knight with Bxg5. This trade helps Black and stops White from winning easily. The best move is Qd1. This move keeps the queen safe on the board. It also stops the immediate threat of checkmate. Playing Qd1 keeps the game balanced and gives White better chances to win.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qh5 is a mistake because it puts the queen in danger. Black can simply capture the knight with Bxg5. This trade helps Black and stops White from winning easily. The best move is Qd1. This move keeps the queen safe on the board. It also stops the immediate threat of checkmate. Playing Qd1 keeps the game balanced and gives White better chances to win.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: queen in danger; Qd1 stops a checkmate threat; Qd1 is balanced (-1.6)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_041",
+   "before": {
+    "text": "The move Qg5 is the best choice because it creates a powerful skewer against the black queen and rook. This move simultaneously attacks the black queen on f6 while also targeting the rook on d8. Black must respond carefully, with Rh7 being the most resilient reply to avoid immediate loss. White also threatens a dangerous check with Qg4+ that forces Black into a defensive posture. Although Black holds an extra knight, this active play keeps White's winning chances steady. The position remains complex, but White has successfully created immediate tactical threats that Black cannot easily ignore without losing material or falling into a trap.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qg5 is the best choice because it immediately attacks the black queen on f6 while simultaneously threatening the rook on d8. This creates a powerful skewer that forces Black to react carefully. If Black captures the queen with Qxg5, White recaptures and keeps the attack alive. The alternative reply for Black is Rh7, which is the most resilient defense available. White also threatens a dangerous check with Qg4+. Although Black holds an extra knight, this active play keeps White's winning chances steady. The position remains complex in the middlegame, but this precise move maximizes White's active play and creates immediate tactical problems for Black to solve.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Qg4+ as a threat (Bxg4 or Nxg4 wins the queen)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_057",
+   "before": {
+    "text": "The move Qf3 is a blunder because it allows Black to play Bxh3, winning a full bishop. This exchange leaves White with a significantly weaker position and drops winning chances from fifty-five percent to thirty-four percent. The best move is Nf3, which develops the knight safely and prepares for castling. By playing Nf3, White avoids the tactical trap and keeps the position balanced. Black holds more space in the center, so White must focus on piece development rather than premature attacks. The position remains equal in material, but White loses the initiative after the blunder. Playing Nf3 maintains better control and keeps the game balanced for the long term.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "The move Qf3 is a blunder because it allows Black to play Bxh3, winning a full bishop. This exchange leaves White with a significantly weaker position and drops winning chances from fifty-five percent to thirty-four percent. The best move is Nf3, which develops the knight safely and prepares for castling. By playing Nf3, White avoids the tactical trap and keeps the position balanced. Black holds more space in the center, so White must focus on piece development rather than premature attacks. The position remains equal in material, but the tactical error gives Black a clear advantage.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "preferred": "tie",
+   "note": "both: Bxh3 'wins a full bishop' (Nxh3 recaptures), contradicts 'equal in material'",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_292",
+   "before": {
+    "text": "The move Qf5 is a mistake because it attacks the knight too early. White simply plays c4 to stop the attack. This move also pins the f2 pawn, but White can still hold the advantage. The best move is Qd8. This keeps the queen safe and allows Black to develop pieces normally. Playing Qd8 gives Black better chances to fight back in this opening phase.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qf5 is a mistake because it attacks the knight too early. White can simply play c4 to stop the attack. This weakens Black's position significantly. The best move is Qd8. This keeps the queen safe and allows Black to develop pieces normally. Playing Qd8 gives Black better chances to fight back in this opening phase.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "both: c4 stops the attack on Nd3 (it removes a defender). [A] pin on f2",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_016",
+   "before": {
+    "text": "The move Na5 is a mistake because it puts the knight in danger. White can simply play b4 to attack the knight. This weakens Black's position and lowers winning chances. The best move is Nb8. This move saves the knight from danger. It also stops White from placing pieces in the center. White can take the knight with Bxf6, but that is not the best plan. Black should focus on safety first. The king is still in the center, so keeping pieces safe is very important. Playing Nb8 leads to a better game where Black keeps more winning chances. Do not move the knight to a5 when it faces immediate threat.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Na5 is a mistake because it puts the knight in danger. White can simply play b4 to attack the knight. This weakens Black's position and lowers winning chances. The best move is Nb8. This move saves the knight from danger. It also stops White from placing pieces in the center. White can take the knight with Bxf6, but that is not the best plan. Moving the knight to b8 keeps the position solid. It prepares to castle safely. This plan leads to a better game. The knight on f6 remains safe after the exchange. Black should focus on safety first. The king is still in the center. Playing Nb8 keeps the advantage. The knight is no longer under attack. White cannot easily create problems. This simple move improves the position.",
+    "false_claims": 5,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "preferred": "before",
+   "note": "both: Nb8 stops White's centre; Black king in the centre (already castled). A also: prepares to castle; keeps the advantage; f6 knight safe after the exchange",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_295",
+   "before": {
+    "text": "The move Qe2 is a mistake because it allows Black to push e5. This advance wins the white knight on c7. The best move is Qf3, which keeps the queen safe. This choice maintains White's material advantage of an extra piece and pawn. Playing Qf3 ensures White keeps active pieces without losing the knight. The position remains winning for White after the correct queen move.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Qe2 is a mistake because it allows Black to play e5. This strong pawn push wins the white knight on c7. White loses material and drops winning chances significantly. The best move is Qf3. This retreat keeps the queen safe while maintaining active piece play. White remains up a knight and pawn, so preserving the advantage is crucial in this middlegame position.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_011",
+   "before": {
+    "text": "Black plays Qe7 to develop the queen safely. This move prepares to castle and keeps the king secure. White will likely respond with Qe2 to control the center. The position remains balanced with equal material. Both sides have good chances to play well. The knight on e5 is under pressure but Black has solid defense. White might try to take the knight with Bxe5, but that is not the best choice. Black can then castle kingside to protect the king. This sequence leads to a normal opening where both players develop pieces. The game continues with normal pawn moves. Black maintains a strong position with good piece activity. The queen is now active on the e-file. White must be careful not to lose time. This move is the best choice for Black right now. It follows standard opening principles perfectly. The position stays equal after this solid play. Both sides have equal material and good chances. The game is entering the middle game phase. Black has successfully completed development. White has a solid setup with pawns on the queenside. The king is safe behind the pawns. This move shows good understanding of the game. Black controls key squares effectively. The plan is to continue developing pieces normally. White should focus on completing their own development. The game will",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "Black plays Qe7 to develop the queen safely. This move prepares to castle and keeps the king secure. White will likely respond with Qe2 to control the center. The position remains balanced with equal material. Both sides have good chances to play well. The knight on e5 is under pressure but Black has solid defense. White might try to take the knight with Bxe5, but that is not the best choice. Black can then castle kingside to protect the king. This sequence leads to a normal opening where both players develop pieces. The game continues with normal pawn moves. Black maintains a strong position with good piece activity. The queen is now active on the e-file. White must be careful not to lose time. This move is the best choice for Black right now. It follows standard opening principles perfectly. No immediate threats exist for either side. Both players have equal material on the board. The game is entering the middle phase. Black has successfully completed development. The position looks equal and fair. This move avoids any early complications. The plan is to continue normal development. White should focus on completing their own development. Black can then consider castling long. The game will continue with standard pawn moves. Both sides have",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "preferred": "tie",
+   "note": "both: Black has completed development; both texts are cut off",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_047",
+   "before": {
+    "text": "The move Rxd7 is a solid choice for Black in this complex middlegame. White holds an extra piece and has strong control over the center. This capture removes a key defender from Black's side. White will likely respond by taking the e5 pawn to keep the advantage. The tension between the pawns remains active. While the best move is actually Nxd7, taking the rook is still a good decision. It simplifies the position slightly and keeps Black's chances alive. White remains up material, but Black has not lost the game yet. The position stays sharp with both sides fighting for control. Black must stay alert to avoid further losses.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "Black plays Rxd7 to take the white bishop. This move is good because it removes a strong white piece. White will likely reply with dxe5 to capture the central pawn. White can also take the knight with Rxf8, but that is not the best choice. Black has a slight chance to win, though White holds a small advantage. The best move was actually Nxd7, which leads to a similar result. Capturing the bishop keeps the position solid and avoids immediate trouble. Both sides must be careful with the pawns. The game continues with normal development for both players.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] White has a 'small' advantage (+6). [B] removes defender from Black's side; 'taking the rook' (it took a bishop); extra piece (only the exchange)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_282",
+   "before": {
+    "text": "The move c3 is a mistake because it lets Black play e4. This reply stops White from winning easily. The best move is Nc3. This develops the knight quickly and prepares to castle. White is already up a pawn, so developing pieces fast is key. Playing Nc3 keeps the advantage strong. Do not push the pawn yet.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move c3 is a mistake because it lets Black play e4. This reply stops White from winning easily. The best move is Nc3. This develops the knight quickly and prepares to castle. White is already up a pawn, so developing pieces fast is key. Playing Nc3 keeps the advantage strong. Do not push the pawn yet.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_302",
+   "before": {
+    "text": "The move a4 is a solid choice in this opening position. It prepares to control the center while keeping the king safe. Black will likely respond with Ba7 to develop their bishop. Although castling is the best move, playing a4 is still good. Both sides have equal material right now. The game remains balanced with chances for both players. White keeps a flexible setup for future plans.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move a4 is a solid choice in this opening position. It prepares to control the center while keeping the king safe. Black will likely respond with Ba7 to develop their bishop. Although castling is the best move, this pawn push is still good. Both sides have equal material right now. The game remains balanced with chances for both players. White keeps a flexible setup for future plans.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: a4 prepares to control the centre",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_272",
+   "before": {
+    "text": "The move Nc6 is a mistake because it ignores a better option. Black should play Bxh3 instead to take the white bishop. This simple capture wins a piece and keeps the advantage. Playing Nc6 allows White to reply with Bxc8, which ruins Black's position. Taking the bishop first is the right choice here.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nc6 is a mistake because it ignores a better option. Black should play Bxh3 instead to take the white bishop. This simple capture wins a piece and keeps the advantage. Playing Nc6 allows White to reply with Bxc8, which ruins Black's position. Taking the bishop first is the right choice here.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Bxh3 'wins a piece' (Nxh3 recaptures); Bxc8 'ruins' Black (equal)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_288",
+   "before": {
+    "text": "The move Nd2 is a blunder because it misses a quick win. White should play Qh8# instead. This move delivers checkmate immediately. After Nd2, Black can capture the g7 pawn with the king. The open e-file helps White attack, but the king capture saves the game. Playing Qh8# ends the game right now. Do not play Nd2 when checkmate is available.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nd2 is a blunder because it misses a quick win. White should play Qh8# instead. This move delivers checkmate immediately. After Nd2, Black can capture the g7 pawn with the king. That allows Black to survive. The game ends in one move with the correct play. Playing Qh8# wins the game right away. Do not play Nd2 when checkmate is available.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "none; e-file remark in B is irrelevant",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_271",
+   "before": {
+    "text": "The move b4 is a mistake because it weakens Black's position. White responds with c4 to gain more central space. Black currently lacks castling rights and holds an extra pawn. The best move is Bd8, which improves the bishop's position. This move keeps Black's winning chances higher than the played move. Playing b4 allows White to control the center more effectively in this middlegame.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move b4 is a mistake because it ignores the immediate threat of c4. White can easily challenge the center with this pawn push. Black has not yet castled, so king safety remains a priority. White holds more central space and is already up a pawn. The best move is Bd8, which prepares to meet White's threats and keeps the position balanced. Playing b4 lowers Black's winning chances significantly in this middlegame.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] Black lacks castling rights; Black has the extra pawn (White does). [B] Bd8 'keeps balanced' (+1.6)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_058",
+   "before": {
+    "text": "Black plays Ne7 to improve the knight position. This move prepares a strong attack against the white king. White must respond by capturing the h7 pawn with the king. Black still holds a material advantage with two extra pawns. The open d-file gives Black good control over the center. The knight on e7 supports future threats like Nf5 plus. This is a solid choice in the endgame phase. Although Kc7 is the best move, Ne7 remains a good option. It keeps the pressure high while staying safe. Black should focus on converting the extra material into a win. The position remains very favorable for Black after this move.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Black plays Ne7 to keep the knight safe and ready for action. This move is good because Black already has more material than White. The knight now supports the threat of Nf5+ check. White must respond carefully to avoid losing more pieces. The best reply for White is to take the h7 pawn with the king. This creates a small problem for Black but does not change the winning advantage. The position remains very strong for Black in this endgame phase. The king is safe and the extra material helps control the board. Black should continue pushing for a win by improving the position. The knight on e7 is well placed to support future attacks. White has no easy way to stop the coming threats.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] winning advantage (engine about equal); unstoppable threats. [B] 'two extra pawns' (knight for a pawn); strong attack on the king; very favourable",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_316",
+   "before": {
+    "text": "The move d4 is the best choice here. It grabs important space in the center of the board. This new pawn creates tension against the black pawn on e5. Black must respond carefully to this new threat. The best reply for Black is to capture the pawn with exd4. This move keeps the game balanced and gives White good chances to fight.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move d4 is the best choice here. It grabs important space in the center of the board. This new pawn creates tension against the black pawn on e5. Black must respond carefully to this new threat. The position becomes very sharp for both sides. White now controls more territory than before. This central push is a strong and correct decision in the opening.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "none",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_314",
+   "before": {
+    "text": "The move c5 is a strong choice for White. It grabs more space in the center of the board. This advance also creates a threat against the Black king. Black must be careful to defend well. The best reply for Black is Be7. White keeps equal material while improving their position. This solid play helps White control the game early on.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move c5 is a strong choice for White. It grabs more space in the center of the board. This advance also creates a threat against the Black king. Black must be careful because White can soon play Qa4+. The position remains balanced with equal material. This solid play helps White control the game early on.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: threat against the black king",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_034",
+   "before": {
+    "text": "The move Bg5 is an inaccuracy because it allows Black to equalize easily. This bishop move attacks the f6 knight but fails to create lasting threats. Black responds effectively with Nbd7, keeping the position balanced. The superior choice is Ne5, which retreats the knight to safety while maintaining pressure. This move also prepares to challenge Black's bishop on g6. By playing Ne5, White keeps the initiative and avoids the passive defense that follows Bg5. The position remains complex, but Ne5 offers better winning chances than the premature bishop sacrifice.",
+    "false_claims": 3,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bg5 is an inaccuracy because it allows Black to equalize easily. This bishop move attacks the f6 knight but fails to create lasting threats. Black responds effectively with Nbd7, keeping the position balanced. The superior choice is Ne5, which retreats the knight to safety while maintaining pressure. This move also prepares to challenge Black's bishop on g6. By playing Ne5, White keeps the initiative and avoids the passive defense that follows Bg5. The alternative line shows White maintaining better winning chances. Black remains a pawn up, so White must act quickly. The position requires active piece play rather than passive attacks.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "both: Ne5 'retreats'; bishop on g6 (it is on g4). [A] 'bishop sacrifice'",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_280",
+   "before": {
+    "text": "The move c5 is a blunder because it loses material. White simply plays Rh5 to attack. The best move is Ba6. This keeps the bishop active and avoids losing pieces. Black should focus on the open d-file instead of pushing the c-pawn. Playing Ba6 leads to a better position where Black stays equal. Do not trade pawns when the king is safe.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "The move c5 is a blunder because it loses material. White simply plays Rh5 to attack. The best move is Ba6. This keeps the bishop active and avoids losing pieces. Black should focus on safety instead of pushing pawns. The position remains equal after Ba6. Playing c5 gives White a clear advantage. Always check if a move loses material before pushing.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[B] c5 described as a pawn trade",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_052",
+   "before": {
+    "text": "The move Re8 is a mistake because it blocks the bishop and delays development. White can now play e5 to push the center forward. The best move is dxe4. This captures the white pawn and creates a strong threat of Qa5 check. Black also keeps the tension in the center alive. White has not moved the king to safety yet. Taking the pawn helps Black control the board better. The position remains equal in material, but Black has better chances. Playing dxe4 leads to a much stronger position than Re8. This simple capture changes the game significantly for Black.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Re8 is a mistake because it blocks the bishop and delays development. White can now play e5 to push the center forward. The best move is dxe4. This captures the white pawn and creates a strong threat of Qa5 check. Black also keeps the tension in the center alive. White has not moved the king to safety yet. Taking the pawn helps Black control the board better. The position remains equal in material, but Black has better chances. Playing dxe4 leads to a much stronger game for Black. Avoiding Re8 keeps the game balanced and active.",
+    "false_claims": 3,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "both: Re8 blocks the bishop; dxe4 keeps the tension. [A] avoiding Re8 keeps it 'balanced' (-3.1)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_312",
+   "before": {
+    "text": "The move g3 is a blunder because it loses a pawn. Black simply plays Bxh3 to capture the pawn. This weakens White's position significantly. The best move is d4. This move takes central space and keeps all pawns safe. Playing d4 leads to a much stronger game for White. Avoiding the pawn loss is the most important goal here.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move g3 is a blunder because it loses a pawn. Black simply plays Bxh3 to capture the pawn. This weakens White's position significantly. The best move is d4. This move takes central space and keeps all pawns safe. Playing d4 leads to a much stronger game for White. Avoiding the pawn loss is the most important goal here.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_307",
+   "before": {
+    "text": "The move a3 is an inaccuracy because it allows Black to play Bxc3. This capture creates a pin on the d2 pawn against the white king. The best move is Nd5, which centralizes the knight immediately. This strong central presence creates more pressure than the premature pawn push. Playing Nd5 keeps White's winning chances higher by avoiding the pin and maintaining a solid central control in the middlegame.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move a3 is an inaccuracy because it allows Black to play Bxc3, which wins a piece. This reply leaves White with less material advantage in the middlegame. The best move is Nd5, which centralizes the knight immediately. This strong central presence creates immediate pressure and keeps White's winning chances higher. Playing Nd5 avoids the tactical loss that occurs after a3.",
+    "false_claims": 2,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "before",
+   "note": "[A] Bxc3 'wins a piece' (dxc3 recaptures); White has a material advantage",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_301",
+   "before": {
+    "text": "The move exd4 is an inaccuracy because it releases central tension. White simply replies with Nxd4, centralizing the knight and gaining a strong advantage. The best move is e4. This choice keeps stronger control over the center and immediately attacks the white knight on f3. By playing e4, Black maintains the extra pawn advantage without allowing White to equalize the position too easily.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "Capturing with exd4 is a mistake because it releases central tension. White simply recaptures with Nxd4, which places the knight in a strong central square. This trade lowers Black's winning chances significantly. The best move is e4. This advance gains valuable space and immediately attacks the white knight on f3. Unlike the played move, e4 maintains stronger control over the center without allowing White to centralize their pieces easily.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[A] Black has an extra pawn (material was equal)",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_289",
+   "before": {
+    "text": "The move f5 is a mistake because it allows White to play Bd5. This pin traps the b7 pawn against the rook. The best move is Qf6, which improves queen activity and keeps the king safer. Playing f5 creates unnecessary tension that White can easily exploit. Black should focus on king safety instead of early space grabs.",
+    "false_claims": 0,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move f5 is a mistake because it ignores king safety. White simply replies with Bd5 to defend the bishop. This weakens Black's position significantly. The best move is Qf6. This develops the queen actively and keeps the king safer. Unlike f5, Qf6 avoids unnecessary risks while maintaining control of the open e-file. Playing Qf6 leads to a much stronger position for Black in this opening phase.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "[A] Qf6 keeps control of the e-file. [B] gives a secondary reason (b7 was already pinned)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_278",
+   "before": {
+    "text": "The move Bxg3 is a blunder because it misses a winning chance. Black should play Rxf3+ instead. This check forces the white king to move and wins the knight. After Rxf3+, Black captures the knight and keeps extra material. The move Bxg3 only attacks the rook but allows White to defend easily with Kg2. Playing Rxf3+ keeps Black winning while Bxg3 lets White escape.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bxg3 is a blunder because it misses a winning chance. Black should play Rxf3+ instead. This check forces the white king to move and wins the knight. After Rxf3+, Black wins material and keeps a strong attack. The move Bxg3 only attacks the rook but allows White to defend easily with Kg2. This error drops Black's winning chances significantly.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Rxf3+ forces the king to move (Qxf3 is legal)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_028",
+   "before": {
+    "text": "The move Bd6 is a mistake because it blocks the bishop and slows down development. White can easily reply with Nf3 to control the center. The best move is Be7. This move saves the bishop from being taken and keeps it active for future play. Black needs to develop pieces quickly to fight back. With Be7, Black maintains better piece activity compared to the played move. White currently holds more space in the center of the board. Both sides have equal material right now. Playing Be7 helps Black stay in the game longer. The position remains balanced after the correct move. Avoiding the block allows Black to continue developing normally. This keeps the game balanced and gives Black better chances to win.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bd6 is a mistake because it blocks the bishop and slows down development. White can easily reply with Nf3 to control the center. The best move is Be7. This move saves the bishop from being captured and keeps it active for future play. Black needs to develop pieces quickly to fight back. With Be7, Black maintains better piece activity compared to the played move. White currently holds more space in the center of the board. Both sides have equal material right now. The game is still in the opening phase. Playing Be7 gives Black a better chance to win. The move Bd6 reduces Black's winning chances significantly. Always check if a piece is safe before moving it. Be7 is the correct choice here.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none clearly false",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_053",
+   "before": {
+    "text": "The move Rd1+ is a strong choice that keeps Black in a winning position. This check forces the white king to g2, which is the only safe square available. The white knight on e5 remains undefended, allowing Black to maintain pressure. Although Qxe5 is technically the best move, Rd1+ is still excellent because it creates immediate threats. Black holds a massive material advantage with an extra queen. The open d-file supports the rook effectively. White has no real counterplay in this endgame phase. The white king is exposed and cannot escape the check. Black controls the key squares and the open file. This move secures the full point without risk. The position is completely won for Black.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "The move Rd1+ is a strong choice that keeps Black in a winning position. This check forces the white king to g2, which is the only safe square available. Black already holds a massive material advantage with the extra rook and knight. The white knight on e5 lacks any defenders, making it a dangerous target. By playing the check, Black maintains pressure while the white king remains exposed. Although Qxe5 is technically the best move, Rd1+ is still excellent. It secures the win by creating immediate threats and limiting white's counterplay. The open d-file also helps black control the center. With the white king under constant pressure, black can easily convert the material lead into a full point.",
+    "false_claims": 1,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "[A] extra 'rook and knight' (queen, rook and bishop against knight). [B] king cannot escape the check (Kg2)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_286",
+   "before": {
+    "text": "The move d4 is a blunder because it allows Black to play Bb7. This pin traps the g2 pawn against the rook. White loses control and the advantage drops sharply. The best move is Ba5. This forces Black to respond and wins material in the following line. Playing d4 gives Black too much time to organize their defense.",
+    "false_claims": 0,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move d4 is a blunder because it lets Black play Bb7. This reply stops White from winning material easily. The best move is Ba5 instead. That move wins extra pieces for White. Playing d4 only takes space but loses the advantage. White should have chosen Ba5 to keep the winning edge. The game becomes equal after the blunder.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "none false, but A's g2 pin is not why d4 is bad",
+   "after_was": "B"
+  },
+  {
+   "set": 2,
+   "id": "test_283",
+   "before": {
+    "text": "The move Nd8 is a mistake because it blocks the bishop and reduces Black's winning chances. The best move is Rc8, which defends the knight on c6 while keeping pieces active. Black is already up a pawn, so active play is crucial. After Rc8, Black threatens Bxf1 and maintains better control. White's strongest reply is Re3, but Black remains in a strong position.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Nd8 is a mistake because it blocks the bishop and reduces Black's winning chances. The best move is Rc8, which defends the knight on c6 while keeping pieces active. Black is already up a pawn, so active play is crucial. After Rc8, Black threatens Bxf1 and maintains better control. White's strongest reply is Re3, but Black remains in a strong position.",
+    "false_claims": 1,
+    "reason_ok": false,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "both: Nd8 blocks the bishop (it blocks the rook)",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_291",
+   "before": {
+    "text": "The move Bd2 is an inaccuracy because it allows Black to play Qd4, which challenges White's center. The best move is e5, which immediately gains central space and attacks the black queen. This aggressive pawn push stops Black from centralizing their pieces effectively. By playing e5, White keeps more control over the board and maintains the advantage in this opening phase.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "after": {
+    "text": "The move Bd2 is an inaccuracy because it allows Black to play Qd4, which challenges White's center. The best move is e5, which immediately gains central space and attacks the black queen. This aggressive pawn push stops Black from centralizing their pieces effectively. By playing e5, White keeps more control over the center and creates immediate threats. This approach is superior to the passive development move.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "tie",
+   "note": "none",
+   "after_was": "A"
+  },
+  {
+   "set": 2,
+   "id": "test_303",
+   "before": {
+    "text": "The move cxd5 is a solid choice that resolves the central tension immediately. White gains an extra pawn while keeping more space in the center. Black must respond carefully, often by capturing back with exd5. Although a3 is technically the best move, this pawn grab is still good. White remains up material and holds a slight advantage in the opening phase.",
+    "false_claims": 2,
+    "reason_ok": true,
+    "reads_ok": false
+   },
+   "after": {
+    "text": "Capturing the pawn with cxd5 is a solid choice in this opening phase. This move releases the central tension immediately while keeping material equal. Black will likely respond by recapturing with exd5 to maintain balance. Although a3 is technically the best move, cxd5 remains a good option. White keeps more space in the center and avoids immediate complications. The position stays balanced with equal chances for both sides.",
+    "false_claims": 0,
+    "reason_ok": true,
+    "reads_ok": true
+   },
+   "preferred": "after",
+   "note": "[B] gains an extra pawn; remains up material (exd5 recaptures)",
+   "after_was": "A"
+  }
+ ]
+}

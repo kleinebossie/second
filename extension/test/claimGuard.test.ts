@@ -159,9 +159,57 @@ describe('claim guard', () => {
     expect(drops({ ...trade, evalAfter: cp(300, 'e8d7') , evalBefore: cp(300, 'e3d5 e8d7') }, 'Good. Nxd5 wins a knight for free.')).toEqual([]);
   });
 
+  it('does not call an even trade a won piece, but accepts a won exchange', () => {
+    const line = (fen: string, move: string, reply: string): ClaimContext => ({
+      fen, moveUci: move, evalBefore: cp(0, `${move} ${reply}`), evalAfter: cp(0, reply), facts: [], verdict: 'Best',
+    });
+    const even = line('4k3/8/2p5/3n4/8/4N3/8/4K3 w - - 0 1', 'e3d5', 'c6d5');
+    expect(drops(even, 'White trades. Nxd5 wins a piece.')).toEqual(['Nxd5 wins a piece.']);
+    const exchange = line('4k3/8/2p5/3r4/8/4N3/8/4K3 w - - 0 1', 'e3d5', 'c6d5');
+    expect(drops(exchange, 'White attacks. Nxd5 wins a rook.')).toEqual([]);
+  });
+
+  it('knows which side O-O castles to', () => {
+    expect(drops(QUIET, 'Nc6 is good. O-O brings the king to the queenside.')).toEqual(['O-O brings the king to the queenside.']);
+    expect(drops(QUIET, 'Nc6 is good. O-O-O castles queenside.')).toEqual([]);
+  });
+
   it('does not call an equal game a win', () => {
     expect(drops(QUIET, 'Nc6 develops the knight. It secures the win.')).toEqual(['It secures the win.']);
     expect(drops(QUIET, 'Nc6 is good. The game has good chances for both sides.')).toEqual([]);
+  });
+
+  it('reads a denied motif and "gives up" as what they say', () => {
+    expect(drops(QUIET, 'Nc6 is good. There is no fork here. White has no forced mate.')).toEqual([]);
+    expect(drops(QUIET, 'Nc6 is good. White gives up a pawn in some lines.')).toEqual([]);
+  });
+
+  it('checks material after the move that the sentence names', () => {
+    // Petrov: 4... Nf6 loses the queen, and 4... Qe7 costs a pawn
+    const petrov: ClaimContext = {
+      fen: 'rnbqkb1r/pppp1ppp/8/4N3/4n3/8/PPPPQPPP/RNB1KB1R b KQkq - 1 4',
+      moveUci: 'e4f6',
+      evalBefore: cp(110, 'd8e7 e2e4 d7d6 d2d4 d6e5 d4e5 b8c6'),
+      evalAfter: cp(810, 'e5c6 f8e7 c6d8 e8d8 d2d4 h8e8'),
+      facts: [],
+      verdict: 'Blunder',
+    };
+    const text = 'Nf6 is a blunder because of Nc6+. Qe7 keeps material equal. Black has equal material after losing the queen.';
+    expect(drops(petrov, text)).toEqual(['Qe7 keeps material equal.', 'Black has equal material after losing the queen.']);
+  });
+
+  it('does not say that a move develops a piece that is already out', () => {
+    const caro: ClaimContext = {
+      fen: 'r1bqkbnr/pp1npppp/2p5/8/3PN3/8/PPP1QPPP/R1B1KBNR b KQkq - 3 5',
+      moveUci: 'g8f6',
+      evalBefore: cp(40, 'd7f6 e4f6'),
+      evalAfter: { fen: '', pvs: [{ moves: ['e4d6'], score: { type: 'mate', value: 1 } }] },
+      facts: [],
+      verdict: 'Blunder',
+    };
+    expect(drops(caro, 'Ngf6 allows Nd6#. Ndf6, which develops the knight, is best.')).toEqual([
+      'Ndf6, which develops the knight, is best.',
+    ]);
   });
 
   it('drops a sentence that leans on a dropped one', () => {
