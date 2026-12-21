@@ -36,8 +36,8 @@ try{
   const hit=async(pg,sel)=>{const h=await pg.$(sel),r=await h.boundingBox();return pg===p?[BOARD+(r.x+r.width/2)*PS,(r.y+r.height/2)*PS]:[r.x+r.width/2,r.y+r.height/2];};
   const click=async(pg,sel,ms)=>{await moveTo(...await hit(pg,sel),ms);await sleep(140);await pg.$eval(sel,e=>e.click());};
   const cap=async(h,s='')=>{await b.evaluate(()=>document.querySelector('#cap').classList.add('off'));await sleep(200);await b.evaluate((h,s)=>{const c=document.querySelector('#cap');c.innerHTML='';c.append(h);if(s){const e=document.createElement('small');e.textContent=s;c.append(e);}c.classList.remove('off');},h,s);};
-  const done=()=>p.waitForFunction(()=>document.querySelector('#output-text').textContent.length>40&&/Ready/.test(document.querySelector('#status-indicator').textContent),{timeout:60000});
-  const ready=()=>p.waitForFunction(()=>!document.querySelector('#btn-explain-move').disabled&&/Ready/.test(document.querySelector('#status-indicator').textContent),{timeout:60000});
+  const done=()=>p.waitForFunction(()=>document.querySelector('#output-text').textContent.length>40&&/Ready/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:60000});
+  const ready=()=>p.waitForFunction(()=>!document.querySelector('#btn-explain-move').disabled&&/Ready/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:60000});
   await ready(); await sleep(6000); // let the model warm up before the take, as it would be mid-review
   const rb=await screencast(b,`${work}/b`), rp=await screencast(p,`${work}/p`); await sleep(300); await place(cx,cy);
   mark('start'); await cap('White just took on d5.','Black wants the pawn back.'); await sleep(2000);
@@ -49,7 +49,7 @@ try{
   await p.setOfflineMode(true); await b.setOfflineMode(true);
   await click(b,'move[data-ply="31"]',800); await sleep(900); await cap('Now with the network off.','The engine and the model run on your computer.'); await ready(); await sleep(1500);
   await click(p,'#btn-explain-move'); mark('explain2'); await sleep(300); await done(); mark('done2'); await sleep(4600);
-  await p.setOfflineMode(false); await b.setOfflineMode(false); mark('live'); await b.goto('https://lichess.org/live0001'); await place(cx,cy); await cap('In a live game it locks.','No engine, no model, no arrows until the game ends.'); await p.waitForFunction(()=>/Locked/.test(document.querySelector('#status-indicator').textContent),{timeout:9000}); mark('locked'); await moveTo(900,1010,700); await sleep(3600); mark('end');
+  await p.setOfflineMode(false); await b.setOfflineMode(false); mark('live'); await b.goto('https://lichess.org/live0001'); await place(cx,cy); await cap('In a live game it locks.','No engine, no model, no arrows until the game ends.'); await p.waitForFunction(()=>/Locked/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:9000}); mark('locked'); await moveTo(900,1010,700); await sleep(3600); mark('end');
   await rb.stop(); await rp.stop();
   console.log(JSON.stringify({eval:ev,marks:Object.fromEntries(Object.entries(marks).map(([k,v])=>[k,+(v-marks.start).toFixed(2)])),boardFps:+(rb.frames.length/(marks.end-marks.start)).toFixed(1),panelFps:+(rp.frames.length/(marks.end-marks.start)).toFixed(1)}));
   const e=await ctx.browser.newPage(); await e.setViewport({width:W,height:H}); const logo=fs.readFileSync(`${ext}/public/icons/logo.svg`,'utf8');

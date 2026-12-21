@@ -1001,6 +1001,24 @@ def _scan_ray(
     return first_sq, first_p, second_sq, second_p
 
 
+def _can_be_won(board: chess.Board, sq: int, *, equal_trade_counts: bool) -> bool:
+    """Return true when the side to move can take the piece on sq and profit.
+
+    A fork, pin, or skewer by a piece that can simply be taken is not a real threat.
+    """
+    piece = board.piece_at(sq)
+    if piece is None:
+        return False
+    capturers = [m.from_square for m in board.legal_moves if m.to_square == sq]
+    if not capturers:
+        return False
+    if not board.attackers(piece.color, sq):
+        return True
+    piece_val = PIECE_VALUES.get(piece.piece_type, 0)
+    cheapest = min(PIECE_VALUES.get(board.piece_type_at(f) or 0, 0) for f in capturers)
+    return cheapest <= piece_val if equal_trade_counts else cheapest < piece_val
+
+
 def _check_fork_on_board(
     board: chess.Board,
     attacker_sq: int,
@@ -1009,6 +1027,8 @@ def _check_fork_on_board(
     """Find the top two enemy pieces forked by the piece on attacker_sq."""
     attacker_piece = board.piece_at(attacker_sq)
     if attacker_piece is None or attacker_piece.piece_type == chess.KING:
+        return None
+    if _can_be_won(board, attacker_sq, equal_trade_counts=True):
         return None
     attacker_val = PIECE_VALUES.get(attacker_piece.piece_type, 0)
     opp_color = not attacker_color
@@ -1031,9 +1051,12 @@ def _check_fork_on_board(
     if not candidates:
         return None
 
-    has_king = any(t[0].piece_type == chess.KING for t in candidates)
-    if not has_king:
-        candidates = [t for t in candidates if PIECE_VALUES.get(t[0].piece_type, 0) >= 3]
+    # A pawn is never the point of a fork
+    candidates = [
+        t
+        for t in candidates
+        if t[0].piece_type == chess.KING or PIECE_VALUES.get(t[0].piece_type, 0) >= 3
+    ]
 
     if len(candidates) < 2:
         return None
@@ -1099,6 +1122,8 @@ def _check_pin_on_board(
     slider = board.piece_at(slider_sq)
     if slider is None or slider.piece_type not in (chess.BISHOP, chess.ROOK, chess.QUEEN):
         return None
+    if _can_be_won(board, slider_sq, equal_trade_counts=False):
+        return None
 
     opp_color = not slider_color
     directions = _get_ray_directions(slider.piece_type)
@@ -1117,7 +1142,7 @@ def _check_pin_on_board(
         s_val = PIECE_VALUES.get(s_p.piece_type, 0)
 
         is_absolute = (s_p.piece_type == chess.KING)
-        is_relative = (s_p.piece_type in (chess.QUEEN, chess.ROOK) and s_val > f_val)
+        is_relative = s_p.piece_type in (chess.QUEEN, chess.ROOK) and s_val > f_val >= 3
 
         if is_absolute or is_relative:
             target_rank = 100 if is_absolute else s_val
@@ -1185,6 +1210,8 @@ def _check_skewer_on_board(
     slider = board.piece_at(slider_sq)
     if slider is None or slider.piece_type not in (chess.BISHOP, chess.ROOK, chess.QUEEN):
         return None
+    if _can_be_won(board, slider_sq, equal_trade_counts=False):
+        return None
 
     opp_color = not slider_color
     directions = _get_ray_directions(slider.piece_type)
@@ -1204,7 +1231,7 @@ def _check_skewer_on_board(
         f_val = 100 if f_p.piece_type == chess.KING else PIECE_VALUES.get(f_p.piece_type, 0)
         s_val = PIECE_VALUES.get(s_p.piece_type, 0)
 
-        if s_val <= f_val and s_val >= 1:
+        if 3 <= s_val <= f_val:
             candidates.append((-f_val, -s_val, f_sq, f_p, s_sq, s_p))
 
     if not candidates:
@@ -1295,6 +1322,11 @@ def compute_discovered_attack_fact(
                 target_val = 100
             elif target.piece_type in (chess.QUEEN, chess.ROOK):
                 target_val = PIECE_VALUES.get(target.piece_type, 0)
+                # An equal, defended target is only a trade offer
+                if target_val <= PIECE_VALUES.get(
+                    slider.piece_type, 0
+                ) and board_after.is_attacked_by(opp_color, sq2):
+                    continue
             elif target.piece_type in (chess.BISHOP, chess.KNIGHT):
                 if not board_after.is_attacked_by(opp_color, sq2):
                     target_val = PIECE_VALUES.get(target.piece_type, 0)
@@ -1361,7 +1393,16 @@ def compute_mate_threat_fact(
     moves_str = "move" if n == 1 else "moves"
 
     if mover_has_mate:
-        return f"{mover_name} has a forced checkmate in {n} {moves_str} starting with {reply_san}."
+        claim = f"{mover_name} has a forced checkmate in {n} {moves_str}"
+        board_next = board_after.copy(stack=False)
+        board_next.push(reply_move)
+        try:
+            next_move = chess.Move.from_uci(moves[1]) if len(moves) > 1 else None
+        except ValueError:
+            next_move = None
+        if next_move is None or next_move not in board_next.legal_moves:
+            return f"{claim}."
+        return f"{claim} starting with {board_next.san(next_move)}."
     return f"{opp_name} threatens checkmate with {reply_san}."
 
 
@@ -1920,12 +1961,58 @@ def compute_position_structure_fact(board: chess.Board) -> str | None:
     return None
 
 
+MAX_EXCHANGE_REPLIES = 3
+
+
+def _is_forced_mate(eval_after: dict[str, Any] | None) -> bool:
+    """Return true when the engine sees a forced checkmate after the move."""
+    pvs = (eval_after or {}).get("pvs") or []
+    return bool(pvs) and (pvs[0].get("score") or {}).get("type") == "mate"
+
+
+def _board_after_exchange(
+    board_before: chess.Board,
+    move: chess.Move,
+    board_after: chess.Board,
+    eval_after: dict[str, Any] | None,
+) -> chess.Board | None:
+    """Return the board where the exchange that a capture starts comes to rest.
+
+    Material counted in the middle of an exchange is misleading. Follow the best line through
+    captures and checks to its first quiet move. Return None when the fight goes on for longer
+    than MAX_EXCHANGE_REPLIES. When the engine line ends first, settle one recapture.
+    """
+    pvs = (eval_after or {}).get("pvs") or []
+    moves = pvs[0].get("moves") or [] if pvs else []
+    if not moves or not board_before.is_capture(move):
+        return board_after
+    board = board_after.copy(stack=False)
+    after_recapture = board_after
+    for idx, uci in enumerate(moves):
+        try:
+            reply = chess.Move.from_uci(uci)
+        except ValueError:
+            break
+        if _is_king_takes_friendly_rook(board, reply) or reply not in board.legal_moves:
+            break
+        is_capture = board.is_capture(reply)
+        if not (is_capture or board.is_check() or board.gives_check(reply)):
+            return board
+        if idx == MAX_EXCHANGE_REPLIES:
+            return None
+        board.push(reply)
+        if idx == 0 and is_capture and reply.to_square == move.to_square:
+            after_recapture = board.copy(stack=False)
+    return after_recapture
+
+
 def _append_position_facts(
     board: chess.Board,
     fen: str,
     move_uci: str | None,
     raw_facts: list[str | None],
     engine_eval: dict[str, Any] | None = None,
+    settled_board: chess.Board | None = None,
 ) -> None:
     """Append shared position facts to raw_facts.
 
@@ -1946,7 +2033,8 @@ def _append_position_facts(
         raw_facts.append(f)
 
     raw_facts.append(compute_position_structure_fact(board))
-    raw_facts.append(compute_material_fact(board))
+    if settled_board is not None:
+        raw_facts.append(compute_material_fact(settled_board))
     raw_facts.append(compute_phase_fact(board_before))
 
     opening = lookup_opening(fen, move_uci)
@@ -1990,9 +2078,10 @@ def extract_facts(
         raw_facts.append(compute_recapture_activity_fact(board_before, move, board_after, eval_after))
 
         # 5. Tactical motifs
-        raw_facts.append(compute_fork_fact(board_before, move, board_after, eval_after))
-        raw_facts.append(compute_pin_fact(board_before, move, board_after, eval_after))
-        raw_facts.append(compute_skewer_fact(board_before, move, board_after, eval_after))
+        if not _is_forced_mate(eval_after):
+            raw_facts.append(compute_fork_fact(board_before, move, board_after, eval_after))
+            raw_facts.append(compute_pin_fact(board_before, move, board_after, eval_after))
+            raw_facts.append(compute_skewer_fact(board_before, move, board_after, eval_after))
         raw_facts.append(compute_discovered_attack_fact(board_before, move, board_after))
         raw_facts.append(compute_mate_threat_fact(board_before, move, board_after, eval_after))
 
@@ -2004,7 +2093,14 @@ def extract_facts(
         raw_facts.append(compute_move_positional_fact(board_before, move, board_after))
 
         # 8. Shared position facts
-        _append_position_facts(board_after, fen, move_uci, raw_facts, engine_eval=eval_after)
+        _append_position_facts(
+            board_after,
+            fen,
+            move_uci,
+            raw_facts,
+            engine_eval=eval_after,
+            settled_board=_board_after_exchange(board_before, move, board_after, eval_after),
+        )
 
     elif task == "explain_position":
         # 1. Candidate moves fact
@@ -2026,7 +2122,9 @@ def extract_facts(
                 raw_facts.append(f"Top candidate moves: {', '.join(c_sans)}.")
 
         # 2-9. Shared position facts
-        _append_position_facts(board_before, fen, None, raw_facts, engine_eval=eval_before)
+        _append_position_facts(
+            board_before, fen, None, raw_facts, engine_eval=eval_before, settled_board=board_before
+        )
 
     else:
         raise ValueError(f"Unknown task: {task}")

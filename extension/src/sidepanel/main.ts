@@ -4132,6 +4132,7 @@ async function runExplanation(
 
   const runnerPromise = getModelRunner();
   const promptBuilderPromise = getPromptBuilderModule();
+  const claimGuardPromise = import('../core/claimGuard.js');
 
   try {
     // 1. Revalidate active tab state immediately (Fail-Closed)
@@ -4305,10 +4306,11 @@ async function runExplanation(
       return res;
     });
 
-    const [, evalResult, promptBuilderMod] = await Promise.all([
+    const [, evalResult, promptBuilderMod, claimGuardMod] = await Promise.all([
       loadModelTask,
       evalTask,
       promptBuilderPromise,
+      claimGuardPromise,
     ]);
     if (thisEpoch !== generationEpoch) return;
 
@@ -4355,6 +4357,19 @@ async function runExplanation(
       evalAfter: isPositionMode ? null : evalAfter,
       level: capturedLevel,
       detail,
+    });
+
+    // Sentences that the board proves false never reach the screen
+    const claimGuard = claimGuardMod.createClaimGuard({
+      fen: moveCtx.fenBefore,
+      moveUci: isPositionMode ? undefined : moveCtx.moveUci,
+      evalBefore,
+      evalAfter: isPositionMode ? null : evalAfter,
+      facts: (inferenceReq.userMessage ?? '')
+        .split('\n')
+        .filter((line) => line.startsWith('- '))
+        .map((line) => line.slice(2)),
+      verdict: computedVerdict,
     });
 
     setStatusIndicator('Streaming...', 'busy');
@@ -4488,7 +4503,10 @@ async function runExplanation(
       const shouldStickCommentary = isNearBottom(proseScrollContainer);
 
       commentaryDirty = false;
-      updateIncrementalCommentary(streamedCommentary, true);
+      updateIncrementalCommentary(
+        claimGuard ? claimGuard.check(streamedCommentary, false).text : streamedCommentary,
+        true
+      );
 
       if (shouldStickCommentary) {
         proseScrollContainer.scrollTop = proseScrollContainer.scrollHeight;
@@ -4530,7 +4548,8 @@ async function runExplanation(
 
     if (thisEpoch !== generationEpoch) return;
 
-    const finalCommentary = (result.text || streamedCommentary).trim();
+    const rawCommentary = (result.text || streamedCommentary).trim();
+    const finalCommentary = claimGuard ? claimGuard.check(rawCommentary, true).text : rawCommentary;
       outputText.setAttribute('aria-busy', 'false');
 
     if (!finalCommentary) {

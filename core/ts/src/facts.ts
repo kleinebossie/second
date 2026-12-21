@@ -1233,6 +1233,25 @@ export function scanRay(
   return { firstSq, firstPiece, secondSq, secondPiece };
 }
 
+/**
+ * Return true when the side to move can take the piece on sq and profit.
+ * A fork, pin, or skewer by a piece that can simply be taken is not a real threat.
+ */
+function canBeWon(pos: Chess, sq: number, equalTradeCounts: boolean): boolean {
+  const piece = pos.board.get(sq);
+  if (!piece) return false;
+  let cheapest = Infinity;
+  for (const m of getLegalMoves(pos)) {
+    if (m.move.to !== sq) continue;
+    const role = pos.board.get(m.move.from)?.role;
+    if (role) cheapest = Math.min(cheapest, PIECE_VALUES[role]);
+  }
+  if (cheapest === Infinity) return false;
+  if (pos.kingAttackers(sq, piece.color, pos.board.occupied).isEmpty()) return true;
+  const pieceVal = PIECE_VALUES[piece.role];
+  return equalTradeCounts ? cheapest <= pieceVal : cheapest < pieceVal;
+}
+
 /** Find the top two enemy pieces forked by the piece on attackerSq. */
 function checkForkOnBoard(
   pos: Chess,
@@ -1241,6 +1260,7 @@ function checkForkOnBoard(
 ): Array<{ target: { role: Role; color: Color }; sq: number }> | null {
   const attackerPiece = pos.board.get(attackerSq);
   if (!attackerPiece || attackerPiece.role === "king") return null;
+  if (canBeWon(pos, attackerSq, true)) return null;
 
   const attackerVal = PIECE_VALUES[attackerPiece.role];
   const oppColor = opposite(attackerColor);
@@ -1265,11 +1285,10 @@ function checkForkOnBoard(
 
   if (candidates.length === 0) return null;
 
-  const hasKing = candidates.some((c) => c.target.role === "king");
-  let qualifying = candidates;
-  if (!hasKing) {
-    qualifying = candidates.filter((c) => PIECE_VALUES[c.target.role] >= 3);
-  }
+  // A pawn is never the point of a fork
+  const qualifying = candidates.filter(
+    (c) => c.target.role === "king" || PIECE_VALUES[c.target.role] >= 3
+  );
 
   if (qualifying.length < 2) return null;
 
@@ -1348,6 +1367,7 @@ function checkPinOnBoard(
   if (!slider || (slider.role !== "bishop" && slider.role !== "rook" && slider.role !== "queen")) {
     return null;
   }
+  if (canBeWon(pos, sliderSq, false)) return null;
 
   const oppColor = opposite(sliderColor);
   const directions = getRayDirections(slider.role);
@@ -1370,7 +1390,7 @@ function checkPinOnBoard(
     const sVal = PIECE_VALUES[secondPiece.role];
 
     const isAbsolute = secondPiece.role === "king";
-    const isRelative = (secondPiece.role === "queen" || secondPiece.role === "rook") && sVal > fVal;
+    const isRelative = (secondPiece.role === "queen" || secondPiece.role === "rook") && sVal > fVal && fVal >= 3;
 
     if (isAbsolute || isRelative) {
       const rank = isAbsolute ? 100 : sVal;
@@ -1451,6 +1471,7 @@ function checkSkewerOnBoard(
   if (!slider || (slider.role !== "bishop" && slider.role !== "rook" && slider.role !== "queen")) {
     return null;
   }
+  if (canBeWon(pos, sliderSq, false)) return null;
 
   const oppColor = opposite(sliderColor);
   const directions = getRayDirections(slider.role);
@@ -1474,7 +1495,7 @@ function checkSkewerOnBoard(
     const fVal = firstPiece.role === "king" ? 100 : PIECE_VALUES[firstPiece.role];
     const sVal = PIECE_VALUES[secondPiece.role];
 
-    if (sVal <= fVal && sVal >= 1) {
+    if (sVal <= fVal && sVal >= 3) {
       candidates.push({ fVal, sVal, fSq: firstSq, fP: firstPiece, sSq: secondSq, sP: secondPiece });
     }
   }
@@ -1584,6 +1605,13 @@ export function computeDiscoveredAttackFact(
         targetVal = 100;
       } else if (target.role === "queen" || target.role === "rook") {
         targetVal = PIECE_VALUES[target.role];
+        // An equal, defended target is only a trade offer
+        if (
+          targetVal <= PIECE_VALUES[slider.role] &&
+          boardAfter.kingAttackers(sq2, oppColor, boardAfter.board.occupied).nonEmpty()
+        ) {
+          continue;
+        }
       } else if (target.role === "bishop" || target.role === "knight") {
         if (boardAfter.kingAttackers(sq2, oppColor, boardAfter.board.occupied).isEmpty()) {
           targetVal = PIECE_VALUES[target.role];
@@ -1645,7 +1673,12 @@ export function computeMateThreatFact(
   const movesStr = n === 1 ? "move" : "moves";
 
   if (moverHasMate) {
-    return `${moverName} has a forced checkmate in ${n} ${movesStr} starting with ${replySan}.`;
+    const claim = `${moverName} has a forced checkmate in ${n} ${movesStr}`;
+    const boardNext = boardAfter.clone();
+    boardNext.play(replyMove);
+    const nextMove = pv.moves.length > 1 ? parseUci(pv.moves[1]) : undefined;
+    if (!nextMove || !isNormal(nextMove) || !boardNext.isLegal(nextMove)) return `${claim}.`;
+    return `${claim} starting with ${makeSan(boardNext, nextMove)}.`;
   }
   return `${oppName} threatens checkmate with ${replySan}.`;
 }
@@ -2291,6 +2324,39 @@ export function computePositionStructureFact(pos: Chess): string | null {
   return null;
 }
 
+const MAX_EXCHANGE_REPLIES = 3;
+
+/**
+ * Return the position where the exchange that a capture starts comes to rest.
+ * Material counted in the middle of an exchange is misleading. Follow the best line through
+ * captures and checks to its first quiet move. Return null when the fight goes on for longer than
+ * MAX_EXCHANGE_REPLIES. When the engine line ends first, settle one recapture.
+ */
+function posAfterExchange(
+  posBefore: Chess,
+  move: NormalMove,
+  posAfter: Chess,
+  evalAfter?: EngineEval | null
+): Chess | null {
+  const moves = evalAfter?.pvs?.[0]?.moves ?? [];
+  if (moves.length === 0 || !isCaptureMove(posBefore, move)) return posAfter;
+  const pos = posAfter.clone();
+  let afterRecapture = posAfter;
+  for (let idx = 0; idx < moves.length; idx++) {
+    const reply = parseUci(moves[idx]);
+    if (!reply || !isNormal(reply) || isKingTakesFriendlyRook(pos, reply) || !pos.isLegal(reply)) break;
+    const isCapture = isCaptureMove(pos, reply);
+    const wasCheck = pos.isCheck();
+    const next = pos.clone();
+    next.play(reply);
+    if (!(isCapture || wasCheck || next.isCheck())) return pos;
+    if (idx === MAX_EXCHANGE_REPLIES) return null;
+    pos.play(reply);
+    if (idx === 0 && isCapture && reply.to === move.to) afterRecapture = pos.clone();
+  }
+  return afterRecapture;
+}
+
 /**
  * Append shared position facts to rawFacts.
  * Extract hanging pieces, checks, captures, threats, and king safety.
@@ -2302,7 +2368,8 @@ export function appendPositionFacts(
   moveUci: string | null | undefined,
   rawFacts: Array<string | null>,
   parsedPosBefore?: Chess,
-  engineEval?: EngineEval | null
+  engineEval?: EngineEval | null,
+  materialPos: Chess | null = board
 ): void {
   let posBefore = parsedPosBefore;
   if (!posBefore) {
@@ -2328,7 +2395,7 @@ export function appendPositionFacts(
   }
 
   rawFacts.push(computePositionStructureFact(board));
-  rawFacts.push(computeMaterialFact(board));
+  if (materialPos) rawFacts.push(computeMaterialFact(materialPos));
   rawFacts.push(computePhaseFact(posBefore));
 
   const opening = lookupOpening(fen, moveUci);
@@ -2388,9 +2455,11 @@ export function extractFacts(
     rawFacts.push(computeRecaptureActivityFact(posBefore, move, posAfter, evalAfter));
 
     // 5. Tactical motifs
-    rawFacts.push(computeForkFact(posBefore, move, posAfter, evalAfter));
-    rawFacts.push(computePinFact(posBefore, move, posAfter, evalAfter));
-    rawFacts.push(computeSkewerFact(posBefore, move, posAfter, evalAfter));
+    if (evalAfter?.pvs?.[0]?.score?.type !== "mate") {
+      rawFacts.push(computeForkFact(posBefore, move, posAfter, evalAfter));
+      rawFacts.push(computePinFact(posBefore, move, posAfter, evalAfter));
+      rawFacts.push(computeSkewerFact(posBefore, move, posAfter, evalAfter));
+    }
     rawFacts.push(computeDiscoveredAttackFact(posBefore, move, posAfter));
     rawFacts.push(computeMateThreatFact(posBefore, move, posAfter, evalAfter));
 
@@ -2402,7 +2471,8 @@ export function extractFacts(
     rawFacts.push(computeMovePositionalFact(posBefore, move, posAfter));
 
     // 8. Shared position facts
-    appendPositionFacts(posAfter, fen, moveUci, rawFacts, posBefore, evalAfter);
+    const settled = posAfterExchange(posBefore, move, posAfter, evalAfter);
+    appendPositionFacts(posAfter, fen, moveUci, rawFacts, posBefore, evalAfter, settled);
   } else if (task === "explain_position") {
     // 1. Candidate moves fact
     const pvs = evalBefore.pvs ?? [];

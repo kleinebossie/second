@@ -955,3 +955,35 @@ def test_tactical_golden_parity() -> None:
 def test_positional_golden_parity() -> None:
     """Verify byte-for-byte parity and Rule 9 compliance on golden_positional_30.json."""
     _assert_golden_file("golden_positional_30.json", 30)
+
+
+def _facts_after(fen: str, move_uci: str, score: dict[str, object], moves: list[str]) -> list[str]:
+    eval_before = {"fen": fen, "pvs": [{"score": score, "moves": [move_uci, *moves]}]}
+    eval_after = {"pvs": [{"score": score, "moves": moves}]}
+    return extract_facts("explain_move", fen, eval_before, eval_after, move_uci)
+
+
+def test_motif_facts_need_a_real_threat() -> None:
+    cp = {"type": "cp", "value": 0}
+    # A forking knight that a pawn can take is not a fork
+    fen = "r2q1rk1/pppbppbp/2np1np1/8/3NP3/2N1BP2/PPP3PP/R2QKB1R w KQ - 1 9"
+    assert not any("forks" in f for f in _facts_after(fen, "d4e6", cp, ["d7e6"]))
+    # A pawn in front of a rook is not worth calling a pin
+    fen = "r1b2rk1/pp1n1ppp/2p1pn2/q2p2B1/2PP4/P1P1PN2/2Q2PPP/R3KB1R w KQ - 3 10"
+    assert not any("pins" in f for f in _facts_after(fen, "g5h6", cp, ["g7h6"]))
+
+
+def test_forced_mate_hides_side_motifs_and_names_the_next_move() -> None:
+    fen = "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 0 16"
+    facts = _facts_after(fen, "b3b8", {"type": "mate", "value": 1}, ["d7b8", "d1d8"])
+    assert "White has a forced checkmate in 1 move starting with Rd8#." in facts
+    assert not any(word in f for f in facts for word in ("forks", "pins", "skewers"))
+
+
+def test_material_is_counted_after_the_exchange() -> None:
+    cp = {"type": "cp", "value": 0}
+    fen = "rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4"
+    # The recapture restores the balance
+    assert "Material: equal." in _facts_after(fen, "c4d5", cp, ["e6d5", "c1g5"])
+    # Nobody retakes, so the pawn stays won
+    assert "White is up a pawn." in _facts_after(fen, "c4d5", cp, ["f8e7", "g1f3"])
