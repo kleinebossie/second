@@ -1400,8 +1400,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockLoadSettings.mockResolvedValueOnce({ level: 'club', modelSize: '0.8B', cloudEval: false });
     const finish: Array<() => void> = [];
     mockStockfishEvaluate.mockImplementation((fen: string) => {
-      const value = fen.split(' ')[1] === 'b' ? 40 : 810; // the side to move tells the two positions apart
-      const res = { fen, depth: 18, pvs: [{ moves: [value === 40 ? 'g8f6' : 'f1b5'], score: { type: 'cp', value } }] };
+      const value = fen.split(' ')[1] === 'w' ? 40 : 810; // the side to move tells the two positions apart
+      const res = { fen, depth: 18, pvs: [{ moves: [value === 40 ? 'd2d4' : 'b8c6'], score: { type: 'cp', value } }] };
       if (value === 40) return Promise.resolve(res);
       return new Promise((ok) => finish.push(() => ok(res)));
     });

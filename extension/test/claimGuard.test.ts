@@ -138,8 +138,7 @@ describe('claim guard', () => {
     expect(drops(trade, 'Ne3 is good. White has an extra knight. White is ahead in material.')).toEqual([]);
   });
 
-  it('drops moves that nobody can play and pieces that a move does not develop', () => {
-    expect(drops(QUIET, 'Nc6 develops the knight. White can play Qxh7+ soon.')).toEqual(['White can play Qxh7+ soon.']);
+  it('drops threats that nobody can play and pieces that a move does not develop', () => {
     expect(drops(QUIET, 'Nc6 is good. It keeps the threat of Qd4 alive.')).toEqual(['It keeps the threat of Qd4 alive.']);
     expect(drops(QUIET, 'Nc6, which develops the bishop, is good. White plays Bb5 next.')).toEqual([
       'Nc6, which develops the bishop, is good.',

@@ -37,7 +37,6 @@ Three semantic elements form the emblem:
 | Extension Master SVG | [`extension/public/icons/logo.svg`](../extension/public/icons/logo.svg) | Extension vector source (`48px` and `128px`). |
 | Horizontal Lockup | [`docs/brand/logo-lockup.svg`](brand/logo-lockup.svg) | Repository headers and documentation headers. |
 | Repository Banner | [`docs/brand/banner.svg`](brand/banner.svg) | Top hero banner in `README.md`. |
-| Social Preview SVG | [`docs/brand/social-preview.svg`](brand/social-preview.svg) | Vector master for OpenGraph and GitHub social cards. |
 | Extension Icons | `extension/public/icons/icon{16,32,48,128}.png` | Chrome toolbar, extensions page, and manifest icons. |
 | Store Promo Small | `extension/store/assets/promo-small-440x280.png` | Chrome Web Store small promo tile (`440x280`). |
 | Store Promo Marquee | `extension/store/assets/promo-marquee-1400x560.png` | Chrome Web Store marquee tile (`1400x560`). |
@@ -164,12 +163,12 @@ Write all product copy, documentation, and error messages in ASD-STE100 Simplifi
 
 ## 6. Regenerating Assets
 
-Run `generate_icons.py` whenever you update `extension/public/icons/logo.svg` or `docs/brand/social-preview.svg`:
+Run `generate_icons.py` whenever you update `extension/public/icons/logo.svg`:
 
 ```bash
 python3 extension/generate_icons.py
 ```
 
-The script requires Google Chrome or Chromium and Python `Pillow`. It renders the four transparent extension icons (`16`, `32`, `48`, `128`) and the social preview (`1280x640`).
+The script requires Google Chrome or Chromium and Python `Pillow`. It renders the four transparent extension icons (`16`, `32`, `48`, `128`).
 
-The five `1280x800` store screenshots, both promo tiles (`440x280`, `1400x560`) and the demo videos are photographs of the real extension. See [`media/tools/README.md`](../media/tools/README.md). Do not draw them by hand.
+The five `1280x800` store screenshots, both promo tiles (`440x280`, `1400x560`), the social preview (`1280x640`) and the demo videos are photographs of the real extension. See [`media/tools/README.md`](../media/tools/README.md). Do not draw them by hand.

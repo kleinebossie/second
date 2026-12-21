@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render Second extension icons and the social preview from SVG masters with headless Chrome."""
+"""Render Second extension icons from SVG masters with headless Chrome."""
 
 import shutil
 import subprocess
@@ -11,8 +11,6 @@ from PIL import Image
 EXT_DIR = Path(__file__).resolve().parent
 REPO_DIR = EXT_DIR.parent
 ICONS_DIR = EXT_DIR / "public" / "icons"
-STORE_ASSETS_DIR = EXT_DIR / "store" / "assets"
-DOCS_BRAND_DIR = REPO_DIR / "docs" / "brand"
 
 # Simplified 16x16 optical mark. Removes fine hairlines and tiny details that blur at 16 px.
 OPTICAL_16_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
@@ -120,13 +118,10 @@ def wrap_svg_html(svg_markup: str, width: int, height: int, transparent: bool) -
 def main() -> None:
     chrome_bin = find_chrome()
     ICONS_DIR.mkdir(parents=True, exist_ok=True)
-    STORE_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
     master_svg_path = ICONS_DIR / "logo.svg"
     master_svg = master_svg_path.read_text(encoding="utf-8")
 
-    social_svg_path = DOCS_BRAND_DIR / "social-preview.svg"
-    social_svg = social_svg_path.read_text(encoding="utf-8")
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
@@ -143,11 +138,6 @@ def main() -> None:
             html = wrap_svg_html(svg_src, size, size, transparent=True)
             render_html_to_png(chrome_bin, html, out_file, size, size, tmp_dir, f"icon{size}", transparent=True)
             print(f"Generated {out_file} ({size}x{size})")
-
-        # Render the social preview with a full-bleed background.
-        social_png = STORE_ASSETS_DIR / "social-preview-1280x640.png"
-        render_html_to_png(chrome_bin, wrap_svg_html(social_svg, 1280, 640, transparent=False), social_png, 1280, 640, tmp_dir, "social_preview", transparent=False)
-        print(f"Generated {social_png} (1280x640)")
 
 
 if __name__ == "__main__":

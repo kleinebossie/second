@@ -56,6 +56,7 @@ def build_site() -> Path:
         (REPO_ROOT / "media/second-demo-12s.webm", assets_dir / "second-demo-12s.webm"),
         (REPO_ROOT / "media/second-demo-12s.mp4", assets_dir / "second-demo-12s.mp4"),
         (REPO_ROOT / "media/second-demo-12s.gif", assets_dir / "second-demo-12s.gif"),
+        (REPO_ROOT / "media/second-demo-12s.jpg", assets_dir / "second-demo-12s.jpg"),
         (
             REPO_ROOT / "extension/public/fonts/inter-latin-wght-normal.woff2",
             fonts_dir / "inter-latin-wght-normal.woff2",

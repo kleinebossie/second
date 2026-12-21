@@ -71,3 +71,4 @@ const src=`${outDir}/second-demo-showcase.mp4`, loop=`${outDir}/second-demo-12s`
 await Promise.all([['-filter_complex',`${cut},scale=1280:-2:flags=lanczos,fps=30[v]`,'-map','[v]','-c:v','libx264','-preset','slow','-crf','21','-movflags','+faststart',`${loop}.mp4`],
  ['-filter_complex',`${cut},scale=1280:-2:flags=lanczos,fps=30[v]`,'-map','[v]','-c:v','libvpx-vp9','-row-mt','1','-crf','33','-b:v','0',`${loop}.webm`],
  ['-filter_complex',`${cut},scale=960:-2:flags=lanczos,fps=12,split[g][h];[h]palettegen=max_colors=160:stats_mode=diff[q];[g][q]paletteuse=dither=none:diff_mode=rectangle`,`${loop}.gif`]].map(a=>new Promise((ok,no)=>execFile('ffmpeg',['-v','error','-y','-i',src,...a],e=>e?no(e):ok()))));
+execFileSync('ffmpeg',['-v','error','-y','-ss','7','-i',`${loop}.mp4`,'-frames:v','1','-q:v','3',`${loop}.jpg`]);

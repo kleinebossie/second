@@ -153,7 +153,6 @@ const CAPTURE_SAN_RE = /\b(?:[KQRBN][a-h]?[1-8]?|[a-h])x[a-h][1-8](?:=[QRBN])?[+
 /** "captures the knight", not "captures the knight's defender" or "attacks the knight". */
 const TAKES_RE =
   /\b(?:captures?|capturing|takes?|taking|wins?|winning) (?:the |an? )(?:(?:white|black|undefended|loose|central|full|free|enemy) )*(pawn|knight|bishop|rook|queen|piece)\b(?!')/i;
-const SAN_RE = /\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|O-O(?:-O)?)(?![a-z0-9])[+#]?/g;
 /** "creates a threat of Qb5+", "keeps the threat of Qh5 alive". */
 const THREAT_SAN_RE = /\bthreat (?:of|to play) ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]))/i;
 /** "for free", "a free piece", "wins a full rook": nothing may take back. */
@@ -226,14 +225,6 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     return sides;
   };
 
-  /** The known positions, and the same positions with the other side to move, for threats. */
-  const reachable = positions.flatMap((p) => {
-    const flipped = p.clone();
-    flipped.turn = opposite(p.turn);
-    flipped.epSquare = undefined;
-    return p.isCheck() ? [p] : [p, flipped];
-  });
-  const isPossible = (san: string): boolean => reachable.some((p) => parseSan(p, san) !== undefined);
   /** A threat must be a legal move right after the played or the best move. */
   const isThreat = (san: string): boolean =>
     [before, played.all[1], best.all[1]].some((p, i) => {
@@ -298,8 +289,6 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       const fits = said === 'piece' ? [...roles].some((r) => r !== 'pawn') : roles.has(said as Role);
       if (roles.size > 0 && !fits) return 'captured piece';
     }
-    // "keeps the threat of Qb5+" when no queen can go there
-    if ([...sentence.matchAll(SAN_RE)].some((m) => !isPossible(m[0].replace(/[+#]$/, '')))) return 'move';
     const threat = THREAT_SAN_RE.exec(sentence);
     if (threat && !isNegated(sentence, threat.index) && !isThreat(threat[1])) return 'threat';
     const free = FREE_RE.exec(sentence);
