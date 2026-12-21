@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -24,7 +24,7 @@ def build_site() -> Path:
     shutil.copy2(index_src, DIST_DIR / "index.html")
     (DIST_DIR / ".nojekyll").write_text("", encoding="utf-8")
 
-    lastmod = datetime.fromtimestamp(index_src.stat().st_mtime, tz=timezone.utc).strftime("%Y-%m-%d")
+    lastmod = datetime.fromtimestamp(index_src.stat().st_mtime, tz=UTC).strftime("%Y-%m-%d")
     sitemap_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
