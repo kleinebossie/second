@@ -106,6 +106,8 @@ type ModelSize = ExtensionSettings['modelSize'];
 
 /** Completed explanations before a good moment (thumbs-up or copy) may show the review prompt. */
 const REVIEW_PROMPT_MIN_EXPLANATIONS = 5;
+/** If the first prompt was ignored, ask once more after this many further explanations, then never again. */
+const REVIEW_PROMPT_REPEAT_AFTER = 50;
 
 // Controller Singletons (ModelRunner and promptBuilder are lazy-loaded to keep initial UI parse fast)
 const stockfish = new StockfishEngine();
@@ -1345,6 +1347,7 @@ function invalidateCurrentCommentary(): void {
   lastExplanation = null;
   currentVote = null;
   if (downvotePrompt) downvotePrompt.style.display = 'none';
+  if (reviewPrompt) reviewPrompt.style.display = 'none';
   closeCopyFormatMenu();
   setHeaderVerdict(currentVerdictResult?.verdict ?? null);
   setRatingVoteState(null, false);
@@ -2521,17 +2524,24 @@ function resetCopyButtonIcon(): void {
 
 /**
  * Asks for a review after a useful moment, never next to an explanation the user rated down.
- * A thumbs-down only offers the bug report. Both routes stay available in the prompt.
+ * A thumbs-down only offers the bug report. Shows at most twice, and any answer ends it.
  */
 function maybeShowReviewPrompt(): void {
-  if (
-    reviewPrompt &&
-    currentVote !== 'down' &&
-    !currentSettings.reviewPromptDismissed &&
-    (currentSettings.completedExplanationsCount ?? 0) >= REVIEW_PROMPT_MIN_EXPLANATIONS
-  ) {
-    reviewPrompt.style.display = 'flex';
-  }
+  if (!reviewPrompt || currentVote === 'down' || currentSettings.reviewPromptDismissed) return;
+  if (reviewPrompt.style.display === 'flex') return;
+  const count = currentSettings.completedExplanationsCount ?? 0;
+  const shownAt = currentSettings.reviewPromptShownAt ?? [];
+  const dueAt =
+    shownAt.length === 0
+      ? REVIEW_PROMPT_MIN_EXPLANATIONS
+      : shownAt.length === 1
+        ? shownAt[0] + REVIEW_PROMPT_REPEAT_AFTER
+        : Infinity;
+  if (count < dueAt) return;
+  reviewPrompt.style.display = 'flex';
+  const nextShownAt = [...shownAt, count];
+  currentSettings.reviewPromptShownAt = nextShownAt;
+  void saveSettings({ reviewPromptShownAt: nextShownAt }).catch(() => {});
 }
 
 async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'plain'): Promise<void> {

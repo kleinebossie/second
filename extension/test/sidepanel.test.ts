@@ -2052,7 +2052,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     await new Promise((r) => setTimeout(r, 50));
 
     // Finishing an explanation is not a reason to ask, and a thumbs-down only offers the bug report
-    const reviewPrompt = document.getElementById('review-prompt')!;
+    let reviewPrompt = document.getElementById('review-prompt')!;
     expect(reviewPrompt.style.display).toBe('none');
     (document.getElementById('btn-rate-down') as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 25));
@@ -2069,8 +2069,41 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     (document.getElementById('btn-rate-down') as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 25));
     expect(reviewPrompt.style.display).toBe('none');
-    (document.getElementById('btn-rate-up') as HTMLButtonElement).click();
+    expect(mockSaveSettings).toHaveBeenCalledWith({ reviewPromptShownAt: [5] });
+
+    // It does not come back on the next good moment, only once more after 50 further explanations
+    const rateUp = document.getElementById('btn-rate-up') as HTMLButtonElement;
+    rateUp.click();
     await new Promise((r) => setTimeout(r, 25));
+    expect(reviewPrompt.style.display).toBe('none');
+    const boot = async (count: number, shownAt: number[]) => {
+      mockLoadSettings.mockResolvedValueOnce({
+        level: 'club',
+        modelSize: '2B',
+        modelSizeExplicit: true,
+        cloudEval: true,
+        autoExplain: false,
+        showBoardArrows: true,
+        density: 'comfortable',
+        completedExplanationsCount: count - 1,
+        reviewPromptShownAt: shownAt,
+      } as any);
+      document.documentElement.innerHTML = sidepanelHtml;
+      await initSidepanel();
+      await new Promise((r) => setTimeout(r, 20));
+      mockGenerate.mockResolvedValueOnce({
+        text: 'Playing Nc6 develops toward the center.',
+        metrics: { tokens: 7, tokensPerSec: 25, ttftMs: 50, totalMs: 250, backend: 'cpu' },
+      });
+      (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
+      await new Promise((r) => setTimeout(r, 50));
+      (document.getElementById('btn-rate-up') as HTMLButtonElement).click();
+      await new Promise((r) => setTimeout(r, 25));
+      return document.getElementById('review-prompt')!;
+    };
+    expect((await boot(54, [5])).style.display).toBe('none');
+    expect((await boot(500, [5, 55])).style.display).toBe('none');
+    reviewPrompt = await boot(55, [5]);
     expect(reviewPrompt.style.display).toBe('flex');
     // One open question, no satisfaction gate, and every route is offered at once
     expect(reviewPrompt.querySelector('.review-prompt-text')!.textContent).toBe('Do you have feedback on Second?');
