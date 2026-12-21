@@ -94,6 +94,7 @@ import {
   escapeHtml,
   type HighlightOptions,
 } from './highlighter.js';
+import { buildEngineBrief, sideToMoveLabel, type EngineBrief } from './engineBrief.js';
 
 export { formatMoveWithNumber };
 
@@ -175,6 +176,11 @@ function getPromptBuilderModule(): Promise<typeof import('../core/promptBuilder.
 let inFlightCacheCheck: Promise<boolean> | null = null;
 let inFlightCacheModel: ModelSize | null = null;
 let lastKnownModelCached = false;
+/** True only after a cache check confirmed that the selected model is not on this device. */
+let modelMissing = false;
+/** Move key the user asked to explain before the model was downloaded. */
+let explainAfterDownloadKey: string | null = null;
+let isStartingModel = false;
 
 async function checkModelCachedDedup(targetModel: ModelSize): Promise<boolean> {
   if (modelRunnerInstance?.isModelLoaded() && modelRunnerInstance.getCurrentModel() === targetModel) {
@@ -245,6 +251,7 @@ let currentMoveCtx: MoveContext | null = null;
 let currentEvalBefore: EngineEval | null = null;
 let currentVerdictResult: MoveVerdictResult | null = null;
 let currentFormattedPvs: FormattedPvLine[] = [];
+let currentEngineBrief: EngineBrief | null = null;
 let lastHoveredTokenEl: HTMLElement | null = null;
 
 /**
@@ -386,7 +393,6 @@ function scheduleLocalPreEval(moveCtx: MoveContext): void {
     !moveCtx.fenBefore ||
     isHidden ||
     isGenerating ||
-    isDownloadingModel ||
     isWarmingModel
   ) {
     cancelLocalPreEval();
@@ -450,7 +456,6 @@ function scheduleLocalPreEval(moveCtx: MoveContext): void {
       (!hasMoveSelected && !canExplainPosition) ||
       (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
       isGenerating ||
-      isDownloadingModel ||
       isWarmingModel
     ) {
       return;
@@ -491,7 +496,6 @@ function scheduleLocalPreEval(moveCtx: MoveContext): void {
           ctrl.signal.aborted ||
           !currentLichessState?.isAllowed ||
           isGenerating ||
-          isDownloadingModel ||
           isWarmingModel ||
           (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
           makePreEvalKey(currentMoveCtx) !== targetKey ||
@@ -600,6 +604,7 @@ let btnReviewDismiss = document.getElementById('btn-review-dismiss') as HTMLButt
 let statusIndicator = document.getElementById('status-indicator')!;
 let proseScrollContainer = document.getElementById('prose-scroll-container')!;
 let outputText = document.getElementById('output-text')!;
+let srAnnouncer = document.getElementById('sr-announcer')!;
 
 let btnRateUp = document.getElementById('btn-rate-up') as HTMLButtonElement;
 let btnRateDown = document.getElementById('btn-rate-down') as HTMLButtonElement;
@@ -738,6 +743,14 @@ function applyDefaultBoardArrows(): void {
 // ============================================================================
 // UI State Renderers
 // ============================================================================
+/** Title of the reading area: the move, the position with the side to move, or neither. */
+function setMoveTitle(move?: string, positionFen?: string): void {
+  selectedMovePill.textContent =
+    move ?? (positionFen ? `Position, ${sideToMoveLabel(positionFen)}` : 'No move selected');
+  selectedMovePill.classList.toggle('is-position', !move && Boolean(positionFen));
+  selectedMovePill.classList.toggle('is-empty', !move && !positionFen);
+}
+
 function setHeaderVerdict(verdict?: Verdict | string | null): void {
   if (!verdict) {
     selectedMoveVerdict.style.display = 'none';
@@ -866,9 +879,39 @@ const BRAND_EMBLEM_SVG = `<svg viewBox="0 0 24 24" width="24" height="24" aria-h
 type StatusTone = 'ready' | 'busy' | 'locked' | 'error' | 'idle';
 
 function setStatusIndicator(text: string, tone: StatusTone = 'idle'): void {
-  statusIndicator.setAttribute('aria-live', text.startsWith('Download ') ? 'off' : 'polite');
-  statusIndicator.textContent = text;
+  // Busy steps change quickly. They stay visible but are not read out one by one.
+  statusIndicator.setAttribute('aria-live', tone === 'busy' ? 'off' : 'polite');
+  if (statusIndicator.textContent !== text) statusIndicator.textContent = text;
   statusIndicator.dataset.tone = tone;
+}
+
+/** Sends one message to screen readers. The commentary area itself is not a live region. */
+function announce(message: string): void {
+  srAnnouncer.textContent = message;
+}
+
+function isFairPlayLock(pageType?: string): boolean {
+  return pageType === 'game' || pageType === 'puzzle';
+}
+
+/** Shows the status that matches the current state when no explanation is running. */
+function setRestingStatus(): void {
+  if (!currentLichessState?.isAllowed) {
+    const fairPlay = !currentLichessState || isFairPlayLock(currentLichessState.pageType);
+    setStatusIndicator(fairPlay ? 'Locked' : 'Off', fairPlay ? 'locked' : 'idle');
+  } else if (isDownloadingModel) {
+    setStatusIndicator(isStartingModel ? 'Starting model' : 'Downloading', 'busy');
+  } else if (isWarmingModel) {
+    setStatusIndicator('Loading model', 'busy');
+  } else if (isUnsupportedVariant(currentLichessState.variant)) {
+    setStatusIndicator('Unsupported', 'idle');
+  } else if (!hasMoveSelected && !canExplainPosition) {
+    setStatusIndicator('Select a move', 'idle');
+  } else if (modelMissing) {
+    setStatusIndicator('No model', 'idle');
+  } else {
+    setStatusIndicator('Ready', 'ready');
+  }
 }
 
 function setDownloadButtonText(label: string): void {
@@ -892,7 +935,6 @@ function renderPlaceholder(
   message: string,
   variant: 'welcome' | 'notice' = 'welcome'
 ): void {
-  outputText.setAttribute('aria-live', 'polite');
   outputText.setAttribute('aria-busy', 'false');
   if (variant === 'notice') {
     outputText.innerHTML = `<div class="commentary-notice"><p class="commentary-placeholder">${escapeHtml(message)}</p></div>`;
@@ -904,14 +946,52 @@ function renderPlaceholder(
   </div>`;
 }
 
+/**
+ * Fills the reading area when there is no explanation. Without the model it shows the
+ * Stockfish result, so the panel is useful before and during the download.
+ */
+function renderIdleContent(): void {
+  if (lastExplanation || isGenerating) return;
+  if (!currentLichessState?.isAllowed) {
+    renderPlaceholder(getDefaultPlaceholderText(), currentLichessState ? 'notice' : 'welcome');
+    return;
+  }
+  const needsModel = modelMissing || isDownloadingModel;
+  if (!needsModel || !currentEngineBrief) {
+    renderPlaceholder(getDefaultPlaceholderText(), 'welcome');
+    return;
+  }
+  const options = getHighlightOptionsForMove(currentMoveCtx);
+  const { summary, detail } = currentEngineBrief;
+  outputText.setAttribute('aria-busy', 'false');
+  outputText.innerHTML = `<div class="engine-brief">
+    <p class="engine-brief-source">From Stockfish</p>
+    <p class="commentary-para">${formatParagraphInnerHtml(summary, options)}</p>
+    ${detail ? `<p class="commentary-para">${formatParagraphInnerHtml(detail, options)}</p>` : ''}
+    <p class="engine-brief-next">${escapeHtml(getModelNextStepText())}</p>
+  </div>`;
+}
+
+function getModelNextStepText(): string {
+  const subject = hasMoveSelected ? 'move' : 'position';
+  const requested =
+    explainAfterDownloadKey !== null && explainAfterDownloadKey === makePreEvalKey(currentMoveCtx);
+  if (isDownloadingModel) {
+    return requested
+      ? `Second explains this ${subject} when the download finishes.`
+      : `You can explain this ${subject} when the download finishes.`;
+  }
+  return requested
+    ? `Download the model above. Second then explains this ${subject}.`
+    : 'Download the model to read the reason in plain words.';
+}
+
 function renderLoadingState(stageText: string): void {
-  outputText.setAttribute('aria-live', 'polite');
   outputText.setAttribute('aria-busy', 'true');
-  outputText.innerHTML = `<div class="commentary-loading" role="status"><span class="loading-dot" aria-hidden="true"></span><span>${escapeHtml(stageText)}</span></div>`;
+  outputText.innerHTML = `<div class="commentary-loading"><span class="loading-dot" aria-hidden="true"></span><span>${escapeHtml(stageText)}</span></div>`;
 }
 
 function renderErrorState(message: string): void {
-  outputText.setAttribute('aria-live', 'polite');
   outputText.setAttribute('aria-busy', 'false');
   outputText.innerHTML = `<div class="commentary-error" role="alert">${escapeHtml(message)}</div>`;
 }
@@ -931,9 +1011,7 @@ function getHighlightOptionsForMove(moveCtx?: MoveContext | null): HighlightOpti
 function renderCommentary(rawText: string, moveCtx?: MoveContext | null): void {
   lastHoveredTokenEl = null;
   if (!rawText || !rawText.trim()) {
-    const variant =
-      currentLichessState && !currentLichessState.isAllowed ? 'notice' : 'welcome';
-    renderPlaceholder(getDefaultPlaceholderText(), variant);
+    renderIdleContent();
     return;
   }
   outputText.innerHTML = formatCommentaryHtml(rawText, getHighlightOptionsForMove(moveCtx));
@@ -946,6 +1024,7 @@ function clearEngineIntelligence(): void {
   currentEvalBefore = null;
   currentVerdictResult = null;
   currentFormattedPvs = [];
+  currentEngineBrief = null;
   lastHoveredTokenEl = null;
   engineIntelStrip.style.display = 'none';
   readingRoom.classList.remove('has-engine-intel');
@@ -1023,6 +1102,18 @@ function renderEngineIntelligence(
     } else {
       bestMoveChip.style.display = 'none';
     }
+
+    // 4. Plain-language engine summary, shown while the model is not available
+    if (!options.isPartial) {
+      currentEngineBrief = buildEngineBrief({
+        moveCtx,
+        moveLabel: selectedMovePill.textContent || '',
+        evalBefore,
+        evalAfter,
+        verdict: currentVerdictResult,
+      });
+      if (modelMissing || isDownloadingModel) renderIdleContent();
+    }
   } catch (err) {
     console.debug('Failed to render engine intelligence:', err);
   }
@@ -1062,7 +1153,7 @@ function applyCachedEntryToUi(
     applyDefaultBoardArrows();
   }
   renderCommentary(entry.text, moveCtx);
-  setStatusIndicator('Ready', 'ready');
+  setRestingStatus();
 
   lastExplanation = {
     id: entry.explanationId,
@@ -1203,7 +1294,10 @@ function getDefaultPlaceholderText(): string {
     return 'Select a move to explain.';
   }
   if (currentLichessState?.isAllowed && hasMoveSelected && lastResolvedSan) {
-    return `Explain ${formatMoveWithNumber(lastResolvedSan, lastResolvedPly)} (E).`;
+    const move = formatMoveWithNumber(lastResolvedSan, lastResolvedPly);
+    if (isDownloadingModel) return `You can explain ${move} when the download finishes.`;
+    if (modelMissing) return `Download the model to explain ${move}.`;
+    return `Explain ${move} (E).`;
   }
   return 'Select a move, then click Explain move.';
 }
@@ -1223,19 +1317,9 @@ function abortActiveGeneration(options: { userStopped?: boolean } = {}): void {
   }
   modelRunnerInstance?.stop();
   isGenerating = false;
-  outputText.setAttribute('aria-live', 'polite');
   outputText.setAttribute('aria-busy', 'false');
   syncActionControls();
-  if (!isDownloadingModel) {
-    if (!currentLichessState?.isAllowed) {
-      setStatusIndicator('Locked', 'locked');
-    } else {
-      setStatusIndicator(
-        hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
-        hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
-      );
-    }
-  }
+  setRestingStatus();
   if (options.userStopped) {
     lastExplanation = null;
     currentVote = null;
@@ -1258,14 +1342,12 @@ function invalidateCurrentCommentary(): void {
   currentVote = null;
   if (downvotePrompt) downvotePrompt.style.display = 'none';
   closeCopyFormatMenu();
-  setHeaderVerdict(null);
+  setHeaderVerdict(currentVerdictResult?.verdict ?? null);
   setRatingVoteState(null, false);
   setLongerButtonState('idle');
   setDockMode(false);
   modelBadge.textContent = `Second ${currentSettings.modelSize}`;
-  const variant =
-    currentLichessState && !currentLichessState.isAllowed ? 'notice' : 'welcome';
-  renderPlaceholder(getDefaultPlaceholderText(), variant);
+  renderIdleContent();
 }
 
 function isNearBottom(el: HTMLElement, thresholdPx = 42): boolean {
@@ -1275,8 +1357,6 @@ function isNearBottom(el: HTMLElement, thresholdPx = 42): boolean {
 // ============================================================================
 // Download Progress Formatting (MB / MB/s / ETA)
 // ============================================================================
-let lastAnnouncedPercent = -1;
-
 function formatBytesMb(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
   const mb = bytes / (1024 * 1024);
@@ -1285,43 +1365,70 @@ function formatBytesMb(bytes: number): string {
 
 function formatEta(seconds?: number): string {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '';
-  const rounded = Math.ceil(seconds);
-  if (rounded < 60) return `~${rounded}s left`;
-  const mins = Math.floor(rounded / 60);
-  const secs = rounded % 60;
-  return `~${mins}m ${secs}s left`;
+  // Round up so the estimate does not jump on every progress event.
+  if (seconds <= 55) return `about ${Math.ceil(seconds / 5) * 5} s left`;
+  return `about ${Math.ceil(seconds / 60)} min left`;
 }
 
 function updateDownloadProgressUi(
-  percent: number,
-  message: string,
-  phase: string,
-  extra?: Pick<DownloadProgress, 'loadedBytes' | 'totalBytes' | 'bytesPerSec' | 'etaSeconds'>
+  progress: Pick<DownloadProgress, 'phase' | 'percent' | 'message'> & Partial<DownloadProgress>
 ): void {
-  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const { phase, message, loadedBytes = 0, totalBytes = 0 } = progress;
+  const hasBytes = phase === 'downloading' && loadedBytes > 0 && totalBytes > 0;
+  isStartingModel = phase === 'ready' || (phase === 'loading' && progress.percent >= 95);
+
+  // The runner reserves the last 5% for model start. The panel shows the real download share.
+  const rawPercent = isStartingModel ? 100 : hasBytes ? (loadedBytes / totalBytes) * 100 : progress.percent;
+  const percent = Math.max(0, Math.min(100, Math.floor(rawPercent)));
+
+  let text = message;
+  const details: string[] = [];
+  if (isStartingModel) {
+    text = 'Download complete. The first start can take a minute.';
+  } else if (hasBytes) {
+    text = `${percent}% · ${formatBytesMb(loadedBytes)} of ${formatBytesMb(totalBytes)}`;
+    if (progress.bytesPerSec) {
+      details.push(`${(progress.bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`);
+    }
+    const eta = formatEta(progress.etaSeconds);
+    if (eta) details.push(eta);
+  }
+
   downloadProgressTrack.style.display = 'block';
-  downloadProgressTrack.setAttribute('aria-valuenow', String(clamped));
-  downloadProgressTrack.setAttribute('aria-valuetext', `${clamped}% - ${message}`);
-  downloadProgressFill.style.width = `${Math.max(clamped, 3)}%`;
+  downloadProgressTrack.setAttribute('aria-valuenow', String(percent));
+  downloadProgressTrack.setAttribute('aria-valuetext', text);
+  downloadProgressFill.style.width = `${Math.max(percent, 2)}%`;
   downloadProgressRow.style.display = 'flex';
   downloadProgressText.style.display = 'block';
-  downloadProgressText.textContent = message;
+  downloadProgressText.textContent = text;
+  downloadProgressMeta.textContent = details.join(' · ');
+  setModelBannerCopy();
+  setRestingStatus();
+}
 
-  const metaParts: string[] = [`${clamped}%`];
-  if (extra?.loadedBytes && extra?.totalBytes && extra.totalBytes > 0) {
-    metaParts.push(`${formatBytesMb(extra.loadedBytes)} / ${formatBytesMb(extra.totalBytes)}`);
-  }
-  if (extra?.bytesPerSec && extra.bytesPerSec > 0) {
-    metaParts.push(`${(extra.bytesPerSec / (1024 * 1024)).toFixed(1)} MB/s`);
-  }
-  const etaStr = formatEta(extra?.etaSeconds);
-  if (etaStr) metaParts.push(etaStr);
-  downloadProgressMeta.textContent = metaParts.join(' · ');
+function hideDownloadProgress(): void {
+  downloadProgressTrack.classList.remove('is-error');
+  downloadProgressTrack.style.display = 'none';
+  downloadProgressRow.style.display = 'none';
+  downloadProgressText.style.display = 'none';
+  downloadProgressMeta.textContent = '';
+}
 
-  if (clamped === 0 || clamped === 100 || Math.abs(clamped - lastAnnouncedPercent) >= 10) {
-    lastAnnouncedPercent = clamped;
-    setStatusIndicator(`${phase === 'downloading' ? 'Download' : 'Loading'} ${clamped}%`, 'busy');
+/** Title and description of the model card for the current download state. */
+function setModelBannerCopy(): void {
+  const title = document.getElementById('model-banner-title');
+  const desc = document.getElementById('model-banner-desc');
+  if (!title || !desc) return;
+  if (isDownloadingModel) {
+    title.textContent = isStartingModel ? 'Starting model' : 'Downloading model';
+    desc.textContent = currentLichessState?.isAllowed
+      ? 'Keep this panel open. You can still step through your game.'
+      : 'Keep this panel open until the download finishes.';
+    return;
   }
+  const size = currentSettings.modelSize;
+  title.textContent = 'Get the reason in plain words';
+  desc.textContent = `Second needs one download: the ${size} model (${size === '0.8B' ? '~508 MB' : '~1.2 GB'}) from Hugging Face. It then runs on this device. You need no account, and you can delete it in Settings.`;
 }
 
 // ============================================================================
@@ -1860,22 +1967,19 @@ function updateModelBannerDeviceNote(): void {
   }
 }
 
+function setModelMissing(missing: boolean): void {
+  if (modelMissing === missing) return;
+  modelMissing = missing;
+  if (isGenerating) return;
+  setRestingStatus();
+  // Keep notices such as "Stopped." in place. Only the idle content depends on the model.
+  if (outputText.querySelector('.welcome-card, .engine-brief')) renderIdleContent();
+}
+
 function checkModelBanner(): Promise<boolean> {
   const isWindows = isWindowsPlatform();
   const targetModel = currentSettings.modelSize;
-  const modelTitle = document.getElementById('model-banner-title');
-  if (modelTitle) {
-    modelTitle.textContent = isDownloadingModel ? 'Preparing model' : 'Model required';
-  }
-  const modelDesc = document.getElementById('model-banner-desc');
-  if (modelDesc) {
-    const approxSize = targetModel === '0.8B' ? '~508 MB' : '~1.2 GB';
-    modelDesc.textContent = isDownloadingModel
-      ? isWindows
-        ? `Saving Second ${targetModel} (${approxSize}) locally. Keep this side panel open while downloading.`
-        : `Saving Second ${targetModel} (${approxSize}) locally for offline use.`
-      : `Download Second ${targetModel} (${approxSize}) to run offline.`;
-  }
+  setModelBannerCopy();
 
   if (isDownloadingModel) {
     modelBanner.style.display = 'flex';
@@ -1885,11 +1989,7 @@ function checkModelBanner(): Promise<boolean> {
     return Promise.resolve(false);
   }
 
-  downloadProgressTrack.classList.remove('is-error');
-  downloadProgressTrack.style.display = 'none';
-  downloadProgressRow.style.display = 'none';
-  downloadProgressText.style.display = 'none';
-  downloadProgressMeta.textContent = '';
+  hideDownloadProgress();
   btnCancelDownload.style.display = 'none';
   btnDownloadModel.style.display = '';
   setDownloadButtonText('Download');
@@ -1911,13 +2011,12 @@ function checkModelBanner(): Promise<boolean> {
     modelRunnerInstance?.isModelLoaded() &&
     modelRunnerInstance.getCurrentModel() === targetModel
   ) {
+    setModelMissing(false);
     modelBanner.style.display = 'none';
     syncShellBannerClasses();
     updateSettingsModelCard(true);
     return Promise.resolve(true);
   }
-  modelBanner.style.display = 'flex';
-  syncShellBannerClasses();
   return checkModelCachedDedup(targetModel)
     .then(async (cached) => {
       if (targetModel !== currentSettings.modelSize || isDownloadingModel) {
@@ -1936,10 +2035,15 @@ function checkModelBanner(): Promise<boolean> {
         (modelRunnerInstance?.isModelLoaded() &&
           modelRunnerInstance.getCurrentModel() === targetModel)
       ) {
+        setModelMissing(false);
         modelBanner.style.display = 'none';
         syncShellBannerClasses();
         return true;
       }
+      // Show the card only now, so it does not flash for people who already have the model.
+      modelBanner.style.display = 'flex';
+      syncShellBannerClasses();
+      setModelMissing(true);
       if (isWindows) {
         const partial = await probePartialDownloadBytes(targetModel);
         if (
@@ -1952,7 +2056,7 @@ function checkModelBanner(): Promise<boolean> {
           const savedMb = formatBytesMb(partial.resumableBytes);
           const descEl = document.getElementById('model-banner-desc');
           if (descEl) {
-            descEl.textContent = `Paused download found (${savedMb} saved). Click Resume to continue.`;
+            descEl.textContent = `Paused download found (${savedMb} saved). Resume it to continue.`;
           }
         }
       }
@@ -2003,13 +2107,8 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
     if (!cached) {
       warmupUnavailable = true;
       if (!isGenerating && !isDownloadingModel) {
-        if (!currentLichessState?.isAllowed) {
-          setStatusIndicator('Locked', 'locked');
-        } else {
-          setStatusIndicator(
-            hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
-            hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
-          );
+        setRestingStatus();
+        if (currentLichessState?.isAllowed) {
           if ((hasMoveSelected || canExplainPosition) && currentLichessState) {
             scheduleLocalPreEval(resolveStateMoveContext(currentLichessState));
           }
@@ -2033,21 +2132,11 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
     }
 
     isWarmingModel = true;
-    setStatusIndicator('Warming model...', 'busy');
-    lastAnnouncedPercent = -1;
+    setStatusIndicator('Loading model', 'busy');
     try {
       await runner.loadModel(
         targetModel,
-        (p) => {
-          if (targetModel !== currentSettings.modelSize || isDownloadingModel) return;
-          if (p.phase === 'downloading' || p.phase === 'loading') {
-            const clamped = Math.round(p.percent);
-            if (Math.abs(clamped - lastAnnouncedPercent) >= 20) {
-              lastAnnouncedPercent = clamped;
-              setStatusIndicator(`Loading ${clamped}%`, 'busy');
-            }
-          }
-        },
+        undefined,
         isWindowsPlatform() ? { knownCached: true } : false
       );
     } finally {
@@ -2056,17 +2145,13 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
     if (targetModel !== currentSettings.modelSize || isDownloadingModel) {
       return;
     }
+    setModelMissing(false);
     modelBanner.style.display = 'none';
     syncShellBannerClasses();
     updateSettingsModelCard(true);
     if (!isGenerating) {
-      if (!currentLichessState?.isAllowed) {
-        setStatusIndicator('Locked', 'locked');
-      } else {
-        setStatusIndicator(
-          hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
-          hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
-        );
+      setRestingStatus();
+      if (currentLichessState?.isAllowed) {
         if (hasMoveSelected || canExplainPosition) {
           const latestCtx = resolveStateMoveContext(currentLichessState);
           if (!lastExplanation) {
@@ -2198,6 +2283,14 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
   if (isWindowsPlatform() && (e.isComposing || e.keyCode === 229)) {
     return;
   }
+  // Checked before the input filter, because the menu contains a checkbox.
+  if (e.key === 'Escape' && copyFormatMenu && copyFormatMenu.style.display !== 'none') {
+    e.preventDefault();
+    closeCopyFormatMenu();
+    btnCopyMenu?.focus();
+    return;
+  }
+
   const target = e.target as HTMLElement | null;
   const tagName = target?.tagName?.toUpperCase() || '';
   if (
@@ -2206,13 +2299,6 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
     tagName === 'TEXTAREA' ||
     target?.isContentEditable
   ) {
-    return;
-  }
-
-  if (e.key === 'Escape' && copyFormatMenu && copyFormatMenu.style.display !== 'none') {
-    e.preventDefault();
-    closeCopyFormatMenu();
-    btnCopyMenu?.focus();
     return;
   }
 
@@ -2398,14 +2484,7 @@ async function switchModelSizeSetting(modelSize: ModelSize, explicit = true): Pr
     !isGenerating &&
     !isDownloadingModel
   ) {
-    if (!currentLichessState?.isAllowed) {
-      setStatusIndicator('Locked', 'locked');
-    } else {
-      setStatusIndicator(
-        hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
-        hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
-      );
-    }
+    setRestingStatus();
   }
   const cached = await checkModelBanner();
   updateSettingsModelCard(cached);
@@ -2435,10 +2514,9 @@ function resetCopyButtonIcon(): void {
 
 async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'plain'): Promise<void> {
   if (!lastExplanation?.text) return;
-  const moveLabel =
-    selectedMovePill.textContent && selectedMovePill.textContent !== '--'
-      ? selectedMovePill.textContent
-      : 'Position';
+  const moveLabel = selectedMovePill.classList.contains('is-empty')
+    ? 'Position'
+    : selectedMovePill.textContent || 'Position';
   const verdict =
     selectedMoveVerdict.style.display !== 'none' && selectedMoveVerdict.textContent
       ? selectedMoveVerdict.textContent
@@ -2461,7 +2539,9 @@ async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'pl
     payload = `${moveLabel}${verdictText}\n\n${lastExplanation.text}`;
   }
 
+  const menuHadFocus = copyFormatMenu.contains(document.activeElement);
   closeCopyFormatMenu();
+  if (menuHadFocus) btnCopyCommentary.focus();
 
   try {
     let copied = false;
@@ -2506,6 +2586,7 @@ async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'pl
     btnCopyCommentary.innerHTML = CHECK_ICON_SVG;
     btnCopyCommentary.setAttribute('title', 'Copied');
     btnCopyCommentary.setAttribute('aria-label', 'Copied');
+    announce('Copied.');
     if (copyFeedbackTimer !== null) clearTimeout(copyFeedbackTimer);
     copyFeedbackTimer = setTimeout(() => {
       copyFeedbackTimer = null;
@@ -2704,14 +2785,7 @@ function setupEventListeners(): void {
       syncActionControls();
       refreshHardwareSummaryText();
       if (!isGenerating && !isDownloadingModel && !isWarmingModel) {
-        if (!currentLichessState?.isAllowed) {
-          setStatusIndicator('Locked', 'locked');
-        } else {
-          setStatusIndicator(
-            hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
-            hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
-          );
-        }
+        setRestingStatus();
       }
     }
   });
@@ -2738,6 +2812,8 @@ function setupEventListeners(): void {
     }
     const targetModel = currentSettings.modelSize;
     const approxSizeMB = targetModel === '0.8B' ? 508 : 1205;
+    // Read before the Windows storage check, which disables the button and drops its focus.
+    const hadFocus = document.activeElement === btnDownloadModel;
 
     // On Windows, verify browser storage quota before spending minutes downloading 508 MB - 1.2 GB,
     // subtracting resumable OPFS bytes and accounting for non-contiguous partial bytes reclaimed on truncate.
@@ -2796,27 +2872,27 @@ function setupEventListeners(): void {
       updateModelBannerDeviceNote();
     }
 
-    cancelLocalPreEval();
+    isStartingModel = false;
     isDownloadingModel = true;
     let downloadSucceeded = false;
-    const modelTitle = document.getElementById('model-banner-title');
-    if (modelTitle) modelTitle.textContent = 'Preparing model';
-    const modelDesc = document.getElementById('model-banner-desc');
-    if (modelDesc) {
-      const approxSize = targetModel === '0.8B' ? '~508 MB' : '~1.2 GB';
-      modelDesc.textContent = isWindows
-        ? `Saving Second ${targetModel} (${approxSize}) locally. Keep this side panel open while downloading.`
-        : `Saving Second ${targetModel} (${approxSize}) locally for offline use.`;
-    }
+    let downloadFailed = false;
     btnDownloadModel.disabled = true;
     setDownloadButtonText('Downloading...');
     btnCancelDownload.style.display = 'inline-flex';
     btnCancelDownload.disabled = false;
     btnSwitch08b.disabled = true;
     downloadProgressTrack.classList.remove('is-error');
+    downloadProgressRow.removeAttribute('role');
     syncActionControls();
-    lastAnnouncedPercent = -1;
-    updateDownloadProgressUi(3, 'Connecting to model download...', 'downloading');
+    updateDownloadProgressUi({ phase: 'downloading', percent: 0, message: 'Connecting to Hugging Face...' });
+    // The Download button is hidden during the download, so keep focus next to it.
+    // Focus the card, not Cancel, so a repeated Enter press cannot stop the download.
+    if (hadFocus) modelBanner.focus({ preventScroll: true });
+    renderIdleContent();
+    announce('Downloading the model.');
+    if (currentLichessState?.isAllowed && (hasMoveSelected || canExplainPosition)) {
+      scheduleLocalPreEval(resolveStateMoveContext(currentLichessState));
+    }
 
     if (isWindows) {
       releaseDownloadWakeLock?.();
@@ -2828,7 +2904,7 @@ function setupEventListeners(): void {
       await runner.loadModel(
         targetModel,
         (p) => {
-          updateDownloadProgressUi(p.percent, p.message, p.phase, p);
+          updateDownloadProgressUi(p);
         },
         { forceReload: true }
       );
@@ -2837,6 +2913,7 @@ function setupEventListeners(): void {
       }
       downloadSucceeded = true;
       lastKnownModelCached = true;
+      modelMissing = false;
       updateSettingsModelCard(true);
       if (targetModel === currentSettings.modelSize) {
         modelBanner.style.display = 'none';
@@ -2845,31 +2922,21 @@ function setupEventListeners(): void {
       btnDownloadModel.disabled = false;
       setDownloadButtonText('Download');
       btnCancelDownload.style.display = 'none';
-      downloadProgressTrack.style.display = 'none';
-      downloadProgressRow.style.display = 'none';
-      downloadProgressText.style.display = 'none';
-      downloadProgressMeta.textContent = '';
-      if (!isGenerating) {
-        if (!currentLichessState?.isAllowed) {
-          setStatusIndicator('Locked', 'locked');
-        } else {
-          setStatusIndicator(
-            hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
-            hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
-          );
-        }
-      }
+      hideDownloadProgress();
     } catch (err: any) {
       const msg = String(err?.message || err || '');
       const wasCancelled = /abort|cancel/i.test(msg);
       downloadProgressTrack.classList.toggle('is-error', !wasCancelled);
       downloadProgressRow.style.display = 'flex';
       downloadProgressText.style.display = 'block';
+      if (!wasCancelled) downloadProgressRow.setAttribute('role', 'alert');
       if (wasCancelled) {
+        explainAfterDownloadKey = null;
+        downloadProgressTrack.style.display = 'none';
         downloadProgressText.textContent = 'Download cancelled.';
       } else if (isWindows) {
         const friendly = formatWindowsFriendlyError(msg, 'download');
-        downloadProgressText.textContent = `Download failed: ${friendly.message}`;
+        downloadProgressText.textContent = friendly.message;
         if (friendly.suggest08B && targetModel === '2B') {
           modelBannerDeviceNote.style.display = 'flex';
           modelBannerDeviceNote.classList.add('is-error');
@@ -2877,26 +2944,49 @@ function setupEventListeners(): void {
           btnSwitch08b.style.display = 'inline-flex';
         }
       } else {
-        downloadProgressText.textContent = `Download failed: ${msg}`;
+        downloadProgressText.textContent = /Failed to fetch|NetworkError|network error/i.test(msg)
+          ? 'Could not reach Hugging Face. Check your internet connection, then retry.'
+          : msg;
       }
       downloadProgressMeta.textContent = '';
-      setStatusIndicator(wasCancelled ? 'Cancelled' : 'Download error', wasCancelled ? 'idle' : 'error');
+      downloadFailed = !wasCancelled;
       setDownloadButtonText(wasCancelled ? 'Download' : 'Retry');
       btnDownloadModel.disabled = false;
     } finally {
       releaseDownloadWakeLock?.();
       releaseDownloadWakeLock = null;
       isDownloadingModel = false;
-      const modelTitle = document.getElementById('model-banner-title');
-      if (modelTitle) modelTitle.textContent = 'Model required';
-      const modelDesc = document.getElementById('model-banner-desc');
-      if (modelDesc) {
-        const approxSize = currentSettings.modelSize === '0.8B' ? '~508 MB' : '~1.2 GB';
-        modelDesc.textContent = `Download Second ${currentSettings.modelSize} (${approxSize}) to run offline.`;
-      }
+      isStartingModel = false;
+      const cardHadFocus = modelBanner.contains(document.activeElement);
+      setModelBannerCopy();
       btnCancelDownload.style.display = 'none';
       btnSwitch08b.disabled = isGenerating;
       syncActionControls();
+      setRestingStatus();
+      if (downloadFailed) {
+        const modelTitle = document.getElementById('model-banner-title');
+        if (modelTitle) modelTitle.textContent = 'Download failed';
+        const modelDesc = document.getElementById('model-banner-desc');
+        if (modelDesc) modelDesc.textContent = '';
+        if (currentLichessState?.isAllowed) setStatusIndicator('Download error', 'error');
+      }
+      renderIdleContent();
+      if (cardHadFocus) {
+        (downloadSucceeded && !btnExplainMove.disabled ? btnExplainMove : btnDownloadModel).focus();
+      }
+      if (downloadSucceeded) {
+        announce('The model is ready.');
+        const requestedKey = explainAfterDownloadKey;
+        explainAfterDownloadKey = null;
+        if (
+          requestedKey !== null &&
+          requestedKey === makePreEvalKey(currentMoveCtx) &&
+          !btnExplainMove.disabled &&
+          !lastExplanation
+        ) {
+          void runExplanation('short');
+        }
+      }
       if (targetModel !== currentSettings.modelSize) {
         void checkModelBanner();
       } else if (isWindows && !downloadSucceeded) {
@@ -2907,10 +2997,12 @@ function setupEventListeners(): void {
             targetModel === currentSettings.modelSize &&
             !isDownloadingModel
           ) {
-            setDownloadButtonText('Resume download');
+            setDownloadButtonText(downloadFailed ? 'Retry' : 'Resume download');
             const descEl = document.getElementById('model-banner-desc');
             if (descEl) {
-              descEl.textContent = `Paused download found (${formatBytesMb(partial.resumableBytes)} saved). Click Resume to continue.`;
+              descEl.textContent = downloadFailed
+                ? `${formatBytesMb(partial.resumableBytes)} is saved. Retry continues from there.`
+                : `Paused download found (${formatBytesMb(partial.resumableBytes)} saved). Resume it to continue.`;
             }
           }
         });
@@ -3089,6 +3181,7 @@ function setupEventListeners(): void {
     copyFormatMenu.style.display = nextOpen ? 'flex' : 'none';
     btnCopyMenu.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
     readingRoom.classList.toggle('has-copy-menu-open', nextOpen);
+    if (nextOpen) btnCopyPlain.focus();
   });
   btnCopyPlain?.addEventListener('click', () => void copyCurrentCommentary('plain'));
   btnCopyLichessStudy?.addEventListener('click', () => void copyCurrentCommentary('lichess'));
@@ -3540,8 +3633,7 @@ function updateLichessState(
     lastResolvedPly = undefined;
     lastResolvedPath = undefined;
     lastResolvedLineKey = undefined;
-    selectedMovePill.textContent = '--';
-    selectedMovePill.classList.add('is-empty');
+    setMoveTitle();
     applyAccessResult(false, state.lockReason, state.pageType);
     if (abortInFlight && isGenerating) {
       abortActiveGeneration();
@@ -3565,8 +3657,7 @@ function updateLichessState(
     hasMoveSelected = false;
     canExplainPosition = false;
     currentMoveCtx = null;
-    selectedMovePill.textContent = '--';
-    selectedMovePill.classList.add('is-empty');
+    setMoveTitle();
     applyAccessResult(true, state.lockReason, state.pageType);
     invalidateCurrentCommentary();
     syncActionControls();
@@ -3594,13 +3685,10 @@ function updateLichessState(
   );
   canExplainPosition = Boolean(!hasMoveSelected && moveCtx.fenBefore && hasExplicitBoardContext);
 
-  if (rawSan) {
-    selectedMovePill.textContent = formatMoveWithNumber(rawSan, activePly);
-    selectedMovePill.classList.remove('is-empty');
-  } else {
-    selectedMovePill.textContent = '--';
-    selectedMovePill.classList.add('is-empty');
-  }
+  setMoveTitle(
+    rawSan ? formatMoveWithNumber(rawSan, activePly) : undefined,
+    canExplainPosition ? moveCtx.fenBefore : undefined
+  );
 
   applyAccessResult(true, state.lockReason, state.pageType);
 
@@ -3641,11 +3729,8 @@ function updateLichessState(
   syncActionControls();
   maybeRunPendingExplainCommand();
 
-  if (!isGenerating && !isDownloadingModel && !isWarmingModel) {
-    setStatusIndicator(
-      hasMoveSelected ? 'Ready' : canExplainPosition ? 'Position ready' : 'Select a move',
-      hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
-    );
+  if (!isGenerating && !isWarmingModel) {
+    setRestingStatus();
     if (stateChanged && (hasMoveSelected || canExplainPosition)) {
       const expectedKey = makePreEvalKey(moveCtx);
       void tryAutoRestoreCachedExplanation(moveCtx).then((restored) => {
@@ -3669,23 +3754,21 @@ function applyAccessResult(allowed: boolean, reason?: string, pageType?: string)
     if (lastExplanation) {
       setLongerButtonState(lastExplanation.detail === 'long' ? 'longer-complete' : 'ready');
     }
-    if (!isGenerating && !isDownloadingModel && statusIndicator.textContent === 'Locked') {
-      setStatusIndicator(
-        hasMoveSelected ? 'Ready' : canExplainPosition ? 'Position ready' : 'Select a move',
-        hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
-      );
+    if (!isGenerating && ['Locked', 'Off'].includes(statusIndicator.textContent || '')) {
+      setRestingStatus();
     }
   } else {
     cancelLocalPreEval();
     lockBanner.style.display = 'flex';
-    const isLiveOrPuzzle = pageType === 'game' || pageType === 'puzzle';
+    const isLiveOrPuzzle = isFairPlayLock(pageType);
+    lockBanner.classList.toggle('is-neutral', !isLiveOrPuzzle);
     lockBannerTitle.textContent = isLiveOrPuzzle
       ? 'Fair-Play Lock'
-      : 'Lichess required';
+      : 'Open a game to review';
     lockBannerText.textContent = reason || LOCK_OFF_MESSAGE;
     lockBannerActions.style.display = isLiveOrPuzzle ? 'none' : 'block';
     notifyTabBadge(isLiveOrPuzzle ? 'locked' : 'off');
-    setStatusIndicator('Locked', 'locked');
+    setRestingStatus();
     syncActionControls();
     setLongerButtonState('idle');
     setRatingVoteState(null, false);
@@ -3981,6 +4064,7 @@ async function runExplanation(
   const abortController = new AbortController();
   generationAbortController = abortController;
   const capturedLevel: CoachLevel = 'club';
+  let needsDownload = false;
 
   const runnerPromise = getModelRunner();
   const promptBuilderPromise = getPromptBuilderModule();
@@ -4058,6 +4142,7 @@ async function runExplanation(
       if (cachedExplanation) {
         cancelLocalPreEval();
         applyCachedEntryToUi(cachedExplanation, moveCtx);
+        announce(`${selectedMovePill.textContent}. ${cachedExplanation.text}`);
         return;
       }
     }
@@ -4086,15 +4171,10 @@ async function runExplanation(
       if (thisEpoch !== generationEpoch) return;
 
       if (!isCached) {
-        if (detail === 'short' || !lastExplanation) {
-          invalidateCurrentCommentary();
-        }
-        checkModelBanner();
-        setStatusIndicator('Model required', 'idle');
-        const approxSize = targetModel === '0.8B' ? '~508 MB' : '~1.2 GB';
-        if (detail === 'short' || !lastExplanation) {
-          renderPlaceholder(`Download Second ${targetModel} (${approxSize}) above first.`, 'notice');
-        }
+        explainAfterDownloadKey = makePreEvalKey(moveCtx);
+        await checkModelBanner();
+        if (thisEpoch !== generationEpoch) return;
+        needsDownload = true;
         const prefersReducedMotion =
           typeof window !== 'undefined' &&
           window.matchMedia &&
@@ -4104,6 +4184,7 @@ async function runExplanation(
       }
     }
 
+    setModelMissing(false);
     cancelLocalPreEval(makePreEvalKey(moveCtx));
 
     // 4. Clear previous explanation & rating state immediately before evaluation/loading starts
@@ -4115,6 +4196,7 @@ async function runExplanation(
       setHeaderVerdict(null);
     }
     modelBadge.textContent = `Second ${targetModel}`;
+    announce(isPositionMode ? 'Explaining the position.' : 'Explaining the move.');
     renderLoadingState(isTargetLoaded ? 'Analyzing...' : `Loading ${targetModel}...`);
     setStatusIndicator(isTargetLoaded ? 'Evaluating...' : 'Loading...', 'busy');
 
@@ -4213,7 +4295,6 @@ async function runExplanation(
 
     setStatusIndicator('Streaming...', 'busy');
     renderLoadingState('Explaining...');
-    outputText.setAttribute('aria-live', 'off');
     outputText.setAttribute('aria-busy', 'true');
     let streamedCommentary = '';
     let lastRenderedTrimmed = '';
@@ -4386,8 +4467,7 @@ async function runExplanation(
     if (thisEpoch !== generationEpoch) return;
 
     const finalCommentary = (result.text || streamedCommentary).trim();
-    outputText.setAttribute('aria-live', 'polite');
-    outputText.setAttribute('aria-busy', 'false');
+      outputText.setAttribute('aria-busy', 'false');
 
     if (!finalCommentary) {
       renderPlaceholder(getDefaultPlaceholderText(), 'welcome');
@@ -4396,10 +4476,7 @@ async function runExplanation(
       setRatingVoteState(null, false);
       setLongerButtonState('idle');
       setDockMode(false);
-      setStatusIndicator(
-        hasMoveSelected || canExplainPosition ? 'Ready' : 'Select a move',
-        hasMoveSelected || canExplainPosition ? 'ready' : 'idle'
-      );
+      setRestingStatus();
       return;
     }
 
@@ -4475,6 +4552,7 @@ async function runExplanation(
     setRatingVoteState(null, true);
     setLongerButtonState(detail === 'long' ? 'longer-complete' : 'ready');
     if (downvotePrompt) downvotePrompt.style.display = 'none';
+    announce(`${selectedMovePill.textContent}. ${finalCommentary}`);
 
     const nextCount = (currentSettings.completedExplanationsCount ?? 0) + 1;
     currentSettings.completedExplanationsCount = nextCount;
@@ -4527,9 +4605,16 @@ async function runExplanation(
         generationAbortController = null;
       }
       isGenerating = false;
-      outputText.setAttribute('aria-live', 'polite');
-      outputText.setAttribute('aria-busy', 'false');
+          outputText.setAttribute('aria-busy', 'false');
       syncActionControls();
+      if (needsDownload && currentLichessState?.isAllowed) {
+        // Keep the engine result on screen and move the user to the download button.
+        setRestingStatus();
+        renderIdleContent();
+        btnDownloadModel.focus({ preventScroll: true });
+        announce(getModelNextStepText());
+        scheduleLocalPreEval(resolveStateMoveContext(currentLichessState));
+      }
       if (currentLichessState?.isAllowed && lastExplanation) {
         setLongerButtonState(
           lastExplanation.detail === 'long' ? 'longer-complete' : 'ready'
@@ -4652,6 +4737,7 @@ export async function initSidepanel(): Promise<void> {
   statusIndicator = document.getElementById('status-indicator')!;
   proseScrollContainer = document.getElementById('prose-scroll-container')!;
   outputText = document.getElementById('output-text')!;
+  srAnnouncer = document.getElementById('sr-announcer')!;
 
   btnRateUp = document.getElementById('btn-rate-up') as HTMLButtonElement;
   btnRateDown = document.getElementById('btn-rate-down') as HTMLButtonElement;
@@ -4705,6 +4791,10 @@ export async function initSidepanel(): Promise<void> {
   lastResolvedLineKey = undefined;
   lastWarmupError = null;
   lastKnownModelCached = false;
+  modelMissing = false;
+  explainAfterDownloadKey = null;
+  isStartingModel = false;
+  currentEngineBrief = null;
   lastBadgeState = null;
   lastBadgeTabId = null;
   lastExplanation = null;
