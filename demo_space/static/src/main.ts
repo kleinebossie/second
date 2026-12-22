@@ -1021,16 +1021,12 @@ refreshDownloadButton();
 void Promise.all([
   runner.isModelCached('2B'),
   runner.isModelCached('0.8B'),
-  ModelRunner.checkHardware(),
-]).then(([cached2B, cached08B, hw]) => {
+]).then(([cached2B, cached08B]) => {
   cachedModelMap['2B'] = cached2B;
   cachedModelMap['0.8B'] = cached08B;
   if (!userChangedModel) {
-    if (cached08B && !cached2B) {
-      modelSelect.value = '0.8B';
-    } else if (hw.isWeakDevice && !cached2B) {
-      modelSelect.value = '0.8B';
-    }
+    // Visitors who already have only the larger model keep it
+    modelSelect.value = cached2B && !cached08B ? '2B' : '0.8B';
   }
   refreshDownloadButton();
   if (outputEl.querySelector('.output-callout')) {

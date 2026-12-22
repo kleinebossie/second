@@ -27,6 +27,8 @@ This is one of the good ones. Almost half have a wrong detail, as the note above
 
 ## Models (`testset-1.1`, 320 Items)
 
+Measured on December 3 with the facts of that build. With the v1.1.2 facts, `0.8B` has the same hard-fail rate ([data](eval/reports/hard-fail-v1.1.2-0.8B.json)); `2B` and `4B` were not measured again.
+
 The hard-fail rate counts only errors that a script can prove, so it is much lower than the share of explanations with a wrong detail. The extension ships with `0.8B` (default) and `2B` (larger); `4B` is on Hugging Face for desktop runners.
 
 | Model | Size (`Q4_K_M`) | Hard-Fail (`Reward v3`) | Verdict Acc. | Rubric (`gemini-3.8-flash`) | Report |

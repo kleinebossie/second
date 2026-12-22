@@ -13,6 +13,7 @@ import {
   getCachedFinishedGameData,
   isGameConfirmedFinished,
   wasGameLiveAtLastCheck,
+  CHECK_FAILED_MESSAGE,
   LOCK_OFF_MESSAGE,
   PUZZLE_OFF_MESSAGE,
   OTHER_PAGE_MESSAGE,
@@ -1001,7 +1002,7 @@ export async function getLichessGameState(
         pageType: 'game',
         gameId: detection.gameId,
         isAllowed: false,
-        lockReason: LOCK_OFF_MESSAGE,
+        lockReason: status.error ? CHECK_FAILED_MESSAGE : LOCK_OFF_MESSAGE,
         timestamp: Date.now(),
       };
     }
@@ -1191,7 +1192,28 @@ const GAME_END_RECHECK_COOLDOWN_MS = 2000;
 /** Without a game-end cue, board changes in a live game ask the API again at most this often. */
 const LIVE_GAME_RECHECK_MS = 20_000;
 
+/** Wait times before the next try when Lichess could not be asked about a game. */
+const CHECK_RETRY_DELAYS_MS = [3_000, 10_000, 25_000, 60_000, 60_000];
+let checkRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let checkRetryAttempts = 0;
+
+function clearCheckRetry(): void {
+  if (checkRetryTimer !== null) clearTimeout(checkRetryTimer);
+  checkRetryTimer = null;
+  checkRetryAttempts = 0;
+}
+
+/** The page stays locked after a failed check. Ask again later, so that a finished game still opens. */
+function scheduleCheckRetry(): void {
+  if (checkRetryTimer !== null || checkRetryAttempts >= CHECK_RETRY_DELAYS_MS.length) return;
+  checkRetryTimer = setTimeout(() => {
+    checkRetryTimer = null;
+    if (sidepanelListening && lastLockedLiveGameId) void broadcastState({ bypassLiveCache: true });
+  }, CHECK_RETRY_DELAYS_MS[checkRetryAttempts++]);
+}
+
 function clearGameEndRecheckState(): void {
+  clearCheckRetry();
   if (gameEndRecheckTimer !== null) {
     clearTimeout(gameEndRecheckTimer);
     gameEndRecheckTimer = null;
@@ -1227,6 +1249,8 @@ function recordObservedState(state: LichessGameState): void {
       clearGameEndRecheckState();
     }
     lastLiveCheckAt = Date.now();
+    if (state.lockReason === CHECK_FAILED_MESSAGE) scheduleCheckRetry();
+    else clearCheckRetry();
   } else {
     lastLockedLiveGameId = null;
     clearGameEndRecheckState();

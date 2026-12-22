@@ -372,4 +372,26 @@ describe('claim guard', () => {
     expect(dropped).toEqual(['White is winning.']);
     expect(text).toBe('Qg6 is stalemate, so the game is a draw. The game is a draw. Kf6 keeps a winning advantage.');
   });
+
+  it('reads who wins from the line that the sentence names', () => {
+    const thrown: ClaimContext = { ...QUIET, evalBefore: cp(-560, 'g8f6 f3e5'), evalAfter: cp(980, 'f1b5 a7a6'), verdict: 'Blunder' };
+    expect(drops(thrown, 'After Nc6, Black is winning.')).toEqual(['After Nc6, Black is winning.']);
+    for (const text of ['After Nc6, White is winning.', 'After Nf6, Black is winning.', 'Nc6 throws away a winning advantage for Black.']) {
+      expect(drops(thrown, text)).toEqual([]);
+    }
+  });
+
+  it('keeps a fork that a named move really makes', () => {
+    const fork: ClaimContext = {
+      fen: 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1',
+      moveUci: 'e1e2',
+      evalBefore: cp(600, 'd5c7 e8d7 c7a8'),
+      evalAfter: cp(0, 'e8d7'),
+      facts: [],
+      verdict: 'Mistake',
+    };
+    expect(drops(fork, 'The best move is Nc7+, which forks the king and the rook.')).toEqual([]);
+    expect(drops(fork, 'The best move is Nc7+, which forks the king and the queen.')).toHaveLength(1);
+    expect(drops(fork, 'Ke2 forks the king and the rook.')).toHaveLength(1);
+  });
 });

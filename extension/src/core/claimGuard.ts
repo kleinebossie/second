@@ -41,7 +41,7 @@ const ROLE = '(pawn|knight|bishop|rook|queen|king)';
 const SENTENCE_RE = /[^\s][\s\S]*?(?:(?<!(?:^|\s)\d+\.*)[.!?]+(?=\s|$)|$)/g;
 /** These openings lean on the sentence before them, so they fall with it. */
 const DEPENDENT_RE = /^(this|that|these|those|it|such|the (pin|fork|skewer|resulting|discovered|threat|exchange|trade))\b/i;
-const NEGATED_RE = /\b(avoid|avoids|avoiding|without|prevent|prevents|preventing|stop|stops|stopping|no|not|never|cannot|instead of|risk|risks|threat|threats|threaten|threatens|could|would|might|neither|nor|nobody|\w+n't)\b/i;
+const NEGATED_RE = /\b(avoid|avoids|avoiding|without|prevent|prevents|preventing|stop|stops|stopping|no|not|never|cannot|instead of|risk|risks|threat|threats|threaten|threatens|could|would|might|neither|nor|nobody|fails?|\w+n't)\b/i;
 const MAX_LINE_PLIES = 10;
 /** A side with a win chance outside this band does not have a balanced game. */
 const BALANCED_BAND: readonly [number, number] = [39, 61];
@@ -170,13 +170,17 @@ const BALANCED_RE = /\b(?:(?:position|game)(?: \w+)? (?:balanced|equal)|(?:balan
 const ADVANTAGE_RE = /\b(winning|decisive|clear|massive|huge|dominant) (?:advantage|position|edge|lead)\b/i;
 /** The lowest win chance that supports such words. */
 const ADVANTAGE_MIN_CHANCE = { winning: 62, other: 58 };
+/** "Rd2 throws away a winning advantage" talks about the position before the move. */
+const GONE_RE = /\b(?:throw\w*|los(?:es?|ing|t)|giv(?:es?|ing) (?:up|away)|drop\w*|miss\w*|wast\w+|squander\w*|ruin\w*|end(?:s|ing)?|had|was|from|instead|unlike|slip\w*|no longer)\b/i;
 const HYPOTHETICAL_RE = /\b(if|tries|try|would|could|unless)\b/i;
 const EQUALIZE_RE = /\bequali[sz](?:e|es|ing)\b/i;
 const MATE_RE = /\b(?:checkmat(?:e|es|ed|ing)|mate|mates|mated|mating)\b/i;
 /** "threatens mate" can be true while the engine line has no mate in it. */
 const MATE_THREAT_RE = /\b(?:threat\w*|if|could|would|might|may|unless|defends?|defending|allow\w*|risk\w*)\b/i;
+const FORK_RE = /\b(?:fork|forks|forked|forking|double attack)\b/i;
+const ANY_SAN_RE = /\b(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]|[a-h][1-8])(?:=[QRBN])?/g;
 const MOTIFS: Array<[RegExp, string]> = [
-  [/\b(?:fork|forks|forked|forking|double attack)\b/i, 'fork'],
+  [FORK_RE, 'fork'],
   [/\bskewer(?:s|ed|ing)?\b/i, 'skewer'],
   [/\bdiscovered (?:attack|check)\b/i, 'discovered'],
 ];
@@ -272,6 +276,8 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
   const chanceBest = pvBest?.score ? winChance(pvBest.score, mover === 'white') : undefined;
   /** The win chances that a sentence talks about: after the best move, after the played one, or either. */
   function chancesFor(sentence: string): number[] {
+    if (after.isStalemate()) return [50];
+    if (GONE_RE.test(sentence)) return chances;
     const named = (san: string | null) => Boolean(san && sentence.includes(san.replace(/[+#]$/, '')));
     const both = [chanceAfter, chanceBest].filter((c) => c !== undefined) as number[];
     if (!moveSan || !bestSan || bestSan === moveSan || named(moveSan) === named(bestSan)) return both;
@@ -308,6 +314,20 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       return m && isNormal(m) ? [m.from >> 3] : [];
     });
     return from.length === 0 || from.some((rank) => rank === 0 || rank === 7);
+  };
+  /** Return true when a move in the sentence attacks every piece that the sentence says it forks. */
+  const namesRealFork = (sentence: string): boolean => {
+    const said = [...sentence.slice(FORK_RE.exec(sentence)?.index ?? 0).matchAll(/\b(king|queen|rook|bishop|knight)s?\b/gi)].map((m) => m[1].toLowerCase() as Role);
+    return [...sentence.matchAll(ANY_SAN_RE)].some(([san]) =>
+      positions.some((p) => {
+        const m = parseSan(p, san);
+        if (!m || !isNormal(m)) return false;
+        const next = p.clone();
+        next.play(m);
+        const targets = attacksOf(next.board.get(m.to)!, m.to, next.board.occupied).intersect(next.board[next.turn]).diff(next.board.pawn);
+        return targets.size() >= 2 && said.every((role) => targets.intersect(next.board[role]).nonEmpty());
+      })
+    );
   };
   /** A threat must be a legal move right after the played or the best move. */
   const isThreat = (san: string): boolean =>
@@ -346,9 +366,9 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       return end.isCheckmate() || l.quiet.some((p) => Math.abs(balance(p, mover) - balance(before, mover)) >= 2);
     });
   /** The best win chance that a side has in the positions the text is about. */
-  const reaches = (side: Color | null, min: number): boolean =>
+  const reaches = (sentence: string, side: Color | null, min: number): boolean =>
     chances.length === 0 ||
-    chances.some((c) => (side === null ? Math.max(c, 100 - c) : side === mover ? c : 100 - c) >= min);
+    chancesFor(sentence).some((c) => (side === null ? Math.max(c, 100 - c) : side === mover ? c : 100 - c) >= min);
 
   let nearMate: boolean | undefined;
   const mateIsNear = (): boolean => {
@@ -367,7 +387,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     // After stalemate, only advice about the best move can still speak of winning
     if (after.isStalemate() && bestSan && sentence.includes(bestSan.replace(/[+#]$/, ''))) return null;
     for (const [re, word] of MOTIFS) {
-      if (re.test(sentence) && !isDenied(sentence, re) && !factText.includes(word) && !(word === 'discovered' && hasDiscoveredCheck)) return word;
+      if (re.test(sentence) && !isDenied(sentence, re) && !factText.includes(word) && !(word === 'discovered' && hasDiscoveredCheck) && !(word === 'fork' && namesRealFork(sentence))) return word;
     }
     if (PIN_RE.test(sentence) && !/\b(?:can|could|may|might|would|if|later) (?:\w+ )?pin\b/i.test(sentence) && !isDenied(sentence, PIN_RE) && !/\bpins\b/.test(factText)) {
       const real = positions.some((p) => {
@@ -507,7 +527,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       const word = stands[2].toLowerCase();
       const good = word === 'winning' || word === 'better';
       const min = word === 'better' || word === 'worse' ? 50 : ADVANTAGE_MIN_CHANCE.winning;
-      if (!reaches(good ? side : opposite(side), min)) return 'who is better';
+      if (!reaches(sentence, good ? side : opposite(side), min)) return 'who is better';
     }
     const claimed = CLAIMED_VERDICT_RE.exec(sentence);
     if (claimed && moveSan && claimed[1].replace(/[+#]$/, '') === moveSan.replace(/[+#]$/, '')) {
@@ -534,12 +554,12 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     const advantage = ADVANTAGE_RE.exec(sentence);
     if (advantage && !isNegated(sentence, advantage.index) && chances.length > 0) {
       const min = /winning|decisive/i.test(advantage[1]) ? ADVANTAGE_MIN_CHANCE.winning : ADVANTAGE_MIN_CHANCE.other;
-      if (!reaches(sideNear(sentence, advantage.index), min)) return 'advantage';
+      if (!reaches(sentence, sideNear(sentence, advantage.index), min)) return 'advantage';
     }
     const wins = WINS_GAME_RE.exec(sentence);
-    if (wins && !isNegated(sentence, wins.index) && !reaches(null, ADVANTAGE_MIN_CHANCE.winning)) return 'win';
+    if (wins && !isNegated(sentence, wins.index) && !reaches(sentence, null, ADVANTAGE_MIN_CHANCE.winning)) return 'win';
     const good = GOOD_CHANCES_RE.exec(sentence);
-    if (good && !isNegated(sentence, good.index) && !reaches(sideNear(sentence, good.index), 50)) return 'chances';
+    if (good && !isNegated(sentence, good.index) && !reaches(sentence, sideNear(sentence, good.index), 50)) return 'chances';
     if (BOTH_SIDES_RE.test(sentence) && chances.length > 0 && !chancesFor(sentence).some(inBand)) return 'balance';
     return null;
   }

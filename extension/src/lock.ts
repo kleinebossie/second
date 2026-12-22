@@ -31,6 +31,8 @@ export type AccessEvaluation =
 export const LOCK_OFF_MESSAGE = 'Second is off during live games. Open the game after it ends.';
 export const PUZZLE_OFF_MESSAGE = 'Second is off during puzzles and tactical challenges.';
 export const VERIFYING_GAME_MESSAGE = 'Checking with Lichess that this game has ended.';
+export const CHECK_FAILED_MESSAGE =
+  'Could not check with Lichess if this game has ended. Second tries again by itself, or you can reload the page.';
 export const OTHER_PAGE_MESSAGE = 'Navigate to a finished Lichess game, analysis board, or study to use Second.';
 
 /**
@@ -451,7 +453,7 @@ export async function evaluatePageAccess(
 
       return {
         allowed: false,
-        reason: LOCK_OFF_MESSAGE,
+        reason: statusResult.error ? CHECK_FAILED_MESSAGE : LOCK_OFF_MESSAGE,
         pageType: 'game',
         gameId: detection.gameId,
         status: statusResult.status || 'live_or_unknown',

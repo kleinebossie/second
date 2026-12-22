@@ -1727,6 +1727,31 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(mockGenerate).toHaveBeenCalledTimes(2);
   });
 
+  it('never shows a sentence that the board proves false, while streaming or after', async () => {
+    mockIsModelLoaded.mockReturnValue(true);
+    mockIsModelCached.mockResolvedValue(true);
+    const shown: string[] = [];
+    const output = document.getElementById('output-text')!;
+    const observer = new MutationObserver(() => shown.push(output.textContent ?? ''));
+    observer.observe(output, { childList: true, subtree: true, characterData: true });
+    const parts = ['The knight defends e5. ', 'White is up a queen. ', 'White continues to develop.'];
+    mockGenerate.mockImplementationOnce(async (_prompt?: string, onToken?: (t: string) => void) => {
+      for (const part of parts) {
+        onToken?.(part);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return { text: parts.join('') };
+    });
+
+    document.getElementById('btn-explain-move')!.click();
+    await new Promise((r) => setTimeout(r, 200));
+    observer.disconnect();
+    expect(output.textContent).toContain('The knight defends e5.');
+    expect(output.textContent).toContain('White continues to develop.');
+    expect(shown.length).toBeGreaterThan(1);
+    expect(shown.join('\n')).not.toContain('up a queen');
+  });
+
   it('supports keyboard shortcuts, non-standard variant guard, non-Lichess CTA, and active-tab ack: false guard', async () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);

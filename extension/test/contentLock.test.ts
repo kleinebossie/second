@@ -111,6 +111,24 @@ describe('Content script fair-play lock', () => {
     expect((await reply).isAllowed).toBe(false);
   });
 
+  it('says that a check failed, stays locked, and opens a finished game on the next try', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) });
+    await boot('/Flaky001');
+    expect(states().at(-1)).toMatchObject({ isAllowed: false, lockReason: expect.stringContaining('Could not check') });
+
+    fetchMock.mockResolvedValue(jsonResponse({ status: 'mate', moves: 'e4 e5 Nf3' }));
+    await wait(3_100);
+    expect(states().at(-1).isAllowed).toBe(true);
+  });
+
+  it('stays locked when the next try says that the game is live', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) });
+    await boot('/Flaky002');
+    await wait(3_100);
+    expect(states().at(-1)).toMatchObject({ isAllowed: false, lockReason: expect.stringContaining('live games') });
+    expect(states().some((s) => s.isAllowed)).toBe(false);
+  });
+
   it('removes arrows when a page query is the first to notice a new page', async () => {
     await boot('/analysis');
     await ask(ARROW);
