@@ -21,14 +21,14 @@ async function screencast(page,dir){ fs.mkdirSync(dir,{recursive:true}); const c
 // Variable-rate frames to a constant-rate list: each output tick shows the newest frame at that moment.
 function cfr(frames,t0,t1,file){ let i=0,l=''; for(let t=t0;t<t1;t+=1/FPS){ while(i+1<frames.length&&frames[i+1].t<=t) i++; l+=`file '${frames[i].n}'\nduration ${1/FPS}\n`; } fs.writeFileSync(file,l); }
 
-const ctx=await launch({profile,w:BOARD,h:H}); ctx.routes={'/analysis/petrov':{ply:7,board:780,moves:'e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6 Nc6+'.split(' '),white:'White',black:'Black'},'/analysis/opera':{ply:30,board:780},'/live0001':{live:true,ply:12,board:780,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' '),white:'White',black:'Black'}};
+const ctx=await launch({profile,w:BOARD,h:H}); ctx.routes={'/analysis/trap':{ply:4,board:780,moves:'d4 Nf6 Bg5 c6 e3 Qa5+ Nd2 Qxg5'.split(' '),white:'White',black:'Black'},'/analysis/legal':{ply:10,board:780,moves:'e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5 Bxd1 Bxf7+ Ke7 Nd5#'.split(' '),white:'White',black:'Black'},'/live0001':{live:true,ply:12,board:780,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' '),white:'White',black:'Black'}};
 const marks={}; const mark=n=>{marks[n]=Date.now()/1000;};
 try{
   const b=ctx.board; await serve(b,ctx.routes);
   await b.evaluateOnNewDocument(css=>{document.addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent=css;document.head.append(s);
     document.body.insertAdjacentHTML('beforeend',`<div id=cap class=off></div>`);});
     addEventListener('DOMContentLoaded',()=>new MutationObserver(()=>{const m=document.querySelector('move.active');if(m)m.parentElement.parentElement.scrollTop=m.offsetTop-m.parentElement.parentElement.offsetTop-250;}).observe(document.querySelector('.tview2'),{subtree:true,attributes:true,attributeFilter:['class']}));},STAGE);
-  await b.goto('https://lichess.org/analysis/petrov');
+  await b.goto('https://lichess.org/analysis/trap');
   const {p}=await openPanel(ctx,{w:400,h:Math.round(H/PS),scale:PS});
   let cx=700,cy=1000; const track=[]; const place=(x,y)=>track.push([Date.now()/1000,x,y]); // the cursor is drawn after the take, so it stays smooth
   const moveTo=async(x,y,ms=650)=>{const sx=cx,sy=cy,t0=Date.now();for(;;){const k=Math.min(1,(Date.now()-t0)/ms),e=k<.5?4*k**3:1-(-2*k+2)**3/2;cx=sx+(x-sx)*e;cy=sy+(y-sy)*e;place(cx,cy);if(k===1)break;await sleep(6);}};
@@ -39,24 +39,24 @@ try{
   const ready=()=>p.waitForFunction(()=>!document.querySelector('#btn-explain-move').disabled&&/Ready/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:60000});
   await ready(); await sleep(6000); // let the model warm up before the take, as it would be mid-review
   const rb=await screencast(b,`${work}/b`), rp=await screencast(p,`${work}/p`); await sleep(300); place(cx,cy);
-  mark('start'); await cap('White attacks the knight on e4.','Black moves it away. That looks natural.'); await sleep(2000);
-  await click(b,'move[data-ply="8"]',700); await sleep(1700);
-  await p.waitForFunction(()=>/4\u2026|4\.\.\./.test(document.body.innerText)&&/Blunder/.test(document.body.innerText),{polling:100,timeout:20000}); await sleep(500); // the caption quotes the settled evaluation
+  mark('start'); await cap('White wants to develop.','3. e3 opens the way for the other bishop. That looks natural.'); await sleep(2000);
+  await click(b,'move[data-ply="5"]',700); await sleep(1700);
+  await p.waitForFunction(()=>/3\. ?e3/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText),{polling:100,timeout:20000}); await sleep(500); // the caption quotes the settled evaluation
   const ev=await p.evaluate(()=>[...document.querySelectorAll('[id*=eval]')].map(e=>e.textContent.trim()).find(t=>/^[+-]\d/.test(t))); 
-  if(!(parseFloat(ev)>5)) throw new Error(`unexpected evaluation ${ev}`);
+  if(!(parseFloat(ev)<-2)) throw new Error(`unexpected evaluation ${ev}`);
   await cap(`Stockfish says ${ev}.`,'It does not say why.'); await sleep(2200);
   await click(p,'#btn-explain-move'); mark('explain1'); await sleep(300); await cap('Second explains the move in plain English.','A side panel for Lichess analysis.'); await done(); mark('done1'); await sleep(6000);
-  await cap('5. Nc6+ checks the king and hits the queen.','Black loses the queen.'); await click(b,'move[data-ply="9"]',800); await sleep(2600);
-  await b.goto('https://lichess.org/analysis/opera'); place(cx,cy); await cap('Paris, 1858. Morphy to move.','He is about to give up his queen.'); mark('opera'); await ready(); await sleep(1500);
+  await cap('3... Qa5+ checks the king and hits the bishop.','White cannot save both.'); await click(b,'move[data-ply="6"]',800); await sleep(1700); await click(b,'move[data-ply="7"]',400); await sleep(700); await click(b,'move[data-ply="8"]',300); await sleep(1700);
+  await b.goto('https://lichess.org/analysis/legal'); place(cx,cy); await cap('Another game. Black took the queen.','White gave it up on purpose.'); mark('legal'); await ready(); await sleep(1500);
   await p.setOfflineMode(true); await b.setOfflineMode(true);
-  await cap('16. Qb8+','A queen sacrifice.'); await click(b,'move[data-ply="31"]',800); await sleep(1700); await cap('Now with the network off.','The engine and the model run on your computer.'); await ready(); await sleep(1500);
+  await cap('6. Bxf7+','White is a queen down.'); await click(b,'move[data-ply="11"]',800); await sleep(1700); await cap('Now with the network off.','The engine and the model run on your computer.'); await ready(); await sleep(1500);
   await click(p,'#btn-explain-move'); mark('explain2'); await sleep(300); await done(); mark('done2'); await sleep(6000);
-  await cap('16... Nxb8','Black must take.'); await click(b,'move[data-ply="32"]',800); await sleep(1300); await click(b,'move[data-ply="33"]',400); await cap('17. Rd8#','Checkmate.'); await sleep(2600);
+  await cap('6... Ke7','The only legal move.'); await click(b,'move[data-ply="12"]',800); await sleep(1300); await click(b,'move[data-ply="13"]',400); await cap('7. Nd5#','This is called L\u00e9gal\u2019s Mate.'); await sleep(2600);
   await p.setOfflineMode(false); await b.setOfflineMode(false); mark('live'); await b.goto('https://lichess.org/live0001'); place(cx,cy); await cap('In a live game it locks.','No engine, no model, no arrows until the game ends.'); await p.waitForFunction(()=>/Locked/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:9000}); mark('locked'); await moveTo(900,1010,700); await sleep(3600); mark('end');
   await rb.stop(); await rp.stop();
   console.log(JSON.stringify({eval:ev,marks:Object.fromEntries(Object.entries(marks).map(([k,v])=>[k,+(v-marks.start).toFixed(2)])),boardFps:+(rb.frames.length/(marks.end-marks.start)).toFixed(1),panelFps:+(rp.frames.length/(marks.end-marks.start)).toFixed(1)}));
   const e=await ctx.browser.newPage(); await e.setViewport({width:W,height:H}); const logo=fs.readFileSync(`${ext}/public/icons/logo.svg`,'utf8');
-  await e.setContent(`<style>${FONTS} body{margin:0;background:#121316;color:#fbfaf7;font-family:Inter;height:100vh;display:flex;align-items:center;padding-left:200px;gap:56px} svg{width:190px;height:190px} h1{font-size:92px;letter-spacing:-.03em;margin:0;font-weight:650} p{font-size:36px;color:#a2a3ab;margin:14px 0 0;letter-spacing:-.01em} p+p{margin-top:34px;color:#e5c07b;font-size:30px}</style>${logo}<div><h1>Second</h1><p>Explains your finished Lichess games. Free and open source.</p><p>github.com/kleinebossie/second</p></div>`); await e.evaluate(()=>document.fonts.ready); await e.screenshot({path:`${work}/end.png`});
+  await e.setContent(`<style>${FONTS} body{margin:0;background:#121316;color:#fbfaf7;font-family:Inter;height:100vh;display:flex;align-items:center;padding-left:200px;gap:56px} svg{width:190px;height:190px} h1{font-size:92px;letter-spacing:-.03em;margin:0;font-weight:650} p{font-size:36px;color:#a2a3ab;margin:14px 0 0;letter-spacing:-.01em} p+p{margin-top:34px;color:#e5c07b;font-size:30px}</style>${logo}<div><h1>Second</h1><p>Explains your finished Lichess games. Free and open source.</p><p>github.com/kleinebossie/second</p><p style="font-size:22px;color:#a2a3ab;margin-top:44px">Recorded in real time on a local demo board, with Second 0.8B.</p></div>`); await e.evaluate(()=>document.fonts.ready); await e.screenshot({path:`${work}/end.png`});
   cfr(rb.frames,marks.start,marks.end,`${work}/b.txt`); cfr(rp.frames,marks.start,marks.end,`${work}/p.txt`); fs.writeFileSync(`${work}/marks.json`,JSON.stringify(marks));
   { const c=await ctx.browser.newPage(); await c.setViewport({width:26,height:30}); await c.setContent(`<style>body{margin:0}svg{display:block}</style>${CURSOR}`); await c.screenshot({path:`${work}/cur.png`,omitBackground:true}); }
   let i=0,cmd=''; for(let t=marks.start;t<marks.end;t+=1/FPS){ while(i+1<track.length&&track[i+1][0]<=t) i++; const [,x,y]=track[i]; cmd+=`${(t-marks.start).toFixed(4)} overlay@cur x ${x.toFixed(1)}, overlay@cur y ${y.toFixed(1)};\n`; } fs.writeFileSync(`${work}/cur.txt`,cmd);

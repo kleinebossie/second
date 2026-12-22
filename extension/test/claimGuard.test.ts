@@ -281,4 +281,61 @@ describe('claim guard', () => {
     expect(createClaimGuard({ ...QUIET, fen: 'nonsense' })).toBeNull();
     expect(createClaimGuard({ ...QUIET, moveUci: 'a1a8' })).toBeNull();
   });
+
+  // 1. e4 e5 2. Nf3 Qg5 3. Nxg5: White wins the queen for nothing.
+  const QUEEN_WON: ClaimContext = {
+    fen: 'rnb1kbnr/pppp1ppp/8/4p1q1/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
+    moveUci: 'f3g5',
+    evalBefore: cp(900, 'f3g5 b8c6 d2d3'),
+    evalAfter: cp(900, 'b8c6 d2d3'),
+    facts: ["After Nxg5, Black's best reply is Nc6."],
+    verdict: 'Best',
+  };
+
+  it('reads which side loses material', () => {
+    for (const text of ['Black loses a queen.', 'This means Black loses material.', 'Nxg5 is the best choice because Black loses a full queen.']) {
+      expect(drops(QUEEN_WON, text)).toEqual([]);
+    }
+    for (const text of ['White loses a queen.', 'Nxg5 loses a piece.']) expect(drops(QUEEN_WON, text)).toEqual([text]);
+    expect(drops(QUIET, 'White then loses a pawn.')).toEqual(['White then loses a pawn.']);
+  });
+
+  it('counts the last capture of a line when nobody can take back', () => {
+    const line = { ...QUEEN_WON, evalBefore: cp(900, 'f3g5'), evalAfter: null };
+    expect(drops(line, 'White is up a queen.')).toEqual([]);
+    expect(drops(line, 'Black is up a queen.')).toEqual(['Black is up a queen.']);
+  });
+
+  it.each(['White checkmates next move.', 'This leads to mate.', 'Black threatens mate on f7.'])('drops a mate that is not there: %s', (claim) => {
+    expect(drops(QUIET, claim)).toEqual([claim]);
+  });
+
+  it('keeps a threat of mate that the engine line avoids', () => {
+    // 1. e4 e5 2. Bc4 Nc6 3. Qh5: Qxf7# is a threat, and Black stops it.
+    const scholar: ClaimContext = {
+      fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3',
+      moveUci: 'd1h5',
+      evalBefore: cp(20, 'g1f3 g8f6'),
+      evalAfter: cp(-10, 'g7g6 h5f3'),
+      facts: [],
+      verdict: 'Good',
+    };
+    expect(drops(scholar, 'Qh5 threatens mate on f7.')).toEqual([]);
+    expect(drops(scholar, 'White checkmates next move.')).toEqual(['White checkmates next move.']);
+  });
+
+  it('keeps advice against a queen trade', () => {
+    for (const text of ['Black should avoid a queen trade.', 'Black should not trade queens.']) expect(drops(QUIET, text)).toEqual([]);
+  });
+
+  it('drops praise that contradicts the badge', () => {
+    const bad: ClaimContext = { ...QUIET, evalBefore: cp(30, 'g8f6 f3e5'), verdict: 'Blunder' };
+    for (const text of ['Nc6 is actually a good move.', 'Nc6 was a great move.', 'This is the best move for Black.']) {
+      expect(drops(bad, text)).toEqual([text]);
+      expect(drops(QUIET, text)).toEqual([]);
+    }
+    expect(drops(bad, 'Black should play Nf6. This is the best move for Black.')).toEqual([]);
+    expect(drops(bad, 'Nc6 is not a good move.')).toEqual([]);
+    expect(drops({ ...bad, verdict: 'Inaccuracy' }, 'Nc6 is a good move. Nc6 is the best move.')).toEqual(['Nc6 is the best move.']);
+  });
 });

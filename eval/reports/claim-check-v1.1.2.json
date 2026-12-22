@@ -1,7 +1,7 @@
 {
  "about": "Second-1.1-0.8B (Q4_K_M, temperature 0). before = facts at commit 30c8fee and no claim check. Each pair was shuffled and graded by an AI reviewer that did not know which text was which. Counts are judgement calls, not exact measurements.",
  "final": {
-  "about": "100 random move explanations from devset-1.1 (84 short, 16 long), not used to write or tune the facts or the claim check. after = the v1.1.2 build at commit time of this test. The shipped check then changed 4 of these texts by one sentence each: it keeps two more (dev_072, dev_106) and drops two more (dev_102, dev_128). The drop of 35 false claims has a 95% bootstrap range of 19 to 50.",
+  "about": "100 random move explanations from devset-1.1 (84 short, 16 long), not used to write or tune the facts or the claim check. after = the v1.1.2 build at commit time of this test. The shipped check then changed 7 of these texts by one sentence each: it keeps five more (dev_072, dev_095, dev_106, dev_113, dev_145) and drops two more (dev_102, dev_128). The drop of 35 false claims has a 95% bootstrap range of 19 to 50.",
   "positions": 100,
   "before": {
    "false_claims": 99,

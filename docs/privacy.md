@@ -8,7 +8,7 @@ Second has no telemetry, analytics or user accounts. The developer receives no d
 
 ## 2. Local Processing
 
-Stockfish and the language model run on your device, in WebAssembly or WebGPU inside your browser. Your games and explanations are never sent to an AI server.
+Stockfish and the language model run on your device, in WebAssembly or WebGPU inside your browser. To explain a move, Second reads the position, the moves and the address of the open Lichess page. Your games and explanations are never sent to an AI server.
 
 ## 3. Network Requests
 

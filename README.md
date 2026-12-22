@@ -9,21 +9,21 @@ Second is a Chrome and Edge side panel for Lichess that explains moves like a co
 [Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Site](https://kleinebossie.github.io/second) · [Install (Chrome / Edge)](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb) · [HF Collection](https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
 
 <p align="center">
-  <img src="media/second-demo-12s.gif" alt="Second explaining the blunder 4... Nf6 in the side panel, then locking on a live game" width="100%" />
+  <img src="media/second-demo-12s.gif" alt="Second explaining the blunder 3. e3 in the side panel, then locking on a live game" width="100%" />
 </p>
 
 > **Can you cheat with this?** It is built to prevent that. [`extension/src/lock.ts`](extension/src/lock.ts) only turns on for `/analysis`, `/study/...`, and games confirmed as finished via Lichess. Live games, puzzles, broadcasts, and failed checks stay locked. The lock checks the tab next to the panel, not your other tabs or windows, so don't use Second while you have a live game open elsewhere.
 
-> **Is it always right?** No. Stockfish sets the evaluation, verdict and best move. A small model writes the words. Second drops sentences that it can prove false on the board ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but a wrong detail can still get through. On 100 fresh positions, a blind check by an AI reviewer found at least one false claim in 46 of the `0.8B` explanations. Before v1.1.2 it was 67 ([data](eval/reports/claim-check-v1.1.2.json)).
+> **Is it always right?** No. Stockfish sets the evaluation, verdict and best move. A small model writes the words. Second drops sentences that it can prove false on the board ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but a wrong detail can still get through. On 100 fresh positions, a blind check by an AI reviewer found at least one false claim in 46 of the `0.8B` explanations. Before v1.1.2 it was 67. After the test, the check changed 7 of the 100 texts by one sentence ([data](eval/reports/claim-check-v1.1.2.json)).
 
-## Example (Petrov Defense, `Second-1.1-0.8B`)
+## Example (Trompowsky Attack, `Second-1.1-0.8B`)
 
-After `1. e4 e5 2. Nf3 Nf6 3. Nxe5 Nxe4 4. Qe2`, Black plays `4... Nf6`.
+After `1. d4 Nf6 2. Bg5 c6`, White plays `3. e3`.
 
-- **Stockfish:** `Blunder`, `+8.1`, best move `Qe7`.
-- **Second:** *"The move Nf6 is a blunder because it allows White to play Nc6+. This check forces Black to lose the queen immediately. Playing Qe7 avoids the tactical disaster that follows Nf6. White already controls the open e-file, so Black must be careful. The correct path leads to a balanced game instead of a lost position."*
+- **Stockfish:** `Blunder`, best move `Nd2`.
+- **Second:** *"The move e3 is a blunder because it ignores the immediate threat of Qa5+. This check forks the white king and bishop, forcing White to lose the g5 bishop. The best move is Nd2, which develops a piece safely and avoids this tactical disaster. Playing Nd2 keeps material equal and allows White to continue the game without unnecessary risks."*
 
-"Balanced" is generous here: White stays a little better after `Qe7`. That is a typical small error.
+This is one of the good ones. Almost half have a wrong detail, as the note above says.
 
 ## Models (`testset-1.1`, 320 Items)
 

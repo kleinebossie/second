@@ -47,9 +47,9 @@ Copy these answers when the store form asks why `manifest.json` requests each pe
 
 ## 5. Privacy Practices (Data Use)
 
-- **Does the extension collect user data?** No. It sends two things to `lichess.org`: the chess position (FEN), when Cloud Eval is on (the default), and the ID of the open game, to check that it has finished. The game check comes from the Lichess page, so the browser can add the user's own Lichess cookies. Second does not read them.
+- **What data does the extension handle?** It reads the chess position, the moves and the address of the open Lichess page, and works on them on the user's computer. It sends two things, only to `lichess.org`: the position (FEN), when Cloud Eval is on (the default), and the ID of the open game, to check that it has finished. The game check comes from the Lichess page, so the browser can add the user's own Lichess cookies. Second does not read them. The developer receives nothing.
 - **Remote code?** No. All JavaScript and WebAssembly files (`wllama.wasm`, `stockfish.wasm`) are bundled inside the zip package. Model weights are static GGUF data files, not executable code.
-- **Data disclosures:** Select no user data categories. Chess positions stay local, except optional anonymous FEN lookups to Lichess Cloud Eval.
+- **Data disclosures:** Select **Website content** and no other category. Google asks for disclosure [even when data stays on the user's device](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), and Second reads positions and moves from the Lichess page. Then certify the three statements: no sale of data, no unrelated use, no use for creditworthiness.
 
 ## 6. Reviewer Test Notes
 

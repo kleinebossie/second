@@ -4572,7 +4572,7 @@ async function runExplanation(
 
     const rawCommentary = (result.text || streamedCommentary).trim();
     const finalCommentary = claimGuard ? claimGuard.check(rawCommentary, true).text : rawCommentary;
-      outputText.setAttribute('aria-busy', 'false');
+    outputText.setAttribute('aria-busy', 'false');
 
     if (!finalCommentary) {
       renderPlaceholder(getDefaultPlaceholderText(), 'welcome');
@@ -4707,7 +4707,7 @@ async function runExplanation(
         generationAbortController = null;
       }
       isGenerating = false;
-          outputText.setAttribute('aria-busy', 'false');
+      outputText.setAttribute('aria-busy', 'false');
       syncActionControls();
       if (needsDownload && currentLichessState?.isAllowed) {
         // Keep the engine result on screen and move the user to the download button.
