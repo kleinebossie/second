@@ -39,7 +39,7 @@ try{
   const ready=()=>p.waitForFunction(()=>!document.querySelector('#btn-explain-move').disabled&&/Ready/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:60000});
   await ready(); await sleep(6000); // let the model warm up before the take, as it would be mid-review
   const rb=await screencast(b,`${work}/b`), rp=await screencast(p,`${work}/p`); await sleep(300); place(cx,cy);
-  mark('start'); await cap('Analysis board','Real-time recording, Second 0.8B.'); await sleep(700);
+  mark('start'); await cap('Analysis board','Real-time recording, Second 0.8B. The small AI model can get details wrong.'); await sleep(700);
   await click(b,'move[data-ply="5"]',700); await sleep(1700);
   await p.waitForFunction(()=>/3\. ?e3/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText),{polling:100,timeout:20000}); await sleep(500);
   const ev=await p.evaluate(()=>[...document.querySelectorAll('[id*=eval]')].map(e=>e.textContent.trim()).find(t=>/^[+-]\d/.test(t))); 
