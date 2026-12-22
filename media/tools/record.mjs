@@ -11,8 +11,8 @@ const STAGE=`${FONTS} body{background:#121316!important;overflow:hidden}
  #stage{padding:56px 0 0 72px!important;justify-content:flex-start!important;gap:28px!important}
  .side{width:336px!important;font-family:Inter!important}.tview2{grid-template-columns:52px 1fr 1fr!important;font-size:20px}.game__meta{font-size:19px!important}.cg-wrap coords{font-size:15px!important}.cg-wrap coords.files{bottom:5px!important}.game__meta,.analyse__moves{background:#1c1f28!important;font-family:Inter!important}
  .analyse__moves{max-height:650px;overflow:hidden}move{color:#a2a3ab}move.active{background:#383d4e!important;color:#fbfaf7!important}index{background:transparent!important;color:#6d6e76!important}
- #cap{position:fixed;left:72px;bottom:58px;width:1100px;font:600 36px/1.25 Inter;letter-spacing:-.02em;color:#fbfaf7;transition:opacity .22s}#cap.off{opacity:0}
- #cap small{display:block;font:400 25px/1.4 Inter;letter-spacing:-.01em;color:#a2a3ab;margin-top:4px}`;
+ #cap{position:fixed;left:72px;bottom:58px;width:1100px;font:500 26px/1.3 Inter;letter-spacing:-.01em;color:#d5d4d2;transition:opacity .22s}#cap.off{opacity:0}
+ #cap small{display:block;font:400 21px/1.4 Inter;letter-spacing:-.005em;color:#8b8c94;margin-top:2px}`;
 const CURSOR=`<svg width="26" height="30" viewBox="0 0 26 30"><path d="M3 2v21l5.6-5 3.6 8.2 4-1.8-3.6-8H20z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 
 async function screencast(page,dir){ fs.mkdirSync(dir,{recursive:true}); const c=await page.createCDPSession(); const frames=[];
@@ -39,24 +39,24 @@ try{
   const ready=()=>p.waitForFunction(()=>!document.querySelector('#btn-explain-move').disabled&&/Ready/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:60000});
   await ready(); await sleep(6000); // let the model warm up before the take, as it would be mid-review
   const rb=await screencast(b,`${work}/b`), rp=await screencast(p,`${work}/p`); await sleep(300); place(cx,cy);
-  mark('start'); await cap('White wants to develop.','3. e3 opens the way for the other bishop. That looks natural.'); await sleep(2000);
+  mark('start'); await cap('Analysis board','Real-time recording, Second 0.8B.'); await sleep(700);
   await click(b,'move[data-ply="5"]',700); await sleep(1700);
-  await p.waitForFunction(()=>/3\. ?e3/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText),{polling:100,timeout:20000}); await sleep(500); // the caption quotes the settled evaluation
+  await p.waitForFunction(()=>/3\. ?e3/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText),{polling:100,timeout:20000}); await sleep(500);
   const ev=await p.evaluate(()=>[...document.querySelectorAll('[id*=eval]')].map(e=>e.textContent.trim()).find(t=>/^[+-]\d/.test(t))); 
   if(!(parseFloat(ev)<-2)) throw new Error(`unexpected evaluation ${ev}`);
-  await cap(`Stockfish says ${ev}.`,'It does not say why.'); await sleep(2200);
-  await click(p,'#btn-explain-move'); mark('explain1'); await sleep(300); await cap('Second explains the move in plain English.','A side panel for Lichess analysis.'); await done(); mark('done1'); await sleep(6000);
-  await cap('3... Qa5+ checks the king and hits the bishop.','White cannot save both.'); await click(b,'move[data-ply="6"]',800); await sleep(1700); await click(b,'move[data-ply="7"]',400); await sleep(700); await click(b,'move[data-ply="8"]',300); await sleep(1700);
-  await b.goto('https://lichess.org/analysis/legal'); place(cx,cy); await cap('Another game. Black took the queen.','White gave it up on purpose.'); mark('legal'); await ready(); await sleep(1500);
+  await sleep(1400);
+  await click(p,'#btn-explain-move'); mark('explain1'); await sleep(300); await done(); mark('done1'); await sleep(4500);
+  await click(b,'move[data-ply="6"]',800); await sleep(1700); await click(b,'move[data-ply="7"]',400); await sleep(700); await click(b,'move[data-ply="8"]',300); await sleep(1700);
+  await b.goto('https://lichess.org/analysis/legal'); place(cx,cy); await cap('L\u00e9gal\u2019s Mate'); mark('legal'); await ready(); await sleep(1500);
   await p.setOfflineMode(true); await b.setOfflineMode(true);
-  await cap('6. Bxf7+','White is a queen down.'); await click(b,'move[data-ply="11"]',800); await sleep(1700); await cap('Now with the network off.','The engine and the model run on your computer.'); await ready(); await sleep(1500);
-  await click(p,'#btn-explain-move'); mark('explain2'); await sleep(300); await done(); mark('done2'); await sleep(6000);
-  await cap('6... Ke7','The only legal move.'); await click(b,'move[data-ply="12"]',800); await sleep(1300); await click(b,'move[data-ply="13"]',400); await cap('7. Nd5#','This is called L\u00e9gal\u2019s Mate.'); await sleep(2600);
-  await p.setOfflineMode(false); await b.setOfflineMode(false); mark('live'); await b.goto('https://lichess.org/live0001'); place(cx,cy); await cap('In a live game it locks.','No engine, no model, no arrows until the game ends.'); await p.waitForFunction(()=>/Locked/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:9000}); mark('locked'); await moveTo(900,1010,700); await sleep(3600); mark('end');
+  await cap('Network off','Stockfish and Second 0.8B run locally.'); await click(b,'move[data-ply="11"]',800); await sleep(1700); await ready(); await sleep(1500);
+  await click(p,'#btn-explain-move'); mark('explain2'); await sleep(300); await done(); mark('done2'); await sleep(4500);
+  await click(b,'move[data-ply="12"]',800); await sleep(1300); await click(b,'move[data-ply="13"]',400); await sleep(2600);
+  await p.setOfflineMode(false); await b.setOfflineMode(false); mark('live'); await b.goto('https://lichess.org/live0001'); place(cx,cy); await cap('Live game'); await p.waitForFunction(()=>/Locked/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:9000}); mark('locked'); await moveTo(900,1010,700); await sleep(3600); mark('end');
   await rb.stop(); await rp.stop();
   console.log(JSON.stringify({eval:ev,marks:Object.fromEntries(Object.entries(marks).map(([k,v])=>[k,+(v-marks.start).toFixed(2)])),boardFps:+(rb.frames.length/(marks.end-marks.start)).toFixed(1),panelFps:+(rp.frames.length/(marks.end-marks.start)).toFixed(1)}));
   const e=await ctx.browser.newPage(); await e.setViewport({width:W,height:H}); const logo=fs.readFileSync(`${ext}/public/icons/logo.svg`,'utf8');
-  await e.setContent(`<style>${FONTS} body{margin:0;background:#121316;color:#fbfaf7;font-family:Inter;height:100vh;display:flex;align-items:center;padding-left:200px;gap:56px} svg{width:190px;height:190px} h1{font-size:92px;letter-spacing:-.03em;margin:0;font-weight:650} p{font-size:36px;color:#a2a3ab;margin:14px 0 0;letter-spacing:-.01em} p+p{margin-top:34px;color:#e5c07b;font-size:30px}</style>${logo}<div><h1>Second</h1><p>Explains your finished Lichess games. Free and open source.</p><p>github.com/kleinebossie/second</p><p style="font-size:22px;color:#a2a3ab;margin-top:44px">Recorded in real time on a local demo board, with Second 0.8B.</p></div>`); await e.evaluate(()=>document.fonts.ready); await e.screenshot({path:`${work}/end.png`});
+  await e.setContent(`<style>${FONTS} body{margin:0;background:#121316;color:#fbfaf7;font-family:Inter;height:100vh;display:flex;align-items:center;padding-left:200px;gap:56px} svg{width:190px;height:190px} h1{font-size:92px;letter-spacing:-.03em;margin:0;font-weight:650} p{font-size:36px;color:#a2a3ab;margin:14px 0 0;letter-spacing:-.01em} p+p{margin-top:34px;color:#e5c07b;font-size:30px}</style>${logo}<div><h1>Second</h1><p>Plain-English post-game analysis for Lichess. Free and open source.</p><p>github.com/kleinebossie/second</p><p style="font-size:22px;color:#a2a3ab;margin-top:44px">Recorded in real time on a local demo board using Second 0.8B.</p></div>`); await e.evaluate(()=>document.fonts.ready); await e.screenshot({path:`${work}/end.png`});
   cfr(rb.frames,marks.start,marks.end,`${work}/b.txt`); cfr(rp.frames,marks.start,marks.end,`${work}/p.txt`); fs.writeFileSync(`${work}/marks.json`,JSON.stringify(marks));
   { const c=await ctx.browser.newPage(); await c.setViewport({width:26,height:30}); await c.setContent(`<style>body{margin:0}svg{display:block}</style>${CURSOR}`); await c.screenshot({path:`${work}/cur.png`,omitBackground:true}); }
   let i=0,cmd=''; for(let t=marks.start;t<marks.end;t+=1/FPS){ while(i+1<track.length&&track[i+1][0]<=t) i++; const [,x,y]=track[i]; cmd+=`${(t-marks.start).toFixed(4)} overlay@cur x ${x.toFixed(1)}, overlay@cur y ${y.toFixed(1)};\n`; } fs.writeFileSync(`${work}/cur.txt`,cmd);

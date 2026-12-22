@@ -20,7 +20,7 @@ This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add
 ## 2. Listing Metadata
 
 - **Name:** `Second - Local AI Chess Coach for Lichess`
-- **Summary / Short description:** `Free AI chess coach for Lichess post-game review. Explains Stockfish in plain English, locally. Active only after games end.`
+- **Summary / Short description:** `Free, open-source Lichess side panel for post-game review. Explains Stockfish in plain English locally. Off during live games.`
 - **Category:** `Education` or `Productivity` (Edge: `Productivity`).
 - **Language:** `English`
 - **Homepage URL:** `https://kleinebossie.github.io/second`
@@ -31,13 +31,13 @@ This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add
 
 Use this text in the Chrome Web Store **Privacy practices** tab:
 
-> Second explains chess moves and positions on Lichess analysis boards, studies, and finished games using local WebAssembly AI.
+> Second explains chess moves and positions on Lichess analysis boards, studies, and finished games using Stockfish and a local WebAssembly AI model.
 
 ## 4. Permission Justifications
 
 Copy these answers when the store form asks why `manifest.json` requests each permission:
 
-- **`sidePanel`:** Opens the coach interface in the browser side panel next to the Lichess board.
+- **`sidePanel`:** Opens the side panel interface next to the Lichess board.
 - **`storage`:** Saves local user settings (model, Cloud Eval, board arrows, auto-explain) and thumbs up/down ratings.
 - **`unlimitedStorage`:** Caches the ~508 MB `Second-1.1-0.8B` (or ~1.2 GB `Second-1.1-2B`) GGUF model weights in browser storage after explicit user consent.
 - **`activeTab`:** Reads the active Lichess tab URL to confirm that the page is an analysis board, study, or finished game before unlocking.
@@ -60,7 +60,7 @@ Paste these notes in the **Reviewer notes** field:
 > To test:
 > 1. Open `https://lichess.org/analysis` and open the Second side panel.
 > 2. Confirm the fair-play lock stays hidden. Click **Download** (~508 MB) when prompted.
-> 3. Play or select any move on the board, then click **Explain Move**.
+> 3. Play or select any move on the board, then click **Explain move**.
 > 4. Open a live game or `https://lichess.org/training` to confirm the red lock banner disables analysis.
 
 ## 7. Submit to Chrome Web Store (Step 5)
@@ -77,7 +77,7 @@ Microsoft Partner Center account verification failed during Phase 10, so Edge Ad
 
 1. Open the [Microsoft Partner Center Edge Add-ons Dashboard](https://partner.microsoft.com/dashboard/microsoftedge/overview).
 2. Click **Create new extension** and upload `extension/release/second-extension-v<version>.zip`.
-3. Reuse the listing text, screenshots, icons, and permission notes from Sections 1–6.
+3. Reuse the listing text, screenshots, icons, and permission notes from Sections 1 to 6.
 
 ## 9. Release Launch
 

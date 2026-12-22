@@ -20,7 +20,7 @@ export interface InstantPreset {
 export const INSTANT_PRESETS: InstantPreset[] = [
   {
     "id": "test_301",
-    "title": "Positional Tension Inaccuracy (6... exd4?)",
+    "title": "6... exd4? (central tension)",
     "modelLabel": "Second-1.1-2B",
     "level": "club",
     "detail": "short",
@@ -37,7 +37,7 @@ export const INSTANT_PRESETS: InstantPreset[] = [
   },
   {
     "id": "test_278",
-    "title": "Missed Forcing Check Blunder (Bxg3?)",
+    "title": "21... Bxg3? (missed check)",
     "modelLabel": "Second-1.1-2B",
     "level": "beginner",
     "detail": "short",
@@ -54,7 +54,7 @@ export const INSTANT_PRESETS: InstantPreset[] = [
   },
   {
     "id": "test_294",
-    "title": "Hanging Rook Mistake (f6?)",
+    "title": "8... f6? (hanging rook)",
     "modelLabel": "Second-1.1-2B",
     "level": "beginner",
     "detail": "short",
@@ -71,7 +71,7 @@ export const INSTANT_PRESETS: InstantPreset[] = [
   },
   {
     "id": "test_016",
-    "title": "Queenside Tempo Mistake (10... Na5?)",
+    "title": "10... Na5? (knight on the rim)",
     "modelLabel": "Second-1.1-2B",
     "level": "beginner",
     "detail": "long",
@@ -88,7 +88,7 @@ export const INSTANT_PRESETS: InstantPreset[] = [
   },
   {
     "id": "test_164",
-    "title": "Active Rook Invasion (Rc7)",
+    "title": "24. Rc7! (seventh rank)",
     "modelLabel": "Second-1.1-2B",
     "level": "beginner",
     "detail": "short",

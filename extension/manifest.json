@@ -3,7 +3,7 @@
   "minimum_chrome_version": "114",
   "name": "Second - Local AI Chess Coach for Lichess",
   "version": "1.1.2",
-  "description": "Free AI chess coach for Lichess post-game review. Explains Stockfish in plain English, locally. Active only after games end.",
+  "description": "Free, open-source Lichess side panel for post-game review. Explains Stockfish in plain English locally. Off during live games.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -70,7 +70,7 @@
     }
   },
   "action": {
-    "default_title": "Open Second: Your local chess second",
+    "default_title": "Open Second",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

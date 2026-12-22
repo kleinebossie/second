@@ -69,11 +69,11 @@ All models are evaluated deterministically against the 11 chess hard checks in [
 
 | Model | Hard-Fail Rate | Mean Reward | Verdict Accuracy | Length in Band | Rubric (`gemini-3.8-flash`) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| `Second-1.1-0.8B` (Fast) | `2.81%` (`9/320`) | `0.9519` | `99.48%` | `100.0%` | `3.54 / 5.0` |
-| `Second-1.1-2B` (Recommended) | `2.81%` (`9/320`) | `0.9530` | `100.0%` | `100.0%` | `3.60 / 5.0` |
-| `Second-1.1-4B` (Performance) | `3.75%` (`12/320`) | `0.9418` | `99.44%` | `100.0%` | `3.75 / 5.0` |
+| `Second-1.1-0.8B` (Default) | `2.81%` (`9/320`) | `0.9519` | `99.48%` | `100.0%` | `3.54 / 5.0` |
+| `Second-1.1-2B` (Larger) | `2.81%` (`9/320`) | `0.9530` | `100.0%` | `100.0%` | `3.60 / 5.0` |
+| `Second-1.1-4B` (Desktop) | `3.75%` (`12/320`) | `0.9418` | `99.44%` | `100.0%` | `3.75 / 5.0` |
 
-Full per-check reports live in [`eval/reports/`](https://github.com/kleinebossie/second/tree/main/eval/reports).
+Hard-fail counts only errors a script can prove, not every wrong detail. Full per-check reports live in [`eval/reports/`](https://github.com/kleinebossie/second/tree/main/eval/reports).
 
 ---
 

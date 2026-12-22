@@ -823,17 +823,17 @@ function setLongerButtonState(mode: 'idle' | 'ready' | 'longer-complete'): void 
   if (mode === 'idle') {
     btnMoreDetail.disabled = true;
     btnMoreDetail.textContent = 'Longer';
-    btnMoreDetail.title = 'Generate a longer, deeper explanation for this move (L)';
+    btnMoreDetail.title = 'Generate a longer explanation for this move (L)';
     btnMoreDetail.classList.remove('active-mode');
   } else if (mode === 'ready') {
     btnMoreDetail.disabled = isGenerating || isReloadingRuntime || !currentLichessState?.isAllowed;
     btnMoreDetail.textContent = 'Longer';
-    btnMoreDetail.title = 'Generate a longer, deeper explanation for this move (L)';
+    btnMoreDetail.title = 'Generate a longer explanation for this move (L)';
     btnMoreDetail.classList.remove('active-mode');
   } else {
     btnMoreDetail.disabled = isGenerating || isReloadingRuntime || !currentLichessState?.isAllowed;
     btnMoreDetail.textContent = 'Shorter';
-    btnMoreDetail.title = 'Switch back to a shorter explanation for this move (L)';
+    btnMoreDetail.title = 'Switch to a shorter explanation for this move (L)';
     btnMoreDetail.classList.remove('active-mode');
   }
 }
@@ -986,12 +986,12 @@ function getModelNextStepText(): string {
     explainAfterDownloadKey !== null && explainAfterDownloadKey === makePreEvalKey(currentMoveCtx);
   if (isDownloadingModel) {
     return requested
-      ? `Second explains this ${subject} when the download finishes.`
+      ? `Second will explain this ${subject} when the download finishes.`
       : `You can explain this ${subject} when the download finishes.`;
   }
   return requested
-    ? `Download the model above. Second then explains this ${subject}.`
-    : 'Download the model to read the reason in plain words.';
+    ? `Download the model above, and Second will explain this ${subject}.`
+    : 'Download the model to explain why.';
 }
 
 function renderLoadingState(stageText: string): void {
@@ -1408,7 +1408,7 @@ function updateDownloadProgressUi(
   let text = message;
   const details: string[] = [];
   if (isStartingModel) {
-    text = 'Download complete. The first start can take a minute.';
+    text = 'Download complete. First startup can take a minute.';
   } else if (hasBytes) {
     text = `${percent}% · ${formatBytesMb(loadedBytes)} of ${formatBytesMb(totalBytes)}`;
     if (progress.bytesPerSec) {
@@ -1451,8 +1451,8 @@ function setModelBannerCopy(): void {
     return;
   }
   const size = currentSettings.modelSize;
-  title.textContent = 'Get the reason in plain words';
-  desc.textContent = `Second needs one download: the ${size} model (${size === '0.8B' ? '~508 MB' : '~1.2 GB'}) from Hugging Face. It then runs on this device. You need no account, and you can delete it in Settings.`;
+  title.textContent = 'Download the local model';
+  desc.textContent = `One-time download of the ${size} model (${size === '0.8B' ? '~508 MB' : '~1.2 GB'}) from Hugging Face. After that it runs on your computer. No account needed, and you can delete it anytime in Settings.`;
 }
 
 // ============================================================================
@@ -1942,7 +1942,7 @@ function updateModelBannerDeviceNote(): void {
   if (lastHardwareSupport && !lastHardwareSupport.webAssemblySupported) {
     modelBannerDeviceNote.style.display = 'flex';
     modelBannerDeviceNote.classList.add('is-error');
-    modelBannerDeviceText.textContent = 'WebAssembly unsupported in this browser.';
+    modelBannerDeviceText.textContent = 'WebAssembly is not available in this browser.';
     btnSwitch08b.style.display = 'none';
     btnDownloadModel.disabled = true;
     return;
@@ -2082,7 +2082,7 @@ function checkModelBanner(): Promise<boolean> {
         const savedMb = formatBytesMb(partial.resumableBytes);
         const descEl = document.getElementById('model-banner-desc');
         if (descEl) {
-          descEl.textContent = `Paused download found (${savedMb} saved). Resume it to continue.`;
+          descEl.textContent = `${savedMb} already downloaded. Resume to pick up where it stopped.`;
         }
       }
       return false;
@@ -2532,8 +2532,8 @@ function resetCopyButtonIcon(): void {
     copyFeedbackTimer = null;
   }
   btnCopyCommentary.innerHTML = COPY_ICON_SVG;
-  btnCopyCommentary.setAttribute('title', 'Copy commentary (C)');
-  btnCopyCommentary.setAttribute('aria-label', 'Copy commentary');
+  btnCopyCommentary.setAttribute('title', 'Copy explanation (C)');
+  btnCopyCommentary.setAttribute('aria-label', 'Copy explanation');
 }
 
 /**
@@ -2638,8 +2638,8 @@ async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord' = 'pl
     copyFeedbackTimer = setTimeout(() => {
       copyFeedbackTimer = null;
       btnCopyCommentary.innerHTML = COPY_ICON_SVG;
-      btnCopyCommentary.setAttribute('title', 'Copy commentary (C)');
-      btnCopyCommentary.setAttribute('aria-label', 'Copy commentary');
+      btnCopyCommentary.setAttribute('title', 'Copy explanation (C)');
+      btnCopyCommentary.setAttribute('aria-label', 'Copy explanation');
     }, 1500);
   } catch {
     setStatusIndicator('Copy failed', 'error');
@@ -3052,8 +3052,8 @@ function setupEventListeners(): void {
             const descEl = document.getElementById('model-banner-desc');
             if (descEl) {
               descEl.textContent = downloadFailed
-                ? `${formatBytesMb(partial.resumableBytes)} is saved. Retry continues from there.`
-                : `Paused download found (${formatBytesMb(partial.resumableBytes)} saved). Resume it to continue.`;
+                ? `${formatBytesMb(partial.resumableBytes)} already saved. Retry will pick up from there.`
+                : `${formatBytesMb(partial.resumableBytes)} already downloaded. Resume to pick up where it stopped.`;
             }
           }
         });
@@ -3103,13 +3103,13 @@ function setupEventListeners(): void {
       await clearExplanationCache();
       invalidateCurrentCommentary();
       void checkModelBanner();
-      setStatusIndicator('Weights deleted', 'idle');
+      setStatusIndicator('Model deleted', 'idle');
       closeSettingsModal();
     } catch (err: any) {
       const rawErr = String(err?.message || err);
       const displayErr = isWindowsPlatform()
         ? formatWindowsFriendlyError(rawErr, 'delete').message
-        : `Failed to delete cached weights: ${rawErr}`;
+        : `Could not delete model: ${rawErr}`;
       showSettingsToast(displayErr, true);
       if (isWindowsPlatform()) {
         // Re-sync cache status in case some shards were removed before a lock error
@@ -3520,7 +3520,7 @@ async function revalidateFreshTabState(): Promise<LichessGameState | null> {
         pageType: 'other',
         isAllowed: false,
         lockReason: tab
-          ? 'Navigate to a finished Lichess game, analysis board, or study to use Second.'
+          ? 'Open a finished Lichess game, analysis board, or study to use Second.'
           : 'No active Lichess tab found.',
         timestamp: Date.now(),
       };
@@ -4673,7 +4673,7 @@ async function runExplanation(
     const rawMsg = String(err?.message || err);
     if (isWindowsPlatform()) {
       const friendly = formatWindowsFriendlyError(rawMsg, 'generate');
-      renderErrorState(`Explanation could not be completed: ${friendly.message}`);
+      renderErrorState(`Could not finish explanation: ${friendly.message}`);
       if (friendly.suggest08B && currentSettings.modelSize === '2B') {
         const isQuotaErr = /QuotaExceededError|storage is full|Cannot write past|not enough space/i.test(
           rawMsg
@@ -4697,7 +4697,7 @@ async function runExplanation(
         syncShellBannerClasses();
       }
     } else {
-      renderErrorState(`Explanation could not be completed: ${rawMsg}`);
+      renderErrorState(`Could not finish explanation: ${rawMsg}`);
     }
   } finally {
     if (thisEpoch === generationEpoch) {

@@ -74,7 +74,7 @@ const BOARD_THEMES: Record<BoardThemeId, BoardTheme> = {
 };
 
 const POSITION_ONLY = '__POSITION__';
-const SAMPLE_PGN_LABEL = 'Full Game: Italian Blunder (4... Nxe4?)';
+const SAMPLE_PGN_LABEL = 'Sample PGN: 4... Nxe4?';
 const SAMPLE_PGN_TEXT = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 Nxe4';
 
 const MODEL_UI_LABELS: Record<ModelKey, { short: string; size: string }> = {
@@ -153,12 +153,12 @@ function refreshDownloadButton(): void {
   }
   if (runner.isModelLoaded() && runner.getCurrentModel() === modelKey) {
     downloadBtn.disabled = true;
-    downloadBtn.textContent = `${meta.short} Ready ✓`;
+    downloadBtn.textContent = `${meta.short} ready`;
     return;
   }
   downloadBtn.disabled = false;
   if (cachedModelMap[modelKey]) {
-    downloadBtn.textContent = `Load Cached ${meta.short} ✓`;
+    downloadBtn.textContent = `Load cached ${meta.short}`;
   } else {
     downloadBtn.textContent = `Download ${meta.short} (${meta.size})`;
   }
@@ -511,7 +511,7 @@ function updateMoveDropdown(selectIdx?: number): void {
   moveSelect.innerHTML = '';
   const posOpt = document.createElement('option');
   posOpt.value = POSITION_ONLY;
-  posOpt.textContent = 'Position Overview (current FEN)';
+  posOpt.textContent = 'Position overview (current FEN)';
   moveSelect.appendChild(posOpt);
 
   currentMoves.forEach((m, idx) => {
@@ -606,7 +606,7 @@ async function ensureModelReady(modelKey: ModelKey = getSelectedModel()): Promis
 function showDownloadRequiredCallout(): void {
   const modelKey = getSelectedModel();
   const meta = MODEL_UI_LABELS[modelKey];
-  setVerdictBadge('Model Required');
+  setVerdictBadge('Download required');
   sourceBadgeEl.textContent = 'Custom PGN / FEN';
   statusEl.textContent = `Download ${meta.short} (${meta.size}) for custom positions.`;
   outputEl.innerHTML = '';
@@ -614,7 +614,7 @@ function showDownloadRequiredCallout(): void {
   const box = document.createElement('div');
   box.className = 'output-callout';
   const p = document.createElement('div');
-  p.textContent = `Download ${meta.short} (${meta.size}, cached once in your browser) to analyze custom PGN or FEN locally, or pick an instant example above.`;
+  p.textContent = `Download ${meta.short} (${meta.size}, cached once in your browser) to analyze custom PGN or FEN locally, or pick a saved example above.`;
 
   const actions = document.createElement('div');
   actions.style.display = 'flex';
@@ -624,7 +624,7 @@ function showDownloadRequiredCallout(): void {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'emerald';
-  btn.textContent = `Download ${meta.short} & Explain`;
+  btn.textContent = `Download ${meta.short} and explain`;
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     btn.textContent = 'Downloading...';
@@ -633,7 +633,7 @@ function showDownloadRequiredCallout(): void {
       explainBtn.click();
     } else {
       btn.disabled = false;
-      btn.textContent = 'Retry Download & Explain';
+      btn.textContent = 'Retry download and explain';
     }
   });
   actions.appendChild(btn);
@@ -641,15 +641,15 @@ function showDownloadRequiredCallout(): void {
   if (modelKey === '2B') {
     const fastBtn = document.createElement('button');
     fastBtn.type = 'button';
-    fastBtn.textContent = 'Use Faster 0.8B (~508 MB)';
+    fastBtn.textContent = 'Use smaller 0.8B (~508 MB)';
     fastBtn.addEventListener('click', () => {
       userChangedModel = true;
       modelSelect.value = '0.8B';
       refreshDownloadButton();
       if (runner.isModelLoaded() && runner.getCurrentModel() === '0.8B') {
-        outputEl.textContent = 'Second-1.1-0.8B is ready. Click Explain Move.';
+        outputEl.textContent = 'Second-1.1-0.8B is ready. Click Explain move.';
       } else if (cachedModelMap['0.8B']) {
-        outputEl.textContent = 'Second-1.1-0.8B is cached in your browser. Click Explain Move.';
+        outputEl.textContent = 'Second-1.1-0.8B is cached in your browser. Click Explain move.';
       } else {
         showDownloadRequiredCallout();
       }
@@ -675,7 +675,7 @@ function selectInstantPreset(preset: InstantPreset, updateHash = false): void {
   currentBaseFen = preset.fenBefore;
   currentMoves = [
     {
-      label: `${preset.moveSan} (Instant Preset)`,
+      label: `${preset.moveSan} (saved example)`,
       fenBefore: preset.fenBefore,
       fenAfter: preset.fenAfter,
       moveUci: preset.moveUci,
@@ -695,10 +695,10 @@ function selectInstantPreset(preset: InstantPreset, updateHash = false): void {
   updateEvalBar(preset.evalCpAfter);
 
   setVerdictBadge(`${preset.moveSan} · ${preset.verdict}`, preset.verdict);
-  sourceBadgeEl.textContent = `Preset · ${preset.modelLabel}`;
+  sourceBadgeEl.textContent = `Saved · ${preset.modelLabel}`;
   outputEl.textContent = preset.explanation;
   promptDebugEl.textContent = preset.promptText;
-  statusEl.textContent = `Pre-computed ${preset.modelLabel} output.`;
+  statusEl.textContent = `Saved ${preset.modelLabel} output.`;
   syncUrlHash(updateHash);
 }
 
@@ -712,15 +712,15 @@ function selectSamplePgn(): void {
   currentBaseFen = parsed.baseFen;
   currentMoves = parsed.moves;
   updateMoveDropdown(7);
-  setVerdictBadge('Ready (Custom Game)');
-  sourceBadgeEl.textContent = 'Live Browser Inference';
-  promptDebugEl.textContent = '(click Explain Move)';
+  setVerdictBadge('Custom game');
+  sourceBadgeEl.textContent = 'Local model';
+  promptDebugEl.textContent = '(click Explain move)';
   syncUrlHash(true);
   const selectedModel = getSelectedModel();
   if (runner.isModelLoaded() && runner.getCurrentModel() === selectedModel) {
-    outputEl.textContent = 'Click Explain Move to analyze.';
+    outputEl.textContent = 'Click Explain move to analyze.';
   } else if (cachedModelMap[selectedModel]) {
-    outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain Move.`;
+    outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain move.`;
   } else {
     showDownloadRequiredCallout();
   }
@@ -770,15 +770,15 @@ function applyDeepLink(rawHash: string): boolean {
       if (parsedLink.level) levelSelect.value = parsedLink.level;
       if (parsedLink.detail) detailSelect.value = parsedLink.detail;
       updateMoveDropdown(built.moves.length > 0 ? 0 : undefined);
-      setVerdictBadge(linkedMove ? `${linkedMove.label} (Shared Link)` : 'Shared Position');
-      sourceBadgeEl.textContent = 'Shared Link';
-      promptDebugEl.textContent = '(click Explain Move)';
+      setVerdictBadge(linkedMove ? `${linkedMove.label} (shared link)` : 'Shared position');
+      sourceBadgeEl.textContent = 'Shared link';
+      promptDebugEl.textContent = '(click Explain move)';
 
       const selectedModel = getSelectedModel();
       if (runner.isModelLoaded() && runner.getCurrentModel() === selectedModel) {
-        outputEl.textContent = 'Shared position loaded. Click Explain Move to analyze.';
+        outputEl.textContent = 'Shared position loaded. Click Explain move to analyze.';
       } else if (cachedModelMap[selectedModel]) {
-        outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain Move to analyze this position.`;
+        outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain move to analyze this position.`;
       } else {
         showDownloadRequiredCallout();
       }
@@ -826,13 +826,13 @@ copyLinkBtn.addEventListener('click', async () => {
     window.clearTimeout(copyLinkResetTimer);
   }
   copyLinkBtn.classList.toggle('copied', copied);
-  copyLinkBtn.textContent = copied ? 'Copied Link ✓' : 'Link in URL Bar';
+  copyLinkBtn.textContent = copied ? 'Link copied' : 'Link in URL bar';
   statusEl.textContent = copied
     ? 'Position link copied to clipboard.'
     : 'Updated URL hash. Copy the link from your browser address bar.';
   copyLinkResetTimer = window.setTimeout(() => {
     copyLinkBtn.classList.remove('copied');
-    copyLinkBtn.textContent = 'Copy Position Link';
+    copyLinkBtn.textContent = 'Copy link';
     copyLinkResetTimer = null;
   }, 2200);
 });
@@ -847,8 +847,8 @@ parseBtn.addEventListener('click', () => {
     currentBaseFen = parsed.baseFen;
     currentMoves = parsed.moves;
     updateMoveDropdown();
-    setVerdictBadge(currentMoves.length ? 'Moves Loaded' : 'FEN Loaded');
-    sourceBadgeEl.textContent = 'Live Browser Inference';
+    setVerdictBadge(currentMoves.length ? 'Moves loaded' : 'FEN loaded');
+    sourceBadgeEl.textContent = 'Local model';
     statusEl.textContent = currentMoves.length
       ? `Loaded ${currentMoves.length} moves.`
       : 'Loaded FEN position.';
@@ -859,10 +859,10 @@ parseBtn.addEventListener('click', () => {
         cachedModelMap[selectedModel] = cached;
         refreshDownloadButton();
         if (!cached) showDownloadRequiredCallout();
-        else outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} cached. Click Explain Move.`;
+        else outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain move.`;
       });
     } else {
-      outputEl.textContent = 'Click Explain Move to analyze.';
+      outputEl.textContent = 'Click Explain move to analyze.';
     }
   } catch (err) {
     statusEl.textContent = err instanceof Error ? err.message : String(err);
@@ -934,7 +934,7 @@ explainBtn.addEventListener('click', async () => {
       updateEvalBar(getWhiteCpFromEval(evalBefore));
       const bestCoords = sqIndexFromUci(evalBefore.pvs?.[0]?.moves?.[0]);
       renderBoard(currentBaseFen, [], bestCoords);
-      setVerdictBadge('Position Overview', 'best');
+      setVerdictBadge('Position overview', 'best');
       userMessage = buildUserMessage('explain_position', level, detail, currentBaseFen, evalBefore);
     } else {
       const entry = currentMoves[Number(sel)];
@@ -1032,7 +1032,7 @@ void Promise.all([
   if (outputEl.querySelector('.output-callout')) {
     const selectedModel = getSelectedModel();
     if (cachedModelMap[selectedModel]) {
-      outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain Move.`;
+      outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain move.`;
     } else {
       showDownloadRequiredCallout();
     }

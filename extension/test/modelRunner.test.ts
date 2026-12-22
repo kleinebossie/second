@@ -143,7 +143,7 @@ describe('ModelRunner Inference Controller', () => {
     expect(runner.isModelLoaded()).toBe(true);
 
     await expect(runner.generate('prompt', () => {})).rejects.toThrow(
-      'WebAssembly runtime encountered an abort or memory limit'
+      'WebAssembly runtime hit an abort or memory limit'
     );
 
     expect(runner.isModelLoaded()).toBe(false);
@@ -158,7 +158,7 @@ describe('ModelRunner Inference Controller', () => {
     expect(runner.isModelLoaded()).toBe(true);
 
     await expect(runner.generate('prompt', () => {})).rejects.toThrow(
-      'WebAssembly runtime encountered an abort or memory limit'
+      'WebAssembly runtime hit an abort or memory limit'
     );
 
     expect(runner.isModelLoaded()).toBe(false);
@@ -463,7 +463,7 @@ describe('ModelRunner Inference Controller', () => {
 
       const runner = new ModelRunner(mockWllama);
       await expect(runner.generate('prompt', () => {})).rejects.toThrow(
-        'WebAssembly runtime encountered an abort or memory limit'
+        'WebAssembly runtime hit an abort or memory limit'
       );
       expect(runner.isModelLoaded()).toBe(false);
     });

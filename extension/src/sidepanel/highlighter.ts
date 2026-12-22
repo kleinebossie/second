@@ -397,9 +397,9 @@ export function tokenizeCommentary(text: string, options?: HighlightOptions): Co
 }
 
 const MOVE_INTERACTIVE_ATTRS =
-  ' tabindex="0" role="button" title="Hover or focus to highlight on board"';
+  ' tabindex="0" role="button" title="Highlight move on board"';
 const SQUARE_INTERACTIVE_ATTRS =
-  ' tabindex="0" role="button" title="Hover or focus to highlight square on board"';
+  ' tabindex="0" role="button" title="Highlight square on board"';
 
 function renderTokensToHtml(tokens: CommentaryToken[], interactive = false): string {
   let html = '';

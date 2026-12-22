@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Second - Free Local AI Chess Coach &amp; Stockfish Move Explainer for Lichess</title>
-  <meta name="description" content="Free, open-source AI chess coach and Stockfish move explainer for Lichess. Runs locally in Chrome and Edge for post-game analysis. Active only after games end. Independent project by Joe Bos (kleinebossie), unaffiliated with chess-second.com." />
+  <title>Second - Free Local Stockfish Move Explainer for Lichess</title>
+  <meta name="description" content="Free, open-source Chrome and Edge side panel for Lichess post-game review. Stockfish computes the score and best move; a local AI model explains why. Off during live games. Independent project by Joe Bos (kleinebossie), unaffiliated with chess-second.com." />
   <meta name="google-site-verification" content="Efm7lRQ1XeHKr8TZvHjyhZ4CfqcT1RZTO_iRqCT5rAE" />
   <link rel="canonical" href="https://kleinebossie.github.io/second/" />
   <link rel="icon" type="image/svg+xml" href="./assets/logo-mark.svg" />
@@ -13,12 +13,12 @@
   <!-- OpenGraph / Social Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://kleinebossie.github.io/second/" />
-  <meta property="og:title" content="Second - Free Local AI Chess Coach &amp; Stockfish Move Explainer for Lichess" />
-  <meta property="og:description" content="Free, open-source AI chess coach and Stockfish move explainer for Lichess. Runs locally in WebAssembly with no logins, API keys, or telemetry. Locked during live games." />
+  <meta property="og:title" content="Second - Free Local Stockfish Move Explainer for Lichess" />
+  <meta property="og:description" content="Free, open-source Chrome and Edge side panel for Lichess post-game analysis. Runs locally in WebAssembly with no accounts, API keys, or telemetry. Locked during live games." />
   <meta property="og:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Second - Free Local AI Chess Coach &amp; Stockfish Move Explainer for Lichess" />
-  <meta name="twitter:description" content="Free local AI chess coach and Stockfish move explainer in the Lichess Chrome/Edge side panel. No logins or API keys. Locked during live games." />
+  <meta name="twitter:title" content="Second - Free Local Stockfish Move Explainer for Lichess" />
+  <meta name="twitter:description" content="Free local Stockfish move explainer in the Lichess Chrome/Edge side panel. No accounts or API keys. Locked during live games." />
   <meta name="twitter:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
 
   <script type="application/ld+json">
@@ -713,9 +713,9 @@
     <section class="hero">
       <div class="container">
         <div class="hero-copy">
-          <h1>Free local AI chess coach &amp; Stockfish move explainer for Lichess.</h1>
+          <h1>Plain-English post-game analysis for Lichess.</h1>
           <p class="hero-lead">
-            Second explains moves on Lichess like a coach would, using Stockfish as guidance. The engine and the model run on your device for post-game review, with no logins, API keys, or subscriptions.
+            Stockfish computes the evaluation and best move; a small AI model running in your Chrome or Edge side panel writes the explanation. Free, open source, and off during live games.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb">
@@ -729,10 +729,10 @@
             </a>
           </div>
           <p class="hero-note">
-            Free, open source (Apache 2.0 / GPLv3), zero telemetry. Edge installs directly from the Chrome Web Store.
+            No accounts, API keys, or telemetry (Apache 2.0 / GPLv3). Edge installs directly from the Chrome Web Store.
           </p>
           <p class="hero-pgn-tip">
-            Playing on Chess.com? Paste your PGN into <a href="https://lichess.org/paste">Lichess Analysis</a> or the <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Demo Space</a> for free local explanations.
+            Playing on Chess.com? Paste a PGN into <a href="https://lichess.org/paste">Lichess Analysis</a> or the <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a> for local explanations.
           </p>
         </div>
 
@@ -754,7 +754,7 @@
             </video>
           </div>
           <figcaption class="demo-bar">
-            <span><code>3. e3</code> explained on this computer in real time, then locked on a live game. Recorded on a local demo board.</span>
+            <span><code>3. e3</code> explained in real time with Second 0.8B, then locked on a live game. Recorded on a local demo board, not lichess.org.</span>
             <button id="video-toggle" class="video-toggle" type="button" aria-pressed="false">
               Pause
             </button>
@@ -767,7 +767,7 @@
       <div class="container">
         <h2>What it actually outputs</h2>
         <p class="section-intro">
-          Stockfish finds the evaluation and best line, a fact extractor checks the board, and <code>Second-1.1</code> turns that into plain English. These examples are unedited output of the larger <code>2B</code> model from the <code>v1.1</code> test in December. The extension now sends slightly different facts.
+          Stockfish computes the evaluation and best line, a fact extractor checks the board, and <code>Second-1.1</code> writes the explanation. These are unedited outputs from the larger <code>2B</code> model in the December <code>v1.1</code> test; the extension now sends updated board facts.
         </p>
 
         <div class="example-tabs" role="tablist" aria-label="Sample chess positions">
@@ -827,9 +827,9 @@
 
     <section class="section" id="fair-play">
       <div class="container">
-        <h2>How can I cheat with this?</h2>
+        <h2>Can you use this during a game?</h2>
         <p class="section-intro">
-          It is built to prevent that. Both Stockfish and the model stay locked during live games and puzzles. The lock checks the tab next to the panel, not your other tabs or windows, so don't use Second while you have a live game open elsewhere.
+          No. Both Stockfish and the model stay off during live games and puzzles. The lock only checks the Lichess tab next to the panel, not your other tabs or windows, so do not use Second while you have a live game open elsewhere.
         </p>
 
         <div class="lock-grid">
@@ -861,8 +861,7 @@
       <div class="container">
         <h2>Which model should I pick?</h2>
         <p class="section-intro">
-          Measured on December 3. With the v1.1.2 facts, <code>0.8B</code> has the same hard-fail rate; the others were not measured again.
-          Start with <code>0.8B</code>. It made as many hard errors as <code>2B</code> in our test (9 of 320), at less than half the size. The extension includes <code>0.8B</code> and <code>2B</code> (cached once, removable anytime in Settings); <code>4B</code> is available on Hugging Face for desktop runners.
+          Start with <code>0.8B</code>. In the December 3 test, it had the same hard-fail rate as <code>2B</code> (9 of 320) at less than half the download size; with the v1.1.2 facts, <code>0.8B</code> keeps that rate (<code>2B</code> and <code>4B</code> were not re-measured). Both <code>0.8B</code> and <code>2B</code> are available in Settings and can be deleted anytime; <code>4B</code> is on Hugging Face for desktop runners.
         </p>
 
         <div class="table-wrap">
@@ -916,7 +915,7 @@
         </div>
 
         <p class="honest-note">
-          These scores count only errors that a script can find. A stricter check by an AI reviewer found at least one wrong detail in almost half of the <code>0.8B</code> explanations. Trust Stockfish for the evaluation and best move. All eval reports and failure logs are in <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
+          These numbers count only errors a script can prove. In a blind check by an AI reviewer on 100 fresh positions, almost half of the <code>0.8B</code> explanations still had at least one wrong detail. Trust Stockfish for the evaluation and best move. All eval reports and failure logs are in <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
         </p>
       </div>
     </section>
@@ -927,7 +926,7 @@
           <div>
             <h3>On Chess.com or Firefox?</h3>
             <p>
-              Lichess + Chrome/Edge only for now. You can still paste any Chess.com PGN into <a href="https://lichess.org/paste">Lichess Analysis</a> or the <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a>. Upvote the tracker you want first for <code>v1.2</code>.
+              Lichess on Chrome and Edge only for now. You can still paste any Chess.com PGN into <a href="https://lichess.org/paste">Lichess Analysis</a> or the <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a>. Follow the tracking issues below for <code>v1.2</code>.
             </p>
           </div>
           <div class="tracker-links">

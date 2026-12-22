@@ -321,7 +321,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // The user lands on the next step, and is told what happens after it
     expect(document.activeElement?.id).toBe('btn-download-model');
     expect(document.getElementById('sr-announcer')!.textContent).toBe(
-      'Download the model above. Second then explains this move.'
+      'Download the model above, and Second will explain this move.'
     );
   });
 
@@ -1012,7 +1012,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const wasmNote = document.getElementById('model-banner-device-note')!;
     const btnDownload = document.getElementById('btn-download-model') as HTMLButtonElement;
     expect(wasmNote.classList.contains('is-error')).toBe(true);
-    expect(wasmNote.textContent).toContain('WebAssembly unsupported');
+    expect(wasmNote.textContent).toContain('WebAssembly is not available in this browser.');
     expect(btnDownload.disabled).toBe(true);
   });
 
@@ -2154,7 +2154,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     reviewPrompt = await boot(55, [5]);
     expect(reviewPrompt.style.display).toBe('flex');
     // One open question, no satisfaction gate, and every route is offered at once
-    expect(reviewPrompt.querySelector('.review-prompt-text')!.textContent).toBe('Do you have feedback on Second?');
+    expect(reviewPrompt.querySelector('.review-prompt-text')!.textContent).toBe('Feedback on Second?');
     expect(Array.from(reviewPrompt.querySelectorAll('button')).map((b) => b.textContent)).toEqual([
       'Write a review',
       'Report a bug',
@@ -2262,7 +2262,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     it('shows the engine result before and during the download, without calling the model', async () => {
       await settle(600);
       expect(text('output-text')).toContain('From Stockfish');
-      expect(text('output-text')).toContain('Download the model to read the reason in plain words.');
+      expect(text('output-text')).toContain('Download the model to explain why.');
       const verdict = text('selected-move-verdict');
       expect(verdict).not.toBe('');
 
@@ -2274,7 +2274,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       startDownload();
       await settle(10);
       expect(text('output-text')).toContain('From Stockfish');
-      expect(text('output-text')).toContain('Second explains this move when the download finishes.');
+      expect(text('output-text')).toContain('Second will explain this move when the download finishes.');
 
       // A newly selected move is evaluated while the download is running
       mockStockfishEvaluate.mockClear();

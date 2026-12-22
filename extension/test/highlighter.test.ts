@@ -236,10 +236,10 @@ describe('Semantic Chess Token Highlighter', () => {
   it('emits interactive keyboard accessibility attributes inline when interactive option is enabled', () => {
     const html = formatCommentaryHtml('Play 25. Bxd5! targeting f7.', { interactive: true });
     expect(html).toContain(
-      '<span class="tok-move" data-move="25. Bxd5!" tabindex="0" role="button" title="Hover or focus to highlight on board">25. Bxd5!</span>'
+      '<span class="tok-move" data-move="25. Bxd5!" tabindex="0" role="button" title="Highlight move on board">25. Bxd5!</span>'
     );
     expect(html).toContain(
-      '<span class="tok-square" data-square="f7" tabindex="0" role="button" title="Hover or focus to highlight square on board">f7</span>'
+      '<span class="tok-square" data-square="f7" tabindex="0" role="button" title="Highlight square on board">f7</span>'
     );
   });
 });

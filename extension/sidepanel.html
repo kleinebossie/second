@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Second - Local AI Chess Coach</title>
+  <title>Second</title>
   <link rel="stylesheet" href="./src/sidepanel/styles.css" />
 </head>
 <body>
@@ -81,11 +81,11 @@
               <rect x="9" y="9" width="6" height="6"></rect>
               <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path>
             </svg>
-            <span id="model-banner-title" class="model-banner-title">Get the reason in plain words</span>
+            <span id="model-banner-title" class="model-banner-title">Download the local model</span>
           </span>
         </div>
         <div id="model-banner-desc" class="model-banner-desc">
-          Second needs one download: the 0.8B model (~508 MB) from Hugging Face. It then runs on this device. You need no account, and you can delete it in Settings.
+          One-time download of the 0.8B model (~508 MB) from Hugging Face. After that it runs on your computer. No account needed, and you can delete it anytime in Settings.
         </div>
         <div id="model-banner-device-note" class="model-banner-device-note" style="display: none;" role="status">
           <span id="model-banner-device-text" class="model-banner-device-text"></span>
@@ -175,7 +175,7 @@
           </div>
 
           <div id="review-prompt" class="inline-feedback-prompt review-prompt" style="display: none;" role="region" aria-label="Feedback">
-            <span class="review-prompt-text">Do you have feedback on Second?</span>
+            <span class="review-prompt-text">Feedback on Second?</span>
             <div class="review-prompt-actions">
               <button id="btn-review-leave" type="button" class="btn-secondary btn-compact">Write a review</button>
               <button id="btn-review-bug" type="button" class="btn-secondary btn-compact">Report a bug</button>
@@ -192,7 +192,7 @@
                 id="btn-more-detail"
                 type="button"
                 class="btn-longer"
-                title="Generate a longer, deeper explanation for this move (L)"
+                title="Generate a longer explanation for this move (L)"
                 aria-keyshortcuts="l"
                 disabled
               >
@@ -203,7 +203,7 @@
                 id="btn-regenerate"
                 type="button"
                 class="dock-icon-btn"
-                title="Regenerate fresh explanation"
+                title="Regenerate explanation"
                 aria-label="Regenerate explanation"
                 disabled
               >
@@ -217,8 +217,8 @@
                   id="btn-copy-commentary"
                   type="button"
                   class="dock-icon-btn copy-main-btn"
-                  title="Copy commentary (C)"
-                  aria-label="Copy commentary"
+                  title="Copy explanation (C)"
+                  aria-label="Copy explanation"
                   aria-keyshortcuts="c"
                   disabled
                 >

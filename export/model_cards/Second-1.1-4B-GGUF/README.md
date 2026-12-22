@@ -23,7 +23,7 @@ tags:
 
 # Second-1.1-4B-GGUF
 
-`Q4_K_M` GGUF (`~2.5 GB`) and `< 500 MB` browser shards for **Second-1.1-4B**, built for desktop local inference with `llama.cpp` and high-RAM environments.
+`Q4_K_M` GGUF (`~2.5 GB`) and `< 500 MB` browser shards for **Second-1.1-4B**, intended for desktop local inference with `llama.cpp` and higher-RAM machines. Explanations come from a small AI model and can still get details wrong; trust Stockfish for the evaluation, verdict, and best move.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
@@ -57,6 +57,8 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 ## Frozen `testset-1.1` Benchmarks (320 Items, Reward v3)
 
+Hard-fail counts only errors a script can prove, not every wrong detail.
+
 - **Hard-Fail Rate:** `3.75%` (`12 / 320`)
 - **Mean Reward:** `0.9418`
 - **Verdict Accuracy:** `99.44%`
@@ -69,6 +71,6 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 ## Fair Play & License
 
-Second is strictly for post-game review and study. The browser extension fails closed during live games and puzzles ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)).
+Second is for post-game review and study only. The browser extension fails closed on live games, puzzles, and unverified pages in the Lichess tab next to the panel ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)). The lock does not check other tabs or windows.
 
 Apache License 2.0.

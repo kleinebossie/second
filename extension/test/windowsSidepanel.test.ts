@@ -679,7 +679,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Only ONE loadModel call triggered, and after cancel OPFS is re-probed so "Resume download" stays visible!
     expect(mockLoadModel).toHaveBeenCalledTimes(1);
     expect(btnDownload.textContent).toMatch(/Resume download/i);
-    expect(document.getElementById('model-banner-desc')!.textContent).toMatch(/Paused download found/i);
+    expect(document.getElementById('model-banner-desc')!.textContent).toMatch(/already downloaded/i);
   });
 
   it('surfaces 1-click Switch to 0.8B banner on Windows generation OOM error', async () => {

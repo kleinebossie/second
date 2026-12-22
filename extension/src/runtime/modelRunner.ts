@@ -1942,9 +1942,8 @@ export class ModelRunner {
         if (isWasmCrash) {
           // Teardown poisoned runtime so subsequent requests can reinitialize cleanly.
           await this.teardownWllama();
-          const btnLabel = isWindowsPlatform() ? 'Explain move' : 'Explain Move';
           throw new Error(
-            `WebAssembly runtime encountered an abort or memory limit (${activeErr?.message || activeErr}). The runtime has been reset. Please click "${btnLabel}" again to reload.`
+            `WebAssembly runtime hit an abort or memory limit (${activeErr?.message || activeErr}). The runtime has been reset. Click "Explain move" again to reload.`
           );
         }
         throw activeErr;

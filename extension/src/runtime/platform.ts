@@ -585,7 +585,7 @@ export function formatWindowsFriendlyError(
   if (/WebGPU|D3D12|DXGI|device lost|GPUOutOfMemory|timed out.*GPU|TDR/i.test(msg)) {
     return {
       message:
-        'Windows GPU driver reset or timed out during WebGPU acceleration. Second has switched to stable CPU mode; click Explain move to retry.',
+        'Windows GPU driver reset or timed out on WebGPU. Switched to CPU mode; click Explain move to retry.',
       suggestCpuFallback: true,
     };
   }
