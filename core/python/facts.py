@@ -2123,6 +2123,12 @@ def extract_facts(
         board_after = board_before.copy()
         board_after.push(move)
 
+        if board_after.is_stalemate():
+            # Nothing else on the board matters: there is no reply, threat or material to play for
+            opponent = "White" if board_after.turn == chess.WHITE else "Black"
+            stalemate = f"{board_before.san(move)} is stalemate. {opponent} has no legal move and the game is a draw."
+            return [f for f in (_compute_capture_fact(board_before, move), stalemate) if f]
+
         # 1. What the move takes, then what the moved piece attacks
         raw_facts.append(_compute_capture_fact(board_before, move))
         raw_facts.append(compute_moved_piece_attack_fact(board_before, move, board_after))

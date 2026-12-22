@@ -12,7 +12,7 @@ Second is a Chrome and Edge side panel for Lichess that explains moves like a co
   <img src="media/second-demo-12s.gif" alt="Second explaining the blunder 3. e3 in the side panel, then locking on a live game" width="100%" />
 </p>
 
-> **Can you cheat with this?** It is built to prevent that. [`extension/src/lock.ts`](extension/src/lock.ts) only turns on for `/analysis`, `/study/...`, and games confirmed as finished via Lichess. Live games, puzzles, broadcasts, and failed checks stay locked. The lock checks the tab next to the panel, not your other tabs or windows, so don't use Second while you have a live game open elsewhere.
+> **Can you cheat with this?** It is built to prevent that. [`extension/src/lock.ts`](extension/src/lock.ts) keeps Second off everywhere except on `/analysis`, `/study/...`, and games confirmed as finished via Lichess. Live games, puzzles, broadcasts, and failed checks stay locked. The lock checks the tab next to the panel, not your other tabs or windows, so don't use Second while you have a live game open elsewhere.
 
 > **Is it always right?** No. Stockfish sets the evaluation, verdict and best move. A small model writes the words. Second drops sentences that it can prove false on the board ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but a wrong detail can still get through. On 100 fresh positions, a blind check by an AI reviewer found at least one false claim in 46 of the `0.8B` explanations. Before v1.1.2 it was 67. After the test, the check changed 7 of the 100 texts by one sentence ([data](eval/reports/claim-check-v1.1.2.json)).
 
@@ -20,8 +20,8 @@ Second is a Chrome and Edge side panel for Lichess that explains moves like a co
 
 After `1. d4 Nf6 2. Bg5 c6`, White plays `3. e3`.
 
-- **Stockfish:** `Blunder`, best move `Nd2`.
-- **Second:** *"The move e3 is a blunder because it ignores the immediate threat of Qa5+. This check forks the white king and bishop, forcing White to lose the g5 bishop. The best move is Nd2, which develops a piece safely and avoids this tactical disaster. Playing Nd2 keeps material equal and allows White to continue the game without unnecessary risks."*
+- **Stockfish:** `Blunder`, `-4.4`, best move `Nd2`.
+- **Second:** *"The move e3 is a blunder because it ignores the immediate threat of Qa5+. This check forks the white king and bishop, forcing White to lose the g5 bishop. The best move is Nd2, which develops the knight safely and avoids this tactical disaster. Playing Nd2 keeps material equal and allows White to continue the game without falling behind in the opening phase."*
 
 This is one of the good ones. Almost half have a wrong detail, as the note above says.
 

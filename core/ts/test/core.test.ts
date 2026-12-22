@@ -846,4 +846,13 @@ describe("Positional and Phase 11 facts", () => {
       )
     ).toBe("Unlike Kf1, the best line with Nxe5 wins a pawn.");
   });
+
+  it("reports stalemate as a draw and nothing else", () => {
+    const fen = "7k/8/8/5K2/8/8/8/6Q1 w - - 0 1";
+    const before = { fen, pvs: [{ score: { type: "mate" as const, value: 3 }, moves: ["f5f6"] }] };
+    const after = { fen: "", pvs: [{ score: { type: "cp" as const, value: 0 }, moves: [] }] };
+    expect(extractFacts("explain_move", fen, before, after, "g1g6")).toEqual([
+      "Qg6 is stalemate. Black has no legal move and the game is a draw.",
+    ]);
+  });
 });

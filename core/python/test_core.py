@@ -1019,3 +1019,12 @@ def test_open_file_fact_names_its_owner() -> None:
     assert compute_position_structure_fact(white_rook) == "White controls the open d-file."
     contested = chess.Board("3rk3/ppp1pppp/8/8/8/8/PPP1PPPP/3RK3 w - - 0 20")
     assert compute_position_structure_fact(contested) is None
+
+
+def test_stalemate_is_reported_as_a_draw_and_nothing_else() -> None:
+    fen = "7k/8/8/5K2/8/8/8/6Q1 w - - 0 1"
+    before = {"fen": fen, "pvs": [{"score": {"type": "mate", "value": 3}, "moves": ["f5f6"]}]}
+    after = {"fen": "", "pvs": [{"score": {"type": "cp", "value": 0}, "moves": []}]}
+    assert extract_facts("explain_move", fen, before, after, "g1g6") == [
+        "Qg6 is stalemate. Black has no legal move and the game is a draw."
+    ]

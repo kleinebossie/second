@@ -338,4 +338,38 @@ describe('claim guard', () => {
     expect(drops(bad, 'Nc6 is not a good move.')).toEqual([]);
     expect(drops({ ...bad, verdict: 'Inaccuracy' }, 'Nc6 is a good move. Nc6 is the best move.')).toEqual(['Nc6 is the best move.']);
   });
+
+  it.each([
+    'White controls the e-file with a pawn.',
+    'Castling helps White prepare to open the f-file.',
+    'The bishop can pin the knight on c6.',
+    'Neither side has a decisive advantage.',
+    'O-O keeps the king away from attacks on the queenside.',
+    'The knight on f3 attacks the pawn.',
+  ])('keeps a true or careful sentence: %s', (claim) => {
+    expect(drops(QUIET, claim)).toEqual([]);
+  });
+
+  it.each([
+    'The black king is in check.',
+    'The knight on c6 attacks the queen.',
+    'White is losing the game.',
+    'O-O brings the king to the queenside.',
+  ])('drops a simple false claim: %s', (claim) => {
+    expect(drops(QUIET, claim)).toEqual([claim]);
+  });
+
+  it('knows that stalemate is a draw', () => {
+    const stalemate: ClaimContext = {
+      fen: '7k/8/8/5K2/8/8/8/6Q1 w - - 0 1',
+      moveUci: 'g1g6',
+      evalBefore: mate(3, 'f5f6 h8h7 g1g7'),
+      evalAfter: cp(0, ''),
+      facts: ['Qg6 is stalemate. Black has no legal move and the game is a draw.'],
+      verdict: 'Blunder',
+    };
+    const { text, dropped } = createClaimGuard(stalemate)!.check('White is winning. The game is a draw. Kf6 keeps a winning advantage.', true);
+    expect(dropped).toEqual(['White is winning.']);
+    expect(text).toBe('Qg6 is stalemate, so the game is a draw. The game is a draw. Kf6 keeps a winning advantage.');
+  });
 });

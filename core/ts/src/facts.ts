@@ -2498,6 +2498,13 @@ export function extractFacts(
     const posAfter = posBefore.clone();
     posAfter.play(move);
 
+    if (posAfter.isStalemate()) {
+      // Nothing else on the board matters: there is no reply, threat or material to play for
+      const opponent = posAfter.turn === "white" ? "White" : "Black";
+      const stalemate = `${makeSan(posBefore, move)} is stalemate. ${opponent} has no legal move and the game is a draw.`;
+      return [computeCaptureFact(posBefore, move), stalemate].filter((f): f is string => Boolean(f));
+    }
+
     // 1. What the move takes, then what the moved piece attacks
     rawFacts.push(computeCaptureFact(posBefore, move));
     rawFacts.push(computeMovedPieceAttackFact(posBefore, move, posAfter));
