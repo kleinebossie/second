@@ -1757,4 +1757,49 @@ describe('Slow but healthy Windows PCs (default timeouts)', () => {
     await runner.loadModel('0.8B');
     expect(events).toEqual(['open1', 'close1', 'open2']);
   });
+
+  it('deletes the model after cancel, retry and delete while the first download still holds the lock', async () => {
+    let holder: Promise<unknown> | null = null;
+    useWindowsPc(false, {
+      locks: {
+        request: async (_name: string, opts: any, cb: any) => {
+          if (opts.ifAvailable && holder) return cb(null);
+          while (holder) {
+            await Promise.race([
+              holder.catch(() => {}),
+              new Promise((_, reject) =>
+                opts.signal?.addEventListener('abort', () => reject(new Error('AbortError')))
+              ),
+            ]);
+          }
+          const run = Promise.resolve(cb({})).finally(() => (holder = null));
+          holder = run;
+          return run;
+        },
+      },
+    });
+    const events: string[] = [];
+    const mock: any = {
+      exit: async () => {},
+      loadModelFromUrl: async (_url: string, opts: any) => {
+        events.push('open');
+        await new Promise<void>((r) => opts.signal.addEventListener('abort', () => r()));
+        await sleep(80); // flush() on a slow disk
+        events.push('close');
+        throw new Error('Aborted');
+      },
+      modelManager: { clear: async () => void events.push('clear') },
+    };
+    const runner = new ModelRunner(mock, { windowsTeardownSettleMs: 0 });
+    const first = runner.loadModel('0.8B');
+    void first.catch(() => {});
+    await sleep(20);
+    runner.cancelDownload();
+    await expect(first).rejects.toThrow(/aborted/i);
+    const retry = runner.loadModel('0.8B');
+    void retry.catch(() => {});
+    await sleep(10);
+    await runner.deleteModelCache();
+    expect(events).toEqual(['open', 'close', 'clear']);
+  });
 });

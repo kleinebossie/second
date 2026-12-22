@@ -1,10 +1,10 @@
 // Records the shipped side panel and a local analysis board from Chrome, in real time, then cuts the demo videos.
 // Usage: see README.md. The model text is whatever Second-1.1-0.8B writes during the take. Nothing is typed in or sped up.
-import fs from 'fs'; import path from 'path'; import {execFile,execFileSync} from 'child_process';
+import fs from 'fs'; import path from 'path'; import {execFile,execFileSync} from 'child_process'; import {fileURLToPath} from 'url';
 import {launch,openPanel,serve,sleep,txt} from './lib.mjs';
 
 const [,,profile,work,outDir]=process.argv; const FPS=60, W=1920, H=1080, PANEL=680, BOARD=W-PANEL, PS=PANEL/400;
-const here=path.dirname(new URL(import.meta.url).pathname); const ext=path.resolve(here,'../../extension');
+const here=path.dirname(fileURLToPath(import.meta.url)); const ext=path.resolve(here,'../../extension');
 const font=n=>`data:font/woff2;base64,${fs.readFileSync(`${ext}/public/fonts/${n}`).toString('base64')}`;
 const FONTS=`@font-face{font-family:Inter;src:url(${font('inter-latin-wght-normal.woff2')});font-weight:100 900}`;
 const STAGE=`${FONTS} body{background:#121316!important;overflow:hidden}
@@ -19,7 +19,7 @@ async function screencast(page,dir){ fs.mkdirSync(dir,{recursive:true}); const c
   c.on('Page.screencastFrame',f=>{const n=`${dir}/${String(frames.length).padStart(5,'0')}.jpg`; fs.writeFileSync(n,Buffer.from(f.data,'base64')); frames.push({t:f.metadata.timestamp,n}); c.send('Page.screencastFrameAck',{sessionId:f.sessionId}).catch(()=>{});});
   await c.send('Page.startScreencast',{format:'jpeg',quality:96,everyNthFrame:1}); return {frames,stop:()=>c.send('Page.stopScreencast')}; }
 // Variable-rate frames to a constant-rate list: each output tick shows the newest frame at that moment.
-function cfr(frames,t0,t1,file){ let i=0,l=''; for(let t=t0;t<t1;t+=1/FPS){ while(i+1<frames.length&&frames[i+1].t<=t) i++; l+=`file '${frames[i].n}'\nduration ${1/FPS}\n`; } fs.writeFileSync(file,l); }
+function cfr(frames,t0,t1,file){ let i=0,l=''; for(let t=t0;t<t1;t+=1/FPS){ while(i+1<frames.length&&frames[i+1].t<=t) i++; l+=`file '${frames[i].n.replaceAll('\\','/')}'\nduration ${1/FPS}\n`; } fs.writeFileSync(file,l); }
 
 const ctx=await launch({profile,w:BOARD,h:H}); ctx.routes={'/analysis/trap':{ply:4,board:780,moves:'d4 Nf6 Bg5 c6 e3 Qa5+ Nd2 Qxg5'.split(' '),white:'White',black:'Black'},'/analysis/legal':{ply:10,board:780,moves:'e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5 Bxd1 Bxf7+ Ke7 Nd5#'.split(' '),white:'White',black:'Black'},'/live0001':{live:true,ply:12,board:780,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' '),white:'White',black:'Black'}};
 const marks={}; const mark=n=>{marks[n]=Date.now()/1000;};
@@ -61,9 +61,10 @@ try{
   { const c=await ctx.browser.newPage(); await c.setViewport({width:26,height:30}); await c.setContent(`<style>body{margin:0}svg{display:block}</style>${CURSOR}`); await c.screenshot({path:`${work}/cur.png`,omitBackground:true}); }
   let i=0,cmd=''; for(let t=marks.start;t<marks.end;t+=1/FPS){ while(i+1<track.length&&track[i+1][0]<=t) i++; const [,x,y]=track[i]; cmd+=`${(t-marks.start).toFixed(4)} overlay@cur x ${x.toFixed(1)}, overlay@cur y ${y.toFixed(1)};\n`; } fs.writeFileSync(`${work}/cur.txt`,cmd);
 }finally{ await ctx.browser.close(); }
+const curCmd=`${work}/cur.txt`.replaceAll('\\','/').replaceAll(':','\\:'); // a filter option needs C\:/ on Windows
 const D=marks.end-marks.start, ff=a=>execFileSync('ffmpeg',['-v','error','-y',...a],{stdio:'inherit'}); fs.mkdirSync(outDir,{recursive:true});
 ff(['-f','concat','-safe','0','-i',`${work}/b.txt`,'-f','concat','-safe','0','-i',`${work}/p.txt`,'-loop','1','-t','3.6','-r',`${FPS}`,'-i',`${work}/end.png`,'-loop','1','-r',`${FPS}`,'-i',`${work}/cur.png`,'-filter_complex',
- `[0]scale=${BOARD}:${H}:flags=lanczos,fps=${FPS},setsar=1[b];[1]scale=${PANEL}:${H}:flags=lanczos,fps=${FPS},setsar=1[p];[b][p]hstack=shortest=1,drawbox=x=${BOARD}:y=0:w=1:h=${H}:color=0x383d4e:t=fill,sendcmd=f=${work}/cur.txt[bg];[bg][3]overlay@cur=x=700:y=1000:shortest=1:eval=frame,format=yuv420p[m];[2]format=yuv420p,setsar=1,fps=${FPS}[e];[m][e]xfade=transition=fade:duration=0.35:offset=${(D-0.5).toFixed(2)}[v]`,
+ `[0]scale=${BOARD}:${H}:flags=lanczos,fps=${FPS},setsar=1[b];[1]scale=${PANEL}:${H}:flags=lanczos,fps=${FPS},setsar=1[p];[b][p]hstack=shortest=1,drawbox=x=${BOARD}:y=0:w=1:h=${H}:color=0x383d4e:t=fill,sendcmd=f='${curCmd}'[bg];[bg][3]overlay@cur=x=700:y=1000:shortest=1:eval=frame,format=yuv420p[m];[2]format=yuv420p,setsar=1,fps=${FPS}[e];[m][e]xfade=transition=fade:duration=0.35:offset=${(D-0.5).toFixed(2)}[v]`,
  '-map','[v]','-c:v','libx264','-preset','slow','-crf','16','-movflags','+faststart',`${outDir}/second-demo-showcase.mp4`]);
 // The short loop for the README and the site: one explanation in real time, then the live lock.
 const at=n=>marks[n]-marks.start, cut=`[0]split[x][y];[x]trim=${(at('explain1')-1.3).toFixed(2)}:${(at('done1')+3).toFixed(2)},setpts=PTS-STARTPTS[a];[y]trim=${(at('live')+0.5).toFixed(2)}:${(at('live')+4).toFixed(2)},setpts=PTS-STARTPTS[b];[a][b]concat=n=2`;

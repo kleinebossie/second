@@ -552,7 +552,7 @@ export class ModelRunner {
   private reachedModelInit: boolean = false;
   /** False until the loaded model has produced a token: its first prompt compiles shaders. */
   private hasProducedToken: boolean = false;
-  /** Settles when the last Windows model download/load has let go of its files and lock. */
+  /** Settles when every Windows model download/load so far has let go of its files and lock. */
   private modelIoTask: Promise<unknown> | null = null;
   private readonly windowsWebGpuLoadTimeoutMs: number | undefined;
   private readonly windowsWebGpuFirstTokenTimeoutMs: number | undefined;
@@ -1289,7 +1289,9 @@ export class ModelRunner {
               });
             },
           });
-          this.modelIoTask = ioTask.catch(() => {});
+          // Chained: a retry that is cancelled while it still waits for the lock settles at once,
+          // but the cancelled load before it may hold the lock for longer.
+          this.modelIoTask = Promise.allSettled([this.modelIoTask, ioTask]);
           const cancelled = rejectAfterAbort(signal);
           try {
             await Promise.race([ioTask, cancelled.promise]);

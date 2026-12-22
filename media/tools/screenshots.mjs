@@ -1,8 +1,8 @@
 // Photographs the shipped side panel for the store: five 1280x800 screenshots, two promo tiles and the social preview.
 // Usage: see README.md. All panel content is real output from the build in EXT.
-import fs from 'fs'; import path from 'path';
+import fs from 'fs'; import path from 'path'; import {fileURLToPath} from 'url';
 import {launch,openPanel,serve,sleep} from './lib.mjs';
-const [,,profile,out]=process.argv; const here=path.dirname(new URL(import.meta.url).pathname), ext=path.resolve(here,'../../extension');
+const [,,profile,out]=process.argv; const here=path.dirname(fileURLToPath(import.meta.url)), ext=path.resolve(here,'../../extension');
 const font=n=>`data:font/woff2;base64,${fs.readFileSync(`${ext}/public/fonts/${n}`).toString('base64')}`;
 const FONT=`@font-face{font-family:Inter;src:url(${font('inter-latin-wght-normal.woff2')});font-weight:100 900}`;
 const logo=fs.readFileSync(`${ext}/public/icons/logo.svg`,'utf8');

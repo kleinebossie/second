@@ -114,9 +114,44 @@ jobs:
       - name: Build extension (with CSP/asset verification) & Demo Space static bundle
         run: (cd extension && npm run build) && node demo_space/static/build.js
 
+  extension-windows:
+    name: Extension Tests & Package on Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Install dependencies
+        run: (cd core/ts && npm ci) && (cd extension && npm ci)
+
+      - name: Run extension & fair-play lock property tests
+        working-directory: extension
+        run: npm test
+
+      - name: Build and package the extension
+        working-directory: extension
+        run: npm run package
+
   browser-check:
-    name: Built Extension in Chrome (lock & engine)
-    runs-on: ubuntu-latest
+    name: Built Extension in Chrome (lock & engine, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     # Reports only, until it has proven stable on GitHub runners
     continue-on-error: true
     steps:

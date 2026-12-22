@@ -22,5 +22,7 @@ try{
   await step('game with its own start position: grades 1. Rh8+',async()=>{await go('/analysis/ending');await until(()=>/1\. ?Rh8\+/.test(document.body.innerText)&&/Best|Good|Only move|Inaccuracy|Mistake|Blunder/.test(document.querySelector('#engine-intel-strip').parentElement.innerText));});
   await step('atomic chess: off',async()=>{await go('/analysis/atomic');await until(()=>/atomic/i.test(document.body.innerText));await sleep(800);await locked();});
   await step('no script errors or blocked scripts',async()=>{const bad=logs.filter(l=>/PAGEERROR|Content Security Policy/.test(l));if(bad.length) throw new Error(bad.join(' | '));});
-}finally{await ctx.browser.close();fs.rmSync(profile,{recursive:true,force:true});}
+}finally{await ctx.browser.close();
+  // Windows can keep the profile files open for a moment after Chrome exits. A leftover temp folder is not a failed check.
+  try{fs.rmSync(profile,{recursive:true,force:true,maxRetries:10,retryDelay:100});}catch(e){console.log(`left ${profile}: ${e.message}`);}}
 process.exitCode=failed?1:0; console.log(failed?`${failed} failed`:'All checks passed');

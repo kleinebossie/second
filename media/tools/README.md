@@ -13,6 +13,8 @@ node prep.mjs ../../extension/dist /tmp/second-build
 
 `prep.mjs` pins a test-only extension ID, so all builds share one cached model.
 
+The scripts use the installed Google Chrome. Set `CHROME_PATH` to use another one.
+
 ## Check the build
 
 ```bash

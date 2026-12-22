@@ -35,6 +35,11 @@ FROZEN_SHA256 = {
 }
 
 
+def _sha256_lf(path: Path) -> str:
+    """Hash a text file with LF line endings, so a CRLF checkout on Windows gives the same hash."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     """Read JSONL records from path."""
     assert path.exists(), f"Missing eval file: {path}"
@@ -165,7 +170,7 @@ def test_eval_v1_1_prompt_freshness(
     v1.1.2, so the stored facts are pinned by hash and no longer equal to the current output.
     """
     for path, digest in FROZEN_SHA256.items():
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, f"{path} is frozen"
+        assert _sha256_lf(path) == digest, f"{path} is frozen"
     for rec in devset_v1_1 + testset_v1_1:
         fresh_facts = extract_facts(
             task=rec["task"],
