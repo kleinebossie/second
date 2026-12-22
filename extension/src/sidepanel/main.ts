@@ -1078,7 +1078,13 @@ function renderEngineIntelligence(
     evalBarWhite.style.width = `${whitePct}%`;
 
     // Until the played move has its own score, do not show the score from before it.
-    const isScorePending = Boolean(moveCtx.moveUci && !evalAfter);
+    const isMate = /#$/.test(moveCtx.moveSan || '');
+    const isScorePending = Boolean(moveCtx.moveUci && !evalAfter && !isMate);
+    if (isMate && !evalAfter) {
+      const moverIsWhite = moveCtx.fenBefore.trim().split(/\s+/)[1] !== 'b';
+      evalScoreBadge.textContent = '#';
+      evalBarWhite.style.width = moverIsWhite ? '97%' : '3%';
+    }
     engineIntelStrip.classList.toggle('is-score-pending', isScorePending);
     if (isScorePending) {
       evalScoreBadge.textContent = '\u2026';
@@ -3351,6 +3357,8 @@ function queryActiveTab(): void {
 
 async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Promise<void> {
   const activeSeq = seq ?? ++stateEvalSequenceId;
+  // Lichess can take seconds to answer. Do not keep the previous position open until then.
+  lockUntilVerified(url);
   const evalResult = await evaluatePageAccess(url);
   if (activeSeq !== stateEvalSequenceId) return;
 

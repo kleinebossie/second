@@ -42,7 +42,7 @@ const DEPENDENT_RE = /^(this|that|these|those|it|such|the (pin|fork|skewer|resul
 const NEGATED_RE = /\b(avoid|avoids|avoiding|without|prevent|prevents|preventing|stop|stops|stopping|no|not|never|cannot|instead of|risk|risks|threat|threats|threaten|threatens|could|would|might)\b/i;
 const MAX_LINE_PLIES = 10;
 /** A side with a win chance outside this band does not have a balanced game. */
-const BALANCED_BAND: readonly [number, number] = [35, 65];
+const BALANCED_BAND: readonly [number, number] = [39, 61];
 
 /** Return true when the words before a claim turn it around ("avoids losing a pawn"). */
 function isNegated(sentence: string, claimIndex: number): boolean {
@@ -131,6 +131,11 @@ function isUp(pos: Chess, side: Color, amount: string): boolean {
 const AMOUNT = '((?:a |an |the |one |two |three )?(?:full |extra |clean |whole )*(?:minor |central )?(?:pawns?|pieces?|knights?|bishops?|rooks?|queens?|exchange|material))';
 /** Not "gives up a pawn" or "picks up a queen". */
 const UP_RE = new RegExp(`(?<!\\b(?:giv(?:e|es|ing|en)|gave|pick(?:s|ed|ing)?|end(?:s|ed|ing)?|set(?:s|ting)?) )\\b(up|ahead|down|behind)(?: by)?(?: in)? ${AMOUNT}\\b`, 'gi');
+/** "a piece up", "two pawns down". */
+const AMOUNT_UP_RE = /\b((?:an? |the |two |three )(?:full |whole |clean )?(?:pawns?|pieces?|knights?|bishops?|rooks?|queens?|exchange)) (up|ahead|down|behind)\b(?! (?:to|the|on|for)\b)/gi;
+/** "Black is winning", "White is better". */
+const STANDS_RE = /\b(white|black) (?:is|stands|remains) (?:now |still |already |completely |clearly |much |slightly |totally |simply )*(winning|better|losing|worse|lost)\b(?! (?:at|the|a|an|to|by|off|in (?:material|space|development|time)|placed|prepared|developed|material|space|time)\b)/i;
+const CLAIMED_VERDICT_RE = /^(?:the move |playing |capturing with |white's |black's )?((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?) is (?:an? |the )?(?:very |only |truly )?(good|solid|great|strong|excellent|best|correct|fine|blunder|mistake|inaccuracy)\b/i;
 const EXTRA_RE = /\b(?:an? |the |its |their |two |with )*extra (pawns?|(?:minor )?pieces?|knights?|bishops?|rooks?|queens?|material)\b/gi;
 const EQUAL_MATERIAL_RE = /\b(?:equal material|material (?:\w+ )?(?:is |remains |stays |stay |remain )?(?:\w+ )?(?:equal|balanced|even|level))\b/i;
 const BALANCED_RE = /\b(?:(?:position|game)(?: \w+)? (?:balanced|equal)|(?:balanced|equal) (?:position|game|middlegame|endgame)|equal (?:winning )?chances)\b(?! in material)/i;
@@ -209,9 +214,19 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     return later.length > 0 ? later : settled;
   }
   const after = played.all[1] ?? before;
+  const isGoodVerdict = ctx.verdict === 'Best' || ctx.verdict === 'Only move' || ctx.verdict === 'Good';
   const factText = ctx.facts.join('\n').toLowerCase();
   const scores = [pvAfter?.score, pvBest?.score].filter((s) => s !== undefined);
   const hasMate = after.isCheckmate() || scores.some((s) => s!.type === 'mate') || /\bcheckmate\b|#/.test(factText);
+  /** A piece other than the one that moved gives check somewhere on the engine lines. */
+  const hasDiscoveredCheck = [played, best].some((l) =>
+    l.all.some((p, i) => {
+      if (i === 0) return false;
+      const previous = l.all[i - 1];
+      const landed = p.board[previous.turn].diff(previous.board[previous.turn]);
+      return p.ctx().checkers.diff(landed).nonEmpty();
+    })
+  );
   const mateDistances = scores.filter((s) => s!.type === 'mate').map((s) => Math.abs(Number(s!.value)));
   const chances = scores.map((s) => winChance(s!, mover === 'white'));
   const inBand = (c: number) => c >= BALANCED_BAND[0] && c <= BALANCED_BAND[1];
@@ -300,7 +315,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
   /** Return the reason why a sentence is false, or null when nothing contradicts it. */
   function contradiction(sentence: string): string | null {
     for (const [re, word] of MOTIFS) {
-      if (re.test(sentence) && !isDenied(sentence, re) && !factText.includes(word)) return word;
+      if (re.test(sentence) && !isDenied(sentence, re) && !factText.includes(word) && !(word === 'discovered' && hasDiscoveredCheck)) return word;
     }
     if (PIN_RE.test(sentence) && !isDenied(sentence, PIN_RE) && !/\bpins\b/.test(factText)) {
       const real = positions.some((p) => {
@@ -414,6 +429,23 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       if (isNegated(sentence, m.index)) continue;
       if (!materialFits(sentence, sideNear(sentence, m.index), sign, m[2])) return 'material';
     }
+    for (const m of sentence.matchAll(AMOUNT_UP_RE)) {
+      if (isNegated(sentence, m.index)) continue;
+      if (!materialFits(sentence, sideNear(sentence, m.index), /up|ahead/i.test(m[2]) ? 1 : -1, m[1])) return 'material';
+    }
+    const stands = STANDS_RE.exec(sentence);
+    if (stands && !isNegated(sentence, stands.index) && !HYPOTHETICAL_RE.test(sentence)) {
+      const side = stands[1].toLowerCase() as Color;
+      const word = stands[2].toLowerCase();
+      const good = word === 'winning' || word === 'better';
+      const min = word === 'better' || word === 'worse' ? 50 : ADVANTAGE_MIN_CHANCE.winning;
+      if (!reaches(good ? side : opposite(side), min)) return 'who is better';
+    }
+    const claimed = CLAIMED_VERDICT_RE.exec(sentence);
+    if (claimed && moveSan && claimed[1].replace(/[+#]$/, '') === moveSan.replace(/[+#]$/, '')) {
+      const saysBad = /blunder|mistake|inaccuracy/i.test(claimed[2]);
+      if (saysBad ? isGoodVerdict : ctx.verdict === 'Blunder' || ctx.verdict === 'Mistake') return 'verdict';
+    }
     for (const m of sentence.matchAll(EXTRA_RE)) {
       if (isNegated(sentence, m.index)) continue;
       const amount = /\btwo\b/i.test(m[0]) ? `two ${m[1]}` : m[1];
@@ -423,10 +455,10 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     if (equal && !isNegated(sentence, equal.index) && !settledFor(sentence).some((p) => balance(p, 'white') === 0)) {
       return 'material';
     }
-    const balanced = BALANCED_RE.exec(sentence) ?? EQUALIZE_RE.exec(sentence);
-    if (balanced && !isNegated(sentence, balanced.index) && !chancesFor(sentence).some(inBand)) {
-      return 'balance';
-    }
+    const balanced = BALANCED_RE.exec(sentence);
+    if (balanced && !isNegated(sentence, balanced.index) && !chancesFor(sentence).some(inBand)) return 'balance';
+    const equalizes = EQUALIZE_RE.exec(sentence);
+    if (equalizes && !isNegated(sentence, equalizes.index) && !chancesFor(sentence).some((c) => c >= 35 && c <= 65)) return 'balance';
     const advantage = ADVANTAGE_RE.exec(sentence);
     if (advantage && !isNegated(sentence, advantage.index) && chances.length > 0) {
       const min = /winning|decisive/i.test(advantage[1]) ? ADVANTAGE_MIN_CHANCE.winning : ADVANTAGE_MIN_CHANCE.other;

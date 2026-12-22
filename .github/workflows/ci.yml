@@ -113,3 +113,29 @@ jobs:
 
       - name: Build extension (with CSP/asset verification) & Demo Space static bundle
         run: (cd extension && npm run build) && node demo_space/static/build.js
+
+  browser-check:
+    name: Built Extension in Chrome (lock & engine)
+    runs-on: ubuntu-latest
+    # Reports only, until it has proven stable on GitHub runners
+    continue-on-error: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: (cd core/ts && npm ci) && (cd extension && npm ci) && (cd media/tools && npm install --no-package-lock)
+
+      - name: Build and check the extension
+        run: |
+          (cd extension && npm run build)
+          cd media/tools
+          node prep.mjs ../../extension/dist "$RUNNER_TEMP/second-build"
+          EXT="$RUNNER_TEMP/second-build" node check.mjs

@@ -49,9 +49,9 @@ try{
   await cap('5. Nc6+ checks the king and hits the queen.','Black loses the queen.'); await click(b,'move[data-ply="9"]',800); await sleep(2600);
   await b.goto('https://lichess.org/analysis/opera'); place(cx,cy); await cap('Paris, 1858. Morphy to move.','He is about to give up his queen.'); mark('opera'); await ready(); await sleep(1500);
   await p.setOfflineMode(true); await b.setOfflineMode(true);
-  await click(b,'move[data-ply="31"]',800); await sleep(900); await cap('Now with the network off.','The engine and the model run on your computer.'); await ready(); await sleep(1500);
+  await cap('16. Qb8+','A queen sacrifice.'); await click(b,'move[data-ply="31"]',800); await sleep(1700); await cap('Now with the network off.','The engine and the model run on your computer.'); await ready(); await sleep(1500);
   await click(p,'#btn-explain-move'); mark('explain2'); await sleep(300); await done(); mark('done2'); await sleep(6000);
-  await cap('17. Rd8#','Checkmate.'); await click(b,'move[data-ply="32"]',800); await sleep(900); await click(b,'move[data-ply="33"]',400); await sleep(2600);
+  await cap('16... Nxb8','Black must take.'); await click(b,'move[data-ply="32"]',800); await sleep(1300); await click(b,'move[data-ply="33"]',400); await cap('17. Rd8#','Checkmate.'); await sleep(2600);
   await p.setOfflineMode(false); await b.setOfflineMode(false); mark('live'); await b.goto('https://lichess.org/live0001'); place(cx,cy); await cap('In a live game it locks.','No engine, no model, no arrows until the game ends.'); await p.waitForFunction(()=>/Locked/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:9000}); mark('locked'); await moveTo(900,1010,700); await sleep(3600); mark('end');
   await rb.stop(); await rp.stop();
   console.log(JSON.stringify({eval:ev,marks:Object.fromEntries(Object.entries(marks).map(([k,v])=>[k,+(v-marks.start).toFixed(2)])),boardFps:+(rb.frames.length/(marks.end-marks.start)).toFixed(1),panelFps:+(rp.frames.length/(marks.end-marks.start)).toFixed(1)}));

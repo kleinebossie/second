@@ -767,20 +767,20 @@
       <div class="container">
         <h2>What it actually outputs</h2>
         <p class="section-intro">
-          Stockfish finds the evaluation and best line, a fact extractor checks the board, and <code>Second-1.1</code> turns that into plain English. Everything below is unedited output of the larger <code>2B</code> model on the frozen test set.
+          Stockfish finds the evaluation and best line, a fact extractor checks the board, and <code>Second-1.1</code> turns that into plain English. These examples are unedited output of the larger <code>2B</code> model from the <code>v1.1</code> test in December. The extension now sends slightly different facts.
         </p>
 
         <div class="example-tabs" role="tablist" aria-label="Sample chess positions">
-          <button class="example-tab" type="button" role="tab" aria-selected="true" data-example="test_301">
+          <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="true" data-example="test_301">
             <span class="tab-move">6... exd4?</span>Positional inaccuracy
           </button>
-          <button class="example-tab" type="button" role="tab" aria-selected="false" data-example="test_278">
+          <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="false" data-example="test_278">
             <span class="tab-move">21... Bxg3?</span>Missed check
           </button>
-          <button class="example-tab" type="button" role="tab" aria-selected="false" data-example="test_294">
+          <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="false" data-example="test_294">
             <span class="tab-move">8... f6?</span>Hanging rook
           </button>
-          <button class="example-tab" type="button" role="tab" aria-selected="false" data-example="test_164">
+          <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="false" data-example="test_164">
             <span class="tab-move">24. Rc7!</span>Active rook
           </button>
         </div>
@@ -829,7 +829,7 @@
       <div class="container">
         <h2>How can I cheat with this?</h2>
         <p class="section-intro">
-          It is built to prevent that. Both Stockfish and the model stay locked during live games and puzzles. The lock checks the tab next to the panel, not your other windows, so don't use Second while you have a live game open elsewhere.
+          It is built to prevent that. Both Stockfish and the model stay locked during live games and puzzles. The lock checks the tab next to the panel, not your other tabs or windows, so don't use Second while you have a live game open elsewhere.
         </p>
 
         <div class="lock-grid">
@@ -1056,7 +1056,9 @@
           elFacts.appendChild(li);
         });
         tabs.forEach(function (t) {
-          t.setAttribute('aria-selected', t.getAttribute('data-example') === id ? 'true' : 'false');
+          var on = t.getAttribute('data-example') === id;
+          t.setAttribute('aria-selected', on ? 'true' : 'false');
+          t.tabIndex = on ? 0 : -1;
         });
       }
 
@@ -1064,6 +1066,16 @@
         tab.addEventListener('click', function () {
           renderExample(tab.getAttribute('data-example'));
         });
+      });
+      var tabList = Array.prototype.slice.call(tabs);
+      document.querySelector('.example-tabs').addEventListener('keydown', function (e) {
+        var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        var at = tabList.indexOf(document.activeElement);
+        if (!step || at < 0) return;
+        e.preventDefault();
+        var next = tabList[(at + step + tabList.length) % tabList.length];
+        renderExample(next.getAttribute('data-example'));
+        next.focus();
       });
       renderExample('test_301');
 

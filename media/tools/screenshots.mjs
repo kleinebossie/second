@@ -12,7 +12,7 @@ const STAGE=`${FONT} body{background:#121316!important;overflow:hidden}#stage{pa
 const CARO='e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Qe2 Ngf6 Nd6#'.split(' '), B=636;
 const ctx=await launch({profile,w:W-PANEL,h:H});
 let side;
-ctx.routes={'/analysis/caro':{ply:10,board:B,moves:CARO},'/analysis/opera':{ply:31,board:B},'/live0001':{live:true,ply:12,board:B,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' ')}};
+ctx.routes={'/analysis/caro':{ply:10,board:B,moves:CARO},'/analysis/opera':{ply:31,board:B},'/analysis/petrov':{ply:8,board:B,moves:'e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6 Nc6+'.split(' ')},'/live0001':{live:true,ply:12,board:B,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' ')}};
 try{
   const b=ctx.board; await serve(b,ctx.routes);
   await b.evaluateOnNewDocument(css=>addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent=css;document.head.append(s);document.body.insertAdjacentHTML('beforeend','<div id=head></div>');}),STAGE);
@@ -31,6 +31,7 @@ try{
   await tile('social-preview-1280x640',1280,640,`<div style="position:absolute;left:48px;top:32px;display:flex;gap:20px;align-items:center">${logo.replace('<svg','<svg width="72" height="72"')}<h1 style="font-size:52px">Second</h1><p style="font-size:26px;margin:10px 0 0 16px">Explains your finished Lichess games in plain English.</p></div>${pic(bi,48,128,480,480)}${pic(pi,544,128,640,480,FADE)}`);
   await tile('promo-small-440x280',440,280,`<div style="position:absolute;left:32px;top:62px;display:flex;gap:18px;align-items:center">${logo.replace('<svg','<svg width="76" height="76"')}<h1 style="font-size:52px">Second</h1></div><p style="position:absolute;left:32px;top:166px;width:370px;font-size:22px;line-height:1.35">Explains your finished Lichess games in plain English.</p>`);
   await b.goto('https://lichess.org/analysis/opera'); await sleep(1800); await explain(); await head('Works on brilliant moves too','Stockfish finds the line. A local model puts it into words.'); await shot('screenshot-2-tactics-1280x800');
+  await b.goto('https://lichess.org/analysis/petrov'); await sleep(2500); await explain();
   await p.$eval('#btn-copy-menu',e=>e.click()); await sleep(400); await head('Copy it into a study','As plain text, a Lichess study comment or a Discord card.'); await shot('screenshot-4-share-export-1280x800'); await p.keyboard.press('Escape');
   await p.$eval('#btn-settings-open',e=>e.click()); await sleep(600); await head('Runs on your computer','No account, no API key, no tracking. Works after one download.'); await shot('screenshot-5-settings-1280x800'); await p.keyboard.press('Escape');
   await b.goto('https://lichess.org/live0001'); await p.waitForFunction(()=>/Locked/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:9000}); await sleep(700); await head('Off during live games','It also stays off in puzzles and on pages it cannot verify.'); await shot('screenshot-3-fair-play-lock-1280x800');

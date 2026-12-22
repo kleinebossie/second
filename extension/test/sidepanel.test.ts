@@ -1411,7 +1411,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     await vi.waitFor(() => expect(finish.length).toBeGreaterThan(0), { timeout: 3000 });
     await vi.waitFor(() => expect(badge()).toBe('\u2026'));
     expect(strip.classList.contains('is-score-pending')).toBe(true);
-    finish.forEach((f) => f());
+    for (const f of finish) f();
     await vi.waitFor(() => expect(badge()).toBe('+8.1'));
     expect(strip.classList.contains('is-score-pending')).toBe(false);
   });
@@ -2210,7 +2210,9 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const text = (id: string) => document.getElementById(id)!.textContent!.trim();
     const click = (id: string) => (document.getElementById(id) as HTMLButtonElement).click();
     const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const push = (payload: any) => messageListeners.forEach((fn) => fn({ type: 'LICHESS_STATE_UPDATE', payload }));
+    const push = (payload: any) => {
+      for (const fn of messageListeners) fn({ type: 'LICHESS_STATE_UPDATE', payload });
+    };
     const liveGame = () => ({
       url: 'https://lichess.org/abcdefgh',
       pageType: 'game',

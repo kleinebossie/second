@@ -55,7 +55,7 @@ export interface ModelConfig {
 
 export const MODEL_CONFIGS = {
   '2B': {
-    name: 'Second-1.1-2B (Recommended)',
+    name: 'Second-1.1-2B',
     approxSizeMB: 1205,
     url: MODEL_SHARDS['2B'][0],
     shards: [...MODEL_SHARDS['2B']],

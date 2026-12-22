@@ -30,7 +30,8 @@ How it works:
 Fair-Play Lock:
 Second operates only for post-game analysis and chess study.
 When you open /analysis, /study, or a finished game verified by Lichess, Second unlocks.
-When a live game, puzzle, or failed verification check is open, Second disables both Stockfish and the model.
+When the tab next to the panel shows a live game, a puzzle, or a page that Second cannot verify, Stockfish and the model are off.
+The lock does not see your other tabs or windows. Do not use Second while you play a game there.
 
 Chess.com PGN workflow:
 When you play on Chess.com, paste your PGN into Lichess Analysis (lichess.org/paste) or the web demo for free local explanations.

@@ -228,6 +228,19 @@ describe('claim guard', () => {
     };
     const text = 'Nf6 is a blunder because of Nc6+. Qe7 keeps material equal. Black has equal material after losing the queen.';
     expect(drops(petrov, text)).toEqual(['Qe7 keeps material equal.', 'Black has equal material after losing the queen.']);
+    // 5. Nc6+ uncovers the check of the queen
+    expect(drops(petrov, 'Nf6 is a blunder. Nc6+ is a discovered check that wins the queen.')).toEqual([]);
+    for (const claim of [
+      'Black is winning.',
+      'White is a piece down.',
+      'Nf6 is a good move.',
+      'Black is better in this position.',
+    ]) {
+      expect(drops(petrov, `Nf6 allows Nc6+. ${claim}`)).toEqual([claim]);
+    }
+    for (const claim of ['White is winning.', 'White is a queen up.', 'Black is worse now.', 'Black is losing.']) {
+      expect(drops(petrov, `Nf6 allows Nc6+. ${claim}`)).toEqual([]);
+    }
   });
 
   it('does not say that a move develops a piece that is already out', () => {
