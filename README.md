@@ -14,7 +14,7 @@ Second is a Chrome and Edge side panel for Lichess that explains moves like a co
 
 > **Can you cheat with this?** It is built to prevent that. [`extension/src/lock.ts`](extension/src/lock.ts) only turns on for `/analysis`, `/study/...`, and games confirmed as finished via Lichess. Live games, puzzles, broadcasts, and failed checks stay locked. The lock checks the tab next to the panel, not your other windows, so don't use Second while you have a live game open elsewhere.
 
-> **Is it always right?** No. Stockfish sets the evaluation, verdict and best move. A small model writes the words. Second drops each sentence that the board proves false ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but a wrong detail can still get through. On 124 test positions, a blind check by an AI reviewer found 93 false claims in the `0.8B` explanations, against 130 before v1.1.2 ([data](eval/reports/claim-check-v1.1.2.json)).
+> **Is it always right?** No. Stockfish sets the evaluation, verdict and best move. A small model writes the words. Second drops each sentence that the board proves false ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but a wrong detail can still get through. On 100 fresh positions, a blind check by an AI reviewer found at least one false claim in 46 of the `0.8B` explanations. Before v1.1.2 it was 67 ([data](eval/reports/claim-check-v1.1.2.json)).
 
 ## Example (Petrov Defense, `Second-1.1-0.8B`)
 
@@ -27,7 +27,7 @@ After `1. e4 e5 2. Nf3 Nf6 3. Nxe5 Nxe4 4. Qe2`, Black plays `4... Nf6`.
 
 ## Models (`testset-1.1`, 320 Items)
 
-More parameters take more disk space and memory, and give better output in return. The extension ships with `0.8B` (default) and `2B` (larger); `4B` is on Hugging Face for desktop runners.
+The hard-fail rate counts only errors that a script can prove, so it is much lower than the share of explanations with a wrong detail. The extension ships with `0.8B` (default) and `2B` (larger); `4B` is on Hugging Face for desktop runners.
 
 | Model | Size (`Q4_K_M`) | Hard-Fail (`Reward v3`) | Verdict Acc. | Rubric (`gemini-3.8-flash`) | Report |
 | :--- | :--- | :--- | :--- | :--- | :--- |

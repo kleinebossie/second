@@ -9,7 +9,7 @@ const font=n=>`data:font/woff2;base64,${fs.readFileSync(`${ext}/public/fonts/${n
 const FONTS=`@font-face{font-family:Inter;src:url(${font('inter-latin-wght-normal.woff2')});font-weight:100 900}`;
 const STAGE=`${FONTS} body{background:#121316!important;overflow:hidden}
  #stage{padding:56px 0 0 72px!important;justify-content:flex-start!important;gap:28px!important}
- .side{width:336px!important;font-family:Inter!important}.tview2{grid-template-columns:52px 1fr 1fr!important;font-size:20px}.game__meta{font-size:19px!important}.cg-wrap coords{font-size:15px!important}.game__meta,.analyse__moves{background:#1c1f28!important;font-family:Inter!important}
+ .side{width:336px!important;font-family:Inter!important}.tview2{grid-template-columns:52px 1fr 1fr!important;font-size:20px}.game__meta{font-size:19px!important}.cg-wrap coords{font-size:15px!important}.cg-wrap coords.files{bottom:5px!important}.game__meta,.analyse__moves{background:#1c1f28!important;font-family:Inter!important}
  .analyse__moves{max-height:650px;overflow:hidden}move{color:#a2a3ab}move.active{background:#383d4e!important;color:#fbfaf7!important}index{background:transparent!important;color:#6d6e76!important}
  #cap{position:fixed;left:72px;bottom:58px;width:1100px;font:600 36px/1.25 Inter;letter-spacing:-.02em;color:#fbfaf7;transition:opacity .22s}#cap.off{opacity:0}
  #cap small{display:block;font:400 25px/1.4 Inter;letter-spacing:-.01em;color:#a2a3ab;margin-top:4px}`;

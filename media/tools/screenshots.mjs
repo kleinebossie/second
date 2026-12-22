@@ -7,7 +7,7 @@ const font=n=>`data:font/woff2;base64,${fs.readFileSync(`${ext}/public/fonts/${n
 const FONT=`@font-face{font-family:Inter;src:url(${font('inter-latin-wght-normal.woff2')});font-weight:100 900}`;
 const logo=fs.readFileSync(`${ext}/public/icons/logo.svg`,'utf8');
 const W=1280,H=800,PANEL=500,PS=PANEL/400;
-const STAGE=`${FONT} body{background:#121316!important;overflow:hidden}#stage{padding:128px 0 0 40px!important;justify-content:flex-start!important}.side{display:none}.cg-wrap coords{font-size:14px!important}
+const STAGE=`${FONT} body{background:#121316!important;overflow:hidden}#stage{padding:128px 0 0 40px!important;justify-content:flex-start!important}.side{display:none}.cg-wrap coords{font-size:14px!important}.cg-wrap coords.files{bottom:5px!important}
  #head{position:fixed;left:40px;top:34px;width:710px;font:650 34px/1.2 Inter;letter-spacing:-.025em;color:#fbfaf7}#head small{display:block;font:400 18px/1.4 Inter;letter-spacing:-.005em;color:#a2a3ab;margin-top:6px}`;
 const CARO='e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7 Qe2 Ngf6 Nd6#'.split(' '), B=636;
 const ctx=await launch({profile,w:W-PANEL,h:H});
