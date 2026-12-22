@@ -20,8 +20,8 @@ Second is a Chrome and Edge side panel for Lichess that explains moves like a co
 
 After `1. e4 e5 2. Nf3 Nf6 3. Nxe5 Nxe4 4. Qe2`, Black plays `4... Nf6`.
 
-- **Stockfish:** `Blunder`, `+8.2`, best move `Qe7`.
-- **Second:** *"The move Nf6 is a blunder because it allows White to play Nc6+. This check forces Black to lose the queen immediately. Playing Qe7 avoids the tactical disaster that follows Nf6. White already controls the open e-file, so Black must be careful. The correct path leads to a balanced game instead of a lost position."*
+- **Stockfish:** `Blunder`, `+8.3`, best move `Qe7`.
+- **Second:** *"The move Nf6 is a blunder because it allows White to play Nc6+. This check forces Black to lose the queen immediately. Playing Qe7 avoids the trap and leads to a balanced game. White already controls the open e-file, so Black must be careful not to lose the queen."*
 
 "Balanced" is generous here: White stays a little better after `Qe7`. That is a typical small error.
 
