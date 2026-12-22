@@ -1193,7 +1193,7 @@ const GAME_END_RECHECK_COOLDOWN_MS = 2000;
 const LIVE_GAME_RECHECK_MS = 20_000;
 
 /** Wait times before the next try when Lichess could not be asked about a game. */
-const CHECK_RETRY_DELAYS_MS = [3_000, 10_000, 25_000, 60_000, 60_000];
+const CHECK_RETRY_DELAYS_MS = [3_000, 10_000, 30_000, 60_000, 120_000];
 let checkRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let checkRetryAttempts = 0;
 
@@ -1205,11 +1205,13 @@ function clearCheckRetry(): void {
 
 /** The page stays locked after a failed check. Ask again later, so that a finished game still opens. */
 function scheduleCheckRetry(): void {
-  if (checkRetryTimer !== null || checkRetryAttempts >= CHECK_RETRY_DELAYS_MS.length) return;
+  if (checkRetryTimer !== null) return;
+  // After the first tries, keep asking at the last, slowest pace while the panel is open
+  const delay = CHECK_RETRY_DELAYS_MS[Math.min(checkRetryAttempts++, CHECK_RETRY_DELAYS_MS.length - 1)];
   checkRetryTimer = setTimeout(() => {
     checkRetryTimer = null;
     if (sidepanelListening && lastLockedLiveGameId) void broadcastState({ bypassLiveCache: true });
-  }, CHECK_RETRY_DELAYS_MS[checkRetryAttempts++]);
+  }, delay);
 }
 
 function clearGameEndRecheckState(): void {

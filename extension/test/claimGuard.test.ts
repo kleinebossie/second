@@ -394,4 +394,14 @@ describe('claim guard', () => {
     expect(drops(fork, 'The best move is Nc7+, which forks the king and the queen.')).toHaveLength(1);
     expect(drops(fork, 'Ke2 forks the king and the rook.')).toHaveLength(1);
   });
+
+  it('checks which side is said to win or mate', () => {
+    const bad: ClaimContext = { ...QUIET, evalBefore: cp(30, 'g8f6 f3e5'), evalAfter: cp(440, 'f1b5 a7a6'), verdict: 'Blunder' };
+    for (const text of ['Black wins the game.', 'Black wins easily.', 'This gives Black a forced win.', 'Nc6 is a sound developing move.', 'This is a solid developing move.']) {
+      expect(drops(bad, text)).toEqual([text]);
+    }
+    expect(drops(bad, 'White wins easily.')).toEqual([]);
+    expect(drops(bad, 'The black king is drawn into the open.')).toEqual([]);
+    expect(drops(OPERA, 'Nxd7 is a mistake. White has a forced mate. Black checkmates White.')).toEqual(['Black checkmates White.']);
+  });
 });

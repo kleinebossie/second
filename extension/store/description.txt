@@ -39,5 +39,7 @@ When you play on Chess.com, paste your PGN into Lichess Analysis (lichess.org/pa
 Try without installing (static web demo):
 https://huggingface.co/spaces/joebos/second-chess-demo
 
+The screenshots show the real side panel next to a demo board.
+
 Open source (Apache 2.0 / GPLv3):
 https://github.com/kleinebossie/second

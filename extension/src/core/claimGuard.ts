@@ -160,9 +160,9 @@ const UP_RE = new RegExp(`(?<!\\b(?:giv(?:e|es|ing|en)|gave|pick(?:s|ed|ing)?|en
 const AMOUNT_UP_RE = /\b((?:an? |the |two |three )(?:full |whole |clean )?(?:pawns?|pieces?|knights?|bishops?|rooks?|queens?|exchange)) (up|ahead|down|behind)\b(?! (?:to|the|on|for)\b)/gi;
 /** "Black is winning", "White is better". */
 const STANDS_RE = /\b(white|black) (?:is|stands|remains) (?:now |still |already |completely |clearly |much |slightly |totally |simply )*(winning|better|losing|worse|lost)\b(?! (?:at|the(?! game)|a|an|to|by|off|in (?:material|space|development|time)|placed|prepared|developed|material|space|time)\b)/i;
-const CLAIMED_VERDICT_RE = /^(?:the move |playing |capturing with |white's |black's )?((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?) (?:is|was) (?:(?:actually|really|clearly|still|simply|also|indeed|certainly|definitely) )?(?:an? |the )?(?:very |only |truly |really )?(good|solid|great|strong|excellent|best|correct|fine|blunder|mistake|inaccuracy)\b/i;
+const CLAIMED_VERDICT_RE = /^(?:the move |playing |capturing with |white's |black's )?((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?) (?:is|was) (?:(?:actually|really|clearly|still|simply|also|indeed|certainly|definitely) )?(?:an? |the )?(?:very |only |truly |really )?(good|solid|sound|great|strong|excellent|best|correct|fine|blunder|mistake|inaccuracy)\b/i;
 /** "This is the best move": about the played move, unless the sentence before names the best one. */
-const THIS_VERDICT_RE = /^(?:this|it|this move) (?:is|was) (?:(?:actually|really|clearly|still|simply|also|indeed) )?(?:an? |the )(?:very )?(good|solid|great|strong|excellent|best|correct) (?:move|choice|option)\b/i;
+const THIS_VERDICT_RE = /^(?:this|it|this move) (?:is|was) (?:(?:actually|really|clearly|still|simply|also|indeed) )?(?:an? |the )(?:very )?(good|solid|sound|great|strong|excellent|best|correct) (?:developing |natural |positional |attacking |defensive )?(?:move|choice|option)\b/i;
 const CLAIMS_BEST_RE = /\bthe (?:best|correct) (?:move|choice|option)\b/i;
 const EXTRA_RE = /\b(?:an? |the |its |their |two |with )*extra (pawns?|(?:minor )?pieces?|knights?|bishops?|rooks?|queens?|material)\b/gi;
 const EQUAL_MATERIAL_RE = /\b(?:equal material|material (?:\w+ )?(?:is |remains |stays |stay |remain )?(?:\w+ )?(?:equal|balanced|even|level))\b/i;
@@ -199,7 +199,7 @@ const LOSER_RE = /\b(white|black)(?: (?:is|will|then|now|also|simply|just|soon|q
 const FILE_RE = /\b([a-h])-file\b(?:[^.]*? (?:helps?|helping|favou?rs?|gives?|lets?|allows?|for) (?:the )?(white|black)\b)?/i;
 const DELIVERS_MATE_RE =
   /((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?) (?:to deliver|delivers?|and delivers?|, delivering) (?:\w+ )?(?:check)?mate|(?:deliver|delivers|delivering) (?:\w+ )?(?:check)?mate with ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?)/i;
-const DRAWN_RE = /\bdrawn\b|\ba draw\b/i;
+const DRAWN_RE = /\bdrawn\b(?! (?:in|into|out|away|to|toward|towards|forward|from|back|by)\b)|\ba draw\b/i;
 const MATE_IN_RE = /\bmate\w* in (?:just )?(one|two|three|four|five)\b/i;
 const PLAYS_RE =
   /\b(white|black) (?:must |can |will |then |now |simply |likely |should )*(?:plays?|repl(?:y|ies) with|responds? with|delivers? (?:immediate )?(?:checkmate|check|mate) with|checks? with|continues? with) ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?)/gi;
@@ -219,6 +219,9 @@ const IN_CHECK_RE = /\b(white|black)(?:'s)?(?: king)? is (?:now |already |still 
 /** "The knight on c6 attacks the queen". */
 const ATTACKS_ROLE_RE = new RegExp(`\\b${ROLE} on ([a-h][1-8]) (?:now |also |directly |immediately |already )*attacks (?:the |a |an )?(?:(?:white|black|enemy|undefended|loose) )*${ROLE}\\b(?!')`, 'i');
 const WINS_GAME_RE = /\bsecures? (?:the |a |an )?(?:easy |quick )?(?:win|victory)\b|\bforced win\b|\bwins? (?:the game|easily)\b|\bwinning easily\b|\beasy win\b|\b(?:completely|totally|clearly|easily|simply) (?:winning|won|lost|losing)\b/i;
+/** "White wins the game", "Black has a forced mate", "this gives White an easy win". */
+const WINNER_RE =
+  /\b(white|black) (?:then |now |simply |also |quickly |still |immediately )?(?:(?:wins (?:the game|easily|quickly|by force)|checkmates|mates|delivers (?:check)?mate)\b|(?:has|gets|secures|gains) (?:a |an |the )?(?:forced |easy |quick |winning )*(?:win|victory|mate|checkmate)\b)|\bgives (white|black) (?:a |an )?(?:forced |easy |quick )*(?:win|victory|mate|checkmate)\b/i;
 const GOOD_CHANCES_RE = /\b(?:good|strong|excellent|high|great) winning chances\b|\bwinning chances (?:very )?(?:high|strong|good)\b/i;
 const BOTH_SIDES_RE = /\bchances for both (?:sides|players)\b/i;
 const DEVELOPS_RE = /\b(([KQRBN]?)[a-h]?[1-8]?x?[a-h][1-8])[+#]?,? (?:which |safely |also |simply |quickly )*(?:develops|developing) (?:the |a |its |their )?(?:(?:white|black|light-squared|dark-squared|kingside|queenside|king's|queen's) )*(knight|bishop|rook|queen)\b/i;
@@ -558,6 +561,10 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     }
     const wins = WINS_GAME_RE.exec(sentence);
     if (wins && !isNegated(sentence, wins.index) && !reaches(sentence, null, ADVANTAGE_MIN_CHANCE.winning)) return 'win';
+    const winner = WINNER_RE.exec(sentence);
+    if (winner && !isNegated(sentence, winner.index) && !HYPOTHETICAL_RE.test(sentence)) {
+      if (!reaches(sentence, (winner[1] ?? winner[2]).toLowerCase() as Color, ADVANTAGE_MIN_CHANCE.winning)) return 'win';
+    }
     const good = GOOD_CHANCES_RE.exec(sentence);
     if (good && !isNegated(sentence, good.index) && !reaches(sentence, sideNear(sentence, good.index), 50)) return 'chances';
     if (BOTH_SIDES_RE.test(sentence) && chances.length > 0 && !chancesFor(sentence).some(inBand)) return 'balance';
