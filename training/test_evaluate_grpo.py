@@ -2,7 +2,6 @@
 
 This module tests checkpoint ranking, Phase 6 pass rule verification, and sample review.
 It tests anti-hacking guards, Markdown report generation, judge evaluation, and CLI execution.
-All tests use ASD-STE100 Simplified Technical English docstrings.
 """
 
 from __future__ import annotations

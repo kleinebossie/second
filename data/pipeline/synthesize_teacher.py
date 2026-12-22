@@ -4,7 +4,6 @@ This module formats prompts for teacher models.
 It extracts structured cognitive traces from completions.
 It splits teacher completions into thinking and non-thinking student training records.
 It generates teacher completions using Qwen/Qwen3.5-27B or mock execution.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

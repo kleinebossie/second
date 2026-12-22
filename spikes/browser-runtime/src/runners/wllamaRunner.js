@@ -1,5 +1,4 @@
 // Runner for wllama (GGUF via WASM / WebGPU).
-// ASD-STE100 guidelines: short sentences, active voice, simple terms.
 
 import { Wllama } from "@wllama/wllama/esm/index.js";
 import { createStreamTracker, createInitialResult } from "./metrics.js";

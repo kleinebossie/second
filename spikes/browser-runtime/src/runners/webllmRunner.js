@@ -1,5 +1,4 @@
 // Runner for WebLLM (MLC) with WebGPU.
-// ASD-STE100 guidelines: short sentences, active voice, simple terms.
 
 import { CreateMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 import { createStreamTracker, createInitialResult } from "./metrics.js";

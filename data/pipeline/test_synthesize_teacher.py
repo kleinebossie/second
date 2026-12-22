@@ -1,6 +1,4 @@
 """Tests for data/pipeline/synthesize_teacher.py.
-
-All test functions follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

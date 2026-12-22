@@ -4,7 +4,6 @@ This module evaluates the winning GRPO v2 checkpoint on eval/testset-1.0.jsonl.
 It computes automatic metrics, Reward v2 scores, and over-refusal safety rates.
 It runs the debiased Gemini judge against Iteration 1 and external baselines.
 It verifies all Section 3 exit gates and writes eval/reports/grpo-1.0-2b-v2.md.
-All docstrings and report sections follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations
@@ -375,7 +374,7 @@ def format_stage_t6_report(
     audit_summary: dict[str, Any],
     judge_results: dict[str, Any] | None = None,
 ) -> str:
-    """Format the comprehensive Stage T6 Markdown report in ASD-STE100."""
+    """Format the comprehensive Stage T6 Markdown report."""
     agg = eval_metrics.aggregate
     status = "PASSED" if gate_summary.passed_all_gates else "FAILED"
     now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")

@@ -2,7 +2,6 @@
 
 This module tests Phase 5 pass rule verification and sample selection.
 It tests Markdown report generation, end-to-end evaluation, and zip bundle extraction.
-All tests use ASD-STE100 Simplified Technical English docstrings.
 """
 
 from __future__ import annotations

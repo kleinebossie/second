@@ -2,7 +2,6 @@
 
 This script builds parity test cases for Phase 11 fact extractor upgrades.
 It covers check filtering, recapture activity, refutation space, and line comparison.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

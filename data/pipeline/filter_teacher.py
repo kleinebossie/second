@@ -4,7 +4,6 @@ This module evaluates candidate completions against Stage T1 reward gates.
 It verifies hard rule constraints on both thinking traces and coaching prose.
 It filters multi-sample completions using strict quality thresholds.
 It emits verified student training records for SFT v2.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

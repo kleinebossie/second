@@ -1,5 +1,4 @@
 // Hardware and WebGPU capability inspector.
-// ASD-STE100 guidelines: short sentences, active voice, simple terms.
 
 export async function getHardwareInfo() {
   const info = {

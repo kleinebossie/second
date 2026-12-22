@@ -1,5 +1,4 @@
 // Runner for Transformers.js with WebGPU.
-// ASD-STE100 guidelines: short sentences, active voice, simple terms.
 
 import { pipeline, TextStreamer, env } from "@huggingface/transformers";
 import { createStreamTracker, createInitialResult } from "./metrics.js";

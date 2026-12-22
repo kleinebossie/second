@@ -1,6 +1,4 @@
 """Unit tests for data/pipeline/filter_teacher.py.
-
-All test functions follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

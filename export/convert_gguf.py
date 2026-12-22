@@ -3,7 +3,6 @@
 This module converts Hugging Face safetensors models to GGUF format via llama.cpp.
 It quantizes models to Q4_K_M (or Q5_K_M) for the wllama WebAssembly browser runtime.
 It shards GGUF files into pieces under 500 MB for browser caching.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

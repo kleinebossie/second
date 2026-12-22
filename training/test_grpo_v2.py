@@ -6,7 +6,6 @@ This module tests:
 - Multi-objective reward streams (MO-GRPO / GDPO) in rewards/api.py
 - GRPO v2 configs, live collapse telemetry, and CMDP primal-dual updates
 - Stage T4 devset evaluation and bundle packaging
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

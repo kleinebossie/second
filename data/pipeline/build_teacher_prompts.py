@@ -4,7 +4,6 @@ This module samples 8,000 stratified chess prompts from raw dataset sources.
 It enforces quotas across tasks, detail levels, player skill levels, and verdicts.
 It enforces coverage across tactical motifs and game phases.
 It validates zero contamination against development and test partitions.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

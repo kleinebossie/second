@@ -2,7 +2,6 @@
 
 This module validates eval/devset-1.1.jsonl, eval/testset-1.1.jsonl, and build_eval_v1_1.
 It verifies item counts, level balance, v1.1 fact freshness, zero contamination, and rating ingestion.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

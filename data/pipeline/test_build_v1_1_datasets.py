@@ -3,7 +3,6 @@
 Verify zero-contamination exclusions and RFT/RL game disjointness.
 Verify near-duplicate SFT mixing, resilient RFT resume, and five v1.1 YAML configs.
 Verify Python syntax across all four Phase 12 Colab notebooks.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

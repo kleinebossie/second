@@ -49,7 +49,6 @@ def generate_markdown_report(
 ) -> str:
     """Format evaluation outcomes into a structured Markdown report.
 
-    Write sections using ASD-STE100 Simplified Technical English.
     Include summary tables, metric breakdowns, judge outcomes, and sample outputs.
     Return Markdown report text.
     """

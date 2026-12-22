@@ -1,7 +1,6 @@
 """Unit tests for Stage T3 SFT v2 data loading and configuration.
 
 This module tests configuration loading, prompt generation, tokenization, and collation.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from pathlib import Path

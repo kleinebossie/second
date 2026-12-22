@@ -89,7 +89,7 @@
 
 ### Mon Dec 21 (`Local Repo Funnel & ASO Fixes - Completed Locally`)
 - [x] **Mon Dec 21:** Patched Demo Space & HF cards locally: added all `mradermacher/Second-*` and missing `joebos/Second-*` repos to `models:` in [`demo_space/static/README.md`](../demo_space/static/README.md), added bottom CWS install CTA + Chess.com PGN paste tip in [`demo_space/static/index.html`](../demo_space/static/index.html) and rebuilt `demo_space/dist_static/`, removed `- reinforcement-learning` from `tags:` in `export/model_cards/`, and added a v1.1 redirect banner to `Second-1.0-2B*`.
-- [x] **Mon Dec 21:** Updated landing page SEO & CWS copy locally: added `sitemap.xml` and `robots.txt` generation in [`site/build.py`](../site/build.py), updated [`site/index.html`](../site/index.html) title/H1/JSON-LD (`SoftwareApplication`) + Chess.com PGN tip, and updated [`extension/store/description.txt`](../extension/store/description.txt) (ASD-STE100 voice with high-intent CWS keywords).
+- [x] **Mon Dec 21:** Updated landing page SEO & CWS copy locally: added `sitemap.xml` and `robots.txt` generation in [`site/build.py`](../site/build.py), updated [`site/index.html`](../site/index.html) title/H1/JSON-LD (`SoftwareApplication`) + Chess.com PGN tip, and updated [`extension/store/description.txt`](../extension/store/description.txt) (high-intent CWS keywords).
 
 ### Mon Dec 21 - Wed Dec 23 (`Manual Pushes & Zero-Stress Seeding - ~2 hrs total`)
 - [x] **Mon Dec 21:** Pushed git updates (`site/` live on GitHub Pages), pushed `demo_space/dist_static/` to HF Space (`joebos/second-chess-demo`), and synced 6 updated `export/model_cards/` to HF Hub. GitHub Release `v1.1.1` was already published on Dec 12.

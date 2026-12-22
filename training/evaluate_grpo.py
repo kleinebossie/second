@@ -4,7 +4,7 @@ This module evaluates fine-tuned GRPO checkpoints on validation and frozen test 
 It ranks checkpoints by validation reward and hard-fail rate.
 It verifies Phase 6 release criteria against SFT and base Qwen 2B baselines.
 It reviews 20 sample outputs and audits for anti-hacking signals.
-It generates comprehensive Markdown reports in ASD-STE100 Simplified Technical English.
+It generates comprehensive Markdown reports.
 """
 
 from __future__ import annotations
@@ -241,7 +241,7 @@ def check_phase6_pass_rule(
 
 
 def create_grpo_review_note(item: ItemMetric) -> str:
-    """Create a structured review note in ASD-STE100 technical English.
+    """Create a structured review note.
 
     Analyze format integrity, voice fit, length band, grounding, and anti-hacking guards.
     Return formatted review note text.
@@ -551,7 +551,6 @@ def generate_phase6_report(
 ) -> str:
     """Generate the Phase 6 Markdown evaluation report.
 
-    Write all sections in ASD-STE100 Simplified Technical English.
     Include summary tables, metric comparisons, judge outcomes, and sample reviews.
     Return Markdown report text.
     """

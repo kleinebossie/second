@@ -1,5 +1,4 @@
 // Main application coordinator for browser runtime test harness.
-// ASD-STE100 guidelines: short sentences, active voice, simple terms.
 
 import { PROMPT_DATA } from "./prompt.js";
 import { getHardwareInfo, isExtensionEnv } from "./runners/hardware.js";

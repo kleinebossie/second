@@ -1,6 +1,4 @@
 """Unit tests for teacher selection spike.
-
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

@@ -1,5 +1,4 @@
 // Background service worker for Second Manifest V3 test extension.
-// ASD-STE100 guidelines: short sentences, active voice, simple terms.
 
 // Open the side panel when the user clicks the extension toolbar icon
 chrome.runtime.onInstalled.addListener(() => {
