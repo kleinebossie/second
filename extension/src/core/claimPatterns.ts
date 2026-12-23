@@ -272,10 +272,10 @@ export const WINS_MATERIAL_RE = /\b(?:wins?|winning) (?:\w+ )?material\b/i;
 
 export const WRONG_WING_RE = pattern(
   '',
-  String.raw`(?<!-)\bO-O\b(?!-O)(?:(?!\b(?:away|attack\w*|from|against|while|and)\b)[^.])*\b(?:king|castl\w+)\b`,
-  String.raw`(?:(?!\b(?:away|attack\w*|from|against|while|and)\b)[^.])* (?:to|on) the queenside\b|`,
-  String.raw`\bO-O-O\b(?:(?!\b(?:away|attack\w*|from|against|while|and)\b)[^.])*\b(?:king|castl\w+)\b`,
-  String.raw`(?:(?!\b(?:away|attack\w*|from|against|while|and)\b)[^.])* (?:to|on) the kingside\b`,
+  String.raw`(?<!-)\bO-O\b(?!-O)(?:(?!\b(?:away|attack\w*|from|against|while|and)\b)[^.]){0,80}\b(?:king|castl\w+)\b`,
+  String.raw`(?:(?!\b(?:away|attack\w*|from|against|while|and)\b)[^.]){0,80} (?:to|on) the queenside\b|`,
+  String.raw`\bO-O-O\b(?:(?!\b(?:away|attack\w*|from|against|while|and)\b)[^.]){0,80}\b(?:king|castl\w+)\b`,
+  String.raw`(?:(?!\b(?:away|attack\w*|from|against|while|and)\b)[^.]){0,80} (?:to|on) the kingside\b`,
 );
 
 /** "The king is now safe behind the pawns on the queenside". */
