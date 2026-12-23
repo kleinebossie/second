@@ -107,6 +107,15 @@ export function isKingTakesFriendlyRook(pos: Chess, move: NormalMove): boolean {
   return Boolean(p && p.role === "king" && pos.board[pos.turn].has(move.to));
 }
 
+/**
+ * Return true for "e1h1", which is a second spelling of "e1g1". A king or rook on another square, as
+ * in Chess960, has only the king-takes-rook spelling: "c1g1" is no legal move, and "f1g1" is Kg1.
+ */
+export function isCastlingAlias(pos: Chess, move: NormalMove): boolean {
+  const rookFile = squareFile(move.to);
+  return isKingTakesFriendlyRook(pos, move) && squareFile(move.from) === 4 && (rookFile === 0 || rookFile === 7);
+}
+
 /** Normalize king-takes-friendly-rook UCI to standard castling UCI when applicable. */
 function canonicalMoveUci(pos: Chess | undefined, uci: string): string {
   if (!pos || !uci) return uci;
@@ -1069,39 +1078,37 @@ export function computeMovedPieceAttackFact(
   return candidates[0].text;
 }
 
+/** What the engine reply does to the material. */
+interface ReplyFacts {
+  /** "After Nf6, White's best reply is e5." */
+  fact: string;
+  /** The reply itself takes a piece and keeps it. */
+  capture?: string;
+  /** The reply wins a piece on the next move. */
+  win?: string;
+}
+
 /**
- * Compute opponent reply and line material changes.
- * Identify the opponent best reply from engine variations.
- * Trace the variation to detect material gain.
+ * Identify the opponent best reply from engine variations, and trace the variation to detect
+ * material gain.
  */
-export function computeReplyAndMaterialChangeFacts(
+function describeReply(
   posBefore: Chess,
   move: NormalMove,
   posAfter: Chess,
-  evalAfter: EngineEval | null | undefined
-): string[] {
-  if (!evalAfter || !evalAfter.pvs || evalAfter.pvs.length === 0) {
-    return [];
-  }
-  const pvsMoves = evalAfter.pvs[0].moves;
-  if (!pvsMoves || pvsMoves.length === 0) {
-    return [];
-  }
-
-  const replyUci = pvsMoves[0];
-  const replyMove = parseUci(replyUci);
-  if (!replyMove || !isNormal(replyMove) || !posAfter.isLegal(replyMove)) {
-    return [];
-  }
+  evalAfter?: EngineEval | null
+): ReplyFacts | null {
+  const pvsMoves = evalAfter?.pvs?.[0]?.moves;
+  if (!pvsMoves || pvsMoves.length === 0) return null;
+  const replyMove = parseUci(pvsMoves[0]);
+  if (!replyMove || !isNormal(replyMove) || !posAfter.isLegal(replyMove)) return null;
 
   const oppColor = posAfter.turn;
   const oppName = oppColor === "white" ? "White" : "Black";
   const moveSan = makeSan(posBefore, move);
   const replySan = makeSan(posAfter, replyMove);
 
-  const facts: string[] = [
-    `After ${moveSan}, ${oppName}'s best reply is ${replySan}.`,
-  ];
+  const facts: ReplyFacts = { fact: `After ${moveSan}, ${oppName}'s best reply is ${replySan}.` };
 
   function getNetPts(b: Chess): number {
     let oppPts = 0;
@@ -1147,7 +1154,7 @@ export function computeReplyAndMaterialChangeFacts(
     const netGain = getNetPts(sim) - initialNet;
     if (netGain >= capVal) {
       const capSq = makeSquare(capSqIdx);
-      facts.push(`After ${moveSan}, ${oppName} captures the ${cap.role} on ${capSq} with ${replySan}.`);
+      facts.capture = `After ${moveSan}, ${oppName} captures the ${cap.role} on ${capSq} with ${replySan}.`;
       return facts;
     }
   }
@@ -1179,9 +1186,9 @@ export function computeReplyAndMaterialChangeFacts(
               (pBefore !== undefined && pBefore.role === cap3.role && pBefore.color === cap3.color) ||
               (pAfter !== undefined && pAfter.role === cap3.role && pAfter.color === cap3.color);
             if (stoodOnSq) {
-              facts.push(`After ${replySan}, ${oppName} wins the ${cap3.role} on ${sqName}.`);
+              facts.win = `After ${replySan}, ${oppName} wins the ${cap3.role} on ${sqName}.`;
             } else {
-              facts.push(`After ${replySan}, ${oppName} wins the ${cap3.role}.`);
+              facts.win = `After ${replySan}, ${oppName} wins the ${cap3.role}.`;
             }
           }
         }
@@ -1190,6 +1197,17 @@ export function computeReplyAndMaterialChangeFacts(
   }
 
   return facts;
+}
+
+/** The facts of describeReply() as a list. */
+export function computeReplyAndMaterialChangeFacts(
+  posBefore: Chess,
+  move: NormalMove,
+  posAfter: Chess,
+  evalAfter?: EngineEval | null
+): string[] {
+  const facts = describeReply(posBefore, move, posAfter, evalAfter);
+  return facts ? [facts.fact, facts.capture, facts.win].filter((f): f is string => f !== undefined) : [];
 }
 
 /**
@@ -2361,28 +2379,48 @@ export function computePositionStructureFact(pos: Chess): string | null {
   return null;
 }
 
-/** Report a capture that is taken back as a trade, not as a lost piece. */
-function describeTrade(
+/** A capture that the engine line takes back: how much it wins at first, and the words for it. */
+interface Recapture {
+  /** Value of the taken piece minus the value of the piece that takes. */
+  gain: number;
+  /** "Black recaptures with Qxd7" */
+  text: string;
+}
+
+function findRecapture(posBefore: Chess, capture: NormalMove, uci: string | undefined): Recapture | null {
+  const answer = uci ? parseUci(uci) : undefined;
+  if (!answer || !isNormal(answer) || answer.to !== capture.to || !isCaptureMove(posBefore, capture)) return null;
+  const target = posBefore.board.get(capture.to)?.role ?? "pawn"; // En passant ends on an empty square
+  const posAfter = posBefore.clone();
+  posAfter.play(capture);
+  if (!posAfter.isLegal(answer)) return null;
+  const name = posAfter.turn === "white" ? "White" : "Black";
+  return {
+    gain: PIECE_VALUES[target] - PIECE_VALUES[posAfter.board.get(capture.to)!.role],
+    text: `${name} recaptures with ${makeSan(posAfter, answer)}`,
+  };
+}
+
+/**
+ * Name an even trade: both pieces are worth the same, and the whole exchange on that square wins
+ * nothing. With two rooks against one defender, Rxd8+ wins a rook although Black takes back.
+ */
+function computeEvenTradeFact(posBefore: Chess, capture: NormalMove, recapture: Recapture | null): string | null {
+  if (recapture?.gain !== 0 || exchangeGain(posBefore, capture) !== 0) return null;
+  return `${makeSan(posBefore, capture)} is an even trade, because ${recapture.text}.`;
+}
+
+/** Drop the facts that call the piece lost with which the played move started a trade. */
+function dropLostPieceFacts(
   posBefore: Chess,
   move: NormalMove,
   posAfter: Chess,
-  evalAfter: EngineEval | null | undefined,
   facts: Array<string | null>
 ): Array<string | null> {
-  const target = posBefore.board.get(move.to)?.role;
-  const mover = posAfter.board.get(move.to)?.role;
-  const uci = evalAfter?.pvs?.[0]?.moves?.[0];
-  const reply = uci ? parseUci(uci) : undefined;
-  if (!target || !mover || !reply || !isNormal(reply) || !isCaptureMove(posBefore, move)) return facts;
-  if (reply.to !== move.to || !posAfter.isLegal(reply)) return facts;
-  const gain = PIECE_VALUES[target] - PIECE_VALUES[mover];
-  if (mover === "king" || gain < 0) return facts;
-
   const oppName = posAfter.turn === "white" ? "White" : "Black";
   const moveSan = makeSan(posBefore, move);
-  const replySan = makeSan(posAfter, reply);
-  const lost = `the ${mover} on ${makeSquare(move.to)}`;
-  const kept = facts.filter(
+  const lost = `the ${posAfter.board.get(move.to)?.role} on ${makeSquare(move.to)}`;
+  return facts.filter(
     (f) =>
       !(
         f &&
@@ -2390,12 +2428,6 @@ function describeTrade(
         (f.includes("not defended") || f.includes(` captures ${lost}`) || f.includes(`${oppName} can capture`))
       ) || f.startsWith(moveSan)
   );
-  const text =
-    gain === 0
-      ? `${moveSan} is an even trade, because ${oppName} recaptures with ${replySan}.`
-      : `${oppName} recaptures with ${replySan}.`;
-  kept.splice(1, 0, text);
-  return kept;
 }
 
 /** Name the piece that the played move captures. */
@@ -2535,21 +2567,12 @@ function computeReplyPurposeFact(
   if (!posAfter.isLegal(reply)) return null;
   const piece = posAfter.board.get(reply.from);
   if (!piece) return null;
-  const san = makeSan(posAfter, reply);
   const next = posAfter.clone();
   next.play(reply);
 
   if (isCaptureMove(posAfter, reply)) {
-    // describeTrade() already covers a recapture
+    // The trade fact of the played move already covers a recapture
     if (isCaptureMove(posBefore, move) && reply.to === move.to) return null;
-    const target = posAfter.board.get(reply.to)?.role ?? "pawn";
-    const answer = line[1] ? parseUci(line[1]) : undefined;
-    const isRecaptured =
-      answer !== undefined && isNormal(answer) && answer.to === reply.to && next.isLegal(answer);
-    if (isRecaptured && PIECE_VALUES[target] === PIECE_VALUES[piece.role]) {
-      const name = next.turn === "white" ? "White" : "Black";
-      return `${san} is an even trade, because ${name} recaptures with ${makeSan(next, answer)}.`;
-    }
     return computeCaptureFact(posAfter, reply);
   }
   if (next.isCheck()) return null;
@@ -2644,7 +2667,7 @@ export function extractFacts(
       throw new Error("move_uci is required for task explain_move");
     }
     const move = parseUci(moveUci);
-    if (!move || !isNormal(move) || isKingTakesFriendlyRook(posBefore, move) || !posBefore.isLegal(move)) {
+    if (!move || !isNormal(move) || isCastlingAlias(posBefore, move) || !posBefore.isLegal(move)) {
       throw new Error(`Invalid or illegal move_uci: ${moveUci}`);
     }
     const posAfter = posBefore.clone();
@@ -2661,19 +2684,25 @@ export function extractFacts(
     rawFacts.push(computeStandingFact(posBefore, move, evalAfter));
     rawFacts.push(computeAlternativeStandingFact(posBefore, move, evalBefore));
 
-    // 1. What the move takes, then what the moved piece attacks
+    // 1. What the move takes, whether that is a trade, then what the moved piece attacks
+    const line = evalAfter?.pvs?.[0]?.moves ?? [];
+    const recapture = findRecapture(posBefore, move, line[0]);
+    const isTrade = recapture !== null && recapture.gain >= 0;
     rawFacts.push(computeCaptureFact(posBefore, move));
+    if (isTrade) rawFacts.push(computeEvenTradeFact(posBefore, move, recapture) ?? `${recapture.text}.`);
     rawFacts.push(computeMovedPieceAttackFact(posBefore, move, posAfter));
 
     // 2 & 3. Reply, its purpose, and the material change in the line
-    const [replyFact, changeFact] = computeReplyAndMaterialChangeFacts(posBefore, move, posAfter, evalAfter);
-    const purpose = computeReplyPurposeFact(posBefore, move, posAfter, evalAfter);
-    rawFacts.push(replyFact ?? null);
-    if (changeFact?.includes(" captures the ")) {
-      // A capture that the other side takes back is a trade, not a won piece
-      rawFacts.push(purpose?.includes(" is an even trade") ? purpose : changeFact);
-    } else {
-      rawFacts.push(purpose, changeFact ?? null);
+    const reply = describeReply(posBefore, move, posAfter, evalAfter);
+    if (reply) {
+      const replyMove = parseUci(line[0]) as NormalMove;
+      // A capture that the other side takes back for the same value is a trade, not a won piece
+      const replyTrade = recapture
+        ? null
+        : computeEvenTradeFact(posAfter, replyMove, findRecapture(posAfter, replyMove, line[1]));
+      rawFacts.push(reply.fact);
+      if (reply.capture) rawFacts.push(replyTrade ?? reply.capture);
+      else rawFacts.push(replyTrade ?? computeReplyPurposeFact(posBefore, move, posAfter, evalAfter), reply.win ?? null);
     }
 
     // 4. Opponent recapture centralization or activity gain
@@ -2699,7 +2728,7 @@ export function extractFacts(
     // 8. Shared position facts
     const settled = posAfterExchange(posBefore, move, posAfter, evalAfter);
     appendPositionFacts(posAfter, fen, moveUci, rawFacts, posBefore, evalAfter, settled);
-    rawFacts = describeTrade(posBefore, move, posAfter, evalAfter, rawFacts);
+    if (isTrade) rawFacts = dropLostPieceFacts(posBefore, move, posAfter, rawFacts);
   } else if (task === "explain_position") {
     // 1. Candidate moves fact
     const pvs = evalBefore.pvs ?? [];

@@ -17,9 +17,10 @@ from .facts import (
     DetailType,
     LevelType,
     TaskType,
-    _is_king_takes_friendly_rook,
+    board_from_fen,
     classify_verdict,
     extract_facts,
+    is_castling_alias,
     round_pct,
     uci_line_to_san,
     win_chance_side,
@@ -53,7 +54,7 @@ def build_user_message(
         raise ValueError(f"Unknown level: {level}")
     if detail not in VALID_DETAILS:
         raise ValueError(f"Unknown detail: {detail}")
-    board = chess.Board(fen)
+    board = board_from_fen(fen)
     is_white = (board.turn == chess.WHITE)
     side_name = "White" if is_white else "Black"
     pvs = eval_before.get("pvs", [])
@@ -91,7 +92,7 @@ def build_user_message(
         if not move_uci:
             raise ValueError("move_uci is required for task explain_move")
         move_obj = chess.Move.from_uci(move_uci)
-        if _is_king_takes_friendly_rook(board, move_obj) or move_obj not in board.legal_moves:
+        if is_castling_alias(board, move_obj) or move_obj not in board.legal_moves:
             raise ValueError(f"Illegal move_uci: {move_uci}")
         move_san = board.san(move_obj)
         verdict = classify_verdict(eval_before, eval_after, move_uci)
@@ -193,10 +194,10 @@ def rebuild_v1_1_record(rec: dict[str, Any]) -> dict[str, Any]:
     eval_after = updated.get("eval_after")
     move_uci = updated.get("move_uci")
 
-    board = chess.Board(fen)
+    board = board_from_fen(fen)
     if task == "explain_move" and move_uci:
         move_obj = chess.Move.from_uci(str(move_uci))
-        if _is_king_takes_friendly_rook(board, move_obj) or move_obj not in board.legal_moves:
+        if is_castling_alias(board, move_obj) or move_obj not in board.legal_moves:
             raise ValueError(f"Illegal move_uci: {move_uci}")
         updated["move_san"] = board.san(move_obj)
         updated["verdict"] = classify_verdict(eval_before, eval_after, str(move_uci))

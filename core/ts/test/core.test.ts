@@ -857,3 +857,22 @@ describe("Positional and Phase 11 facts", () => {
     ]);
   });
 });
+
+describe("Trades and Chess960 castling", () => {
+  const cp = (value: number, moves: string[]) => ({ fen: "", pvs: [{ score: { type: "cp" as const, value }, moves }] });
+
+  it("does not call an exchange that wins a rook an even trade", () => {
+    const fen = "r2r2k1/5p1p/6p1/8/8/8/3R1PPP/3R2K1 w - - 0 1";
+    const line = ["a8d8", "d1d8", "g8g7"];
+    const facts = extractFacts("explain_move", fen, cp(600, ["d2d8", ...line]), cp(600, line), "d2d8");
+    expect(facts.slice(1, 3)).toEqual(["Rxd8+ captures the rook on d8.", "Black recaptures with Rxd8."]);
+  });
+
+  it("reads king-takes-rook as castling when the king does not stand on the e-file", () => {
+    const fen = "1rk2r2/pppppppp/8/8/8/8/PPPPPPPP/1RK2R2 w FBfb - 0 1";
+    const facts = extractFacts("explain_move", fen, cp(0, ["c1f1", "c8f8"]), cp(0, ["c8f8"]), "c1f1");
+    expect(facts).toContain("O-O castles to safeguard the king.");
+    expect(facts).toContain("After O-O, Black's best reply is O-O.");
+    expect(() => extractFacts("explain_move", fen, cp(0, []), null, "c1g1")).toThrow(/illegal move_uci/);
+  });
+});

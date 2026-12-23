@@ -340,6 +340,32 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     engine.terminate();
   });
 
+  it('asks for Chess960 castling moves only when the position needs them', async () => {
+    let activeWorker: any;
+    const { MockWorker, sentCommands } = createMockWorkerClass({
+      onCreate: (w) => {
+        activeWorker = w;
+      },
+    });
+    (globalThis as any).Worker = MockWorker;
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 500 });
+    const standard = 'r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1';
+    const chess960 = '1rk2r2/pppppppp/8/8/8/8/PPPPPPPP/1RK2R2 w FBfb - 0 1';
+    const castled = '1rk2r2/pppppppp/8/8/8/8/PPPPPPPP/1R3RK1 b - - 1 1';
+    for (const [i, fen] of [standard, chess960, castled].entries()) {
+      const search = engine.evaluate(fen, { multiPv: 3 });
+      await vi.waitFor(() => expect(sentCommands.filter((c) => c.startsWith('go '))).toHaveLength(i + 1));
+      activeWorker.emit('info depth 18 multipv 1 score cp 0 pv c1f1');
+      activeWorker.emit('bestmove c1f1');
+      await search;
+    }
+    expect(sentCommands.filter((c) => c.includes('Chess960'))).toEqual([
+      'setoption name UCI_Chess960 value true',
+      'setoption name UCI_Chess960 value false',
+    ]);
+    engine.terminate();
+  });
+
   it('sets 32 MB Hash table on uciok, deduplicates in-flight searches with isolated abort signals, and supports evaluateAux parallel worker', async () => {
     const workers: any[] = [];
     const { MockWorker, sentCommands } = createMockWorkerClass({

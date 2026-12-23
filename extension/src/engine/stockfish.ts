@@ -9,6 +9,7 @@
  *   to match the shared core fact extractor expectations.
  */
 
+import { parseFen } from 'chessops/fen';
 import type { EngineEval, EnginePv, EngineScore } from '../types.js';
 import {
   detectWindows32Bit,
@@ -16,6 +17,19 @@ import {
   isWindowsPlatform,
 } from '../runtime/platform.js';
 import { isNearFiftyMoveDraw } from './fiftyMoves.js';
+
+/** Return true when a side can castle with a king or rook that does not stand on its standard square. */
+function hasChess960Castling(fen: string): boolean {
+  return parseFen(fen).unwrap(
+    ({ board, castlingRights }) =>
+      [...castlingRights].some((rook) => {
+        const color = board.white.has(rook) ? 'white' : 'black';
+        const file = rook & 7;
+        return (file !== 0 && file !== 7) || ((board.kingOf(color) ?? 4) & 7) !== 4;
+      }),
+    () => false
+  );
+}
 
 /** Shown to the user after "Could not finish explanation:". */
 export const ENGINE_FAILED_MESSAGE =
@@ -129,6 +143,7 @@ export class StockfishEngine {
   private readonly safetyGraceMs: number;
   private readonly stopTimeoutMs: number;
   private currentMultiPv: number | null = null;
+  private currentChess960 = false;
   private evalCache: Map<string, CachedStockfishEval> = new Map();
   private inFlightByFen: Map<string, InFlightStockfishEntry> = new Map();
   private auxEngine: StockfishEngine | null = null;
@@ -324,6 +339,7 @@ export class StockfishEngine {
             activeWorker = fallbackWorker;
             this.worker = fallbackWorker;
             this.currentMultiPv = null;
+            this.currentChess960 = false;
             fallbackWorker.addEventListener('message', onInitMessage);
             fallbackWorker.addEventListener('error', onFallbackError, { once: true });
             armInitTimer(onFallbackError, 'Stockfish fallback worker init');
@@ -351,6 +367,7 @@ export class StockfishEngine {
         activeWorker = primaryWorker;
         this.worker = primaryWorker;
         this.currentMultiPv = null;
+        this.currentChess960 = false;
         primaryWorker.addEventListener('message', onInitMessage);
         primaryWorker.addEventListener('error', onPrimaryError, { once: true });
         armInitTimer(onPrimaryError, 'Stockfish primary worker init');
@@ -1113,6 +1130,12 @@ export class StockfishEngine {
           currentWorker.postMessage(`setoption name MultiPV value ${multiPv}`);
           this.currentMultiPv = multiPv;
         }
+        // Without this option the engine writes Chess960 castling as "c1g1", which is no legal move
+        const chess960 = hasChess960Castling(fen);
+        if (this.currentChess960 !== chess960) {
+          currentWorker.postMessage(`setoption name UCI_Chess960 value ${chess960}`);
+          this.currentChess960 = chess960;
+        }
         currentWorker.postMessage(`position fen ${fen}`);
         currentWorker.postMessage(`go depth ${depth} movetime ${timeMs}`);
       } catch {
@@ -1128,6 +1151,7 @@ export class StockfishEngine {
       this.isReady = false;
       this.readyPromise = null;
       this.currentMultiPv = null;
+      this.currentChess960 = false;
     }
   }
 

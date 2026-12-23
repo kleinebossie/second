@@ -13,7 +13,7 @@ import {
   classifyVerdict,
   EngineEval,
   extractFacts,
-  isKingTakesFriendlyRook,
+  isCastlingAlias,
   roundPct,
   uciLineToSan,
   winChanceSide,
@@ -100,7 +100,7 @@ export function buildUserMessage(
       throw new Error("move_uci is required for task explain_move");
     }
     const moveObj = parseUci(moveUci);
-    if (!moveObj || !isNormal(moveObj) || isKingTakesFriendlyRook(pos, moveObj) || !pos.isLegal(moveObj)) {
+    if (!moveObj || !isNormal(moveObj) || isCastlingAlias(pos, moveObj) || !pos.isLegal(moveObj)) {
       throw new Error(`Invalid or illegal move_uci: ${moveUci}`);
     }
     const moveSan = makeSan(pos, moveObj);

@@ -172,8 +172,10 @@ function resolveSanMove(chess: Chess, san: string): NormalMove | undefined {
 
 function formatMoveUci(chess: Chess, move: NormalMove): string {
   const piece = chess.board.get(move.from);
+  // Castling is "e1g1", but in Chess960 only king-takes-rook ("c1f1") names every castling move
+  const isStandard = (move.from & 7) === 4 && ((move.to & 7) === 0 || (move.to & 7) === 7);
   const toSq =
-    piece?.role === 'king' && chess.board[chess.turn].has(move.to)
+    piece?.role === 'king' && isStandard && chess.board[chess.turn].has(move.to)
       ? kingCastlesTo(chess.turn, move.to > move.from ? 'h' : 'a')
       : move.to;
   const promo = move.promotion ? roleToChar(move.promotion) : '';

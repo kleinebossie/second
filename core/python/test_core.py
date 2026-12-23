@@ -1069,9 +1069,43 @@ def test_material_fact_does_not_hide_a_trade() -> None:
 def test_capture_fact_names_the_taken_piece() -> None:
     cp = {"type": "cp", "value": 0}
     fen = "rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4"
-    assert "cxd5 captures the pawn on d5." in _facts_after(fen, "c4d5", cp, ["e6d5"])
+    facts = _facts_after(fen, "c4d5", cp, ["e6d5"])
+    # Who stands better, then what the move takes, then the trade
+    assert facts[:3] == [
+        "After cxd5, the position is about equal.",
+        "cxd5 captures the pawn on d5.",
+        "cxd5 is an even trade, because Black recaptures with exd5.",
+    ]
     en_passant = "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3"
-    assert "exd6 captures the pawn on d5." in _facts_after(en_passant, "e5d6", cp, ["c7d6"])
+    facts = _facts_after(en_passant, "e5d6", cp, ["c7d6"])
+    assert facts[1:3] == [
+        "exd6 captures the pawn on d5.",
+        "exd6 is an even trade, because Black recaptures with cxd6.",
+    ]
+
+
+def test_an_exchange_that_wins_a_piece_is_not_an_even_trade() -> None:
+    # Two rooks against one defender: Rxd8+ Rxd8 Rxd8+ wins a rook
+    fen = "r2r2k1/5p1p/6p1/7p/8/8/3R1PPP/3R2K1 b - - 0 1"
+    facts = _facts_after(fen, "h5h4", {"type": "cp", "value": 600}, ["d2d8", "a8d8", "d1d8", "g8g7"])
+    assert not any("even trade" in f for f in facts)
+    assert "After h4, White captures the rook on d8 with Rxd8+." in facts
+    fen = "r2r2k1/5p1p/6p1/8/8/8/3R1PPP/3R2K1 w - - 0 1"
+    facts = _facts_after(fen, "d2d8", {"type": "cp", "value": 600}, ["a8d8", "d1d8", "g8g7"])
+    assert facts[1:3] == ["Rxd8+ captures the rook on d8.", "Black recaptures with Rxd8."]
+
+
+def test_chess960_castling() -> None:
+    cp = {"type": "cp", "value": 0}
+    fen = "1rk2r2/pppppppp/8/8/8/8/PPPPPPPP/1RK2R2 w FBfb - 0 1"
+    facts = _facts_after(fen, "c1f1", cp, ["c8f8"])
+    assert "O-O castles to safeguard the king." in facts
+    assert "After O-O, Black's best reply is O-O." in facts
+    with pytest.raises(ValueError):
+        _facts_after(fen, "c1g1", cp, ["c8f8"])
+    # The king keeps its castling right, so the facts still see the uncastled king
+    fen = "2r1k1r1/4p3/pp4p1/2p5/2P1B1P1/4P1q1/PP1B3P/RN2K3 w Qk - 0 23"
+    assert "Black has not castled." in _facts_after(fen, "e1d1", cp, [])
 
 
 def test_trade_is_not_reported_as_a_lost_piece() -> None:

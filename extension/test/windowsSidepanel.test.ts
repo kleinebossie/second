@@ -674,9 +674,10 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Double-click while async quota probe is still in-flight
     btnDownload.click();
     btnDownload.click();
-    await new Promise((r) => setTimeout(r, 15));
+    await vi.waitFor(() => expect(firstEstimate).toBe(false));
     resolveEstimate({ quota: 5 * 1024 * 1024 * 1024, usage: 0 });
-    await new Promise((r) => setTimeout(r, 40));
+    await vi.waitFor(() => expect(mockLoadModel).toHaveBeenCalled());
+    await vi.waitFor(() => expect(btnDownload.textContent).toMatch(/Resume download/i));
 
     // Only ONE loadModel call triggered, and after cancel OPFS is re-probed so "Resume download" stays visible!
     expect(mockLoadModel).toHaveBeenCalledTimes(1);
@@ -691,7 +692,9 @@ describe('Windows Sidepanel Usability Integration', () => {
 
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
     btnExplain.click();
-    await new Promise((r) => setTimeout(r, 40));
+    await vi.waitFor(() =>
+      expect(document.getElementById('model-banner-title')!.textContent).toMatch(/0\.8B recommended/i)
+    );
 
     const banner = document.getElementById('model-banner') as HTMLElement;
     const btnSwitch08b = document.getElementById('btn-switch-08b') as HTMLElement;
