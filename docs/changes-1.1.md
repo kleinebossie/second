@@ -1,7 +1,6 @@
 # Second v1.1 Recipe Changes (Phase 11)
 
 This document lists all recipe updates from `v1.0` to `v1.1`.
-All prose follows ASD-STE100 Simplified Technical English.
 
 ## 1. Decision Scope
 

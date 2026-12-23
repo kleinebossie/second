@@ -92,3 +92,5 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+media/tools/node_modules
+media/tools/testkey.txt

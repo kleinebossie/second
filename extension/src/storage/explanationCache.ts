@@ -462,6 +462,9 @@ async function loadSingleChromeEntry(
   return normalized;
 }
 
+/** Raise this when prompt facts or text checks change, so that old explanations are not reused. */
+const EXPLANATION_REVISION = 2;
+
 /**
  * Builds a deterministic cache key for a move or position explanation.
  */
@@ -475,7 +478,7 @@ export function makeExplanationCacheKey(
 ): string {
   const normFen = fenBefore.trim();
   const normMove = (moveUci || '').trim().toLowerCase();
-  return `${normFen}\0${normMove}\0${level}\0${detail}\0${modelKey}\0${useCloudEval ? '1' : '0'}`;
+  return `${normFen}\0${normMove}\0${level}\0${detail}\0${modelKey}\0${useCloudEval ? '1' : '0'}\0r${EXPLANATION_REVISION}`;
 }
 
 /**

@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "minimum_chrome_version": "114",
   "name": "Second - Local AI Chess Coach for Lichess",
-  "version": "1.1.1",
-  "description": "Plain-English chess move explanations on Lichess, run locally in your browser. Active only after games end.",
+  "version": "1.1.2",
+  "description": "Free, open-source Lichess side panel for post-game review. Explains Stockfish in plain English locally. Off during live games.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -19,7 +19,6 @@
   ],
   "host_permissions": [
     "https://lichess.org/*",
-    "https://*.lichess.org/*",
     "https://huggingface.co/*",
     "https://*.huggingface.co/*",
     "https://*.hf.co/*"
@@ -34,8 +33,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://lichess.org/*",
-        "https://*.lichess.org/*"
+        "https://lichess.org/*"
       ],
       "js": [
         "content.js"
@@ -44,8 +42,7 @@
     },
     {
       "matches": [
-        "https://lichess.org/*",
-        "https://*.lichess.org/*"
+        "https://lichess.org/*"
       ],
       "js": [
         "lichessBridge.js"
@@ -73,7 +70,7 @@
     }
   },
   "action": {
-    "default_title": "Open Second: Your local chess second",
+    "default_title": "Open Second",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

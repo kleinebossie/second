@@ -80,6 +80,9 @@ export function squareToBoardCoords(square: string, isFlipped: boolean): BoardCo
 function findBoardHost(root: ParentNode = document): HTMLElement | null {
   if (typeof document === 'undefined') return null;
   return (
+    // The main board first: mini boards elsewhere on the page can come earlier in the document
+    root.querySelector<HTMLElement>('.main-board .cg-wrap cg-container') ||
+    root.querySelector<HTMLElement>('.main-board .cg-wrap') ||
     root.querySelector<HTMLElement>('.cg-wrap cg-container') ||
     root.querySelector<HTMLElement>('.cg-wrap') ||
     root.querySelector<HTMLElement>('cg-container') ||
@@ -397,13 +400,16 @@ class BoardOverlayController {
       try {
         this.orientationObserver = new MutationObserver(() => {
           const flipped = isBoardFlipped(host, this.wrapEl);
-          if (this.currentPayload && flipped !== this.lastFlipped) {
+          // Chessground's redrawAll() replaces the container and takes the overlay with it
+          const removed = !this.svgEl?.isConnected;
+          if (this.currentPayload && (removed || flipped !== this.lastFlipped)) {
             this.render(this.currentPayload);
           }
         });
         this.orientationObserver.observe(wrap, {
           attributes: true,
           attributeFilter: ['class'],
+          childList: true,
         });
       } catch {
         this.orientationObserver = null;

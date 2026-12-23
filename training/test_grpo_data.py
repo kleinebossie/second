@@ -1,7 +1,6 @@
 """Unit tests for GRPO configuration and prompt dataset loading.
 
 This module tests configuration loading, prompt preparation, and reward monitoring.
-All docstrings follow ASD-STE100 rules.
 """
 
 from pathlib import Path

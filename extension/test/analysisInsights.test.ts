@@ -268,4 +268,19 @@ describe('analysisInsights — fast chess intelligence helper', () => {
     const castleAfter = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 4';
     expect(extractQuickTags(castleBefore, castleAfter, 'O-O')).toContain('Castle');
   });
+
+  it('grades moves that allow a forced mate by the score before the move', () => {
+    for (const [fen, best, played, sign] of [
+      ["4k3/8/8/8/8/8/8/R3K2R w - - 0 1", "e1e2", "e1d1", 1],
+      ["r3k2r/8/8/8/8/8/8/4K3 b - - 0 1", "e8e7", "e8d8", -1],
+    ] as const) {
+      const after: EngineEval = { fen, pvs: [{ score: { type: "mate", value: -2 * sign }, moves: [] }] };
+      for (const [ownCp, expected] of [[-300, "Blunder"], [-914, "Mistake"], [-1400, "Inaccuracy"]] as const) {
+        const before: EngineEval = { fen, pvs: [{ score: { type: "cp", value: ownCp * sign }, moves: [best] }] };
+        expect(classifyMoveVerdict(before, after, sign === 1 ? 'white' : 'black', played).verdict).toBe(expected);
+      }
+      const already: EngineEval = { fen, pvs: [{ score: { type: "mate", value: -4 * sign }, moves: [best] }] };
+      expect(classifyMoveVerdict(already, after, sign === 1 ? 'white' : 'black', played).verdict).toBe("Good");
+    }
+  });
 });

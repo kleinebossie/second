@@ -3,7 +3,6 @@
 This module combines Reward-v3-verified open-weight RFT outputs with gold human rows.
 It removes exact duplicates, near-duplicate 3-gram matches, and repetitive openers.
 It can split a game-disjoint, stratified v1.1 validation set for SFT loss tracking.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

@@ -1,7 +1,6 @@
 """Unit tests for training configuration and SFT data processing.
 
 This module tests configuration loading, prompt building, tokenization, and batch collation.
-All docstrings follow ASD-STE100 rules.
 """
 
 from pathlib import Path

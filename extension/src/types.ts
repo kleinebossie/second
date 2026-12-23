@@ -32,6 +32,8 @@ export interface ExtensionSettings {
   modelSizeExplicit?: boolean;
   completedExplanationsCount?: number;
   reviewPromptDismissed?: boolean;
+  /** Explanation counts at which the review prompt was shown (at most two entries). */
+  reviewPromptShownAt?: number[];
   shareIncludeAttribution?: boolean;
   /** Optional Windows WebGPU acceleration preference (undefined = auto). */
   webGpuEnabled?: boolean;

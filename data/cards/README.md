@@ -20,9 +20,9 @@ size_categories:
 
 ## 1. Dataset Summary
 
-`second-data-1.0` provides the training, validation, test-pool, and reinforcement learning (RL) prompt splits for **Second**. Second is a family of small language models based on Qwen 3.5. These models turn Stockfish evaluations and board facts into clear human explanations.
+`second-data-1.0` provides the training, validation, test-pool, and reinforcement learning (RL) prompt splits for **Second**, a set of small Qwen 3.5 models that turn Stockfish evaluations and board facts into plain-English explanations.
 
-Every record uses the Phase 1 prompt format from `core/python` and `core/ts`. Stockfish calculates all tactical and positional facts at fixed depth with `MultiPV=3`. The language model does not calculate variations on its own. Instead, the model explains the Stockfish facts for `beginner` (under 1200 Elo) and `club` (1200–2000 Elo) players. Explanations use `short` (2–4 sentences, up to 80 words) or `long` (80–200 words) detail.
+Every record uses the Phase 1 prompt format from `core/python` and `core/ts`. Stockfish computes all tactical and positional facts at fixed depth with `MultiPV=3`. The language model does not calculate variations on its own; it explains the Stockfish facts for `beginner` (under 1200 Elo) and `club` (1200–2000 Elo) players in `short` (2–4 sentences, up to 80 words) or `long` (80–200 words) detail.
 
 ## 2. Data Sources and Licenses
 

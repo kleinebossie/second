@@ -1,5 +1,4 @@
 // Shared metrics calculation and result finalization for benchmark runners.
-// ASD-STE100 guidelines: short sentences, active voice, simple terms.
 
 export function createInitialResult(runtime, modelId) {
   return {

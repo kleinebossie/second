@@ -3,7 +3,6 @@
 This module loads base causal language models and merges trained LoRA adapters.
 It removes vision tower weights if present to minimize download size.
 It saves merged model weights in safetensors format with tokenizer files.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

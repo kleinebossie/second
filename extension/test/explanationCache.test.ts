@@ -103,6 +103,11 @@ describe('Persistent Bounded LRU Explanation Cache', () => {
     expect(k1).not.toBe(k5);
   });
 
+  it('does not reuse explanations from before the claim check (revision 1 and unversioned)', () => {
+    const revision = Number(/\0r(\d+)$/.exec(makeExplanationCacheKey('fen', 'e2e4', 'club', 'short', '2B', true))?.[1]);
+    expect(revision).toBeGreaterThanOrEqual(2);
+  });
+
   it('persists entries across simulated panel reopens and preserves votes, evals, and metrics', async () => {
     const mock1 = createMockChromeStorage();
     (globalThis as any).chrome = mock1.api;

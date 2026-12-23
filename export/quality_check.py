@@ -4,7 +4,6 @@ This module evaluates quantized GGUF models on 100 test prompts from eval/testse
 It compares completions against unquantized baseline outputs in eval/results/grpo-1.0-2b-v2_outputs.jsonl.
 It executes all 9 deterministic rule checks and calculates the hard-fail delta.
 It enforces the release gate: hard-fail rate must be at most ~2 percentage points higher (<= 6.7%).
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

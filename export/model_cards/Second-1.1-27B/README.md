@@ -24,7 +24,7 @@ tags:
 
 # Second-1.1-27B
 
-Flagship LoRA teacher adapter for the **Second `v1.1`** family, trained from `Qwen/Qwen3.5-27B` with SFT + GRPO under `Reward v3` on Colab A100. It generated the `6,087` verified distillation rows (`91.4%` prompt pass rate, `0.28%` illegal moves) used to train `Second-1.1-0.8B`, `Second-1.1-2B`, and `Second-1.1-4B`.
+LoRA teacher adapter for the **Second `v1.1`** models, trained from `Qwen/Qwen3.5-27B` with SFT + GRPO under `Reward v3` on Colab A100. It generated the `6,087` verified distillation rows (`91.4%` prompt pass rate, `0.28%` illegal moves) used to train `Second-1.1-0.8B`, `Second-1.1-2B`, and `Second-1.1-4B`. Explanations can still get details wrong; trust Stockfish for the evaluation, verdict, and best move.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
@@ -42,7 +42,7 @@ This repository holds a PEFT LoRA adapter (`adapter_model.safetensors`) for `Qwe
 To try the distilled `Second-1.1` student models locally with `llama.cpp`:
 
 ```bash
-# Default 2B tier (~1.2 GB)
+# Larger browser 2B tier (~1.2 GB)
 llama-cli -hf joebos/Second-1.1-2B-GGUF --hf-file Second-1.1-2B-Q4_K_M.gguf -c 1024 --temp 0.0
 
 # Desktop 4B tier (~2.5 GB)
@@ -62,6 +62,6 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 ## Fair Play & License
 
-Second is strictly for post-game chess review and study. The browser extension fails closed during live games and puzzles ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)).
+Second is for post-game chess review and study only. The browser extension fails closed on live games, puzzles, and unverified pages in the Lichess tab next to the panel ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)). The lock does not check other tabs or windows.
 
 Apache License 2.0.

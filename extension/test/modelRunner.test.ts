@@ -143,7 +143,7 @@ describe('ModelRunner Inference Controller', () => {
     expect(runner.isModelLoaded()).toBe(true);
 
     await expect(runner.generate('prompt', () => {})).rejects.toThrow(
-      'WebAssembly runtime encountered an abort or memory limit'
+      'WebAssembly runtime hit an abort or memory limit'
     );
 
     expect(runner.isModelLoaded()).toBe(false);
@@ -158,7 +158,7 @@ describe('ModelRunner Inference Controller', () => {
     expect(runner.isModelLoaded()).toBe(true);
 
     await expect(runner.generate('prompt', () => {})).rejects.toThrow(
-      'WebAssembly runtime encountered an abort or memory limit'
+      'WebAssembly runtime hit an abort or memory limit'
     );
 
     expect(runner.isModelLoaded()).toBe(false);
@@ -463,7 +463,7 @@ describe('ModelRunner Inference Controller', () => {
 
       const runner = new ModelRunner(mockWllama);
       await expect(runner.generate('prompt', () => {})).rejects.toThrow(
-        'WebAssembly runtime encountered an abort or memory limit'
+        'WebAssembly runtime hit an abort or memory limit'
       );
       expect(runner.isModelLoaded()).toBe(false);
     });
@@ -1293,6 +1293,84 @@ describe('ModelRunner Inference Controller', () => {
       await Promise.resolve();
       runner.cancelDownload();
       await expect(cancelledLoad).rejects.toThrow('Model loading aborted');
+    });
+
+    it('downloads model shards with cache: no-store and leaves every other request alone', async () => {
+      const calls: Array<[unknown, RequestInit | undefined]> = [];
+      const original = globalThis.fetch;
+      const desc = Object.getOwnPropertyDescriptor(navigator, 'storage');
+      Object.defineProperty(navigator, 'storage', {
+        configurable: true,
+        value: { getDirectory: async () => ({}) }, // the wllama constructor wants OPFS
+      });
+      globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+        calls.push([input, init]);
+        return new Response('');
+      }) as typeof fetch;
+      try {
+        const runner = new ModelRunner();
+        (runner as any).createWllamaInstance(true);
+        (runner as any).createWllamaInstance(true);
+        const shard = MODEL_CONFIGS['0.8B'].url;
+        await fetch(shard, { headers: { Range: 'bytes=0-' } });
+        await fetch('https://lichess.org/api/cloud-eval?fen=x', { method: 'GET' });
+        expect(calls).toEqual([
+          [shard, { headers: { Range: 'bytes=0-' }, cache: 'no-store' }],
+          ['https://lichess.org/api/cloud-eval?fen=x', { method: 'GET' }],
+        ]);
+      } finally {
+        globalThis.fetch = original;
+        if (desc) Object.defineProperty(navigator, 'storage', desc);
+        else delete (navigator as any).storage;
+      }
+    });
+
+    it('saves the resume position after every download part', async () => {
+      const { DOWNLOAD_CONFIG } = await import('@wllama/wllama');
+      expect(DOWNLOAD_CONFIG.savePrefixEvery).toBe(32 * 1024 * 1024);
+    });
+
+    it('removes cached files of models that are no longer offered and keeps current ones', async () => {
+      const meta = await import('../src/runtime/modelMetadata.js');
+      const current = await meta.computeWllamaOpfsKey(MODEL_CONFIGS['2B'].shards[1]);
+      const old = await meta.computeWllamaOpfsKey(
+        'https://huggingface.co/joebos/Second-1.0-2B-GGUF/resolve/main/Second-1.0-2B-Q4_K_M-00001-of-00003.gguf'
+      );
+      const names = new Set([
+        current,
+        `__metadata__${current}`,
+        `__metadata____partial__${current}`,
+        old,
+        `__metadata__${old}`,
+        `__metadata____partial__${old}`,
+      ]);
+      const dir = {
+        keys: async function* () {
+          yield* [...names];
+        },
+        removeEntry: async (name: string) => {
+          if (name === old) throw new DOMException('busy', 'NoModificationAllowedError');
+          names.delete(name);
+        },
+      };
+      const desc = Object.getOwnPropertyDescriptor(navigator, 'storage');
+      Object.defineProperty(navigator, 'storage', {
+        configurable: true,
+        value: { getDirectory: async () => ({ getDirectoryHandle: async () => dir }) },
+      });
+      try {
+        // A file that is locked by another window is skipped, not fatal.
+        await meta.removeObsoleteModelFiles();
+        expect([...names]).toEqual([
+          current,
+          `__metadata__${current}`,
+          `__metadata____partial__${current}`,
+          old,
+        ]);
+      } finally {
+        if (desc) Object.defineProperty(navigator, 'storage', desc);
+        else delete (navigator as any).storage;
+      }
     });
   });
 });

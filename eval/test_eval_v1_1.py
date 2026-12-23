@@ -2,11 +2,11 @@
 
 This module validates eval/devset-1.1.jsonl, eval/testset-1.1.jsonl, and build_eval_v1_1.
 It verifies item counts, level balance, v1.1 fact freshness, zero contamination, and rating ingestion.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,16 @@ from eval.build_eval_v1_1 import (
 )
 from eval.concept_tags import CONCEPT_TIERS
 from rewards.checks import check_piece_on_square
+
+FROZEN_SHA256 = {
+    DEFAULT_DEVSET_1_1: "4270f31e7707abc1fd6f793fa9df7a783b02fb1277efc28f52e14052fae8678b",
+    DEFAULT_TESTSET_1_1: "efab161cbd65ffb144b36e6e13e25d9d14769d73222336ddf3230c42eef37ea4",
+}
+
+
+def _sha256_lf(path: Path) -> str:
+    """Hash a text file with LF line endings, so a CRLF checkout on Windows gives the same hash."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -154,7 +164,13 @@ def test_eval_v1_1_prompt_freshness(
     devset_v1_1: list[dict[str, Any]],
     testset_v1_1: list[dict[str, Any]],
 ) -> None:
-    """Verify every v1.1 item facts list matches current v1.1 extract_facts and passes Rule 9."""
+    """Verify the frozen v1.1 prompts stay as published and today's facts still pass Rule 9.
+
+    The v1.1 models were scored on these exact prompts. The fact extractor changed in extension
+    v1.1.2, so the stored facts are pinned by hash and no longer equal to the current output.
+    """
+    for path, digest in FROZEN_SHA256.items():
+        assert _sha256_lf(path) == digest, f"{path} is frozen"
     for rec in devset_v1_1 + testset_v1_1:
         fresh_facts = extract_facts(
             task=rec["task"],
@@ -163,7 +179,8 @@ def test_eval_v1_1_prompt_freshness(
             eval_after=rec.get("eval_after"),
             move_uci=rec.get("move_uci"),
         )
-        assert rec["facts"] == fresh_facts
+        assert fresh_facts
+        assert all(f"- {fact}" in rec["user_message"] for fact in rec["facts"])
         assert "Facts:" in rec["user_message"]
         assert rec["chat_prompt"].endswith("<|im_start|>assistant\n<think>\n\n</think>\n\n")
         rule9 = check_piece_on_square(" ".join(fresh_facts), rec["fen"], rec.get("move_uci"))

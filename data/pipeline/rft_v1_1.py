@@ -3,7 +3,6 @@
 This module rebuilds prompts with v1.1 facts and filters open-weight completions.
 It rejects proprietary model names so training never uses Gemini or closed APIs.
 It scores candidates with Reward v3 and outputs Fast-mode training records.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

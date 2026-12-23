@@ -2,16 +2,13 @@
 
 ## 1. Brand Identity
 
-Second is an open-source, privacy-first local AI chess coach extension for Lichess.
-It runs inside the Chrome side panel.
+Second is a free, open-source Chrome and Edge side panel for Lichess that explains finished games in plain English. Stockfish computes the evaluation and best move; a small local AI model writes the explanation.
 
 - **Product Name:** Second
 - **Extension Store Title:** Second - Local AI Chess Coach for Lichess
-- **Primary Tagline:** Your local chess second.
-- **Short Description:** Clear chess move explanations on your device. Active only after games end.
+- **Short Description:** Free, open-source Lichess side panel for post-game review. Explains Stockfish in plain English locally. Off during live games.
 
-In chess, a "second" is a trusted analyst who helps a player prepare and review games.
-Second sits beside the player after a game finishes and explains move ideas in plain English.
+In chess, a "second" is an analyst who helps a player prepare and review games. Second sits beside the board after a game ends and explains why a move works or fails.
 
 ---
 
@@ -23,11 +20,11 @@ The Second mark combines a sculpted Staunton chess Knight with a subtle numeral 
 The Knight faces left inside a dark rounded-square plaque.
 The curved neck and diagonal sweep trace the numeral `2` above a horizontal plinth.
 
-Three semantic elements form the emblem:
+Three color accents form the mark:
 
-1. **Warm Gold Knight (`#e5c07b`):** Represents tactical insight and move notation.
-2. **Warm Parchment Plinth (`#f1ebd9`):** Anchors the piece like a printed chess monograph.
-3. **Emerald Anchor (`#34d399`):** Signals on-device execution and verified post-game safety.
+1. **Warm Gold Knight (`#e5c07b`):** Matches move notation highlights in the side panel.
+2. **Warm Parchment Plinth (`#f1ebd9`):** Matches the lead text tone in the reading area.
+3. **Emerald Anchor (`#34d399`):** Matches the "Ready" status indicator.
 
 ### 2.2 Logo Variants
 
@@ -36,8 +33,7 @@ Three semantic elements form the emblem:
 | Master Mark | [`docs/brand/logo-mark.svg`](brand/logo-mark.svg) | Docs, app badges, and vector scaling. |
 | Extension Master SVG | [`extension/public/icons/logo.svg`](../extension/public/icons/logo.svg) | Extension vector source (`48px` and `128px`). |
 | Horizontal Lockup | [`docs/brand/logo-lockup.svg`](brand/logo-lockup.svg) | Repository headers and documentation headers. |
-| Repository Banner | [`docs/brand/banner.svg`](brand/banner.svg) | Top hero banner in `README.md`. |
-| Social Preview SVG | [`docs/brand/social-preview.svg`](brand/social-preview.svg) | Vector master for OpenGraph and GitHub social cards. |
+| Repository Banner | [`extension/store/assets/promo-marquee-1400x560.png`](../extension/store/assets/promo-marquee-1400x560.png) | Top banner in `README.md`, a real capture. The old [`docs/brand/banner.svg`](brand/banner.svg) has an invented explanation, so do not use it. |
 | Extension Icons | `extension/public/icons/icon{16,32,48,128}.png` | Chrome toolbar, extensions page, and manifest icons. |
 | Store Promo Small | `extension/store/assets/promo-small-440x280.png` | Chrome Web Store small promo tile (`440x280`). |
 | Store Promo Marquee | `extension/store/assets/promo-marquee-1400x560.png` | Chrome Web Store marquee tile (`1400x560`). |
@@ -149,27 +145,28 @@ Second uses two font stacks to separate human commentary from chess notation.
 
 ---
 
-## 5. Brand Voice (ASD-STE100)
+## 5. Voice and Copy Rules
 
-Write all product copy, documentation, and error messages in ASD-STE100 Simplified Technical English:
+Write product copy, documentation, and error messages for club-level Lichess players and open-source developers:
 
-- Keep sentences short (`25` words or fewer).
-- Use active voice.
-- Put one idea in each sentence.
-- State the condition before the action.
-- Use plain, direct words instead of marketing filler.
-- State facts accurately: the extension runs local language models in WebAssembly (`wllama`) and Stockfish in WebAssembly.
+- Use plain, direct English. Vary sentence length naturally instead of writing choppy one-clause lines.
+- Never use em-dashes.
+- Avoid marketing filler (revolutionary, seamless, unlock, supercharge, privacy-first, blazing-fast, game-changer) and rule-of-three slogans.
+- Be clear about what each part does: Stockfish sets the score, verdict, and best move; a small local AI model writes the explanation and can still get details wrong.
+- State network behavior accurately: Stockfish and the model run locally in WebAssembly (`wllama`), while Second contacts Lichess to check whether a game has finished and for optional Cloud Eval.
+- Keep fair-play boundaries accurate: the lock covers only the Lichess tab next to the side panel, not other tabs or windows.
+- Never invent features, benchmarks, or model output text.
 
 ---
 
 ## 6. Regenerating Assets
 
-Run `generate_icons.py` whenever you update `extension/public/icons/logo.svg` or `docs/brand/social-preview.svg`:
+Run `generate_icons.py` whenever you update `extension/public/icons/logo.svg`:
 
 ```bash
 python3 extension/generate_icons.py
-python3 extension/generate_screenshots.py
 ```
 
-Both scripts require Google Chrome or Chromium (`generate_icons.py` also requires Python `Pillow`).
-They render all four transparent extension icons (`16`, `32`, `48`, `128`), all three store promo PNGs (`440x280`, `1400x560`, `1280x640`), and all five `1280x800` Chrome Web Store screenshots.
+The script requires Google Chrome or Chromium and Python `Pillow`. It renders the four transparent extension icons (`16`, `32`, `48`, `128`).
+
+The five `1280x800` store screenshots, both promo tiles (`440x280`, `1400x560`), the social preview (`1280x640`) and the demo videos are photographs of the real extension. See [`media/tools/README.md`](../media/tools/README.md). Do not draw them by hand.

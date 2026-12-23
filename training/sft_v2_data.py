@@ -3,7 +3,6 @@
 This module provides data loading, tokenization, and batch collation for SFT v2.
 It supports LoRA adapters and full parameter fine-tuning.
 It configures answer-only or dual-mode loss masking.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

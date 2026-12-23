@@ -2,8 +2,7 @@
 
 This module evaluates fine-tuned SFT v2 checkpoints on the development set.
 It verifies Stage T3 pass gates for hard-fail rate, length fit, and key points.
-It produces evaluation summaries in ASD-STE100 Simplified Technical English.
-All docstrings follow ASD-STE100 rules.
+It produces evaluation summaries.
 """
 
 from __future__ import annotations
@@ -202,7 +201,6 @@ def generate_sft_v2_report(
     """Generate Markdown report for Stage T3 SFT ablation.
 
     Format metrics in clean tables.
-    Use ASD-STE100 technical English.
     Return Markdown report text.
     """
     status_str = "PASSED" if pass_result.passed_all_gates else "FAILED"

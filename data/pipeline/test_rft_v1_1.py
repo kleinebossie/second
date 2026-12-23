@@ -1,7 +1,6 @@
 """Unit tests for data/pipeline/rft_v1_1.py.
 
 This module verifies open-weight model enforcement, Reward v3 RFT filtering, and prompt rebuilding.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

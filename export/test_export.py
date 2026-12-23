@@ -3,7 +3,6 @@
 This module tests LoRA merging, vision stripping, GGUF conversion commands,
 llama-gguf-split tool execution, post-quantization quality gates, model cards,
 Hugging Face upload staging, and Colab notebook structure.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

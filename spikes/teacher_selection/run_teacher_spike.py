@@ -2,7 +2,6 @@
 
 This script evaluates teacher model candidates on 50 devset items.
 It measures hard check pass rate, soft scores, and output length.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

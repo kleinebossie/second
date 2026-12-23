@@ -1,7 +1,6 @@
 """Gradio demo Space for Second-1.0-2B chess explanations.
 
 Users can paste a PGN game or FEN position, choose a move, and generate a coaching explanation.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

@@ -4,7 +4,6 @@ This module uploads merged safetensors models to second-chess/Second-1.0-2B.
 It uploads quantized GGUF models and shards to second-chess/Second-1.0-2B-GGUF.
 It creates destination model repositories on Hugging Face Hub if they do not exist.
 It attaches model cards and metadata tags.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

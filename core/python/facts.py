@@ -216,6 +216,34 @@ def round_pct(val: float) -> int:
     return int(math.floor(val + 0.5))
 
 
+def _allowed_mate_verdict(
+    score_before: dict[str, Any],
+    eval_after: dict[str, Any] | None,
+    is_white: bool,
+) -> Verdict | None:
+    """Grade a move that lets the opponent force mate, as Lichess does.
+
+    Win chance barely moves in lost positions, so the drop alone calls these moves Good.
+    If the opponent already had a forced mate, return None.
+    """
+    if not (eval_after and eval_after.get("pvs") and "score" in eval_after["pvs"][0]):
+        return None
+
+    def opponent_mates(score: dict[str, Any]) -> bool:
+        value = score.get("value", 0)
+        return score.get("type") == "mate" and (value < 0 if is_white else value > 0)
+
+    if opponent_mates(score_before) or not opponent_mates(eval_after["pvs"][0]["score"]):
+        return None
+    white_cp = score_to_white_cp(score_before)
+    own_cp = white_cp if is_white else -white_cp
+    if own_cp < -999:
+        return "Inaccuracy"
+    if own_cp < -700:
+        return "Mistake"
+    return "Blunder"
+
+
 def classify_verdict(
     eval_before: dict[str, Any],
     eval_after: dict[str, Any] | None,
@@ -227,6 +255,7 @@ def classify_verdict(
     If the win chance drop is at least twenty percent, return Blunder.
     If the drop is at least ten percent, return Mistake.
     If the drop is at least five percent, return Inaccuracy.
+    If the move lets the opponent force mate, grade it by the score before the move.
     When the drop is small, return Best or Good.
     """
     board = chess.Board(eval_before["fen"])
@@ -253,6 +282,10 @@ def classify_verdict(
     drop = wc_before - wc_after
     if norm_move_uci == norm_best_uci and drop <= 2.0:
         return "Best"
+    if norm_move_uci != norm_best_uci and pvs and "score" in pvs[0]:
+        mate_verdict = _allowed_mate_verdict(pvs[0]["score"], eval_after, is_white)
+        if mate_verdict:
+            return mate_verdict
     if drop >= 20.0:
         return "Blunder"
     if drop >= 10.0:
@@ -280,6 +313,9 @@ def uci_line_to_san(fen: str, uci_moves: list[str], max_plies: int = 6) -> list[
         san_list.append(board.san(move))
         board.push(move)
     return san_list
+
+
+_COUNT_WORDS = {1: "a", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight"}
 
 
 def compute_material_fact(board: chess.Board) -> str:
@@ -323,26 +359,11 @@ def compute_material_fact(board: chess.Board) -> str:
     loser_net_r = max(0, count_piece(loser_color, chess.ROOK) - count_piece(winner_color, chess.ROOK))
     loser_net_q = max(0, count_piece(loser_color, chess.QUEEN) - count_piece(winner_color, chess.QUEEN))
 
-    # Single-type clean advantages
-    if (
-        loser_net_p == 0
-        and loser_net_n == 0
-        and loser_net_b == 0
-        and loser_net_r == 0
-        and loser_net_q == 0
-    ):
-        if adv == 1 and net_p == 1:
-            return f"{winner_name} is up a pawn."
-        if adv == 2 and net_p == 2:
-            return f"{winner_name} is up two pawns."
-        if adv == 3 and net_n == 1:
-            return f"{winner_name} is up a knight."
-        if adv == 3 and net_b == 1:
-            return f"{winner_name} is up a bishop."
-        if adv == 5 and net_r == 1:
-            return f"{winner_name} is up a rook."
-        if adv == 9 and net_q == 1:
-            return f"{winner_name} is up a queen."
+    # A bishop for a knight is an even swap
+    swap = min(net_b, loser_net_n)
+    net_b, loser_net_n = net_b - swap, loser_net_n - swap
+    swap = min(net_n, loser_net_b)
+    net_n, loser_net_b = net_n - swap, loser_net_b - swap
 
     # Exchange advantage
     if (
@@ -356,24 +377,25 @@ def compute_material_fact(board: chess.Board) -> str:
     ):
         return f"{winner_name} is up the exchange."
 
-    # Fallback descriptions
-    if adv == 1:
-        return f"{winner_name} is up a pawn in material."
-    if adv == 2:
-        return f"{winner_name} is up two pawns in material."
-    if adv == 3:
-        return f"{winner_name} is up a minor piece in material."
-    if adv == 4:
-        return f"{winner_name} is up a minor piece and a pawn in material."
-    if adv == 5:
-        return f"{winner_name} is up a rook in material."
-    if adv == 6:
-        return f"{winner_name} is up two minor pieces in material."
-    if adv == 7:
-        return f"{winner_name} is up a rook and two pawns in material."
-    if adv == 8:
-        return f"{winner_name} is up a rook and a minor piece in material."
-    return f"{winner_name} is up a queen in material."
+    # Pieces against pawns or other pieces: "up a pawn" would hide what each side really has
+    if loser_net_p + loser_net_n + loser_net_b + loser_net_r + loser_net_q > 0:
+        return f"{winner_name} is ahead in material."
+
+    surplus = [
+        f"{_COUNT_WORDS.get(count, count)} {name}{'s' if count > 1 else ''}"
+        for name, count in (
+            ("queen", net_q),
+            ("rook", net_r),
+            ("bishop", net_b),
+            ("knight", net_n),
+            ("pawn", net_p),
+        )
+        if count > 0
+    ]
+    if len(surplus) > 2:
+        return f"{winner_name} is far ahead in material."
+    suffix = "" if len(surplus) == 1 else " in material"
+    return f"{winner_name} is up {' and '.join(surplus)}{suffix}."
 
 
 def compute_phase_fact(board: chess.Board) -> str:
@@ -968,6 +990,24 @@ def _scan_ray(
     return first_sq, first_p, second_sq, second_p
 
 
+def _can_be_won(board: chess.Board, sq: int, *, equal_trade_counts: bool) -> bool:
+    """Return true when the side to move can take the piece on sq and profit.
+
+    A fork, pin, or skewer by a piece that can simply be taken is not a real threat.
+    """
+    piece = board.piece_at(sq)
+    if piece is None:
+        return False
+    capturers = [m.from_square for m in board.legal_moves if m.to_square == sq]
+    if not capturers:
+        return False
+    if not board.attackers(piece.color, sq):
+        return True
+    piece_val = PIECE_VALUES.get(piece.piece_type, 0)
+    cheapest = min(PIECE_VALUES.get(board.piece_type_at(f) or 0, 0) for f in capturers)
+    return cheapest <= piece_val if equal_trade_counts else cheapest < piece_val
+
+
 def _check_fork_on_board(
     board: chess.Board,
     attacker_sq: int,
@@ -976,6 +1016,8 @@ def _check_fork_on_board(
     """Find the top two enemy pieces forked by the piece on attacker_sq."""
     attacker_piece = board.piece_at(attacker_sq)
     if attacker_piece is None or attacker_piece.piece_type == chess.KING:
+        return None
+    if _can_be_won(board, attacker_sq, equal_trade_counts=True):
         return None
     attacker_val = PIECE_VALUES.get(attacker_piece.piece_type, 0)
     opp_color = not attacker_color
@@ -998,9 +1040,12 @@ def _check_fork_on_board(
     if not candidates:
         return None
 
-    has_king = any(t[0].piece_type == chess.KING for t in candidates)
-    if not has_king:
-        candidates = [t for t in candidates if PIECE_VALUES.get(t[0].piece_type, 0) >= 3]
+    # A pawn is never the point of a fork
+    candidates = [
+        t
+        for t in candidates
+        if t[0].piece_type == chess.KING or PIECE_VALUES.get(t[0].piece_type, 0) >= 3
+    ]
 
     if len(candidates) < 2:
         return None
@@ -1066,6 +1111,8 @@ def _check_pin_on_board(
     slider = board.piece_at(slider_sq)
     if slider is None or slider.piece_type not in (chess.BISHOP, chess.ROOK, chess.QUEEN):
         return None
+    if _can_be_won(board, slider_sq, equal_trade_counts=False):
+        return None
 
     opp_color = not slider_color
     directions = _get_ray_directions(slider.piece_type)
@@ -1084,7 +1131,7 @@ def _check_pin_on_board(
         s_val = PIECE_VALUES.get(s_p.piece_type, 0)
 
         is_absolute = (s_p.piece_type == chess.KING)
-        is_relative = (s_p.piece_type in (chess.QUEEN, chess.ROOK) and s_val > f_val)
+        is_relative = s_p.piece_type in (chess.QUEEN, chess.ROOK) and s_val > f_val >= 3
 
         if is_absolute or is_relative:
             target_rank = 100 if is_absolute else s_val
@@ -1152,6 +1199,8 @@ def _check_skewer_on_board(
     slider = board.piece_at(slider_sq)
     if slider is None or slider.piece_type not in (chess.BISHOP, chess.ROOK, chess.QUEEN):
         return None
+    if _can_be_won(board, slider_sq, equal_trade_counts=False):
+        return None
 
     opp_color = not slider_color
     directions = _get_ray_directions(slider.piece_type)
@@ -1171,7 +1220,7 @@ def _check_skewer_on_board(
         f_val = 100 if f_p.piece_type == chess.KING else PIECE_VALUES.get(f_p.piece_type, 0)
         s_val = PIECE_VALUES.get(s_p.piece_type, 0)
 
-        if s_val <= f_val and s_val >= 1:
+        if 3 <= s_val <= f_val:
             candidates.append((-f_val, -s_val, f_sq, f_p, s_sq, s_p))
 
     if not candidates:
@@ -1262,6 +1311,11 @@ def compute_discovered_attack_fact(
                 target_val = 100
             elif target.piece_type in (chess.QUEEN, chess.ROOK):
                 target_val = PIECE_VALUES.get(target.piece_type, 0)
+                # An equal, defended target is only a trade offer
+                if target_val <= PIECE_VALUES.get(
+                    slider.piece_type, 0
+                ) and board_after.is_attacked_by(opp_color, sq2):
+                    continue
             elif target.piece_type in (chess.BISHOP, chess.KNIGHT):
                 if not board_after.is_attacked_by(opp_color, sq2):
                     target_val = PIECE_VALUES.get(target.piece_type, 0)
@@ -1328,7 +1382,18 @@ def compute_mate_threat_fact(
     moves_str = "move" if n == 1 else "moves"
 
     if mover_has_mate:
-        return f"{mover_name} has a forced checkmate in {n} {moves_str} starting with {reply_san}."
+        claim = f"{mover_name} has a forced checkmate in {n} {moves_str}"
+        board_next = board_after.copy(stack=False)
+        board_next.push(reply_move)
+        try:
+            next_move = chess.Move.from_uci(moves[1]) if len(moves) > 1 else None
+        except ValueError:
+            next_move = None
+        if next_move is None or next_move not in board_next.legal_moves:
+            return f"{claim}."
+        return f"{claim} starting with {board_next.san(next_move)}."
+    if n > 1:
+        return f"{opp_name} can force checkmate in {n} moves with {reply_san}."
     return f"{opp_name} threatens checkmate with {reply_san}."
 
 
@@ -1863,10 +1928,18 @@ def compute_position_structure_fact(board: chess.Board) -> str | None:
         leader = "White" if w_space > b_space else "Black"
         return f"{leader} has more central space."
 
-    # 3. Open central file (d-file, then e-file)
+    # 3. Open central file (d-file, then e-file) that belongs to one side
     for file_idx in (3, 4):
-        if _count_pawns_on_file(board, file_idx) == 0:
-            return f"The {FILE_LETTERS[file_idx]}-file is open."
+        if _count_pawns_on_file(board, file_idx) > 0:
+            continue
+        owners = {
+            piece.color
+            for sq, piece in board.piece_map().items()
+            if chess.square_file(sq) == file_idx and piece.piece_type in (chess.ROOK, chess.QUEEN)
+        }
+        if len(owners) == 1:
+            owner = "White" if chess.WHITE in owners else "Black"
+            return f"{owner} controls the open {FILE_LETTERS[file_idx]}-file."
 
     # 4. Opening development lead
     if board.fullmove_number <= 12:
@@ -1887,12 +1960,115 @@ def compute_position_structure_fact(board: chess.Board) -> str | None:
     return None
 
 
+MAX_EXCHANGE_REPLIES = 3
+
+
+def _compute_capture_fact(board_before: chess.Board, move: chess.Move) -> str | None:
+    """Name the piece that the played move captures."""
+    if not board_before.is_capture(move):
+        return None
+    square = move.to_square
+    piece_type = board_before.piece_type_at(square)
+    if piece_type is None:  # En passant
+        square = chess.square(chess.square_file(move.to_square), chess.square_rank(move.from_square))
+        piece_type = chess.PAWN
+    name = PIECE_NAMES[piece_type]
+    return f"{board_before.san(move)} captures the {name} on {chess.square_name(square)}."
+
+
+def _describe_trade(
+    board_before: chess.Board,
+    move: chess.Move,
+    board_after: chess.Board,
+    eval_after: dict[str, Any] | None,
+    facts: list[str | None],
+) -> list[str | None]:
+    """Report a capture that is taken back as a trade, not as a lost piece."""
+    target = board_before.piece_type_at(move.to_square)
+    mover = board_after.piece_type_at(move.to_square)
+    pvs = (eval_after or {}).get("pvs") or []
+    moves = pvs[0].get("moves") or [] if pvs else []
+    if target is None or mover is None or not moves or not board_before.is_capture(move):
+        return facts
+    try:
+        reply = chess.Move.from_uci(moves[0])
+    except ValueError:
+        return facts
+    if reply.to_square != move.to_square or reply not in board_after.legal_moves:
+        return facts
+    gain = PIECE_VALUES[target] - PIECE_VALUES.get(mover, 0)
+    if mover == chess.KING or gain < 0:
+        return facts
+
+    opp_name = "White" if board_after.turn == chess.WHITE else "Black"
+    reply_san = board_after.san(reply)
+    lost = f"the {PIECE_NAMES[mover]} on {chess.square_name(move.to_square)}"
+    kept = [
+        f
+        for f in facts
+        if not (
+            f
+            and lost in f.lower()
+            and ("not defended" in f or f" captures {lost}" in f or f"{opp_name} can capture" in f)
+        )
+        or f.startswith(board_before.san(move))
+    ]
+    text = f"{opp_name} recaptures with {reply_san}."
+    if gain == 0:
+        text = f"{board_before.san(move)} is an even trade, because {opp_name} recaptures with {reply_san}."
+    kept.insert(1, text)
+    return kept
+
+
+def _is_forced_mate(eval_after: dict[str, Any] | None) -> bool:
+    """Return true when the engine sees a forced checkmate after the move."""
+    pvs = (eval_after or {}).get("pvs") or []
+    return bool(pvs) and (pvs[0].get("score") or {}).get("type") == "mate"
+
+
+def _board_after_exchange(
+    board_before: chess.Board,
+    move: chess.Move,
+    board_after: chess.Board,
+    eval_after: dict[str, Any] | None,
+) -> chess.Board | None:
+    """Return the board where the exchange that a capture starts comes to rest.
+
+    Material counted in the middle of an exchange is misleading. Follow the best line through
+    captures and checks to its first quiet move. Return None when the fight goes on for longer
+    than MAX_EXCHANGE_REPLIES. When the engine line ends first, settle one recapture.
+    """
+    pvs = (eval_after or {}).get("pvs") or []
+    moves = pvs[0].get("moves") or [] if pvs else []
+    if not moves or not board_before.is_capture(move):
+        return board_after
+    board = board_after.copy(stack=False)
+    after_recapture = board_after
+    for idx, uci in enumerate(moves):
+        try:
+            reply = chess.Move.from_uci(uci)
+        except ValueError:
+            break
+        if _is_king_takes_friendly_rook(board, reply) or reply not in board.legal_moves:
+            break
+        is_capture = board.is_capture(reply)
+        if not (is_capture or board.is_check() or board.gives_check(reply)):
+            return board
+        if idx == MAX_EXCHANGE_REPLIES:
+            return None
+        board.push(reply)
+        if idx == 0 and is_capture and reply.to_square == move.to_square:
+            after_recapture = board.copy(stack=False)
+    return after_recapture
+
+
 def _append_position_facts(
     board: chess.Board,
     fen: str,
     move_uci: str | None,
     raw_facts: list[str | None],
     engine_eval: dict[str, Any] | None = None,
+    settled_board: chess.Board | None = None,
 ) -> None:
     """Append shared position facts to raw_facts.
 
@@ -1913,7 +2089,8 @@ def _append_position_facts(
         raw_facts.append(f)
 
     raw_facts.append(compute_position_structure_fact(board))
-    raw_facts.append(compute_material_fact(board))
+    if settled_board is not None:
+        raw_facts.append(compute_material_fact(settled_board))
     raw_facts.append(compute_phase_fact(board_before))
 
     opening = lookup_opening(fen, move_uci)
@@ -1946,7 +2123,14 @@ def extract_facts(
         board_after = board_before.copy()
         board_after.push(move)
 
-        # 1. Moved-piece attack fact
+        if board_after.is_stalemate():
+            # Nothing else on the board matters: there is no reply, threat or material to play for
+            opponent = "White" if board_after.turn == chess.WHITE else "Black"
+            stalemate = f"{board_before.san(move)} is stalemate. {opponent} has no legal move and the game is a draw."
+            return [f for f in (_compute_capture_fact(board_before, move), stalemate) if f]
+
+        # 1. What the move takes, then what the moved piece attacks
+        raw_facts.append(_compute_capture_fact(board_before, move))
         raw_facts.append(compute_moved_piece_attack_fact(board_before, move, board_after))
 
         # 2 & 3. Reply and material change in line
@@ -1957,9 +2141,10 @@ def extract_facts(
         raw_facts.append(compute_recapture_activity_fact(board_before, move, board_after, eval_after))
 
         # 5. Tactical motifs
-        raw_facts.append(compute_fork_fact(board_before, move, board_after, eval_after))
-        raw_facts.append(compute_pin_fact(board_before, move, board_after, eval_after))
-        raw_facts.append(compute_skewer_fact(board_before, move, board_after, eval_after))
+        if not _is_forced_mate(eval_after):
+            raw_facts.append(compute_fork_fact(board_before, move, board_after, eval_after))
+            raw_facts.append(compute_pin_fact(board_before, move, board_after, eval_after))
+            raw_facts.append(compute_skewer_fact(board_before, move, board_after, eval_after))
         raw_facts.append(compute_discovered_attack_fact(board_before, move, board_after))
         raw_facts.append(compute_mate_threat_fact(board_before, move, board_after, eval_after))
 
@@ -1971,7 +2156,14 @@ def extract_facts(
         raw_facts.append(compute_move_positional_fact(board_before, move, board_after))
 
         # 8. Shared position facts
-        _append_position_facts(board_after, fen, move_uci, raw_facts, engine_eval=eval_after)
+        _append_position_facts(
+            board_after,
+            fen,
+            move_uci,
+            raw_facts,
+            engine_eval=eval_after,
+            settled_board=_board_after_exchange(board_before, move, board_after, eval_after),
+        )
 
     elif task == "explain_position":
         # 1. Candidate moves fact
@@ -1993,10 +2185,15 @@ def extract_facts(
                 raw_facts.append(f"Top candidate moves: {', '.join(c_sans)}.")
 
         # 2-9. Shared position facts
-        _append_position_facts(board_before, fen, None, raw_facts, engine_eval=eval_before)
+        _append_position_facts(
+            board_before, fen, None, raw_facts, engine_eval=eval_before, settled_board=board_before
+        )
 
     else:
         raise ValueError(f"Unknown task: {task}")
+
+    if task == "explain_move":
+        raw_facts = _describe_trade(board_before, move, board_after, eval_after, raw_facts)
 
     unique_facts: list[str] = []
     seen: set[str] = set()

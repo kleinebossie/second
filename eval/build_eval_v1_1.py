@@ -3,7 +3,6 @@
 This module refreshes devset-1.0 and testset-1.0 using v1.1 fact extraction.
 It adds curated subtle positional regression cases and optional exported ratings.
 It verifies zero contamination across training splits, devset-1.1, and testset-1.1.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

@@ -1,6 +1,4 @@
 """Unit tests for Stage T6 frozen test-set evaluation and report generation.
-
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

@@ -33,8 +33,6 @@ from core.python import (
     format_qwen_chat_prompt,
 )
 from core.python.facts import (
-    compute_material_fact,
-    compute_phase_fact,
     win_chance_side,
 )
 

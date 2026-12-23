@@ -2,7 +2,6 @@
 
 This module loads Qwen 3.5 models, attaches text-only LoRA adapters,
 validates TRL GRPO settings, streams subprocess output, and runs checked eval.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

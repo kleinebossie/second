@@ -1,7 +1,6 @@
 """Stage a standalone Hugging Face Space bundle for Second demo.
 
 Copies demo_space files and core/python into demo_space/dist/ so the Space works standalone.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

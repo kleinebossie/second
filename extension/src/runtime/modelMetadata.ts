@@ -55,7 +55,7 @@ export interface ModelConfig {
 
 export const MODEL_CONFIGS = {
   '2B': {
-    name: 'Second-1.1-2B (Recommended)',
+    name: 'Second-1.1-2B',
     approxSizeMB: 1205,
     url: MODEL_SHARDS['2B'][0],
     shards: [...MODEL_SHARDS['2B']],
@@ -385,6 +385,28 @@ export async function computeWllamaOpfsKey(shardUrl: string): Promise<string> {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
   return `${hashHex}_${shardUrl.split('/').pop()}`;
+}
+
+/**
+ * Deletes cached files of models this version no longer offers. Second 1.0 used other URLs, so
+ * without this its weights (about 1.2 GB for 2B) stay on disk forever after an update.
+ */
+export async function removeObsoleteModelFiles(): Promise<void> {
+  try {
+    const root = await navigator.storage.getDirectory();
+    const cacheDir = await root.getDirectoryHandle('cache', { create: false });
+    const current = await Promise.all(Object.values(MODEL_SHARDS).flat().map(computeWllamaOpfsKey));
+    const names: string[] = [];
+    for await (const name of (cacheDir as any).keys()) names.push(name);
+    for (const name of names) {
+      // Metadata files are named `__metadata__<key>` and `__metadata____partial__<key>`
+      if (!current.some((key) => name.endsWith(key))) {
+        await cacheDir.removeEntry(name).catch(() => {});
+      }
+    }
+  } catch {
+    // no OPFS or nothing cached yet
+  }
 }
 
 /**

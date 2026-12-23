@@ -4,7 +4,6 @@ This module rebuilds prompts with Phase 11 v1.1 facts and Reward v3 metadata.
 It excludes every game ID and normalized FEN from all v1.0 and v1.1 eval splits.
 It enforces game-ID disjointness between RFT prompts and GRPO RL prompts.
 It writes four JSONL splits under data/processed/.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

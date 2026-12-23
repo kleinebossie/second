@@ -30,7 +30,10 @@ export type AccessEvaluation =
 
 export const LOCK_OFF_MESSAGE = 'Second is off during live games. Open the game after it ends.';
 export const PUZZLE_OFF_MESSAGE = 'Second is off during puzzles and tactical challenges.';
-export const OTHER_PAGE_MESSAGE = 'Navigate to a finished Lichess game, analysis board, or study to use Second.';
+export const VERIFYING_GAME_MESSAGE = 'Checking with Lichess that this game has ended.';
+export const CHECK_FAILED_MESSAGE =
+  'Could not check with Lichess if this game has ended. Second will retry automatically, or you can reload the page.';
+export const OTHER_PAGE_MESSAGE = 'Open a finished Lichess game, analysis board, or study to use Second.';
 
 /**
  * Standard Lichess game termination statuses indicating a finished game.
@@ -46,6 +49,7 @@ export const FINISHED_GAME_STATUSES = new Set([
   'cheat',
   'nostart',
   'unknownfinish',
+  'insufficientmaterialclaim',
   'variantend',
 ]);
 
@@ -110,10 +114,8 @@ export function detectPageType(rawUrl: string | URL): PageDetection {
     return { pageType: 'other', isAllowedType: false };
   }
 
-  const hostname = url.hostname.toLowerCase();
-  const isLichess = hostname === 'lichess.org' || hostname.endsWith('.lichess.org');
-  const isLocalDev = hostname === 'localhost' || hostname === '127.0.0.1';
-  if (!isLichess && !isLocalDev) {
+  // Only the real site is trusted: other hosts, ports and plain http are never verified as safe.
+  if (url.origin !== 'https://lichess.org') {
     return { pageType: 'other', isAllowedType: false };
   }
 
@@ -178,6 +180,18 @@ function setGameStatusCache(gameId: string, result: GameStatusResult, ttlMs: num
     if (oldestKey !== undefined) gameStatusCache.delete(oldestKey);
   }
   gameStatusCache.set(gameId, { result, expiresAt: Date.now() + ttlMs });
+}
+
+/** True only when the Lichess API already confirmed that this game has ended. */
+export function isGameConfirmedFinished(gameId: string): boolean {
+  const cached = gameStatusCache.get(gameId);
+  return Boolean(cached && cached.result.isFinished && Date.now() < cached.expiresAt);
+}
+
+/** True when the last API answer said the game was running (not an error), however old it is. */
+export function wasGameLiveAtLastCheck(gameId: string): boolean {
+  const result = gameStatusCache.get(gameId)?.result;
+  return Boolean(result && !result.isFinished && result.status);
 }
 
 function setFinishedGameDataCache(gameId: string, data: ApiGameData, ttlMs: number): void {
@@ -340,6 +354,12 @@ export async function checkGameStatus(
         return emptyResult;
       }
 
+      if (data.id !== undefined && data.id !== gameId) {
+        const mismatch: GameStatusResult = { isFinished: false, error: 'API answered for another game' };
+        setGameStatusCache(gameId, mismatch, 3_000);
+        return mismatch;
+      }
+
       const isFinished = FINISHED_GAME_STATUSES.has(status);
       const result: GameStatusResult = isFinished
         ? { isFinished: true, status }
@@ -433,7 +453,7 @@ export async function evaluatePageAccess(
 
       return {
         allowed: false,
-        reason: LOCK_OFF_MESSAGE,
+        reason: statusResult.error ? CHECK_FAILED_MESSAGE : LOCK_OFF_MESSAGE,
         pageType: 'game',
         gameId: detection.gameId,
         status: statusResult.status || 'live_or_unknown',

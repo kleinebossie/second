@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// @vitest-environment-options { "url": "https://lichess.org/" }
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -385,8 +386,11 @@ describe('Content Script: Lichess move-list extraction', () => {
       resolveSlow({ ok: true, status: 200, json: async () => ({ status: 'started' }) });
       await p1;
 
-      expect(sendMessage).toHaveBeenCalledTimes(1);
-      expect(sendMessage.mock.calls[0][0].payload.pageType).toBe('analysis');
+      // The first game page only ever sent its provisional lock, never its late API result.
+      expect(sendMessage.mock.calls.map((c: any[]) => [c[0].payload.pageType, c[0].payload.isAllowed])).toEqual([
+        ['game', false],
+        ['analysis', true],
+      ]);
     } finally {
       globalThis.fetch = origFetch;
       delete (globalThis as any).chrome;
@@ -573,9 +577,8 @@ describe('Content Script: Lichess move-list extraction', () => {
       initContentScript();
       await new Promise((r) => setTimeout(r, 30));
 
-      // Initially locked while live
-      expect(sendMessage).toHaveBeenCalledTimes(1);
-      expect(sendMessage.mock.calls[0][0].payload.isAllowed).toBe(false);
+      // Locked before the API answers, and still locked once it says the game is live
+      expect(sendMessage.mock.calls.map((c: any[]) => c[0].payload.isAllowed)).toEqual([false, false]);
       expect(hasLichessGameEndCueInDom()).toBe(false);
 
       // Game ends in-place within the 5s live-cache window: Lichess inserts .result-wrap
@@ -589,9 +592,9 @@ describe('Content Script: Lichess move-list extraction', () => {
       await new Promise((r) => setTimeout(r, 220));
 
       // Bypassed stale live cache and verified termination via API -> unlocked automatically!
-      expect(sendMessage).toHaveBeenCalledTimes(2);
-      expect(sendMessage.mock.calls[1][0].payload.isAllowed).toBe(true);
-      expect(sendMessage.mock.calls[1][0].payload.moves).toContain('Qxf7#');
+      expect(sendMessage).toHaveBeenCalledTimes(3);
+      expect(sendMessage.mock.calls[2][0].payload.isAllowed).toBe(true);
+      expect(sendMessage.mock.calls[2][0].payload.moves).toContain('Qxf7#');
     } finally {
       globalThis.fetch = origFetch;
       delete (globalThis as any).chrome;

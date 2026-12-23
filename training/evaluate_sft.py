@@ -3,7 +3,7 @@
 This module evaluates fine-tuned SFT checkpoints on the validation split and frozen test set.
 It verifies Phase 5 release criteria against base Qwen 2B baselines.
 It produces structured review notes for 30 sample outputs.
-It generates comprehensive Markdown reports in ASD-STE100 Simplified Technical English.
+It generates comprehensive Markdown reports.
 """
 
 from __future__ import annotations
@@ -217,7 +217,7 @@ def check_phase5_pass_rule(
 
 
 def create_structured_review_note(item: ItemMetric) -> str:
-    """Create a structured review note in ASD-STE100 technical English.
+    """Create a structured review note.
 
     Analyze format integrity, voice fit, length band, and factual grounding.
     Return formatted review note text.
@@ -410,7 +410,6 @@ def generate_phase5_report(
 ) -> str:
     """Generate the Phase 5 Markdown evaluation report.
 
-    Write all sections in ASD-STE100 Simplified Technical English.
     Include summary tables, metric comparisons, and 30 manual review outputs.
     Return Markdown report string.
     """

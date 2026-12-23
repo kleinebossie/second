@@ -24,7 +24,7 @@ tags:
 
 # Second-1.1-0.8B-GGUF
 
-Single-file `Q4_K_M` GGUF (`~508 MB`) for **Second-1.1-0.8B**, built for fast browser onboarding and low-memory laptops via [`wllama`](https://github.com/ngxson/wllama) WebAssembly or `llama.cpp`.
+Single-file `Q4_K_M` GGUF (`~508 MB`) for **Second-1.1-0.8B**, the default browser model for Second, running locally via [`wllama`](https://github.com/ngxson/wllama) WebAssembly or `llama.cpp`. Because it is a small AI model, explanations can still get details wrong; trust Stockfish for the evaluation, verdict, and best move.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
@@ -57,6 +57,8 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 ## Frozen `testset-1.1` Benchmarks (320 Items, Reward v3)
 
+Hard-fail counts only errors a script can prove. In a blind review of 100 fresh positions (`v1.1.2`), an AI reviewer still found at least one wrong detail in 46 of the `0.8B` explanations ([data](https://github.com/kleinebossie/second/blob/main/eval/reports/claim-check-v1.1.2.json)).
+
 - **Hard-Fail Rate:** `2.81%` (`9 / 320`)
 - **Mean Reward:** `0.9519`
 - **Verdict Accuracy:** `99.48%`
@@ -68,6 +70,6 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 ## Fair Play & License
 
-Second is strictly for post-game review and study. The browser extension fails closed during live games and puzzles ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)).
+Second is for post-game review and study only. The browser extension fails closed on live games, puzzles, and unverified pages in the Lichess tab next to the panel ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)). The lock does not check other tabs or windows.
 
 Apache License 2.0.

@@ -23,7 +23,7 @@ tags:
 
 # Second-1.1-2B
 
-Default browser-tier model for **Second**, a local post-game chess move explainer for Lichess. Stockfish computes the evaluation and best lines; `Second-1.1-2B` turns those verified facts into 2 to 4 plain-English sentences.
+Larger browser model for **Second**, a local post-game chess move explainer for Lichess. Stockfish computes the evaluation and best lines; `Second-1.1-2B` turns those board facts into 2 to 4 plain-English sentences. Because it is a small AI model, explanations can still get details wrong; trust Stockfish for the evaluation, verdict, and best move.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
@@ -48,9 +48,9 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 ## Frozen `testset-1.1` Benchmarks (320 Items, Reward v3)
 
-Evaluated on `eval/testset-1.1.jsonl` with 11 deterministic chess checks (`Reward v3`) and the debiased `gemini-3.8-flash` rubric judge:
+Evaluated on `eval/testset-1.1.jsonl` with 11 deterministic chess checks (`Reward v3`) and the debiased `gemini-3.8-flash` rubric judge. Hard-fail counts only errors a script can prove, not every wrong detail.
 
-| Metric | `Second-1.1-0.8B` (Fast) | `Second-1.1-2B` (Default) | `Second-1.1-4B` (Desktop) |
+| Metric | `Second-1.1-0.8B` (Default) | `Second-1.1-2B` (Larger) | `Second-1.1-4B` (Desktop) |
 | :--- | :--- | :--- | :--- |
 | **Hard-Fail Rate (`Reward v3`)** | 2.81% (9/320) | **2.81% (9/320)** | 3.75% (12/320) |
 | **Mean Reward** | 0.9519 | **0.9530** | 0.9418 |
@@ -71,6 +71,6 @@ Full report: [eval/reports/Second-1.1-2B.md](https://github.com/kleinebossie/sec
 
 ## Fair Play & License
 
-Second is strictly for post-game chess review and study. The browser extension fails closed on live games and puzzles ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)).
+Second is for post-game chess review and study only. The browser extension fails closed on live games, puzzles, and unverified pages in the Lichess tab next to the panel ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)). The lock does not check other tabs or windows.
 
 Apache License 2.0.

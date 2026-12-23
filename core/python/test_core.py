@@ -126,6 +126,19 @@ def test_classify_verdict_only_move() -> None:
     assert verdict == "Only move"
 
 
+def test_classify_verdict_allowed_mate_uses_score_before() -> None:
+    """Verify that allowing a forced mate is never called Good, for both colors."""
+    for turn, sign in (("w", 1), ("b", -1)):
+        fen = f"4k3/8/8/8/8/8/8/R3K2R {turn} - - 0 1" if turn == "w" else "r3k2r/8/8/8/8/8/8/4K3 b - - 0 1"
+        best, played = ("e1e2", "e1d1") if turn == "w" else ("e8e7", "e8d8")
+        for own_cp, expected in ((-300, "Blunder"), (-914, "Mistake"), (-1400, "Inaccuracy")):
+            before = {"fen": fen, "pvs": [{"score": {"type": "cp", "value": own_cp * sign}, "moves": [best]}]}
+            after = {"fen": fen, "pvs": [{"score": {"type": "mate", "value": -2 * sign}, "moves": []}]}
+            assert classify_verdict(before, after, played) == expected
+        already = {"fen": fen, "pvs": [{"score": {"type": "mate", "value": -4 * sign}, "moves": [best]}]}
+        assert classify_verdict(already, after, played) == "Good"
+
+
 def test_classify_verdict_only_move_single_legal_move() -> None:
     """Verify Only move verdict when the board has only one legal move."""
     fen = "7K/r7/8/8/8/8/8/7k w - - 0 1"
@@ -260,11 +273,11 @@ def test_compute_material_fact_fallbacks() -> None:
     """Verify fallback descriptions for composite material advantages."""
     # White is up minor piece and a pawn (4 points)
     b4 = chess.Board("4k3/8/8/8/8/8/4P3/4KN2 w - - 0 1")
-    assert compute_material_fact(b4) == "White is up a minor piece and a pawn in material."
+    assert compute_material_fact(b4) == "White is up a knight and a pawn in material."
 
     # White is up two minor pieces (6 points)
     b6 = chess.Board("4k3/8/8/8/8/8/8/4KBB1 w - - 0 1")
-    assert compute_material_fact(b6) == "White is up two minor pieces in material."
+    assert compute_material_fact(b6) == "White is up two bishops."
 
     # White is up a rook and two pawns (7 points)
     b7 = chess.Board("4k3/8/8/8/8/8/3PP3/4K1R1 w - - 0 1")
@@ -272,7 +285,7 @@ def test_compute_material_fact_fallbacks() -> None:
 
     # White is up a rook and a minor piece (8 points)
     b8 = chess.Board("4k3/8/8/8/8/8/8/4K1RN w - - 0 1")
-    assert compute_material_fact(b8) == "White is up a rook and a minor piece in material."
+    assert compute_material_fact(b8) == "White is up a rook and a knight in material."
 
 
 # --- Tests for Game Phase Facts ---
@@ -942,3 +955,76 @@ def test_tactical_golden_parity() -> None:
 def test_positional_golden_parity() -> None:
     """Verify byte-for-byte parity and Rule 9 compliance on golden_positional_30.json."""
     _assert_golden_file("golden_positional_30.json", 30)
+
+
+def _facts_after(fen: str, move_uci: str, score: dict[str, object], moves: list[str]) -> list[str]:
+    eval_before = {"fen": fen, "pvs": [{"score": score, "moves": [move_uci, *moves]}]}
+    eval_after = {"pvs": [{"score": score, "moves": moves}]}
+    return extract_facts("explain_move", fen, eval_before, eval_after, move_uci)
+
+
+def test_motif_facts_need_a_real_threat() -> None:
+    cp = {"type": "cp", "value": 0}
+    # A forking knight that a pawn can take is not a fork
+    fen = "r2q1rk1/pppbppbp/2np1np1/8/3NP3/2N1BP2/PPP3PP/R2QKB1R w KQ - 1 9"
+    assert not any("forks" in f for f in _facts_after(fen, "d4e6", cp, ["d7e6"]))
+    # A pawn in front of a rook is not worth calling a pin
+    fen = "r1b2rk1/pp1n1ppp/2p1pn2/q2p2B1/2PP4/P1P1PN2/2Q2PPP/R3KB1R w KQ - 3 10"
+    assert not any("pins" in f for f in _facts_after(fen, "g5h6", cp, ["g7h6"]))
+
+
+def test_forced_mate_hides_side_motifs_and_names_the_next_move() -> None:
+    fen = "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 0 16"
+    facts = _facts_after(fen, "b3b8", {"type": "mate", "value": 1}, ["d7b8", "d1d8"])
+    assert "White has a forced checkmate in 1 move starting with Rd8#." in facts
+    assert not any(word in f for f in facts for word in ("forks", "pins", "skewers"))
+
+
+def test_material_is_counted_after_the_exchange() -> None:
+    cp = {"type": "cp", "value": 0}
+    fen = "rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4"
+    # The recapture restores the balance
+    assert "Material: equal." in _facts_after(fen, "c4d5", cp, ["e6d5", "c1g5"])
+    # Nobody retakes, so the pawn stays won
+    assert "White is up a pawn." in _facts_after(fen, "c4d5", cp, ["f8e7", "g1f3"])
+
+
+def test_material_fact_does_not_hide_a_trade() -> None:
+    # A knight for two pawns is not "a pawn up"
+    knight_for_two = chess.Board("4k3/pp6/8/8/8/8/8/4KN2 w - - 0 1")
+    assert compute_material_fact(knight_for_two) == "White is ahead in material."
+    # A bishop for a knight is even, so the extra pawn is what counts
+    swap = chess.Board("4k1n1/8/8/8/8/8/P7/4KB2 w - - 0 1")
+    assert compute_material_fact(swap) == "White is up a pawn."
+
+
+def test_capture_fact_names_the_taken_piece() -> None:
+    cp = {"type": "cp", "value": 0}
+    fen = "rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4"
+    assert _facts_after(fen, "c4d5", cp, ["e6d5"])[0] == "cxd5 captures the pawn on d5."
+    en_passant = "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3"
+    assert _facts_after(en_passant, "e5d6", cp, ["c7d6"])[0] == "exd6 captures the pawn on d5."
+
+
+def test_trade_is_not_reported_as_a_lost_piece() -> None:
+    cp = {"type": "cp", "value": 0}
+    fen = "rn1qkb1r/pp2pp1p/2pp2p1/5bB1/3Pn3/5N1P/PPPNQPP1/R3KB1R b KQkq - 3 7"
+    facts = _facts_after(fen, "e4d2", cp, ["e2d2", "f8g7"])
+    assert "Nxd2 is an even trade, because White recaptures with Qxd2." in facts
+    assert not any("captures the knight on d2 with" in f or "not defended" in f for f in facts)
+
+
+def test_open_file_fact_names_its_owner() -> None:
+    white_rook = chess.Board("4k3/ppp1pppp/8/8/8/8/PPP1PPPP/3RK3 w - - 0 20")
+    assert compute_position_structure_fact(white_rook) == "White controls the open d-file."
+    contested = chess.Board("3rk3/ppp1pppp/8/8/8/8/PPP1PPPP/3RK3 w - - 0 20")
+    assert compute_position_structure_fact(contested) is None
+
+
+def test_stalemate_is_reported_as_a_draw_and_nothing_else() -> None:
+    fen = "7k/8/8/5K2/8/8/8/6Q1 w - - 0 1"
+    before = {"fen": fen, "pvs": [{"score": {"type": "mate", "value": 3}, "moves": ["f5f6"]}]}
+    after = {"fen": "", "pvs": [{"score": {"type": "cp", "value": 0}, "moves": []}]}
+    assert extract_facts("explain_move", fen, before, after, "g1g6") == [
+        "Qg6 is stalemate. Black has no legal move and the game is a draw."
+    ]

@@ -4,7 +4,6 @@ This module builds data/processed/rl_prompts_v2.jsonl for GRPO v2 training.
 It prioritizes medium-to-hard positions where teacher candidates did not pass
 and supplements them with motif-refreshed RL positions.
 It enforces zero game_id and FEN overlap with devset-1.0 and testset-1.0.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

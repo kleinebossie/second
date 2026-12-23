@@ -3,7 +3,6 @@
 This script packages dataset splits, evaluation files, configs, notebooks, and code.
 It supports Stage T2, Stage T3, Stage T4, Phase 5, Phase 6, Phase 8, and Phase 12.
 Google Colab extracts each bundle to run training, synthesis, or export.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

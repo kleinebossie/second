@@ -1,7 +1,6 @@
 """Unit tests for Phase 11 Reward v3 checks and evaluation metrics.
 
 This module verifies boilerplate rejection, positional fact grounding, and v3 scoring.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

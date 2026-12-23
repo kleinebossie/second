@@ -3,7 +3,6 @@
 This module executes greedy inference (temperature = 0) on the 100 stratified
 test prompts from eval/testset-1.0.jsonl using llama.cpp (llama-cli or wllama).
 It saves structured completion records to eval/results/export_gguf_q4_k_m_outputs.jsonl.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

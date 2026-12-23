@@ -1,0 +1,6 @@
+{
+  "name": "second-media-tools",
+  "private": true,
+  "type": "module",
+  "dependencies": { "chess.js": "^1.4.0", "chessground": "^9.2.1", "puppeteer": "^26.3.0" }
+}

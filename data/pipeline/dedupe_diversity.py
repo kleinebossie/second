@@ -4,7 +4,6 @@ This module re-filters human commentary from SFT v1 using strict Stage T1 verifi
 It combines verified human data with verified teacher synthesis data.
 It enforces n-gram and prefix diversity so no opening phrase dominates the dataset.
 It saves the unified SFT v2 training dataset.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

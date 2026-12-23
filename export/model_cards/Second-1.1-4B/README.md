@@ -23,7 +23,7 @@ tags:
 
 # Second-1.1-4B
 
-Desktop performance tier of **Second**, based on `Qwen/Qwen3.5-4B`. Distilled from [`Second-1.1-27B`](https://huggingface.co/joebos/Second-1.1-27B) and trained with SFT + 3-stream GDPO GRPO under 11 deterministic `Reward v3` checks.
+Desktop model for **Second**, based on `Qwen/Qwen3.5-4B`. Distilled from [`Second-1.1-27B`](https://huggingface.co/joebos/Second-1.1-27B) and trained with SFT + 3-stream GDPO GRPO under 11 deterministic `Reward v3` checks. Explanations come from a small AI model and can still get details wrong; trust Stockfish for the evaluation, verdict, and best move.
 
 - **Try without installing (Web Demo):** [joebos/second-chess-demo](https://huggingface.co/spaces/joebos/second-chess-demo)
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
@@ -48,6 +48,8 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 ## Frozen `testset-1.1` Benchmarks (320 Items, Reward v3)
 
+Hard-fail counts only errors a script can prove, not every wrong detail.
+
 - **Hard-Fail Rate:** `3.75%` (`12 / 320`)
 - **Mean Reward:** `0.9418`
 - **Verdict Accuracy:** `99.44%`
@@ -60,6 +62,6 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 ## Fair Play & License
 
-Second is strictly for post-game chess review and study. The browser extension fails closed on live games and puzzles ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)).
+Second is for post-game chess review and study only. The browser extension fails closed on live games, puzzles, and unverified pages in the Lichess tab next to the panel ([`extension/src/lock.ts`](https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts)). The lock does not check other tabs or windows.
 
 Apache License 2.0.

@@ -9,7 +9,7 @@ export type { ExtensionSettings };
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   level: 'club',
-  modelSize: '2B',
+  modelSize: '0.8B',
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
@@ -89,6 +89,11 @@ function sanitizeSettings(raw: unknown): ExtensionSettings {
   }
   if (typeof obj.reviewPromptDismissed === 'boolean') {
     result.reviewPromptDismissed = obj.reviewPromptDismissed;
+  }
+  if (Array.isArray(obj.reviewPromptShownAt)) {
+    result.reviewPromptShownAt = obj.reviewPromptShownAt
+      .filter((n): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0)
+      .slice(0, 2);
   }
   if (typeof obj.shareIncludeAttribution === 'boolean') {
     result.shareIncludeAttribution = obj.shareIncludeAttribution;

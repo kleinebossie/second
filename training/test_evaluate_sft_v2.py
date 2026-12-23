@@ -1,7 +1,6 @@
 """Unit tests for Stage T3 SFT v2 evaluation runner.
 
 This module tests devset item evaluation, metric aggregation, and report generation.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from training.evaluate_sft_v2 import (

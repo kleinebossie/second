@@ -73,7 +73,7 @@
 - [x] **Fri Dec 11:** Packaged and submitted **`v1.1.1`** (`second-extension-v1.1.1.zip` with polished UI, board overlay hardening, and Demo Space `#fen=&move=` Discord share links), uploaded all 5 new `1280x800` screenshots, and pointed CWS Homepage URL to `https://kleinebossie.github.io/second`.
 - [x] **Fri Dec 11 - Tue Dec 15:** **Static Demo Space Shareability Upgrade:** added `#preset=` / `#fen=&move=` hash deep-links + "Copy Position Link", exposed `Second-1.1-0.8B` (~508 MB) alongside `2B`, added `og:*` tags + CWS install button, and pushed `joebos/second-chess-demo`.
 - [x] **Fri Dec 11 - Tue Dec 15:** **Published Verifiable-RL Benchmark Dataset (`joebos/second-chess-bench-1.1`) + `CITATION.cff`:** Apache 2.0 HF Dataset with verified redistributable splits, cross-linked `datasets:` in all 7 model cards, and added root `CITATION.cff`.
-- [x] **Wed Dec 16:** **Pre-Flight Verified:** CWS `v1.1.1` live (Dec 12), Demo Space clean on mobile & desktop (Dec 12), and GitHub Release `v1.1.1` draft created (ready to publish Dec 21).
+- [x] **Wed Dec 16:** **Pre-Flight Verified:** CWS `v1.1.1` live (Dec 12), Demo Space clean on mobile & desktop (Dec 12), and GitHub Release `v1.1.1` published (Dec 12).
 
 ---
 
@@ -89,12 +89,12 @@
 
 ### Mon Dec 21 (`Local Repo Funnel & ASO Fixes - Completed Locally`)
 - [x] **Mon Dec 21:** Patched Demo Space & HF cards locally: added all `mradermacher/Second-*` and missing `joebos/Second-*` repos to `models:` in [`demo_space/static/README.md`](../demo_space/static/README.md), added bottom CWS install CTA + Chess.com PGN paste tip in [`demo_space/static/index.html`](../demo_space/static/index.html) and rebuilt `demo_space/dist_static/`, removed `- reinforcement-learning` from `tags:` in `export/model_cards/`, and added a v1.1 redirect banner to `Second-1.0-2B*`.
-- [x] **Mon Dec 21:** Updated landing page SEO & CWS copy locally: added `sitemap.xml` and `robots.txt` generation in [`site/build.py`](../site/build.py), updated [`site/index.html`](../site/index.html) title/H1/JSON-LD (`SoftwareApplication`) + Chess.com PGN tip, and updated [`extension/store/description.txt`](../extension/store/description.txt) (ASD-STE100 voice with high-intent CWS keywords).
+- [x] **Mon Dec 21:** Updated landing page SEO & CWS copy locally: added `sitemap.xml` and `robots.txt` generation in [`site/build.py`](../site/build.py), updated [`site/index.html`](../site/index.html) title/H1/JSON-LD (`SoftwareApplication`) + Chess.com PGN tip, and updated [`extension/store/description.txt`](../extension/store/description.txt) (high-intent CWS keywords).
 
 ### Mon Dec 21 - Wed Dec 23 (`Manual Pushes & Zero-Stress Seeding - ~2 hrs total`)
-- [ ] **Mon Dec 21 - Wed Dec 23:** Commit & push git updates (deploying `site/` to GitHub Pages), push `demo_space/dist_static/` to HF Space (`joebos/second-chess-demo`), sync updated `export/model_cards/` to HF Hub, and publish the existing **GitHub Release `v1.1.1`** draft.
+- [x] **Mon Dec 21:** Pushed git updates (`site/` live on GitHub Pages), pushed `demo_space/dist_static/` to HF Space (`joebos/second-chess-demo`), and synced 6 updated `export/model_cards/` to HF Hub. GitHub Release `v1.1.1` was already published on Dec 12.
 - [ ] **Mon Dec 21 - Wed Dec 23:** Submit `https://kleinebossie.github.io/second/sitemap.xml` in Google Search Console.
-- [ ] **Mon Dec 21 - Wed Dec 23:** Upload `media/second-demo-showcase.mp4` (60s) to YouTube with a search-intent title (*"Second: Free Local AI Chess Coach & Stockfish Move Explainer for Lichess"*), paste the YouTube URL into CWS Dashboard (playable Slide #1), and paste updated [`extension/store/description.txt`](../extension/store/description.txt) into CWS Detailed Description (no extension zip rebuild needed).
+- [ ] **Mon Dec 21 - Wed Dec 23:** Upload `media/second-demo-showcase.mp4` (46s) to YouTube with a plain, searchable title (*"Second: Free local Stockfish move explainer for Lichess"*), note in the description that the board is a local demo board, paste the YouTube URL into CWS Dashboard (playable Slide #1), and paste updated [`extension/store/description.txt`](../extension/store/description.txt) into CWS Detailed Description (no extension zip rebuild needed). Until `v1.1.2` is live, use `extension/release/cws-detailed-description-v1.1.1.txt` (`Alt+Shift+S/E` and `2B` as default).
 - [ ] **Mon Dec 21 - Wed Dec 23:** Post a brief helpful HF Community note/PR on `mradermacher/Second-1.1-{4B,2B,0.8B}-GGUF` flagging the `reinforcement-learning` -> `text-generation` tag fix and noting the Stockfish prompt + free Demo Space/extension.
 - [ ] **Mon Dec 21 - Wed Dec 23:** Lichess housekeeping: create `Second Chess Coach Users` Team + Team Forum (compliant support home), send 3-line courtesy notice via `lichess.org/contact`, and send 1 polite factual note to **CyberShredder**'s Open-Source Chess Software List (`lichess.org/@/CyberShredder/blog/open-source-chess-software-list/viWFcTCo`).
 - [ ] **Mon Dec 21 - Wed Dec 23:** *(Optional, 20 min)* Check repo criteria first and open clean PRs to `torch2424/made-with-webassembly`, `awesome-chess`, or `awesome-local-ai` only where Second qualifies.
@@ -109,7 +109,7 @@
 *(Finished before **Tata Steel Chess starts Fri Jan 15** and **TU Delft Q2 exams start Mon Jan 18**.)*
 
 ### Mon Jan 4 - Wed Jan 6 (`Windows v1.1.2 Fix & Lichess Native Content`)
-- [ ] **Jan 4 - Jan 6:** Fix Windows performance/polish (addressing 84% Windows uninstall churn) and ship **`v1.1.2`** to CWS: make `Second-1.1-0.8B` the default onboarding model, lower the neutral review prompt from `10` to `5` explanations (`[Leave Review]` `[Report Bug]` `[Dismiss]` in [`extension/src/sidepanel/main.ts`](../extension/src/sidepanel/main.ts)), and expand [`extension/manifest.json`](../extension/manifest.json) short description (~130 chars adding `Free`, `Stockfish`, `post-game review`).
+- [ ] **Jan 4 - Jan 6:** *(Code prepared Dec 21 on branch `release/v1.1.2`; Windows tested Dec 22; left: merge, CWS submit, then re-sync HF model cards and Demo Space labels.)* Fix Windows performance/polish (addressing 84% Windows uninstall churn) and ship **`v1.1.2`** to CWS: make `Second-1.1-0.8B` the default onboarding model, show the feedback prompt at most twice, and only after a thumbs-up or a copy (`[Write a review]` `[Report a bug]` `[No thanks]` in [`extension/src/sidepanel/main.ts`](../extension/src/sidepanel/main.ts)), and update [`extension/manifest.json`](../extension/manifest.json) short description (126 chars).
 - [ ] **Jan 6:** *(After `v1.1.2` is live, 15-min hard cap)* Retry Microsoft Partner Center once for **Microsoft Edge Add-ons**; drop immediately if account verification is still blocked.
 - [ ] **Jan 4 - Jan 6:** Publish 100% human-written **Lichess Community Blog** (`lichess.org/blog`) paired with an interactive public **Lichess Study** (5-10 quiet middlegame mistakes explained using `{ ... }` annotations hand-edited by Joe, with one subtle credit line; zero main-forum spam).
 
@@ -126,11 +126,11 @@
   - [ ] **GitHub Discussions (`Show and tell`)** on `ggml-org/llama.cpp` and `niklasf/python-chess`.
   - [ ] **`r/chessprogramming`** technical devlog (and optional `r/WebAssembly` if energy permits).
   - [ ] *(Optional, 2 min)* Polite email to `hn@ycombinator.com` asking to add the Dec 17 `Show HN` (or new Dev.to post) to the **HN Second-Chance Pool**.
-- [ ] **Jan 8 - Jan 10:** *(Optional, 30 min)* Upload a 2-min YouTube walkthrough (*"Paste Chess.com PGN into Lichess/Second for free unlimited explanations"*).
+- [ ] **Jan 8 - Jan 10:** *(Optional, 30 min)* Upload a 2-min YouTube walkthrough (*"Analyzing a Chess.com PGN locally with Second"*).
 
 ### Mon Jan 11 - Thu Jan 14 (`Wrap-Up Before Tata Steel & Q2 Exams`)
 - [ ] **Jan 11 - Jan 14:** Ship any `v1.1.x` hotfix for chess-wave bug reports.
-- [ ] **Jan 11 - Jan 14:** Ingest community-submitted `second_ratings_*.json` files via `eval/build_eval_v1_1.py --ratings-files ...` and publish a short *"What Community Thumbs-Down Reports Caught"* update on GitHub Discussions & Sponsors.
+- [ ] **Jan 11 - Jan 14:** Ingest community-submitted `second_ratings_*.json` files via `eval/build_eval_v1_1.py --ratings-files ...` and publish a short *"What thumbs-down reports caught"* update on GitHub Discussions & Sponsors.
 - [ ] **Jan 11 - Jan 14:** Check thumbs-up counts on the pinned **Chess.com** vs. **Firefox** tracker issues to lock post-exam `v1.2` priority.
 - [ ] **Jan 15:** Pause active marketing during **Tata Steel Chess (Jan 15)** and **TU Delft Q2 exams (Jan 18-29)**.
 

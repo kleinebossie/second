@@ -1,7 +1,6 @@
 # Teacher Selection Spike (`spikes/teacher_selection`)
 
 This directory contains code and notebook files to evaluate teacher model candidates.
-All instructions follow ASD-STE100 Simplified Technical English.
 
 ## Purpose
 

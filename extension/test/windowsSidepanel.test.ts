@@ -57,6 +57,7 @@ const {
   mockLoadSettings: vi.fn(async (): Promise<any> => ({
     level: 'club',
     modelSize: '2B',
+    modelSizeExplicit: true,
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -65,6 +66,7 @@ const {
   mockSaveSettings: vi.fn(async (partial: any) => ({
     level: 'club',
     modelSize: '2B',
+    modelSizeExplicit: true,
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -77,6 +79,7 @@ const {
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
   probeModelCachedInOpfs: vi.fn(async () => null),
+  removeObsoleteModelFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => ({
@@ -131,7 +134,7 @@ vi.mock('../src/engine/cloudEval.js', () => ({
 vi.mock('../src/storage/settings.js', () => ({
   DEFAULT_SETTINGS: {
     level: 'club',
-    modelSize: '2B',
+    modelSize: '0.8B',
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -207,6 +210,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockLoadSettings.mockResolvedValue({
       level: 'club',
       modelSize: '2B',
+      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -466,6 +470,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockLoadSettings.mockResolvedValue({
       level: 'club',
       modelSize: '2B',
+      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -501,6 +506,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockLoadSettings.mockResolvedValue({
       level: 'club',
       modelSize: '2B',
+      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -533,6 +539,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockLoadSettings.mockResolvedValue({
       level: 'club',
       modelSize: '2B',
+      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -672,7 +679,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Only ONE loadModel call triggered, and after cancel OPFS is re-probed so "Resume download" stays visible!
     expect(mockLoadModel).toHaveBeenCalledTimes(1);
     expect(btnDownload.textContent).toMatch(/Resume download/i);
-    expect(document.getElementById('model-banner-desc')!.textContent).toMatch(/Paused download found/i);
+    expect(document.getElementById('model-banner-desc')!.textContent).toMatch(/already downloaded/i);
   });
 
   it('surfaces 1-click Switch to 0.8B banner on Windows generation OOM error', async () => {

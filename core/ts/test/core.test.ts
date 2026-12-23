@@ -112,6 +112,21 @@ describe("Move quality verdict classification", () => {
     expect(classifyVerdict(evalBefore, evalAfter, "e2e4")).toBe("Only move");
   });
 
+  it("grades moves that allow a forced mate by the score before the move", () => {
+    for (const [fen, best, played, sign] of [
+      ["4k3/8/8/8/8/8/8/R3K2R w - - 0 1", "e1e2", "e1d1", 1],
+      ["r3k2r/8/8/8/8/8/8/4K3 b - - 0 1", "e8e7", "e8d8", -1],
+    ] as const) {
+      const after: EngineEval = { fen, pvs: [{ score: { type: "mate", value: -2 * sign }, moves: [] }] };
+      for (const [ownCp, expected] of [[-300, "Blunder"], [-914, "Mistake"], [-1400, "Inaccuracy"]] as const) {
+        const before: EngineEval = { fen, pvs: [{ score: { type: "cp", value: ownCp * sign }, moves: [best] }] };
+        expect(classifyVerdict(before, after, played)).toBe(expected);
+      }
+      const already: EngineEval = { fen, pvs: [{ score: { type: "mate", value: -4 * sign }, moves: [best] }] };
+      expect(classifyVerdict(already, after, played)).toBe("Good");
+    }
+  });
+
   it("classifies Only move when the board has only one legal move", () => {
     const evalBefore: EngineEval = {
       fen: "7K/r7/8/8/8/8/8/7k w - - 0 1",
@@ -220,16 +235,16 @@ describe("Material balance facts", () => {
 
   it("describes composite material advantages with fallbacks", () => {
     const b4 = setupBoard("4k3/8/8/8/8/8/4P3/4KN2 w - - 0 1");
-    expect(computeMaterialFact(b4)).toBe("White is up a minor piece and a pawn in material.");
+    expect(computeMaterialFact(b4)).toBe("White is up a knight and a pawn in material.");
 
     const b6 = setupBoard("4k3/8/8/8/8/8/8/4KBB1 w - - 0 1");
-    expect(computeMaterialFact(b6)).toBe("White is up two minor pieces in material.");
+    expect(computeMaterialFact(b6)).toBe("White is up two bishops.");
 
     const b7 = setupBoard("4k3/8/8/8/8/8/3PP3/4K1R1 w - - 0 1");
     expect(computeMaterialFact(b7)).toBe("White is up a rook and two pawns in material.");
 
     const b8 = setupBoard("4k3/8/8/8/8/8/8/4K1RN w - - 0 1");
-    expect(computeMaterialFact(b8)).toBe("White is up a rook and a minor piece in material.");
+    expect(computeMaterialFact(b8)).toBe("White is up a rook and a knight in material.");
   });
 });
 
@@ -830,5 +845,14 @@ describe("Positional and Phase 11 facts", () => {
         { fen: "", pvs: [{ score: { type: "cp", value: -120 }, moves: ["e8e7"] }] }
       )
     ).toBe("Unlike Kf1, the best line with Nxe5 wins a pawn.");
+  });
+
+  it("reports stalemate as a draw and nothing else", () => {
+    const fen = "7k/8/8/5K2/8/8/8/6Q1 w - - 0 1";
+    const before = { fen, pvs: [{ score: { type: "mate" as const, value: 3 }, moves: ["f5f6"] }] };
+    const after = { fen: "", pvs: [{ score: { type: "cp" as const, value: 0 }, moves: [] }] };
+    expect(extractFacts("explain_move", fen, before, after, "g1g6")).toEqual([
+      "Qg6 is stalemate. Black has no legal move and the game is a draw.",
+    ]);
   });
 });

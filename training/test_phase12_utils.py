@@ -3,7 +3,6 @@
 Verify Qwen 3.5 loader fallback, text-only LoRA, and safe vision stripping.
 Verify default adapter saving, live subprocess streaming, and full eval joins.
 Verify 1x cached GDPO scoring, CMDP weight sync, and TRL batch guards.
-All docstrings follow ASD-STE100 Simplified Technical English.
 """
 
 from __future__ import annotations

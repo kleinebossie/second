@@ -2,8 +2,7 @@
 
 This module evaluates fine-tuned GRPO v2 checkpoints on the development set.
 It verifies Stage T4 pass gates for hard-fail rate, length fit, and key points.
-It produces evaluation summaries in ASD-STE100 Simplified Technical English.
-All docstrings follow ASD-STE100 rules.
+It produces evaluation summaries.
 """
 
 from __future__ import annotations
@@ -236,7 +235,6 @@ def generate_grpo_v2_report(
     """Generate Markdown report for Stage T4 GRPO v2 ablation.
 
     Format metrics in clean tables comparing against SFT-A1 baseline.
-    Use ASD-STE100 technical English.
     Return Markdown report text.
     """
     status_str = "PASSED" if pass_result.passed_all_gates else "FAILED"
