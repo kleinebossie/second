@@ -793,4 +793,46 @@ describe('claim guard', () => {
     expect(drops(mated, 'Qxf2 is checkmate. The position stays balanced.')).toEqual(['The position stays balanced.']);
     expect(drops(mated, 'Qxf2 is checkmate. Black wins the game.')).toEqual([]);
   });
+
+  it.each([
+    'This keeps the advantage.',
+    'Black turns a winning position into a lost one.',
+    'This drops the winning chances sharply.',
+    'White must respond with Bb5.',
+    'White is better.',
+  ])('compares the text with the win chances: %s', (claim) => {
+    const equal: ClaimContext = {
+      ...QUIET,
+      evalAfter: { fen: '', pvs: [...cp(30, 'f1b5 a7a6').pvs, ...cp(25, 'f1c4 f8c5').pvs] },
+    };
+    expect(drops(equal, `Nc6 develops the knight. ${claim}`)).toEqual([claim]);
+  });
+
+  it('keeps the same claims when the win chances support them', () => {
+    const won: ClaimContext = { ...QUIET, evalBefore: cp(-600, 'b8c6 f1b5'), evalAfter: cp(-100, 'f1b5 a7a6'), verdict: 'Mistake' };
+    for (const claim of ['This keeps the advantage.', 'This drops the winning chances sharply.', 'White must respond with Bb5.', 'Black is better.']) {
+      expect(drops(won, `Nc6 develops the knight. ${claim}`)).toEqual([]);
+    }
+  });
+
+  it('drops hope for a side that is lost', () => {
+    const lost: ClaimContext = { ...QUIET, evalBefore: cp(900, 'b8c6 f1b5'), evalAfter: cp(900, 'f1b5 a7a6') };
+    for (const claim of ['Black keeps chances alive.', 'Black fights for equality.']) {
+      expect(drops(lost, `Nc6 develops the knight. ${claim}`)).toEqual([claim]);
+    }
+  });
+
+  it('does not call an even trade a win of material', () => {
+    // 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6
+    const trade: ClaimContext = {
+      fen: 'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4',
+      moveUci: 'b5c6',
+      evalBefore: cp(30, 'b5a4 g8f6'),
+      evalAfter: cp(20, 'd7c6 e1g1'),
+      facts: ["After Bxc6, Black's best reply is dxc6."],
+      verdict: 'Good',
+    };
+    expect(drops(trade, 'Bxc6 damages the pawns. Bxc6 wins material.')).toEqual(['Bxc6 wins material.']);
+    expect(drops(trade, 'Bxc6 damages the pawns. Bxc6 trades a bishop for a knight.')).toEqual([]);
+  });
 });

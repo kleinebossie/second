@@ -14,7 +14,7 @@ import { makeSan, parseSan } from 'chessops/san';
 import { SquareSet } from 'chessops/squareSet';
 import { type Color, isNormal, type NormalMove, type Role, type Square } from 'chessops/types';
 import { opposite, parseSquare, parseUci } from 'chessops/util';
-import { type EngineEval, PIECE_VALUES, winChance } from '../../../core/ts/src/facts.js';
+import { type EngineEval, PIECE_VALUES, scoreToWhiteCp, winChance } from '../../../core/ts/src/facts.js';
 import {
   ABSENT_AFTER_RE,
   ABSENT_BEFORE_RE,
@@ -25,6 +25,7 @@ import {
   ANY_SAN_RE,
   ATTACKS_ROLE_RE,
   BALANCED_RE,
+  BIG_DROP_RE,
   BOTH_SIDES_RE,
   CAN_CASTLE_RE,
   CAPTURE_SAN_RE,
@@ -39,23 +40,29 @@ import {
   EQUALIZE_RE,
   EQUAL_MATERIAL_RE,
   EXTRA_RE,
+  FIGHTS_RE,
   FILE_PLAN_RE,
   FILE_RE,
   FORK_RE,
   FREE_RE,
   GONE_RE,
   GOOD_CHANCES_RE,
+  HAD_WIN_RE,
   HOLDS_MATERIAL_RE,
+  HOPE_RE,
   HYPOTHETICAL_RE,
   IN_CHECK_RE,
+  KEEPS_ADVANTAGE_RE,
   KEEPS_RE,
   KING_WING_RE,
+  LETS_EQUALIZE_RE,
   LOSER_RE,
   LOSES_RE,
   MATE_IN_RE,
   MATE_RE,
   MATE_THREAT_RE,
   MOVE_THREAT_RE,
+  MUST_PLAY_RE,
   NAMED_MOVE_RE,
   NEGATED_RE,
   NEGATION_END_RE,
@@ -86,6 +93,7 @@ import {
   UP_RE,
   WINNER_RE,
   WINS_GAME_RE,
+  WINS_MATERIAL_RE,
   WINS_PIECE_RE,
   WRONG_WING_RE,
 } from './claimPatterns.js';
@@ -120,7 +128,7 @@ export interface ClaimGuard {
 const MAX_LINE_PLIES = 10;
 const SAN_ROLES = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', '': 'pawn' } as const;
 /** A side with a win chance outside this band does not have a balanced game. */
-const BALANCED_BAND: readonly [number, number] = [39, 61];
+const BALANCED_BAND: readonly [number, number] = [41, 59];
 
 /** True when the sentence says that a piece is not there, so the board cannot contradict it. */
 function isAbsent(sentence: string, piece: RegExpMatchArray): boolean {
@@ -242,6 +250,15 @@ function isUp(pos: Chess, side: Color, amount: string): boolean {
   return role ? net(role) >= count : true;
 }
 
+/** Two replies whose win chances differ by less than this are equally good. */
+const SAME_CHANCE = 6;
+const SAME_SCORE_CP = 80;
+/** Around +0.4 pawns: less than that is an equal game. */
+const BETTER_MIN_CHANCE = 54;
+/** Below this win chance a side has nothing left to "keep alive". */
+const HOPE_MIN_CHANCE = 15;
+/** A move that costs less than this does not hurt the win chances "significantly". */
+const BIG_DROP = 6;
 /** The lowest win chance that supports such words. */
 const ADVANTAGE_MIN_CHANCE = { winning: 62, other: 58 };
 const MOTIFS: Array<[RegExp, string]> = [
@@ -429,6 +446,14 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
         attacksOf({ role, color: side }, from, topic.to.board.occupied).has(parseSquare(target)!)
     );
   };
+  /** Return true when `san` is the move that leads from one position to the next. */
+  const movesInto = (from: Chess, to: Chess, san: string): boolean => {
+    const m = readSan(from, san);
+    if (!m) return false;
+    const next = from.clone();
+    next.play(m);
+    return next.board.occupied.equals(to.board.occupied) && next.board.white.equals(to.board.white);
+  };
   /** Return true when the engine line takes back right after this capture. */
   const isRetaken = (san: string, onlyEvenTrades = false): boolean =>
     [
@@ -451,11 +476,21 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       }
       return false;
     });
-  /** A capture that is taken back can still win a piece a few moves later. */
-  const gainsMaterial = (): boolean =>
+  /**
+   * A capture that is taken back can still win a piece a few moves later. With `san`, only the line
+   * that plays it counts, from the position before it and for the side that plays it.
+   */
+  const gainsMaterial = (san?: string): boolean =>
     [played, best].some((l) => {
-      const end = l.all[l.all.length - 1];
-      return end.isCheckmate() || l.quiet.some((p) => Math.abs(balance(p, mover) - balance(before, mover)) >= 2);
+      const start = san ? l.all.findIndex((p, i) => i + 1 < l.all.length && movesInto(p, l.all[i + 1], san)) : 0;
+      if (start < 0) return false;
+      const from = l.all[start];
+      const later = l.all.slice(start + 1);
+      if (later.length > 0 && later[later.length - 1].isCheckmate()) return true;
+      return later.some((p) => {
+        const gain = balance(p, from.turn) - balance(from, from.turn);
+        return l.quiet.includes(p) && (san ? gain : Math.abs(gain)) >= 2;
+      });
     });
   /** The best win chance that a side has in the positions the text is about. */
   const reaches = (sentence: string, side: Color | null, min: number): boolean =>
@@ -467,6 +502,16 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     const named = sideNear(sentence, index);
     if (named || /\b(?:white|black)\b/i.test(sentence) || !KEEPS_RE.test(sentence.slice(0, index))) return named;
     return topic?.from.turn ?? (/^(?:playing|taking|capturing|unlike)\b/i.test(sentence) ? mover : null);
+  };
+
+  /** The engine has a second reply that is about as good as the first. */
+  const hasOtherReply = (): boolean => {
+    const first = pvAfter?.score;
+    const second = ctx.evalAfter?.pvs?.[1]?.score;
+    if (!first || !second || chanceAfter === undefined) return false;
+    // In a decided game all win chances look alike, so the scores must be close too
+    if (Math.abs(scoreToWhiteCp(second) - scoreToWhiteCp(first)) > SAME_SCORE_CP) return false;
+    return Math.abs(chanceIn(after, second) - chanceAfter) < SAME_CHANCE;
   };
 
   let nearMate: boolean | undefined;
@@ -563,11 +608,14 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       if (side && before.castles.castlingRights.intersect(before.board[side]).isEmpty()) return 'castling rights';
     }
     const free = FREE_RE.exec(sentence);
-    if (free && sans.length === 1 && !isNegated(sentence, free.index) && isRetaken(sans[0])) return 'free';
     const winsPiece = WINS_PIECE_RE.exec(sentence);
     const takesNow = sans.length === 0 && SAME_MOVE_RE.test(sentence) && topicSan?.includes('x');
     const winner = sans.length === 1 ? sans[0] : takesNow ? topicSan : null;
-    if (winsPiece && winner && !isNegated(sentence, winsPiece.index) && isRetaken(winner, true) && !gainsMaterial()) return 'even trade';
+    if (free && winner && !isNegated(sentence, free.index) && isRetaken(winner)) return 'free';
+    const wins = winsPiece ?? WINS_MATERIAL_RE.exec(sentence);
+    if (wins && winner && !isNegated(sentence, wins.index) && isRetaken(winner, true) && !gainsMaterial(winner)) return 'even trade';
+    const must = MUST_PLAY_RE.exec(sentence);
+    if (must && !HYPOTHETICAL_RE.test(sentence) && must[1].toLowerCase() === after.turn && hasOtherReply()) return 'forced';
     return null;
   }
 
@@ -740,7 +788,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       const side = stands[1].toLowerCase() as Color;
       const word = stands[2].toLowerCase();
       const good = word === 'winning' || word === 'better';
-      const min = word === 'better' || word === 'worse' ? 50 : ADVANTAGE_MIN_CHANCE.winning;
+      const min = word === 'better' || word === 'worse' ? BETTER_MIN_CHANCE : ADVANTAGE_MIN_CHANCE.winning;
       if (!reaches(sentence, good ? side : opposite(side), min)) return 'who is better';
     }
     const claimed = CLAIMED_VERDICT_RE.exec(sentence);
@@ -762,6 +810,33 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     if (balanced && !isNegated(sentence, balanced.index) && !chancesFor(sentence).some(inBand)) return 'balance';
     const equalizes = EQUALIZE_RE.exec(sentence);
     if (equalizes && !isNegated(sentence, equalizes.index) && !chancesFor(sentence).some((c) => c >= 35 && c <= 65)) return 'balance';
+    const lets = LETS_EQUALIZE_RE.exec(sentence);
+    if (lets && !isNegated(sentence, lets.index) && lets[1].toLowerCase() === opposite(mover) && chanceBest !== undefined && chanceAfter !== undefined) {
+      if (chanceBest < 50 || !inBand(chanceAfter)) return 'balance';
+    }
+    const had = HAD_WIN_RE.exec(sentence);
+    if (had && chanceBest !== undefined) {
+      const wasWinning = /^w/i.test(had[1]);
+      if (wasWinning ? chanceBest < ADVANTAGE_MIN_CHANCE.winning : /better/i.test(had[1]) ? chanceBest < 50 : !inBand(chanceBest)) return 'win';
+    }
+    const keeps = KEEPS_ADVANTAGE_RE.exec(sentence);
+    if (keeps && !isNegated(sentence, keeps.index) && !OTHER_ADVANTAGE_RE.test(sentence)) {
+      const owner = /\b(white|black)'s\b/i.exec(keeps[0])?.[1].toLowerCase() as Color | undefined;
+      if (!reaches(sentence, owner ?? sideOfClaim(sentence, keeps.index + keeps[0].length, topic), BETTER_MIN_CHANCE)) return 'advantage';
+    }
+    const hope = HOPE_RE.exec(sentence);
+    if (hope && !isNegated(sentence, hope.index)) {
+      const side = sideNear(sentence, hope.index) ?? sideNear(sentence, hope.index + hope[0].length) ?? mover;
+      if (!reaches(sentence, side, HOPE_MIN_CHANCE)) return 'chances';
+    }
+    const fights = FIGHTS_RE.exec(sentence);
+    if (fights) {
+      const side = sideNear(sentence, fights.index) ?? mover;
+      const own = chancesFor(sentence).map((c) => (side === mover ? c : 100 - c));
+      if (own.length > 0 && !own.some((c) => c >= HOPE_MIN_CHANCE && c <= 55)) return 'chances';
+    }
+    const drop = BIG_DROP_RE.exec(sentence);
+    if (drop && chanceBest !== undefined && chanceAfter !== undefined && chanceBest - chanceAfter < BIG_DROP) return 'chances';
     const advantage = ADVANTAGE_RE.exec(sentence);
     if (advantage && !isNegated(sentence, advantage.index) && chances.length > 0 && (advantage[1] || !OTHER_ADVANTAGE_RE.test(sentence))) {
       const min = /winning|decisive/i.test(advantage[1] ?? '') ? ADVANTAGE_MIN_CHANCE.winning : ADVANTAGE_MIN_CHANCE.other;
@@ -869,13 +944,14 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
           const reason = reasonFor(sentence, sentences[i - 1]?.trim() ?? '', topic);
           if (reason || (previousDropped && DEPENDENT_RE.test(sentence))) {
             dropped.push(sentence);
-            previousDropped = true;
             const lead = isLead ? engineLead() : '';
-            if (lead) kept.push(lead);
             // Do not lose the refutation together with a false remark about it
-            else if (replySan && sentence.includes(replySan) && ![...paragraphs, ...kept].some((t) => t.includes(replySan))) {
-              kept.push(replyFact);
-            }
+            const isReplyLost = replySan && sentence.includes(replySan) && ![...paragraphs, ...kept].some((t) => t.includes(replySan));
+            const substitute = lead || (isReplyLost ? replyFact : '');
+            if (substitute) kept.push(substitute);
+            // "This capture" still has a move to point at when the replacement ends with it
+            const pointsAt = [...substitute.matchAll(NAMED_MOVE_RE)].pop()?.[0].replace(/[+#]$/, '');
+            previousDropped = !(pointsAt && last === pointsAt);
           } else {
             previousDropped = false;
             kept.push(fixCheckSigns(sentence));

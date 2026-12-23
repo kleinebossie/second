@@ -286,7 +286,8 @@ describe("Checks and captures facts", () => {
     const b = setupBoard("r1bqkb1r/pppp1ppp/8/4p3/2Bn4/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5");
     const facts = computeChecksAndCapturesFacts(b);
     expect(facts).not.toContain("White has a check: Bxf7+.");
-    expect(facts).toContain("White can capture the knight on d4 with Nxd4.");
+    // Nxd4 exd4 only trades knights
+    expect(facts.some((f) => f.includes("can capture"))).toBe(false);
   });
 
   it("keeps Stockfish PV checks within 100 cp and drops weaker PV checks", () => {
@@ -618,7 +619,7 @@ describe("Positional and Phase 11 facts", () => {
       "Best move e4 gains space and attacks the knight on f3 instead of trading in the center."
     );
     expect(computeLineComparisonFact(b, m, ba, eb, ea)).toBe(
-      "Unlike exd4, e4 prevents White from centralizing pieces."
+      "Unlike exd4, e4 keeps stronger central pawn control."
     );
   });
 

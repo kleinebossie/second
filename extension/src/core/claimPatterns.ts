@@ -134,7 +134,7 @@ export const BALANCED_RE = pattern(
 export const ADVANTAGE_RE = pattern(
   'i',
   String.raw`\b(?:(winning|decisive|clear|massive|huge|dominant) (?:advantage|position|edge|lead)|`,
-  String.raw`strong (?:advantage|edge|lead)(?! in\b))\b`,
+  String.raw`(?:strong|good|solid|big|serious|significant) (?:advantage|edge|lead)(?! in\b))\b`,
 );
 
 /** "more space, which is a strong advantage" */
@@ -145,7 +145,7 @@ export const KEEPS_RE = /\b(?:secur|keep|maintain|preserv|creat|gain|win|lead)(?
 
 export const HOLDS_MATERIAL_RE = pattern(
   'i',
-  String.raw`\b(?:holds?|has|have|keeps?|maintains?|remains with) (?:a |an |the |their |its )?(?:\w+ )?`,
+  String.raw`\b(?:holds?|has|have|keeps?|maintains?|retains?|gains?|remains with|with|convert) (?:a |an |the |their |its )?(?:\w+ )?`,
   String.raw`(?:material (?:advantage|edge|lead)|(?:advantage|edge|lead) in material)\b`,
 );
 
@@ -251,8 +251,12 @@ export const FREE_RE = /\bfor free\b|\bfree (?:pawn|piece|knight|bishop|rook|que
 /** "wins a piece": an even trade does not win one. */
 export const WINS_PIECE_RE = pattern(
   'i',
-  String.raw`\b(?:wins?|winning) (?:an? |the )?(?:full |whole |clean |minor )?(?:piece|knight|bishop|rook|queen)\b`,
+  String.raw`\b(?:wins?|winning) (?:an? |the )?(?:(?:full|whole|clean|minor|central|white|black|strong|active|enemy) )*`,
+  String.raw`(?:piece|knight|bishop|rook|queen)\b`,
 );
+
+/** "White replies with axb4 to win material". */
+export const WINS_MATERIAL_RE = /\b(?:wins?|winning) (?:\w+ )?material\b/i;
 
 export const WRONG_WING_RE = pattern(
   '',
@@ -399,4 +403,46 @@ export const QUEEN_TRADE_RE = pattern(
   'i',
   String.raw`\b(?:trade|trades|trading|exchange|exchanges|exchanging) (?:of )?(?:the )?queens\b|`,
   String.raw`\bqueen (?:trade|exchange)\b`,
+);
+
+/** "keeps the advantage", "maintains Black's lead": there must be one to keep. */
+export const KEEPS_ADVANTAGE_RE = pattern(
+  'i',
+  String.raw`\b(?:keep|maintain|preserve|retain|hold)(?:s|ing)? (?:the|an|its|their|his|white's|black's) `,
+  String.raw`(?:(?:small|slight|overall|current|initial) )?(?:advantage|lead|edge|upper hand)\b(?! in\b)`,
+);
+
+/** "turns a winning position into a lost one", "throws away a winning position". */
+export const HAD_WIN_RE = pattern(
+  'i',
+  String.raw`\b(?:turn(?:s|ing|ed)?|convert(?:s|ing|ed)?|chang(?:es|ing|ed)) (?:a|the|an) (winning|won|better|equal|balanced|drawn) `,
+  String.raw`(?:position|game|endgame|middlegame) into\b`,
+);
+
+/** "lets Black equalize": the side that is allowed to do it was worse before. */
+export const LETS_EQUALIZE_RE = /\b(?:lets?|letting|allows?|allowing) (white|black) (?:to )?equali[sz]e\b/i;
+
+/** Hope for a side that the engine may have given up on. */
+export const HOPE_RE = pattern(
+  'i',
+  String.raw`\b(?:(?:winning |drawing )?chances alive|(?:solid|realistic|real|decent) (?:winning |drawing )?chances|`,
+  String.raw`chances of (?:winning|drawing)|(?:stays?|remains?|keeps?) (?:\w+ )?in the game|`,
+  String.raw`(?:position|game) (?:stays|remains|is still) playable)\b`,
+);
+
+/** "Black fights for equality". */
+export const FIGHTS_RE = /\bfight(?:s|ing)? for (?:a draw|equality)\b/i;
+
+/** "drops the winning chances sharply". */
+export const BIG_DROP_RE = pattern(
+  'i',
+  String.raw`\b(?:reduc|lower|decreas|drop|cut|hurt|damag)\w* (?:[\w']+ ){0,3}(?:chances|advantage) (significantly|drastically|sharply|dramatically|heavily)\b|`,
+  String.raw`\b(significantly|drastically|sharply|dramatically|heavily) (?:reduc|lower|decreas|drop|cut|hurt|damag)\w* (?:[\w']+ ){0,3}(?:chances|advantage)\b`,
+);
+
+/** "White must respond with h4". */
+export const MUST_PLAY_RE = pattern(
+  'i',
+  String.raw`\b(white|black) (?:must|has to|is forced to) (?:\w+ )?(?:(?:respond|reply|answer|continue) with|play) `,
+  String.raw`(?:the move )?(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|O-O)`,
 );

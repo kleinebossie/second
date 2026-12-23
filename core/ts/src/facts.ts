@@ -8,11 +8,13 @@ import { Chess } from "chessops";
 import { attacks, ray } from "chessops/attacks";
 import { parseFen } from "chessops/fen";
 import { makeSan, makeSanAndPlay } from "chessops/san";
+import { SquareSet } from "chessops/squareSet";
 import { Color, isNormal, NormalMove, Role } from "chessops/types";
 import {
   kingCastlesTo,
   makeSquare,
   opposite,
+  parseSquare,
   parseUci,
   roleToChar,
   squareFile,
@@ -606,6 +608,49 @@ export function computeHangingFacts(pos: Chess): string[] {
   return facts.slice(0, 2);
 }
 
+/** Value of what a move takes, including the piece that a promotion adds. */
+function takenValue(pos: Chess, move: NormalMove): number {
+  if (!isCaptureMove(pos, move)) return 0;
+  const target = pos.board.get(move.to);
+  const promoted = move.promotion ? PIECE_VALUES[move.promotion] - PIECE_VALUES.pawn : 0;
+  return (target ? PIECE_VALUES[target.role] : PIECE_VALUES.pawn) + promoted;
+}
+
+/** Points that a capture wins after all sensible recaptures on the same square. */
+function exchangeGain(pos: Chess, move: NormalMove): number {
+  const next = pos.clone();
+  next.play(move);
+  let recapture: LegalMoveInfo | null = null;
+  let cheapest = Infinity;
+  for (const m of getLegalMoves(next).sort(compareLegalMoves)) {
+    if (m.to !== move.to || !isCaptureMove(next, m.move)) continue;
+    const role = next.board.get(m.from)?.role;
+    const cost = role === "king" ? 100 : role ? PIECE_VALUES[role] : Infinity;
+    if (cost < cheapest) {
+      cheapest = cost;
+      recapture = m;
+    }
+  }
+  const lost = recapture ? Math.max(0, exchangeGain(next, recapture.move)) : 0;
+  return takenValue(pos, move) - lost;
+}
+
+/**
+ * Points that a capture really wins: the best capture that the other side then has, anywhere on
+ * the board, counts against it.
+ */
+function safeGain(pos: Chess, move: NormalMove): number {
+  const gain = exchangeGain(pos, move);
+  if (gain <= 0) return gain;
+  const next = pos.clone();
+  next.play(move);
+  let answer = 0;
+  for (const m of getLegalMoves(next)) {
+    if (isCaptureMove(next, m.move)) answer = Math.max(answer, exchangeGain(next, m.move));
+  }
+  return takenValue(pos, move) - answer;
+}
+
 /** Order legal moves deterministically with higher promotions first. */
 function compareLegalMoves(a: LegalMoveInfo, b: LegalMoveInfo): number {
   return a.from !== b.from
@@ -666,6 +711,24 @@ function getQualifyingPvCheck(pos: Chess, engineEval?: EngineEval | null): Norma
     }
   }
   return null;
+}
+
+/** True when the engine lists the move among its lines close to the best one, or gives no lines. */
+function isEngineCandidate(pos: Chess, move: NormalMove, engineEval?: EngineEval | null): boolean {
+  const pvs = engineEval?.pvs ?? [];
+  if (pvs.length === 0) return true;
+  const isWhite = pos.turn === "white";
+  const best = pvs[0].score ? winChanceSide(pvs[0].score, isWhite) : 50.0;
+  return pvs.some((pv) => {
+    const first = pv.moves?.[0] ? parseUci(pv.moves[0]) : undefined;
+    return (
+      first !== undefined &&
+      isNormal(first) &&
+      first.from === move.from &&
+      first.to === move.to &&
+      (!pv.score || best - winChanceSide(pv.score, isWhite) < 10.0)
+    );
+  });
 }
 
 /** Check if a legal check forces mate, wins material, or wins a clear advantage. */
@@ -757,7 +820,8 @@ function isForcingCheck(pos: Chess, move: NormalMove): { isMate: boolean; qualif
  * Find Stockfish-supported or forcing checks and high value captures.
  * If Stockfish top lines include a check within 100 centipawns, report that check.
  * If no PV check qualifies, report a check only when it wins an advantage.
- * If a capture of a non-pawn piece is legal, record the top capture.
+ * If a capture of a non-pawn piece wins material, record the top capture. A capture that only
+ * trades pieces, or that loses the capturing piece, reads as a gain and misleads the model.
  */
 export function computeChecksAndCapturesFacts(
   pos: Chess,
@@ -848,6 +912,7 @@ export function computeChecksAndCapturesFacts(
     ) {
       continue;
     }
+    if (!isEngineCandidate(pos, item.move, engineEval) || safeGain(pos, item.move) <= 0) continue;
     const san = makeSan(pos, item.move);
     if (san !== checkMoveSan) {
       facts.push(`${sideName} can capture the ${item.role} on ${makeSquare(item.to)} with ${san}.`);
@@ -858,13 +923,20 @@ export function computeChecksAndCapturesFacts(
   return facts;
 }
 
+/** A threat wins at least the exchange, or a pawn with check. Other pawn wins are too small to call a threat. */
+const MIN_THREAT_GAIN = 2;
+
 /**
  * Find the most dangerous threat for the specified color.
- * If the position has check, return null.
- * If the setup is invalid, return null.
- * Check for checkmate threats, winning captures, and safe checks.
+ * A threat is a move that mates or wins a piece when the other side does nothing about it.
+ * When the engine gives a reply, the threat must also survive a look at that line: if the reply
+ * leaves the winning capture on the board and the engine still does not play it, it wins nothing.
  */
-export function computeThreatFact(pos: Chess, color: Color): string | null {
+export function computeThreatFact(
+  pos: Chess,
+  color: Color,
+  engineEval?: EngineEval | null
+): string | null {
   if (pos.isCheck()) return null;
 
   const setup = pos.toSetup();
@@ -875,89 +947,52 @@ export function computeThreatFact(pos: Chess, color: Color): string | null {
   const temp = res.value;
 
   const colorName = color === "white" ? "White" : "Black";
-  const enemyColor = opposite(color);
   const legalMoves = getLegalMoves(temp);
   legalMoves.sort(compareLegalMoves);
 
-  // Category A + C pre-scan: only checking moves can deliver checkmate or a safe check.
-  // Because legalMoves is sorted by (from, to, promotionVal), the first mate and first safe
-  // check encountered match the exact deterministic tie-breaking order.
-  const enemyKingSq = temp.board.kingOf(enemyColor);
-  let firstSafeCheck: LegalMoveInfo | null = null;
+  const enemyKingSq = temp.board.kingOf(opposite(color));
   for (const m of legalMoves) {
     if (!mightGiveCheck(temp, m.move, enemyKingSq)) continue;
     const afterM = temp.clone();
     afterM.play(m.move);
-    if (afterM.isCheck()) {
-      if (afterM.isCheckmate()) {
-        return `${colorName} threatens ${makeSan(temp, m.move)}.`;
-      }
-      if (firstSafeCheck === null) {
-        const isSafe =
-          afterM.kingAttackers(m.move.to, enemyColor, afterM.board.occupied).isEmpty() ||
-          afterM.kingAttackers(m.move.to, color, afterM.board.occupied).nonEmpty();
-        if (isSafe) {
-          firstSafeCheck = m;
-        }
-      }
+    if (afterM.isCheckmate()) {
+      return `${colorName} threatens ${makeSan(temp, m.move)}.`;
     }
   }
 
-  // Category B: Winning capture
-  interface WinningCaptureItem {
-    targetVal: number;
-    attackerVal: number;
-    from: number;
-    to: number;
-    promotionVal: number;
-    move: NormalMove;
-  }
-  const winningCaptures: WinningCaptureItem[] = [];
-
+  let bestGain = 0;
+  let bestMove: NormalMove | null = null;
   for (const m of legalMoves) {
-    const target = temp.board.get(m.move.to);
-    const attacker = temp.board.get(m.from);
-    if (target && target.color !== color && target.role !== "king" && attacker) {
-      const targetVal = PIECE_VALUES[target.role];
-      const attackerVal = PIECE_VALUES[attacker.role];
-      const isSafeCapture =
-        targetVal >= 3 &&
-        temp.kingAttackers(m.move.to, enemyColor, temp.board.occupied).isEmpty();
-      const isHigherValue = targetVal > attackerVal;
-      if (isSafeCapture || isHigherValue) {
-        winningCaptures.push({
-          targetVal,
-          attackerVal,
-          from: m.from,
-          to: m.to,
-          promotionVal: m.promotionVal,
-          move: m.move,
-        });
-      }
+    const target = temp.board.get(m.to);
+    if (!target || target.color === color) continue;
+    const afterM = temp.clone();
+    afterM.play(m.move);
+    const gain = safeGain(temp, m.move);
+    if (gain < (afterM.isCheck() ? 1 : MIN_THREAT_GAIN)) continue;
+    if (gain > bestGain && !isIgnoredByEngine(pos, color, m.move, engineEval)) {
+      bestGain = gain;
+      bestMove = m.move;
     }
   }
+  return bestMove ? `${colorName} threatens ${makeSan(temp, bestMove)}.` : null;
+}
 
-  if (winningCaptures.length > 0) {
-    winningCaptures.sort((a, b) =>
-      a.targetVal !== b.targetVal
-        ? b.targetVal - a.targetVal
-        : a.attackerVal !== b.attackerVal
-        ? a.attackerVal - b.attackerVal
-        : a.from !== b.from
-        ? a.from - b.from
-        : a.to !== b.to
-        ? a.to - b.to
-        : b.promotionVal - a.promotionVal
-    );
-    return `${colorName} threatens ${makeSan(temp, winningCaptures[0].move)}.`;
-  }
-
-  // Category C: Safe check
-  if (firstSafeCheck !== null) {
-    return `${colorName} threatens ${makeSan(temp, firstSafeCheck.move)}.`;
-  }
-
-  return null;
+/** True when the engine reply leaves a capture possible and the engine then plays something else. */
+function isIgnoredByEngine(
+  pos: Chess,
+  color: Color,
+  capture: NormalMove,
+  engineEval?: EngineEval | null
+): boolean {
+  if (pos.turn === color) return false;
+  const line = engineEval?.pvs?.[0]?.moves ?? [];
+  const reply = line[0] ? parseUci(line[0]) : undefined;
+  const next = line[1] ? parseUci(line[1]) : undefined;
+  if (!reply || !isNormal(reply) || !next || !isNormal(next) || !pos.isLegal(reply)) return false;
+  const after = pos.clone();
+  after.play(reply);
+  if (next.from === capture.from && next.to === capture.to) return false;
+  return after.isLegal(capture) && isCaptureMove(after, capture) && safeGain(after, capture) > 0;
 }
 
 /**
@@ -987,6 +1022,9 @@ export function computeMovedPieceAttackFact(
   if (!movedPiece) return null;
 
   const att = attacks(movedPiece, toSq, boardAfter.board.occupied);
+  const attackedBefore = pieceBefore
+    ? attacks(pieceBefore, move.from, posBefore.board.occupied)
+    : SquareSet.empty();
   interface AttackCandidate {
     score: number;
     sq: number;
@@ -997,6 +1035,8 @@ export function computeMovedPieceAttackFact(
   for (const sq of att) {
     const target = boardAfter.board.get(sq);
     if (target && target.color !== moverColor && target.role !== "king") {
+      // The piece attacked this target before the move too
+      if (attackedBefore.has(sq)) continue;
       const targetVal = PIECE_VALUES[target.role];
       const otherAttackers = [...boardAfter.kingAttackers(sq, moverColor, boardAfter.board.occupied).without(toSq)];
       const otherNonPawns = otherAttackers.filter((s) => {
@@ -1797,9 +1837,15 @@ export function computeRefutationReasonFact(
     return `Best move ${bestSan} captures the pawn on ${sqName}.`;
   }
 
-  // 2. Best move defends a hanging piece
   const sim = posBefore.clone();
   sim.play(bestMove);
+  const forked = checkForkOnBoard(sim, bestTo, moverColor);
+  if (forked) {
+    const [one, two] = forked.map((f) => `${f.target.role} on ${makeSquare(f.sq)}`);
+    return `Best move ${bestSan} forks the ${one} and the ${two}.`;
+  }
+
+  // 2. Best move defends a hanging piece
   const bestPieceAfter = sim.board.get(bestTo);
   if (bestPieceAfter) {
     const bestAttacks = attacks(bestPieceAfter, bestTo, sim.board.occupied);
@@ -1917,7 +1963,7 @@ export function computeRefutationReasonFact(
     const pieceName = pieceBefore.role;
     const wasAttacked = posBefore.kingAttackers(bestMove.from, oppColor, posBefore.board.occupied).nonEmpty();
     const stillAttacked = sim.kingAttackers(bestTo, oppColor, sim.board.occupied).nonEmpty();
-    if (wasAttacked && !stillAttacked) {
+    if (wasAttacked && !stillAttacked && isEnPrise(posBefore, bestMove.from)) {
       return `Best move ${bestSan} moves the attacked ${pieceName} to safety.`;
     }
 
@@ -1956,18 +2002,6 @@ function moverNetMaterial(pos: Chess, moverColor: Color): number {
     net += p.color === moverColor ? val : -val;
   }
   return net;
-}
-
-/** Count opponent non-pawn, non-king pieces on the four center squares. */
-function countOppCentralPieces(pos: Chess, oppColor: Color): number {
-  let count = 0;
-  for (const sq of CENTRAL_SQUARES) {
-    const p = pos.board.get(sq);
-    if (p && p.color === oppColor && p.role !== "pawn" && p.role !== "king") {
-      count++;
-    }
-  }
-  return count;
 }
 
 /** Count mover pawns on the center squares and fifth-rank extended center. */
@@ -2066,7 +2100,6 @@ export function computeLineComparisonFact(
   const moverColor = posBefore.turn;
   const oppColor = opposite(moverColor);
   const moverName = moverColor === "white" ? "White" : "Black";
-  const oppName = moverColor === "white" ? "Black" : "White";
 
   const playedPvMoves = pvsAfter[0].moves;
   const playedSim = boardAfter.clone();
@@ -2094,20 +2127,14 @@ export function computeLineComparisonFact(
 
   const bestPvMoves = pvsBefore[0].moves;
   const bestSim = posBefore.clone();
-  let moverCastledBest = false;
   const bestStatesMeta: Array<{ pos: Chess; wasCap: boolean; toSq: number }> = [];
-  const bestCastledAtPly: boolean[] = [];
   for (const uci of bestPvMoves.slice(0, 4)) {
     const m = parseUci(uci);
     if (!m || !isNormal(m) || !bestSim.isLegal(m)) break;
-    if (bestSim.turn === moverColor && isCastlingMove(bestSim, m)) {
-      moverCastledBest = true;
-    }
     const wasCap = isCaptureMove(bestSim, m);
     const toSq = normalizeMoveTo(bestSim, m, bestSim.turn);
     bestSim.play(m);
     bestStatesMeta.push({ pos: bestSim.clone(), wasCap, toSq });
-    bestCastledAtPly.push(moverCastledBest);
   }
 
   if (bestStatesMeta.length === 0) return null;
@@ -2137,7 +2164,6 @@ export function computeLineComparisonFact(
   const playedEq = playedStatesMeta[commonPlies - 1].pos;
   const bestEq = bestStatesMeta[commonPlies - 1].pos;
   moverCastledPlayed = playedCastledAtPly[commonPlies - 1];
-  moverCastledBest = bestCastledAtPly[commonPlies - 1];
 
   // 1. Material difference (settle 1 immediate recapture ply when horizon ends in a capture)
   const matBefore = moverNetMaterial(posBefore, moverColor);
@@ -2169,24 +2195,25 @@ export function computeLineComparisonFact(
     return `Unlike ${moveSan}, the best line with ${bestSan} wins a pawn.`;
   }
 
-  // 2. Opponent centralization
-  if (countOppCentralPieces(playedEq, oppColor) > countOppCentralPieces(bestEq, oppColor)) {
-    return `Unlike ${moveSan}, ${bestSan} prevents ${oppName} from centralizing pieces.`;
-  }
-
-  // 3. Mover central pawn control
-  if (countMoverCentralPawns(bestEq, moverColor) > countMoverCentralPawns(playedEq, moverColor)) {
+  // 2. Mover central pawn control, when the best move itself is the central pawn move
+  if (
+    posBefore.board.getRole(bestMove.from) === "pawn" &&
+    countMoverCentralPawns(bestEq, moverColor) > countMoverCentralPawns(playedEq, moverColor)
+  ) {
     return `Unlike ${moveSan}, ${bestSan} keeps stronger central pawn control.`;
   }
 
-  // 4. King safety
+  // 3. King safety, when the best move itself castles or the played line ends in check
   const playedInCheck = playedEq.turn === moverColor && playedEq.isCheck();
   const bestInCheck = bestEq.turn === moverColor && bestEq.isCheck();
-  if ((moverCastledBest && !moverCastledPlayed) || (playedInCheck && !bestInCheck)) {
+  if (
+    (isCastlingMove(posBefore, bestMove) && !moverCastledPlayed) ||
+    (playedInCheck && !bestInCheck)
+  ) {
     return `Unlike ${moveSan}, ${bestSan} gives ${moverName} better king safety.`;
   }
 
-  // 5. Piece activity
+  // 4. Piece activity
   if (netPieceMobility(bestEq, moverColor) - netPieceMobility(playedEq, moverColor) >= 4) {
     return `Unlike ${moveSan}, ${bestSan} leaves ${moverName} with more active pieces.`;
   }
@@ -2412,6 +2439,104 @@ function posAfterExchange(
   return afterRecapture;
 }
 
+/** True when the other side could win the piece on sq if it were to move. */
+function isEnPrise(pos: Chess, sq: number): boolean {
+  const piece = pos.board.get(sq);
+  if (!piece) return false;
+  const setup = pos.toSetup();
+  setup.turn = opposite(piece.color);
+  setup.epSquare = undefined;
+  const res = Chess.fromSetup(setup);
+  if (res.isErr) return false;
+  return getLegalMoves(res.value).some((m) => m.to === sq && exchangeGain(res.value, m.move) > 0);
+}
+
+/** Say that a move answers a check, saves an attacked piece, or defends one. */
+function computeMoveServiceFact(pos: Chess, move: NormalMove, next: Chess): string | null {
+  const piece = pos.board.get(move.from);
+  if (!piece) return null;
+  const san = makeSan(pos, move);
+  if (pos.isCheck()) {
+    return getLegalMoves(pos).length === 1
+      ? `${san} is the only legal move, because ${pos.turn === "white" ? "White" : "Black"} is in check.`
+      : `${san} gets out of check.`;
+  }
+  const to = normalizeMoveTo(pos, move);
+  if (piece.role !== "pawn" && piece.role !== "king" && isEnPrise(pos, move.from) && !isEnPrise(next, to)) {
+    return `${san} moves the attacked ${piece.role} to safety.`;
+  }
+  const moved = next.board.get(to) ?? piece;
+  let saved: number | null = null;
+  for (const sq of attacks(moved, to, next.board.occupied)) {
+    const own = next.board.get(sq);
+    if (!own || own.color !== piece.color || own.role === "king") continue;
+    if (!isEnPrise(pos, sq) || isEnPrise(next, sq)) continue;
+    if (saved === null || PIECE_VALUES[own.role] > PIECE_VALUES[next.board.get(saved)!.role]) saved = sq;
+  }
+  return saved === null ? null : `${san} defends the ${next.board.get(saved)!.role} on ${makeSquare(saved)}.`;
+}
+
+/**
+ * Say in words who stands better after the move. The prompt gives the win chances as numbers, but
+ * a small model repeats words and overlooks numbers: at 4% it still wrote "the position is balanced".
+ */
+function computeStandingFact(posBefore: Chess, move: NormalMove, evalAfter?: EngineEval | null): string | null {
+  const score = evalAfter?.pvs?.[0]?.score;
+  if (!score || score.type === "mate") return null;
+  const white = winChanceWhite(score);
+  const leader = white >= 50 ? "White" : "Black";
+  const chance = Math.max(white, 100 - white);
+  const san = makeSan(posBefore, move);
+  if (chance < 54) return `After ${san}, the position is about equal.`;
+  const word = chance >= 80 ? "winning" : chance >= 62 ? "clearly better" : "slightly better";
+  return `After ${san}, ${leader} is ${word}.`;
+}
+
+/**
+ * Say what the best reply does. Without this the model has only the name of the reply, and it
+ * makes up a purpose for it.
+ */
+function computeReplyPurposeFact(
+  posBefore: Chess,
+  move: NormalMove,
+  posAfter: Chess,
+  evalAfter: EngineEval | null | undefined
+): string | null {
+  const line = evalAfter?.pvs?.[0]?.moves ?? [];
+  const reply = line[0] ? parseUci(line[0]) : undefined;
+  if (!reply || !isNormal(reply) || isKingTakesFriendlyRook(posAfter, reply)) return null;
+  if (!posAfter.isLegal(reply)) return null;
+  const piece = posAfter.board.get(reply.from);
+  if (!piece) return null;
+  const san = makeSan(posAfter, reply);
+  const next = posAfter.clone();
+  next.play(reply);
+
+  if (isCaptureMove(posAfter, reply)) {
+    // describeTrade() already covers a recapture
+    if (isCaptureMove(posBefore, move) && reply.to === move.to) return null;
+    const target = posAfter.board.get(reply.to)?.role ?? "pawn";
+    const answer = line[1] ? parseUci(line[1]) : undefined;
+    const isRecaptured =
+      answer !== undefined && isNormal(answer) && answer.to === reply.to && next.isLegal(answer);
+    if (isRecaptured && PIECE_VALUES[target] === PIECE_VALUES[piece.role]) {
+      const name = next.turn === "white" ? "White" : "Black";
+      return `${san} is an even trade, because ${name} recaptures with ${makeSan(next, answer)}.`;
+    }
+    return computeCaptureFact(posAfter, reply);
+  }
+  if (next.isCheck()) return null;
+
+  // An attack is a purpose only when the attacked piece is really in danger
+  const attack = computeMovedPieceAttackFact(posAfter, reply, next);
+  const target = attack ? parseSquare(/ on ([a-h][1-8])/.exec(attack)?.[1] ?? "") : undefined;
+  if (attack && target !== undefined && isEnPrise(next, target)) return attack;
+
+  const service = computeMoveServiceFact(posAfter, reply, next);
+  if (service) return service;
+  return computeMovePositionalFact(posAfter, reply, next);
+}
+
 /**
  * Append shared position facts to rawFacts.
  * Extract hanging pieces, checks, captures, threats, and king safety.
@@ -2443,7 +2568,7 @@ export function appendPositionFacts(
     rawFacts.push(f);
   }
 
-  rawFacts.push(computeThreatFact(board, posBefore.turn));
+  rawFacts.push(computeThreatFact(board, posBefore.turn, engineEval));
 
   for (const f of computeKingSafetyFacts(board)) {
     rawFacts.push(f);
@@ -2509,9 +2634,15 @@ export function extractFacts(
     rawFacts.push(computeCaptureFact(posBefore, move));
     rawFacts.push(computeMovedPieceAttackFact(posBefore, move, posAfter));
 
-    // 2 & 3. Reply and material change in line
-    for (const f of computeReplyAndMaterialChangeFacts(posBefore, move, posAfter, evalAfter)) {
-      rawFacts.push(f);
+    // 2 & 3. Reply, its purpose, and the material change in the line
+    const [replyFact, changeFact] = computeReplyAndMaterialChangeFacts(posBefore, move, posAfter, evalAfter);
+    const purpose = computeReplyPurposeFact(posBefore, move, posAfter, evalAfter);
+    rawFacts.push(replyFact ?? null);
+    if (changeFact?.includes(" captures the ")) {
+      // A capture that the other side takes back is a trade, not a won piece
+      rawFacts.push(purpose?.includes(" is an even trade") ? purpose : changeFact);
+    } else {
+      rawFacts.push(purpose, changeFact ?? null);
     }
 
     // 4. Opponent recapture centralization or activity gain
@@ -2530,8 +2661,10 @@ export function extractFacts(
     rawFacts.push(computeRefutationReasonFact(posBefore, move, posAfter, evalBefore, evalAfter, moveUci));
     rawFacts.push(computeLineComparisonFact(posBefore, move, posAfter, evalBefore, evalAfter, moveUci));
 
-    // 7. Move positional fact
+    // 7. What a quiet move is for, and who stands better after it
+    if (!isCaptureMove(posBefore, move)) rawFacts.push(computeMoveServiceFact(posBefore, move, posAfter));
     rawFacts.push(computeMovePositionalFact(posBefore, move, posAfter));
+    rawFacts.push(computeStandingFact(posBefore, move, evalAfter));
 
     // 8. Shared position facts
     const settled = posAfterExchange(posBefore, move, posAfter, evalAfter);

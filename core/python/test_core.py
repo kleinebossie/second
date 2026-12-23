@@ -338,7 +338,53 @@ def test_compute_checks_and_captures_facts() -> None:
     b = chess.Board("r1bqkb1r/pppp1ppp/8/4p3/2Bn4/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5")
     facts = compute_checks_and_captures_facts(b)
     assert "White has a check: Bxf7+." not in facts
-    assert "White can capture the knight on d4 with Nxd4." in facts
+    assert not any("can capture" in f for f in facts)  # Nxd4 exd4 only trades knights
+
+
+def test_can_capture_needs_a_real_gain() -> None:
+    """A capture that loses the capturing piece, or that the engine rejects, is not reported."""
+    b = chess.Board("4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1")
+    assert "White can capture the knight on d5 with Rxd5." in compute_checks_and_captures_facts(b)
+    other = {"pvs": [{"score": {"type": "cp", "value": 500}, "moves": ["e1e2"]}]}
+    assert not any("can capture" in f for f in compute_checks_and_captures_facts(b, other))
+    defended = chess.Board("4k3/8/4p3/3n4/8/8/8/3RK3 w - - 0 1")
+    assert not any("can capture" in f for f in compute_checks_and_captures_facts(defended))
+    assert compute_threat_fact(defended, chess.WHITE) is None
+
+
+def _move_facts(fen: str, move: str, before: list[str], after: list[str], cp: int = 0) -> list[str]:
+    board = chess.Board(fen)
+    board.push_uci(move)
+    score = {"type": "cp", "value": cp}
+    return extract_facts(
+        "explain_move",
+        fen,
+        {"fen": fen, "pvs": [{"score": score, "moves": before}]},
+        {"fen": board.fen(), "pvs": [{"score": score, "moves": after}]},
+        move,
+    )
+
+
+def test_reply_purpose_and_standing_facts() -> None:
+    """The best reply gets its real purpose, and the evaluation is also given in words."""
+    # f4 hits the queen on g3
+    fen = "4k3/8/8/4pp2/8/6Q1/P7/4K3 w - - 0 1"
+    facts = _move_facts(fen, "a2a3", ["a2a3"], ["f5f4", "g3e5"], 900)
+    assert "f4 attacks the queen on g3." in facts
+    assert "After a3, White is winning." in facts
+    # Bxd7 Qxd7 trades pieces of the same value
+    fen = "3qk3/p2n4/8/1B6/8/8/8/4K2R b - - 0 1"
+    facts = _move_facts(fen, "a7a6", ["a7a6"], ["b5d7", "d8d7"])
+    assert "Bxd7+ is an even trade, because Black recaptures with Qxd7." in facts
+    assert "After a6, the position is about equal." in facts
+
+
+def test_move_out_of_check_facts() -> None:
+    """A move that answers a check says so."""
+    facts = _move_facts("4k3/8/8/8/8/8/8/4RK2 b - - 0 1", "e8d7", ["e8d7"], ["f1f2"], 500)
+    assert "Kd7 gets out of check." in facts
+    facts = _move_facts("k7/8/1K6/8/8/8/8/R7 b - - 0 1", "a8b8", ["a8b8"], ["b6c6"], 500)
+    assert "Kb8 is the only legal move, because Black is in check." in facts
 
 
 def test_compute_checks_and_captures_stockfish_pv_and_drop() -> None:
@@ -653,7 +699,7 @@ def test_compute_refutation_reason_fact_positional() -> None:
 
 
 def test_compute_line_comparison_fact() -> None:
-    """Verify line comparison identifies centralization and central pawn differences."""
+    """Verify line comparison identifies central pawn differences."""
     b = chess.Board("rnb1k2r/ppppqppp/5n2/4p3/1bPP4/2N1PN2/PP1B1PPP/R2QKB1R b KQkq - 0 6")
     m = chess.Move.from_uci("e5d4")
     ba = b.copy()
@@ -662,7 +708,7 @@ def test_compute_line_comparison_fact() -> None:
     ea = {"fen": ba.fen(), "pvs": [{"score": {"type": "cp", "value": 74}, "moves": ["f3d4", "e8g8", "f1d3"]}]}
     assert (
         compute_line_comparison_fact(b, m, ba, eb, ea)
-        == "Unlike exd4, e4 prevents White from centralizing pieces."
+        == "Unlike exd4, e4 keeps stronger central pawn control."
     )
 
 
