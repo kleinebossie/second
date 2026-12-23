@@ -99,7 +99,7 @@ Second-1.0-2B was trained using a two-stage post-training pipeline on an NVIDIA 
 
 1. **Stage T3 (Engine-Grounded Distillation Warm-up `SFT-A1`)**:
    - Trained with LoRA (`r=32`, `alpha=64`, all linear layers) on 4,457 verified items (`data/processed/sft_v2_train.jsonl`).
-   - Combined Apache 2.0 teacher synthetic explanations (`Qwen2.5-7B-Instruct`) filtered by 9 rule checks with curated gold human commentary.
+   - Combined Apache 2.0 teacher synthetic explanations (base `Qwen3.5-27B`, 4-bit) filtered by 9 rule checks with curated gold human commentary.
 2. **Stage T4 (GRPO RL Warm-up `RL-B2`)**:
    - Trained for 150 steps using DAPO (`Direct Advantage Policy Optimization`, `beta=0.02`) across 5,000 difficulty-filtered prompts (`data/processed/rl_prompts_v2.jsonl`).
    - Reward v2: Graded rule check penalties, multiplicative length rescaling, and anti-diary voice shaping. No LLM judge inside the RL loop.

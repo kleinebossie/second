@@ -60,9 +60,9 @@ The team re-opened evaluation to test `Qwen/Qwen3.5-27B` and `Qwen/Qwen3.6-27B`.
 `Qwen/Qwen3.5-27B` demonstrated decisive quality improvements and won the final evaluation.
 
 ## Next Actions & Operational Outcome (Completed 2026-11-07)
-1. **Stage T2.3 Operational Update (`Qwen/Qwen2.5-7B-Instruct` in `bfloat16`)**:
-   - During the full 8,000-prompt synthesis run on Colab L4, 4-bit NF4 dequantization overhead on `Qwen/Qwen3.5-27B` (~38s/item) projected a ~20+ hour runtime across 8,000 prompts.
-   - Switching to `Qwen/Qwen2.5-7B-Instruct` in native `bfloat16` (`batch_size=16`) ran in ~75 minutes (~7.5 Colab units) on L4 with zero quantization overhead while maintaining high Stage T1 rule-check pass rates.
+1. **Stage T2.3 Synthesis (`Qwen/Qwen3.5-27B`, 4-bit)**:
+   - The full 8,000-prompt run used the selected 27B model on Colab L4 (`batch_size=4`, 512 new tokens). It took most of a day.
+   - Correction (2026-12-23): this note used to say that the run switched to `Qwen/Qwen2.5-7B-Instruct`. That was wrong. All 8,000 saved completions are labelled `Qwen/Qwen3.5-27B`.
 2. **Stage T2.4 & T2.5 Verification**:
    - `data/pipeline/filter_teacher.py` and `data/pipeline/dedupe_diversity.py` produced `data/processed/sft_v2_train.jsonl` (`4,457` total examples: `3,657` verified teacher traces + `800` gold human examples).
    - This dataset trained `SFT-A1` (`r=32`) and `RL-B2` (`loss_type="dapo"`), which passed all Stage T4 and Stage T6 frozen test gates (`4.67%` hard-fail rate, `99.67%` in-band length, `281W–0L` vs Iteration 1).
