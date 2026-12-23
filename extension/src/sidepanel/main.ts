@@ -2367,8 +2367,16 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
   }
 }
 
-const CWS_REVIEW_URL =
-  'https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb/reviews';
+const CWS_ID = 'ddckghabjikodlmagijjaljbdcebeglb';
+
+/** The store this copy came from. Edge can also install from the Chrome Web Store, so the ID decides. */
+export function getReviewUrl(extensionId: string | undefined, userAgent: string): string {
+  if (extensionId && extensionId !== CWS_ID && /\bEdg\//.test(userAgent)) {
+    return `https://microsoftedge.microsoft.com/addons/detail/${extensionId}`;
+  }
+  return `https://chromewebstore.google.com/detail/second-local-ai-chess-coa/${CWS_ID}/reviews`;
+}
+
 const GITHUB_NEW_ISSUE_URL = 'https://github.com/kleinebossie/second/issues/new';
 
 function openExternalUrl(url: string): void {
@@ -3255,7 +3263,7 @@ function setupEventListeners(): void {
     if (downvotePrompt) downvotePrompt.style.display = 'none';
   });
   btnReviewLeave?.addEventListener('click', () => {
-    openExternalUrl(CWS_REVIEW_URL);
+    openExternalUrl(getReviewUrl(chrome.runtime?.id, navigator.userAgent));
     if (reviewPrompt) reviewPrompt.style.display = 'none';
     currentSettings.reviewPromptDismissed = true;
     void saveSettings({ reviewPromptDismissed: true }).catch(() => {});

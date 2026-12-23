@@ -216,6 +216,7 @@ import {
   formatLichessStudyComment,
   formatDiscordShareCard,
   buildBadExplanationIssueUrl,
+  getReviewUrl,
 } from '../src/sidepanel/main.js';
 
 import { buildEngineBrief } from '../src/sidepanel/engineBrief.js';
@@ -2200,6 +2201,18 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     btnDown.click();
     await new Promise((r) => setTimeout(r, 25));
     expect(downvotePrompt.style.display).toBe('none');
+  });
+
+  it('sends reviews to the store that the extension was installed from', () => {
+    const cws = 'ddckghabjikodlmagijjaljbdcebeglb';
+    const chromeUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0 Safari/537.36';
+    const edgeUa = `${chromeUa} Edg/159.0.0.0`;
+    expect(getReviewUrl('edgestoreid', edgeUa)).toBe(
+      'https://microsoftedge.microsoft.com/addons/detail/edgestoreid'
+    );
+    expect(getReviewUrl(cws, edgeUa)).toContain(`chromewebstore.google.com/detail/second-local-ai-chess-coa/${cws}`);
+    expect(getReviewUrl(cws, chromeUa)).toContain('chromewebstore.google.com');
+    expect(getReviewUrl(undefined, chromeUa)).toContain('chromewebstore.google.com');
   });
 
   it('locks as soon as the tab URL changes to an unverified page', async () => {

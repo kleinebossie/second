@@ -1,6 +1,6 @@
 # Browser Store Submission Guide
 
-This guide covers Chrome Web Store submission (`extension/`). Microsoft Edge Add-ons was skipped per [`PLAN.md`](../../PLAN.md) (Phase 10 #6: Partner Center verification failed; Edge users install directly from the Chrome Web Store).
+This guide covers submission to the Chrome Web Store (Sections 1 to 7) and Microsoft Edge Add-ons (Section 8).
 
 ## 1. Files to Upload
 
@@ -71,13 +71,21 @@ Paste these notes in the **Reviewer notes** field:
 4. Fill in **Store listing**, **Privacy practices**, and **Distribution** (set visibility to **Unlisted** for quiet beta, or **Public**).
 5. Submit for review.
 
-## 8. Microsoft Edge Add-ons (Skipped - Edge Users Install via Chrome Web Store)
+## 8. Submit to Microsoft Edge Add-ons
 
-Microsoft Partner Center account verification failed during Phase 10, so Edge Add-ons is skipped and Edge users install directly from the Chrome Web Store. If Partner Center ever unblocks later:
+Edge Add-ons policy 1.1.2 says a listing or extension [must not reference other browsers](https://learn.microsoft.com/en-us/legal/microsoft-edge/extensions/developer-policies). Keep "Chrome" out of every field. Since the Edge build of v1.1.2, the panel's review button opens the store the copy was installed from, so later versions can use one zip for both stores.
 
-1. Open the [Microsoft Partner Center Edge Add-ons Dashboard](https://partner.microsoft.com/dashboard/microsoftedge/overview).
-2. Click **Create new extension** and upload `extension/release/second-extension-v<version>.zip`.
-3. Reuse the listing text, screenshots, icons, and permission notes from Sections 1 to 6.
+1. Open the [Partner Center Edge dashboard](https://partner.microsoft.com/dashboard/microsoftedge/overview). First time: **Create new extension**. Update: open the existing item, then **Packages**.
+2. **Packages:** for v1.1.2, upload `extension/release/second-extension-v1.1.2-edge.zip`.
+3. **Availability:** **Public**, all markets.
+4. **Properties:** category **Education** if listed, otherwise **Productivity**. Website and support URLs from Section 2. Leave **Mature content** off.
+5. **Privacy:** same answers as Sections 3 to 5, and the privacy policy URL from Section 2.
+6. **Store listings > English:**
+   - **Description:** the detailed description from `description.txt`, with "Chrome and Edge side panel" changed to "Microsoft Edge side panel".
+   - **Extension logo:** `extension/store/assets/edge-logo-300x300.png`.
+   - Tiles, screenshots, and video from Section 1. Turn off ads on the YouTube video.
+   - **Search terms** (at most 7 terms and 21 words): `lichess`, `chess analysis`, `stockfish`, `chess coach`, `chess game review`, `ai chess`, `learn chess`.
+7. **Publish**, then paste the notes from Section 6 in **Notes for certification**. Review takes up to seven business days.
 
 ## 9. Release Launch
 
