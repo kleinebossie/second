@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Entrenador de ajedrez con IA: análisis para Lichess y Chess.com - Second"
+  },
+  "extNameShort": {
+    "message": "Entrenador de ajedrez con IA - Second"
+  },
+  "extDescription": {
+    "message": "Panel lateral gratis para Lichess y Chess.com: explica jugadas una a una tras la partida en tu equipo. Explicaciones en inglés."
+  }
+}

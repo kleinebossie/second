@@ -3,6 +3,7 @@ import {
   parseUciInfoLine,
   parseUciInfoLineDetailed,
   computeStockfishThreads,
+  ENGINE_FAILED_MESSAGE,
 } from '../src/engine/stockfish.js';
 
 describe('Stockfish UCI Info Line Parser', () => {
@@ -201,6 +202,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     const fen2 = '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1';
     const p2 = engine.evaluate(fen2);
     await new Promise((r) => setTimeout(r, 15));
+    activeWorker.emit('info depth 0 score cp 0');
     activeWorker.emit('bestmove (none)');
     const res2 = await p2;
     expect(res2.pvs).toEqual([{ moves: [], score: { type: 'cp', value: 0 } }]);
@@ -219,8 +221,8 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
 
     // First search hangs past timeMs + 100 + 500ms stop timeout
     const p1 = engine.evaluate(fen, { timeMs: 20 });
-    const res1 = await p1;
-    expect(res1.fen).toBe(fen);
+    // It found nothing, so it must fail instead of reporting an equal position (0.0)
+    await expect(p1).rejects.toThrow(ENGINE_FAILED_MESSAGE);
     expect(workers[0].terminated).toBe(true);
 
     // Second search re-initializes a fresh worker cleanly
@@ -651,5 +653,120 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     expect(resReRequested.pvs).toEqual([{ moves: ['e4d5', 'd8d5'], score: { type: 'cp', value: 30 } }]);
 
     engine.terminate();
+  });
+
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  const AFTER_D4 = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1';
+  const tick = (ms = 15) => new Promise((r) => setTimeout(r, ms));
+
+  it('settles searches that still wait in the queue when terminate() is called', async () => {
+    const { MockWorker } = createMockWorkerClass();
+    (globalThis as any).Worker = MockWorker;
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 5000 });
+    const running = engine.evaluate(START);
+    const queued = engine.evaluate(AFTER_E4);
+    await tick();
+    engine.terminate();
+
+    const outcome = await Promise.race([Promise.all([running, queued]), tick(100).then(() => 'hangs')]);
+    expect(outcome).not.toBe('hangs');
+  });
+
+  it('does not run two searches at once after terminate() during start-up', async () => {
+    const workers: any[] = [];
+    const { MockWorker, sentCommands } = createMockWorkerClass({ onCreate: (w) => workers.push(w) });
+    let silent = true;
+    class SlowWorker extends MockWorker {
+      override postMessage(msg: string) {
+        if (!silent) super.postMessage(msg);
+      }
+    }
+    (globalThis as any).Worker = SlowWorker;
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 5000 });
+    const first = engine.evaluate(START).catch(() => 'terminated');
+    await tick(5);
+    engine.terminate();
+    silent = false;
+    const second = engine.evaluate(AFTER_E4);
+    const third = engine.evaluate(AFTER_D4);
+    expect(await first).toBe('terminated');
+    await tick();
+
+    expect(sentCommands.filter((c) => c.startsWith('go '))).toHaveLength(1);
+    const last = workers[workers.length - 1];
+    last.emit('info depth 18 multipv 1 score cp 30 pv e7e5');
+    last.emit('bestmove e7e5');
+    await tick(5);
+    last.emit('info depth 18 multipv 1 score cp 20 pv d7d5');
+    last.emit('bestmove d7d5');
+    expect((await second).pvs[0].moves).toEqual(['e7e5']);
+    expect((await third).pvs[0].moves).toEqual(['d7d5']);
+    engine.terminate();
+  });
+
+  it('rejects when the worker crashes before it found anything, instead of reporting 0.0', async () => {
+    const workers: any[] = [];
+    const { MockWorker } = createMockWorkerClass({ onCreate: (w) => workers.push(w) });
+    (globalThis as any).Worker = MockWorker;
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 5000 });
+    const crashed = engine.evaluate(START);
+    const next = engine.evaluate(AFTER_E4);
+    void crashed.catch(() => {});
+    await tick();
+    workers[0].emitType('error', new Error('out of memory'));
+
+    await expect(crashed).rejects.toThrow(ENGINE_FAILED_MESSAGE);
+    await tick();
+    workers[1].emit('info depth 18 multipv 1 score cp 30 pv e7e5');
+    workers[1].emit('bestmove e7e5');
+    expect((await next).pvs[0].moves).toEqual(['e7e5']);
+    engine.terminate();
+  });
+
+  it('rejects a best move without a score, and searches again next time', async () => {
+    const workers: any[] = [];
+    const { MockWorker } = createMockWorkerClass({ onCreate: (w) => workers.push(w) });
+    (globalThis as any).Worker = MockWorker;
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 5000 });
+    const first = engine.evaluate(START);
+    void first.catch(() => {});
+    await tick();
+    workers[0].emit('bestmove e2e4');
+    await expect(first).rejects.toThrow(ENGINE_FAILED_MESSAGE);
+    expect(engine.getCached(START)).toBeNull();
+    const second = engine.evaluate(START);
+    await tick();
+    workers[0].emit('info depth 18 multipv 1 score cp 30 pv e2e4');
+    workers[0].emit('bestmove e2e4');
+    expect((await second).pvs[0].score).toEqual({ type: 'cp', value: 30 });
+    engine.terminate();
+  });
+
+  it('does not cache what the second worker found before it crashed', async () => {
+    const workers: any[] = [];
+    const { MockWorker } = createMockWorkerClass({ onCreate: (w) => workers.push(w) });
+    (globalThis as any).Worker = MockWorker;
+    vi.stubGlobal('navigator', { ...globalThis.navigator, hardwareConcurrency: 8 });
+    try {
+      const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 5000 });
+      const partial = engine.evaluateAux(AFTER_E4, { multiPv: 1 });
+      await tick();
+      workers[0].emit('info depth 3 multipv 1 score cp 90 pv a7a6');
+      workers[0].emitType('error', new Error('out of memory'));
+      expect((await partial).depth).toBe(3);
+      expect(engine.getCached(AFTER_E4, { multiPv: 1 })).toBeNull();
+      engine.terminate();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps evaluations apart when the 50-move rule is near', () => {
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js' });
+    const rook = '8/8/8/4k3/8/8/4K3/7R w - -';
+    engine.seedCache(`${rook} 10 60`, { fen: '', pvs: [{ moves: ['h1h5'], score: { type: 'cp', value: 900 } }], depth: 20 });
+    expect(engine.getCached(`${rook} 12 61`, { multiPv: 1 })?.pvs[0].score.value).toBe(900);
+    expect(engine.getCached(`${rook} 98 104`, { multiPv: 1 })).toBeNull();
   });
 });

@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "AI Chess Coach: Game Review for Lichess & Chess.com - Second"
+  },
+  "extNameShort": {
+    "message": "AI Chess Coach: Lichess & Chess.com - Second"
+  },
+  "extDescription": {
+    "message": "Free, open-source side panel for Lichess and Chess.com. Explains chess moves in plain English using Stockfish and local AI."
+  }
+}

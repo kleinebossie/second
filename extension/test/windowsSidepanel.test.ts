@@ -61,7 +61,6 @@ const {
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
-    density: 'comfortable',
   })),
   mockSaveSettings: vi.fn(async (partial: any) => ({
     level: 'club',
@@ -70,7 +69,6 @@ const {
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
-    density: 'comfortable',
     ...partial,
   })),
   mockSetConstrainedMemory: vi.fn(),
@@ -138,7 +136,6 @@ vi.mock('../src/storage/settings.js', () => ({
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
-    density: 'comfortable',
   },
   loadSettings: () => mockLoadSettings(),
   saveSettings: (p: any) => mockSaveSettings(p),
@@ -214,7 +211,6 @@ describe('Windows Sidepanel Usability Integration', () => {
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
-      density: 'comfortable',
     });
 
     document.documentElement.innerHTML = sidepanelHtml;
@@ -458,6 +454,16 @@ describe('Windows Sidepanel Usability Integration', () => {
     expect(mockLoadModel).toHaveBeenCalledWith('0.8B', expect.any(Function), { forceReload: true });
   });
 
+  it.each([
+    ['Firefox on a Mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:162.0) Gecko/20100101 Firefox/162.0', 'flex'],
+    ['Chrome on Linux', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'none'],
+  ])('shows the WebGPU switch only where WebGPU can be used: %s', async (_name, value, display) => {
+    Object.defineProperty(navigator, 'userAgent', { value, configurable: true });
+    await initSidepanel();
+    document.getElementById('btn-settings-open')!.click();
+    expect(document.getElementById('setting-webgpu-row')!.style.display).toBe(display);
+  });
+
   it('keeps the Windows WebGPU settings row visible during open modal session even when GPU probe is false', async () => {
     mockCheckHardware.mockResolvedValue({
       webAssemblySupported: true,
@@ -474,7 +480,6 @@ describe('Windows Sidepanel Usability Integration', () => {
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
-      density: 'comfortable',
       webGpuEnabled: false,
       webGpuAutoDisabledReason: 'Previous crash',
     });
@@ -510,7 +515,6 @@ describe('Windows Sidepanel Usability Integration', () => {
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
-      density: 'comfortable',
       webGpuEnabled: false,
       webGpuAutoDisabledReason: 'D3D12 timeout',
       webGpuAutoDisabledAdapter: 'nvidia ampere',
@@ -543,7 +547,6 @@ describe('Windows Sidepanel Usability Integration', () => {
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
-      density: 'comfortable',
       webGpuEnabled: false,
       webGpuAutoDisabledReason: 'Old driver crash',
       webGpuAutoDisabledAdapter: 'intel gen-9',
@@ -591,7 +594,6 @@ describe('Windows Sidepanel Usability Integration', () => {
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
-      density: 'comfortable',
       webGpuEnabled: false,
     });
     await bootPromise;

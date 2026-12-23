@@ -1,4 +1,4 @@
-// Local stand-in for a Lichess page. Same DOM contract content.js reads; no Lichess server or branding.
+// Local stand-ins for a Lichess and a chess.com page. Same contract as the page scripts read; no server or branding of either site.
 import fs from 'fs'; import {Chess} from 'chess.js';
 const cg=f=>fs.readFileSync(new URL('./node_modules/chessground/'+f,import.meta.url),'utf8');
 export const OPERA='e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#'.split(' ');
@@ -20,11 +20,30 @@ export function html({moves=OPERA,ply=18,white='Paul Morphy',black='Duke Karl / 
   window.go=go;window.lichess={events:{on:(n,f)=>(on[n]??=[]).push(f),off(){}},analysis:{data:()=>({game:{initialFen:pos[0].fen,variant:{key:'${variant}'}}}),navigate:{prev:()=>go(ply-1),next:()=>go(ply+1),first:()=>go(0),last:()=>go(pos.length-1)}}};
   document.querySelectorAll('move').forEach(e=>e.onclick=()=>go(+e.dataset.ply));addEventListener('keydown',e=>{if(e.key==='ArrowLeft')go(ply-1);if(e.key==='ArrowRight')go(ply+1)});go(ply);</script>`;
 }
-// routes: {'/analysis': opts, '/abcd1234': {live:true,...}}; every lichess.org request from this page is answered locally.
+// chess.com's compact move format: two characters per move, from and to square. Enough for games without promotions.
+const tcn=moves=>{const A='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?',sq=s=>A[s.charCodeAt(0)-97+8*(s[1]-1)],c=new Chess();return moves.map(m=>{const r=c.move(m);return sq(r.from)+sq(r.to);}).join('');};
+/** A page with chess.com's <wc-chess-board> and the parts of its .game object that chesscomBridge.ts uses. */
+export function chesscomHtml({moves=OPERA,ply=18,live=false,mode='analysis'}={}){
+  const c=new Chess(),start=c.fen(),nodes=moves.map((san,move)=>{const beforeFen=c.fen();c.move(san);return {san,beforeFen,fen:c.fen(),ids:{line:0,move}};});
+  return `<!doctype html><meta charset=utf8><title>Chess board</title><style>body{margin:0;background:#302e2b}wc-chess-board{display:block;position:relative;width:640px;height:640px;margin:28px;background:repeating-conic-gradient(#739552 0 25%,#ebecd0 0 50%) 0 0/25% 25%}</style><wc-chess-board class="board"></wc-chess-board>
+  <script>const nodes=${JSON.stringify(nodes)},on=new Set();let ply=${ply};const go=p=>{ply=Math.max(0,Math.min(nodes.length,p));on.forEach(f=>f());};window.go=go;
+  document.querySelector('wc-chess-board').game={getMode:()=>({name:'${live?'playing':mode}'}),getVariant:()=>'chess',getFEN:()=>nodes[ply-1]?.fen??'${start}',getHeaders:()=>({White:'White',Black:'Black'}),getRawLines:()=>[nodes],getCurrentFullLine:()=>nodes.slice(0,ply),getSelectedNode:()=>nodes[ply-1]??null,isGameOver:()=>${!live},moveBackward:()=>go(ply-1),moveForward:()=>go(ply+1),selectNode:(line,move)=>go(move+1),selectLineStart:()=>go(0),on:(e,f)=>on.add(f),off:(e,f)=>on.delete(f)};</script>`;
+}
+/** Hosts that answer() stands in for. */
+export const isLocalHost=host=>/(^|\.)lichess\.org$/.test(host)||host==='www.chess.com';
+// routes: {'/analysis': opts, '/abcd1234': {live:true,...}} on lichess.org, and full addresses for chess.com. Every request to these sites is answered locally with what this returns.
+export function answer(u,routes){
+  const json=(status,body)=>({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(body)});
+  if(u.hostname==='www.chess.com'){
+    const api=u.pathname.match(/^\/callback\/(live|daily)\/game\/(\d+)$/),o=routes[api?`${u.origin}/game/${api[1]}/${api[2]}`:u.origin+u.pathname];
+    if(!o) return api?json(404,{}):{status:404,body:''};
+    return api?json(200,{game:{id:+api[2],isFinished:!o.live,type:'chess',moveList:tcn(o.moves||OPERA),gameEndReason:o.live?'':'checkmated',pgnHeaders:{White:'White',Black:'Black',Result:o.live?'*':'1-0'}}}):{status:200,contentType:'text/html',body:chesscomHtml(o)};
+  }
+  if(u.pathname.startsWith('/game/export/')){const id=u.pathname.split('/')[3],o=routes['/'+id]||{};return json(200,{id,status:o.live?'started':'mate',winner:o.live?undefined:'white',variant:'standard',moves:(o.moves||OPERA).join(' '),players:{white:{user:{name:'White'}},black:{user:{name:'Black'}}}});}
+  if(u.pathname.startsWith('/api/')) return json(404,{error:'No cloud evaluation available'});
+  const o=routes[u.pathname]; return o?{status:200,contentType:'text/html',body:html(o)}:{status:404,body:''};
+}
 export async function serve(page,routes={'/analysis':{}}){
   await page.setRequestInterception(true);
-  page.on('request',r=>{const u=new URL(r.url()); if(!/(^|\.)lichess\.org$/.test(u.hostname)) return r.continue();
-    if(u.pathname.startsWith('/game/export/')){const o=routes['/'+u.pathname.split('/')[3]]||{};return r.respond({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify({id:u.pathname.split('/')[3],status:o.live?'started':'mate',winner:o.live?undefined:'white',variant:'standard',moves:(o.moves||OPERA).join(' '),players:{white:{user:{name:'White'}},black:{user:{name:'Black'}}}})});}
-    if(u.pathname.startsWith('/api/')) return r.respond({status:404,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'{"error":"No cloud evaluation available"}'});
-    const o=routes[u.pathname]; return o?r.respond({status:200,contentType:'text/html',body:html(o)}):r.respond({status:404,body:''});});
+  page.on('request',r=>{const u=new URL(r.url()); return isLocalHost(u.hostname)?r.respond(answer(u,routes)):r.continue();});
 }

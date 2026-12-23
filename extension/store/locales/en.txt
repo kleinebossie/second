@@ -1,0 +1,22 @@
+Second is a free, open-source side panel that explains chess moves after a game ends. Use it on finished games and analysis boards on Lichess and Chess.com, as well as Lichess studies. Select any move and ask for an explanation. Second explains one move at a time, with no account, API key, subscription, or telemetry. Both the interface and the explanations are in English only.
+
+How it works
+Stockfish gives the evaluation, verdict, and best move. A small AI model on your own computer then writes a few sentences explaining why. Press Longer for more detail, or copy any explanation as plain text, a Lichess study comment, or a Discord card.
+
+First setup downloads one model: Second 0.8B (about 508 MB, default) or Second 2B (about 1.2 GB). Once it is downloaded, the engine and model work offline. You can delete the model anytime in Settings. Second still contacts Lichess or Chess.com to check whether a game has finished, and Lichess for Cloud Eval, which you can turn off. On Chess.com, your browser asks for permission once.
+
+Keyboard shortcuts: Ctrl+Shift+2 opens the panel and Ctrl+Shift+9 explains the selected move on Windows. On Linux and macOS, use Alt+Shift+S and Alt+Shift+E.
+
+Limits
+The AI model is small and makes mistakes. Even though Second removes sentences it can prove wrong, in our test almost half of the explanations still had at least one wrong detail. Trust Stockfish for the evaluation, verdict, and best move.
+
+Fair play
+Second stays off during live games and puzzles, and on pages it cannot verify. It checks only the tab next to the panel and cannot see your other tabs or windows, so do not use it while you have a live game open elsewhere.
+
+The screenshots and video show the real side panel next to a local demo board.
+
+Try the web demo without installing:
+https://huggingface.co/spaces/joebos/second-chess-demo
+
+Source code (Apache 2.0 / GPLv3):
+https://github.com/kleinebossie/second

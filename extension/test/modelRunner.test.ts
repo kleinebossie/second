@@ -684,6 +684,16 @@ describe('ModelRunner Inference Controller', () => {
       expect(listMock).toHaveBeenCalledTimes(2);
     });
 
+    it('uses one thread where the browser has no SharedArrayBuffer (Firefox add-on pages)', () => {
+      vi.stubGlobal('SharedArrayBuffer', undefined);
+      try {
+        expect(computeOptimalThreads(16)).toBe(1);
+        expect(computeOptimalThreads(16, { useWebGpu: true })).toBe(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('computeOptimalThreads scales appropriately across CPU, SMT laptops, WebGPU, and >3.5GB multi-RPC models', () => {
       expect(computeOptimalThreads(1)).toBe(1);
       expect(computeOptimalThreads(2)).toBe(1);

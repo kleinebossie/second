@@ -11,6 +11,7 @@
  */
 
 import type { EngineEval, EnginePv, EngineScore } from '../types.js';
+import { isNearFiftyMoveDraw } from './fiftyMoves.js';
 
 export interface CloudEvalOptions {
   enabled?: boolean;
@@ -94,11 +95,11 @@ export class CloudEvalClient {
   }
 
   public getCached(fen: string): EngineEval | undefined {
-    return this.getCacheEntry(this.normalizeFen(fen));
+    return isNearFiftyMoveDraw(fen) ? undefined : this.getCacheEntry(this.normalizeFen(fen));
   }
 
   public isPositionNegativeCached(fen: string): boolean {
-    return this.isNegativeCached(this.normalizeFen(fen));
+    return isNearFiftyMoveDraw(fen) || this.isNegativeCached(this.normalizeFen(fen));
   }
 
   private isNegativeCached(normFen: string): boolean {
@@ -269,7 +270,8 @@ export class CloudEvalClient {
       return null;
     }
 
-    if (this.isInCooldown()) {
+    // Cloud Eval ignores the move clock, so it cannot score a position near the 50-move draw
+    if (this.isInCooldown() || isNearFiftyMoveDraw(fen)) {
       return null;
     }
 
@@ -292,7 +294,13 @@ export class CloudEvalClient {
     const entry: InFlightCloudEntry = {
       promise: Promise.resolve(null),
       waiters: 0,
-      cancel: () => entryController.abort(),
+      cancel: () => {
+        // A new caller must not wait for a request that is being cancelled
+        if (this.inFlightByFen.get(normFen) === entry) {
+          this.inFlightByFen.delete(normFen);
+        }
+        entryController.abort();
+      },
     };
 
     const runFetch = async (): Promise<EngineEval | null> => {

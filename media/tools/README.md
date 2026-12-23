@@ -2,7 +2,7 @@
 
 These scripts film the real extension build in Google Chrome. The panel, engine, arrows and explanations are live. No model text is written by hand.
 
-The board is a local page, not Lichess. It uses [chessground](https://github.com/lichess-org/chessground), the open-source board from Lichess, and has the same page structure that `content.ts` reads. Every request to `lichess.org` is answered on your computer.
+The board is a local page, not Lichess. The browser checks also use a local stand-in for a Chess.com board. It uses [chessground](https://github.com/lichess-org/chessground), the open-source board from Lichess, and has the same page structure that `content.ts` reads. Every request to `lichess.org` or `www.chess.com` is answered on your computer.
 
 ## Setup
 
@@ -22,6 +22,23 @@ EXT=/tmp/second-build node check.mjs
 ```
 
 This loads the built extension in Chrome and checks the fair-play lock and the engine result. It needs no model and takes about 20 seconds.
+
+For Firefox, on Linux with `openssl`:
+
+```bash
+cd extension && npm run build:firefox && cd ../media/tools
+node check-firefox.mjs
+```
+
+This installs the add-on in the installed Firefox with a new profile, opens the real sidebar and runs the same checks. Set `FIREFOX_PATH` to use another Firefox.
+
+To check an update while a Lichess page is open, build the old version in another folder and run:
+
+```bash
+node check-update.mjs <old build>/dist ../../extension/dist
+```
+
+It opens a board with the old version, updates without a reload, and steps through moves.
 
 ## Run
 

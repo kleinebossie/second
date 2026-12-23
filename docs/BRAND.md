@@ -2,11 +2,11 @@
 
 ## 1. Brand Identity
 
-Second is a free, open-source Chrome and Edge side panel for Lichess that explains finished games in plain English. Stockfish computes the evaluation and best move; a small local AI model writes the explanation.
+Second is a free, open-source side panel for Lichess and Chess.com that explains finished games in plain English. It runs in Chrome, Edge and desktop Firefox. Stockfish computes the evaluation and best move; a small local AI model writes the explanation.
 
 - **Product Name:** Second
-- **Extension Store Title:** Second - Local AI Chess Coach for Lichess
-- **Short Description:** Free, open-source Lichess side panel for post-game review. Explains Stockfish in plain English locally. Off during live games.
+- **Extension Store Title:** AI Chess Coach: Game Review for Lichess & Chess.com - Second (Firefox: AI Chess Coach: Lichess & Chess.com - Second)
+- **Short Description:** Free, open-source side panel for Lichess and Chess.com. Explains chess moves in plain English using Stockfish and local AI.
 
 In chess, a "second" is an analyst who helps a player prepare and review games. Second sits beside the board after a game ends and explains why a move works or fails.
 
@@ -147,14 +147,14 @@ Second uses two font stacks to separate human commentary from chess notation.
 
 ## 5. Voice and Copy Rules
 
-Write product copy, documentation, and error messages for club-level Lichess players and open-source developers:
+Write product copy, documentation, and error messages for club-level Lichess and Chess.com players and open-source developers:
 
 - Use plain, direct English. Vary sentence length naturally instead of writing choppy one-clause lines.
 - Never use em-dashes.
 - Avoid marketing filler (revolutionary, seamless, unlock, supercharge, privacy-first, blazing-fast, game-changer) and rule-of-three slogans.
 - Be clear about what each part does: Stockfish sets the score, verdict, and best move; a small local AI model writes the explanation and can still get details wrong.
-- State network behavior accurately: Stockfish and the model run locally in WebAssembly (`wllama`), while Second contacts Lichess to check whether a game has finished and for optional Cloud Eval.
-- Keep fair-play boundaries accurate: the lock covers only the Lichess tab next to the side panel, not other tabs or windows.
+- State network behavior accurately: Stockfish and the model run locally in WebAssembly (`wllama`), while Second downloads models from Hugging Face after a click, contacts Lichess or Chess.com to check whether a game has finished, and sends only the board position to Lichess for optional Cloud Eval (also when reviewing a Chess.com board).
+- Keep fair-play boundaries accurate: the lock covers only the tab next to the side panel or sidebar, not other tabs or windows.
 - Never invent features, benchmarks, or model output text.
 
 ---

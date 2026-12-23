@@ -524,6 +524,9 @@ body {
 }
 
 .lock-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 4px;
 }
 
@@ -537,6 +540,19 @@ body {
 }
 
 .container.is-locked .reading-room {
+  display: none;
+}
+
+/* The banner says it all. The reading area below would only repeat it. */
+.container.is-unsupported .panel-content {
+  padding: 16px 0 52px 0;
+}
+
+.container.is-unsupported .variant-banner {
+  margin: auto var(--inset-x);
+}
+
+.container.is-unsupported .reading-room {
   display: none;
 }
 
@@ -1990,6 +2006,11 @@ body {
     0 8px 24px rgba(0, 0, 0, 0.48),
     0 24px 56px rgba(0, 0, 0, 0.65);
   animation: modalFadeIn 0.2s var(--ease-out-expo);
+}
+
+/* Scroll the dialog in a short panel instead of squeezing the switches to nothing */
+.modal-content > * {
+  flex-shrink: 0;
 }
 
 .modal-header {

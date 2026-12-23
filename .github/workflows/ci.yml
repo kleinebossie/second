@@ -114,6 +114,10 @@ jobs:
       - name: Build extension (with CSP/asset verification) & Demo Space static bundle
         run: (cd extension && npm run build) && node demo_space/static/build.js
 
+      - name: Build and lint the Firefox add-on
+        working-directory: extension
+        run: npm run build:firefox && npx --yes web-ext@10.10.0 lint --source-dir dist-firefox
+
   extension-windows:
     name: Extension Tests & Package on Windows
     runs-on: windows-latest
@@ -152,8 +156,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    # Reports only, until it has proven stable on GitHub runners
-    continue-on-error: true
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -174,3 +176,25 @@ jobs:
           cd media/tools
           node prep.mjs ../../extension/dist "$RUNNER_TEMP/second-build"
           EXT="$RUNNER_TEMP/second-build" node check.mjs
+
+  firefox-check:
+    name: Built Add-on in Firefox (sidebar, lock & engine)
+    runs-on: ubuntu-latest
+    # Reports only, until it has proven stable on GitHub runners
+    continue-on-error: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: (cd core/ts && npm ci) && (cd extension && npm ci) && (cd media/tools && npm install --no-package-lock)
+
+      - name: Build and check the add-on
+        run: (cd extension && npm run build:firefox) && node media/tools/check-firefox.mjs

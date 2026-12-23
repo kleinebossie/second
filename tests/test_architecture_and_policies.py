@@ -46,6 +46,7 @@ ALLOWED_EXTENSION_HOSTS: frozenset[str] = frozenset(
     {
         "https://lichess.org/*",
         "https://*.lichess.org/*",
+        "https://www.chess.com/*",
         "https://huggingface.co/*",
         "https://*.huggingface.co/*",
         "https://*.hf.co/*",
@@ -185,7 +186,7 @@ def test_extension_manifest_privacy_csp_and_version_parity() -> None:
         f"Version mismatch: manifest.json ({manifest['version']}) != package.json ({ext_pkg['version']})"
     )
 
-    host_perms = set(manifest.get("host_permissions", []))
+    host_perms = set(manifest.get("host_permissions", [])) | set(manifest.get("optional_host_permissions", []))
     assert host_perms.issubset(ALLOWED_EXTENSION_HOSTS), (
         f"Unexpected host_permissions: {sorted(host_perms - ALLOWED_EXTENSION_HOSTS)}"
     )

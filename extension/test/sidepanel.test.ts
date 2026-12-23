@@ -2,6 +2,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import {
+  BOTH_SITES_ACCESS_MESSAGE,
+  CHECK_FAILED_MESSAGE,
+  CHESSCOM_ACCESS_MESSAGE,
+  OTHER_PAGE_MESSAGE,
+  SITE_ACCESS_MESSAGE,
+} from '../src/lock.js';
 
 const {
   mockIsModelLoaded,
@@ -109,6 +116,7 @@ vi.mock('../src/lock.js', async (importOriginal) => ({
   LOCK_OFF_MESSAGE: 'Second is off during live games. Open the game after it ends.',
   getCachedFinishedGameData: vi.fn(() => undefined),
   evaluatePageAccess: vi.fn(async (url: string) => {
+    if (!url) return { allowed: false, reason: OTHER_PAGE_MESSAGE, pageType: 'other' };
     if (url.includes('analysis') || url.includes('study')) {
       return { allowed: true, reason: 'Analysis board is open for study.', pageType: 'analysis' };
     }
@@ -185,7 +193,6 @@ const mockLoadSettings = vi.fn(async (): Promise<any> => ({
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
-  density: 'comfortable',
 }));
 const mockSaveSettings = vi.fn(async (partial: any) => ({
   level: 'club',
@@ -194,7 +201,6 @@ const mockSaveSettings = vi.fn(async (partial: any) => ({
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
-  density: 'comfortable',
   ...partial,
 }));
 
@@ -205,19 +211,18 @@ vi.mock('../src/storage/settings.js', () => ({
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
-    density: 'comfortable',
   },
   loadSettings: () => mockLoadSettings(),
   saveSettings: (p: any) => mockSaveSettings(p),
 }));
 
+import { initSidepanel } from '../src/sidepanel/main.js';
 import {
-  initSidepanel,
-  formatLichessStudyComment,
-  formatDiscordShareCard,
   buildBadExplanationIssueUrl,
+  formatDiscordShareCard,
+  formatLichessStudyComment,
   getReviewUrl,
-} from '../src/sidepanel/main.js';
+} from '../src/sidepanel/sharing.js';
 
 import { buildEngineBrief } from '../src/sidepanel/engineBrief.js';
 import { resolveMoveContext } from '../src/core/moveResolution.js';
@@ -263,7 +268,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     (globalThis as any).chrome = {
       runtime: {
         onMessage: {
-          addListener: (fn: (msg: any, sender?: any) => void) => messageListeners.push(fn),
+          // A message from a content script always names its tab
+          addListener: (fn: (msg: any, sender: any, sendResponse?: any) => void) =>
+            messageListeners.push((msg: any, sender: any = { tab: {} }, sendResponse?: any) =>
+              fn(msg, sender, sendResponse)
+            ),
         },
         lastError: null,
       },
@@ -373,7 +382,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Navigating to a new move resets rating state and keeps the 2B model badge
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: {
           ...tabResponse,
           moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'],
@@ -433,7 +442,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // User navigates away while generation is in flight
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: {
           ...tabResponse,
           moves: ['e4', 'e5', 'Nf3', 'Nc6', 'd4'],
@@ -671,10 +680,10 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     expect(mockGenerate).not.toHaveBeenCalled();
     expect(document.getElementById('lock-banner')!.style.display).toBe('flex');
-    expect(document.getElementById('lock-banner-text')!.textContent).toContain('No active Lichess tab found');
+    expect(document.getElementById('lock-banner-text')!.textContent).toContain('Open a chess tab to use Second');
   });
 
-  it('ignores LICHESS_STATE_UPDATE messages from background or non-active tabs', async () => {
+  it('ignores PAGE_STATE_UPDATE messages from background or non-active tabs', async () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
 
@@ -687,7 +696,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     for (const listener of messageListeners) {
       listener(
         {
-          type: 'LICHESS_STATE_UPDATE',
+          type: 'PAGE_STATE_UPDATE',
           payload: {
             ...tabResponse,
             isAllowed: false,
@@ -699,7 +708,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       );
       listener(
         {
-          type: 'LICHESS_STATE_UPDATE',
+          type: 'PAGE_STATE_UPDATE',
           payload: {
             ...tabResponse,
             moves: ['d4'],
@@ -716,6 +725,14 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(document.getElementById('lock-banner')!.style.display).toBe('none');
   });
 
+  it('removes the arrows from the board in the tab that the user leaves', async () => {
+    const [{ id: oldTab }] = await chrome.tabs.query({});
+    const sent = vi.mocked(chrome.tabs.sendMessage as any);
+    sent.mockClear();
+    for (const fn of onActivatedListeners) fn({ tabId: 999 });
+    expect(sent.mock.calls[0].slice(0, 2)).toEqual([oldTab, { type: 'CLEAR_BOARD_HIGHLIGHT' }]);
+  });
+
   it('fails closed in queryActiveTab() when chrome.tabs.query returns no tabs on activation', async () => {
     (globalThis as any).chrome.tabs.query = vi.fn((_q: any, cb?: (tabs: any[]) => void) => {
       if (cb) cb([]);
@@ -728,11 +745,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     await new Promise((r) => setTimeout(r, 20));
 
     expect(document.getElementById('lock-banner')!.style.display).toBe('flex');
-    expect(document.getElementById('lock-banner-text')!.textContent).toContain('No active Lichess tab found');
+    expect(document.getElementById('lock-banner-text')!.textContent).toContain('Open a chess tab to use Second');
     expect((document.getElementById('btn-explain-move') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('recovers freshly navigated allowed page during revalidation by injecting content.js without locking', async () => {
+  it('recovers freshly navigated allowed page during revalidation by injecting the content scripts without locking', async () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
 
@@ -753,7 +770,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     btnExplain.click();
     await new Promise((r) => setTimeout(r, 40));
 
-    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1);
+    const files = (chrome.scripting.executeScript as any).mock.calls.map((c: any) => c[0].files[0]);
+    expect(files).toEqual(['content.js', 'lichessBridge.js']);
     expect(mockGenerate).toHaveBeenCalledTimes(1);
     expect(document.getElementById('lock-banner')!.style.display).toBe('none');
   });
@@ -780,7 +798,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     delete baseWithoutFen.fen;
 
     for (const listener of messageListeners) {
-      listener({ type: 'LICHESS_STATE_UPDATE', payload: baseWithoutFen });
+      listener({ type: 'PAGE_STATE_UPDATE', payload: baseWithoutFen });
     }
 
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
@@ -791,7 +809,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // DOM content script subsequently hydrates FEN for the identical move/ply
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: {
           ...baseWithoutFen,
           fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
@@ -867,7 +885,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('handles activePly === 0 cleanly with Explain Position mode and disables button when no position exists', () => {
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: {
           ...tabResponse,
           moves: ['e4', 'e5', 'Nf3', 'Nc6'],
@@ -887,7 +905,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Selecting a move switches back to Explain Move
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: {
           ...tabResponse,
           moves: ['e4', 'e5', 'Nf3', 'Nc6'],
@@ -904,7 +922,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Empty board with no moves and no FEN disables Explain Move
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: {
           ...tabResponse,
           moves: [],
@@ -926,7 +944,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: {
           ...tabResponse,
           activeLine: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6'],
@@ -946,7 +964,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Switch to another variation of equal length ending on Nf6
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: {
           ...tabResponse,
           activeLine: ['e4', 'e5', 'Bc4', 'Nc6', 'Nf3', 'Nf6'],
@@ -975,7 +993,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
-      density: 'comfortable',
     });
 
     document.documentElement.innerHTML = sidepanelHtml;
@@ -1025,7 +1042,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         cloudEval: true,
         autoExplain: false,
         showBoardArrows: true,
-        density: 'comfortable',
         ...settings,
       } as any);
       mockIsModelCached.mockImplementation((async (key: string) => cached.includes(key)) as any);
@@ -1062,7 +1078,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         cloudEval: true,
         autoExplain: false,
         showBoardArrows: true,
-        density: 'comfortable',
       } as any);
       mockIsModelCached.mockImplementation(
         () => new Promise<boolean>((resolve) => { releaseProbe = resolve; })
@@ -1296,7 +1311,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   });
 
   it('derives evalAfter in 0ms from evalBefore PVs when played move matches a deep PV and skips second engine call', async () => {
-    const { deriveEvalAfterFromPv } = await import('../src/sidepanel/main.js');
+    const { deriveEvalAfterFromPv } = await import('../src/sidepanel/evaluation.js');
     const evalBefore = {
       fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
       pvs: [
@@ -1473,7 +1488,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     messageListeners.forEach((fn) => {
       (fn as any)(
         {
-          type: 'LICHESS_STATE_UPDATE',
+          type: 'PAGE_STATE_UPDATE',
           payload: {
             url: 'https://lichess.org/LiveGam2',
             pageType: 'game',
@@ -1753,6 +1768,30 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(shown.join('\n')).not.toContain('up a queen');
   });
 
+  it('ignores the last page state of a closing tab, which Firefox sends without a tab', async () => {
+    const listener = messageListeners[messageListeners.length - 1];
+    const update = (gameId: string, isAllowed: boolean) => ({
+      type: 'PAGE_STATE_UPDATE',
+      payload: {
+        url: `https://lichess.org/${gameId}`,
+        pageType: 'game',
+        gameId,
+        isAllowed,
+        lockReason: isAllowed ? undefined : 'Active live game in progress.',
+        fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+        moves: ['e4'],
+        activePly: 1,
+        timestamp: Date.now(),
+      },
+    });
+    const status = () => document.getElementById('status-indicator')?.textContent;
+
+    listener(update('live0001', false));
+    expect(status()).toBe('Locked');
+    listener(update('done0001', true), {});
+    expect(status()).toBe('Locked');
+  });
+
   it('supports keyboard shortcuts, non-standard variant guard, non-Lichess CTA, and active-tab ack: false guard', async () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
@@ -1780,7 +1819,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const acks: any[] = [];
     for (const listener of messageListeners) {
       (listener as any)(
-        { type: 'LICHESS_STATE_UPDATE', payload: { ...tabResponse, isAllowed: false } },
+        { type: 'PAGE_STATE_UPDATE', payload: { ...tabResponse, isAllowed: false } },
         { tab: { id: 99, active: false } },
         (resp: any) => acks.push(resp)
       );
@@ -1790,7 +1829,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Non-standard variant shows warning banner and disables Explain Move
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: { ...tabResponse, variant: 'crazyhouse' },
       });
     }
@@ -1801,7 +1840,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Non-Lichess tab shows "Open Lichess Analysis Board" CTA
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: {
           url: 'https://example.com',
           pageType: 'other',
@@ -1811,7 +1850,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         },
       });
     }
-    expect(document.getElementById('lock-banner-actions')!.style.display).toBe('block');
+    expect(document.getElementById('lock-banner-actions')!.style.display).toBe('flex');
   });
 
   it('gates highlightBoard on showBoardArrows, scopes COMMAND_EXPLAIN_MOVE by tabId, and tailors welcome copy for selected move', async () => {
@@ -1906,7 +1945,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Explain 1. e4 with Cloud d45
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: { ...tabResponse, moves: ['e4'], selectedMoveSan: 'e4', activePly: 1 },
       });
     }
@@ -1917,7 +1956,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Step away to ply 0, then step back to 1. e4 -> restores cached Cloud d45 and does NOT get overwritten by local SF (+2.2)
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: { ...tabResponse, moves: ['e4'], selectedMoveSan: undefined, activePly: 0 },
       });
     }
@@ -1925,7 +1964,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     for (const listener of messageListeners) {
       listener({
-        type: 'LICHESS_STATE_UPDATE',
+        type: 'PAGE_STATE_UPDATE',
         payload: { ...tabResponse, moves: ['e4'], selectedMoveSan: 'e4', activePly: 1 },
       });
     }
@@ -2072,7 +2111,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
-      density: 'comfortable',
       completedExplanationsCount: 4,
       reviewPromptDismissed: false,
       shareIncludeAttribution: true,
@@ -2133,7 +2171,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         cloudEval: true,
         autoExplain: false,
         showBoardArrows: true,
-        density: 'comfortable',
         completedExplanationsCount: count - 1,
         reviewPromptShownAt: shownAt,
       } as any);
@@ -2203,6 +2240,111 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(downvotePrompt.style.display).toBe('none');
   });
 
+  describe('chess.com', () => {
+    const allow = (granted: boolean) => {
+      const changed: Array<() => void> = [];
+      (globalThis as any).chrome.permissions = {
+        contains: vi.fn(async ({ origins }: any) => granted || origins[0].includes('lichess')),
+        request: vi.fn(async () => true),
+        onAdded: { addListener: (fn: () => void) => changed.push(fn) },
+        onRemoved: { addListener: vi.fn() },
+      };
+      return { grant: () => { granted = true; for (const fn of changed) fn(); } };
+    };
+
+    it('offers chess.com while it is not allowed, and opens the board once it is', async () => {
+      const access = allow(false);
+      const hidden = [{ id: 101, active: true }];
+      (globalThis as any).chrome.tabs.query = vi.fn((_q: any, cb?: any) => (cb ? cb(hidden) : Promise.resolve(hidden)));
+      await initSidepanel();
+      const button = document.getElementById('btn-allow-sites') as HTMLButtonElement;
+      await vi.waitFor(() => expect(button.style.display).toBe(''));
+      // Chrome hides the address of a site that is not allowed, so the tab has no url here
+      const lockText = document.getElementById('lock-banner-text')!;
+      for (const fn of onActivatedListeners) fn({ tabId: 101, windowId: 1 });
+      await vi.waitFor(() => expect(lockText.textContent).toBe(CHESSCOM_ACCESS_MESSAGE));
+      expect(document.getElementById('lock-banner-actions')!.style.display).toBe('flex');
+      expect(button.textContent!.trim()).toBe('Use Second on Chess.com');
+      button.click();
+      expect(chrome.permissions.request).toHaveBeenCalledWith({ origins: ['https://www.chess.com/*'] });
+      access.grant();
+      await vi.waitFor(() => expect(button.style.display).toBe('none'));
+    });
+
+    it.each([
+      [['lichess'], SITE_ACCESS_MESSAGE],
+      [['lichess', 'chess.com'], BOTH_SITES_ACCESS_MESSAGE],
+      [[], OTHER_PAGE_MESSAGE],
+    ])('names the sites it has no access to: %s', async (blocked, message) => {
+      allow(true);
+      (globalThis as any).chrome.permissions.contains = vi.fn(
+        async ({ origins }: any) => !blocked.some((site) => origins[0].includes(site))
+      );
+      const hidden = [{ id: 101, active: true }];
+      (globalThis as any).chrome.tabs.query = vi.fn((_q: any, cb?: any) => (cb ? cb(hidden) : Promise.resolve(hidden)));
+      await initSidepanel();
+      for (const fn of onActivatedListeners) fn({ tabId: 101, windowId: 1 });
+      await vi.waitFor(() => expect(document.getElementById('lock-banner-text')!.textContent).toBe(message));
+    });
+
+    const game = { id: 101, active: true, url: 'https://www.chess.com/game/live/5' };
+    const state = { url: game.url, pageType: 'game', gameId: 'live-5', isAllowed: true, moves: ['d4'], activeLine: ['d4'], activePly: 1, selectedMoveSan: 'd4', timestamp: 1 };
+    /** Opens the game tab. The content script answers after an injection that works. */
+    const openGame = (canInject: boolean) => {
+      const c = (globalThis as any).chrome;
+      let injected = false;
+      c.tabs.query = vi.fn((_q: any, cb?: any) => (cb ? cb([game]) : Promise.resolve([game])));
+      c.scripting.executeScript = vi.fn(async () => {
+        if (!canInject) throw new Error('Cannot access contents of the page');
+        injected = true;
+        return [];
+      });
+      c.tabs.sendMessage = vi.fn((_id: number, _m: any, cb?: any) => {
+        if (cb) return cb(injected ? state : undefined);
+        return injected ? Promise.resolve(state) : Promise.reject(new Error('Receiving end does not exist'));
+      });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      for (const fn of onActivatedListeners) fn({ tabId: 101, windowId: 1 });
+      return {
+        files: () => c.scripting.executeScript.mock.calls.map((call: any) => call[0].files[0]),
+        askedChesscom: () => fetchSpy.mock.calls.some(([url]) => String(url).includes('chess.com')),
+        stopAnswering: () => { injected = false; canInject = false; },
+      };
+    };
+
+    it('lets the content script check the game, because chess.com does not answer the panel', async () => {
+      allow(true);
+      const tab = openGame(true);
+      await vi.waitFor(() => expect(document.body.textContent).toContain('1. d4'));
+      expect(tab.files()).toEqual(['content.js', 'chesscomBridge.js']);
+      expect(tab.askedChesscom()).toBe(false);
+    });
+
+    it.each([
+      [true, CHECK_FAILED_MESSAGE, 'none'],
+      [false, CHESSCOM_ACCESS_MESSAGE, 'flex'],
+    ])('stays locked and never asks chess.com itself when the scripts cannot run (site allowed: %s)', async (granted, message, buttons) => {
+      allow(granted);
+      const tab = openGame(false);
+      await vi.waitFor(() => expect(document.getElementById('lock-banner-text')!.textContent).toBe(message));
+      expect((document.getElementById('btn-explain-move') as HTMLButtonElement).disabled).toBe(true);
+      expect(document.getElementById('lock-banner-actions')!.style.display).toBe(buttons);
+      expect(tab.files()).not.toContain('lichessBridge.js');
+      expect(tab.askedChesscom()).toBe(false);
+    });
+
+    it('locks at Explain when the page stopped answering', async () => {
+      allow(true);
+      const tab = openGame(true);
+      await vi.waitFor(() => expect(document.body.textContent).toContain('1. d4'));
+      tab.stopAnswering();
+      (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
+      await vi.waitFor(() => expect(document.getElementById('lock-banner-text')!.textContent).toBe(CHECK_FAILED_MESSAGE));
+      expect(tab.files()).not.toContain('lichessBridge.js');
+      expect(tab.askedChesscom()).toBe(false);
+    });
+  });
+
   it('sends reviews to the store that the extension was installed from', () => {
     const cws = 'ddckghabjikodlmagijjaljbdcebeglb';
     const chromeUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/159.0.0.0 Safari/537.36';
@@ -2213,6 +2355,9 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(getReviewUrl(cws, edgeUa)).toContain(`chromewebstore.google.com/detail/second-local-ai-chess-coa/${cws}`);
     expect(getReviewUrl(cws, chromeUa)).toContain('chromewebstore.google.com');
     expect(getReviewUrl(undefined, chromeUa)).toContain('chromewebstore.google.com');
+    expect(getReviewUrl('second@kleinebossie.github.io', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0')).toBe(
+      'https://addons.mozilla.org/firefox/addon/second@kleinebossie.github.io/'
+    );
   });
 
   it('locks as soon as the tab URL changes to an unverified page', async () => {
@@ -2229,6 +2374,316 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     go('https://lichess.org/abcd1234');
     expect(status()).toBe('flex');
     expect((document.getElementById('btn-explain-move') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  describe('recovery from failures, repeats, and position changes (v1.1.3)', () => {
+    const FEN = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    const FEN_AFTER = 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+    const el = (id: string) => document.getElementById(id)!;
+    const text = (id: string) => el(id).textContent!.trim();
+    const click = (id: string, detail = 1) =>
+      el(id).dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+    const key = (k: string, target: EventTarget = document) =>
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    const settle = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+    const push = (payload: any) => {
+      for (const fn of messageListeners) fn({ type: 'PAGE_STATE_UPDATE', payload });
+    };
+    const settings = (partial: any = {}) => ({
+      level: 'club',
+      modelSize: '2B',
+      modelSizeExplicit: true,
+      cloudEval: true,
+      autoExplain: false,
+      showBoardArrows: true,
+      ...partial,
+    });
+    const nextMove = () => ({
+      ...tabResponse,
+      moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'],
+      selectedMoveSan: 'Bb5',
+      activePly: 5,
+    });
+    const reopen = async () => {
+      messageListeners = [];
+      document.documentElement.innerHTML = sidepanelHtml;
+      await initSidepanel();
+      await settle();
+    };
+    /** The next model load stays pending until the returned function settles it. */
+    const holdModelLoad = () => {
+      mockIsModelCached.mockResolvedValue(true);
+      const ctl = { resolve: () => {}, reject: (_e: Error) => {} };
+      mockLoadModel.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            ctl.resolve = () => {
+              mockIsModelLoaded.mockReturnValue(true);
+              resolve();
+            };
+            ctl.reject = reject;
+          })
+      );
+      return ctl;
+    };
+
+    beforeEach(() => {
+      vi.mocked(resolveMoveContext).mockImplementation((_moves, _ply, san) => ({
+        fenBefore: FEN,
+        fenAfter: FEN_AFTER,
+        moveSan: san || 'Nc6',
+        moveUci: san === 'Bb5' ? 'f1b5' : 'b8c6',
+      }));
+      mockIsModelLoaded.mockReturnValue(true);
+      mockIsModelCached.mockResolvedValue(true);
+      mockGenerate.mockReset();
+      mockGenerate.mockResolvedValue({ text: 'Moving the knight develops a piece.' });
+    });
+
+    it('does not stop the explanation when the second click of a double click lands on Stop', async () => {
+      mockGenerate.mockImplementationOnce(() => new Promise(() => {}));
+      click('btn-explain-move', 1);
+      await settle();
+      click('btn-stop-generation', 2);
+      expect(text('output-text')).not.toContain('Stopped.');
+      click('btn-stop-generation', 1);
+      expect(text('output-text')).toContain('Stopped.');
+      click('btn-explain-move', 2);
+      await settle();
+      expect(mockGenerate).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns to the explanation on screen before when a longer one is stopped', async () => {
+      click('btn-explain-move');
+      await settle(40);
+      mockGenerate.mockImplementationOnce(() => new Promise(() => {}));
+      click('btn-more-detail');
+      await settle();
+      expect(text('output-text')).toBe('Explaining...');
+      click('btn-stop-generation');
+      await settle();
+      expect(text('output-text')).toContain('Moving the knight develops a piece.');
+      expect(el('ratings-bar').classList.contains('is-idle')).toBe(false);
+    });
+
+    it('leaves "Loading model" and evaluates the move when the model fails to load', async () => {
+      mockIsModelLoaded.mockReturnValue(false);
+      const load = holdModelLoad();
+      await reopen();
+      expect(text('status-indicator')).toBe('Loading model');
+      load.reject(new Error('out of memory'));
+      await settle(700);
+      expect(text('status-indicator')).toBe('Ready');
+      expect(el('engine-intel-strip').style.display).toBe('flex');
+    });
+
+    it('auto-explains the move that was selected while the model was loading', async () => {
+      mockLoadSettings.mockResolvedValueOnce(settings({ autoExplain: true }));
+      mockIsModelLoaded.mockReturnValue(false);
+      const load = holdModelLoad();
+      await reopen();
+      tabResponse = nextMove();
+      push(tabResponse);
+      await settle(800);
+      expect(mockGenerate).not.toHaveBeenCalled();
+      load.resolve();
+      await settle(800);
+      expect(mockGenerate).toHaveBeenCalledTimes(1);
+      expect(text('selected-move-pill')).toBe('3. Bb5');
+    });
+
+    it('puts a switch back when the setting could not be saved', async () => {
+      mockSaveSettings.mockRejectedValue(new Error('quota'));
+      try {
+        for (const id of ['setting-cloud-eval', 'setting-board-arrows', 'setting-auto-explain']) {
+          const toggle = el(id) as HTMLInputElement;
+          const saved = toggle.checked;
+          toggle.click();
+          await settle();
+          expect(text('settings-feedback')).toBe('Save failed.');
+          expect(toggle.checked, id).toBe(saved);
+        }
+        const model = el('setting-model') as HTMLSelectElement;
+        model.value = '0.8B';
+        model.dispatchEvent(new Event('change'));
+        await settle();
+        expect(model.value).toBe('2B');
+      } finally {
+        mockSaveSettings.mockImplementation(async (partial: any) => settings(partial));
+      }
+    });
+
+    it('drops the variant notice when the board returns to the same standard position', () => {
+      const start = { url: 'https://lichess.org/analysis', pageType: 'analysis', isAllowed: true, fen: FEN, moves: [], activePly: 0, timestamp: 1 };
+      push(start);
+      push({ ...start, variant: 'atomic' });
+      expect(text('output-text')).toContain('Atomic not supported');
+      expect(el('app-shell').classList.contains('is-unsupported')).toBe(true);
+      push(start);
+      expect(text('output-text')).not.toContain('Atomic');
+      expect(el('app-shell').classList.contains('is-unsupported')).toBe(false);
+    });
+
+    it('clears "Copy failed" after a copy that works', async () => {
+      const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      click('btn-explain-move');
+      await settle(40);
+      click('btn-copy-commentary');
+      await settle();
+      expect(text('status-indicator')).toBe('Copy failed');
+      click('btn-copy-commentary');
+      await settle();
+      expect(text('status-indicator')).toBe('Ready');
+    });
+
+    it('removes the prompts of the previous explanation when a new one starts', async () => {
+      click('btn-explain-move');
+      await settle(40);
+      click('btn-rate-down');
+      await settle();
+      expect(el('downvote-prompt').style.display).toBe('flex');
+      mockGenerate.mockImplementationOnce(() => new Promise(() => {}));
+      click('btn-regenerate');
+      await settle();
+      expect(el('downvote-prompt').style.display).toBe('none');
+    });
+
+    it('keeps the explanation when Regenerate is pressed during a model download', async () => {
+      click('btn-explain-move');
+      await settle(40);
+      mockIsModelLoaded.mockReturnValue(false);
+      mockIsModelCached.mockResolvedValue(false);
+      mockLoadModel.mockImplementationOnce(() => new Promise<void>(() => {}));
+      click('btn-download-model');
+      await settle();
+      click('btn-regenerate');
+      await settle();
+      expect(text('output-text')).toContain('Moving the knight develops a piece.');
+    });
+
+    it('starts at the top when a saved explanation is shown', async () => {
+      click('btn-explain-move');
+      await settle(40);
+      push(nextMove());
+      el('prose-scroll-container').scrollTop = 120;
+      push(tabResponse);
+      await settle();
+      expect(text('output-text')).toContain('Moving the knight');
+      expect(el('prose-scroll-container').scrollTop).toBe(0);
+    });
+
+    it('keeps the evaluation row in place while the next move is evaluated', async () => {
+      await settle(600);
+      const strip = el('engine-intel-strip');
+      expect(strip.style.display).toBe('flex');
+      let failEval: (e: Error) => void = () => {};
+      mockStockfishEvaluate.mockImplementationOnce(() => new Promise((_r, reject) => (failEval = reject)));
+      push(nextMove());
+      expect(strip.style.display).toBe('flex');
+      expect(text('eval-score-badge')).toBe('\u2026');
+      expect(el('best-move-chip').style.display).toBe('none');
+      // Without a result the row must not wait forever
+      await settle(600);
+      failEval(new Error('engine crashed'));
+      await settle();
+      expect(strip.style.display).toBe('none');
+    });
+
+    it('does not wait forever when only the search after the move fails', async () => {
+      await settle(600);
+      const before = { fen: FEN, depth: 18, pvs: [{ moves: ['a2a3'], score: { type: 'cp', value: 40 } }] };
+      mockStockfishEvaluate.mockResolvedValueOnce(before).mockRejectedValueOnce(new Error('engine crashed'));
+      push(nextMove());
+      expect(text('eval-score-badge')).toBe('\u2026');
+      await settle(700);
+      expect(el('engine-intel-strip').style.display).toBe('none');
+    });
+
+    it('shows why Explain failed, and can try again', async () => {
+      await settle(600);
+      const usual = mockStockfishEvaluate.getMockImplementation()!;
+      mockStockfishEvaluate.mockRejectedValue(new Error('Stockfish stopped responding.'));
+      const usualCloud = mockCloudGetEvaluation.getMockImplementation()!;
+      mockCloudGetEvaluation.mockResolvedValue(null as any);
+      click('btn-explain-move');
+      await settle(100);
+      mockStockfishEvaluate.mockImplementation(usual);
+      mockCloudGetEvaluation.mockImplementation(usualCloud);
+      expect(text('output-text')).toBe('Could not finish explanation: Stockfish stopped responding.');
+      click('btn-explain-move');
+      await settle(100);
+      expect(text('output-text')).toContain('Moving the knight develops a piece.');
+    });
+
+    it('gives focus back to the button that started the explanation', async () => {
+      let finish: (v: any) => void = () => {};
+      mockGenerate.mockClear();
+      mockGenerate.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+      const button = el('btn-explain-move') as HTMLButtonElement;
+      button.focus();
+      click('btn-explain-move');
+      await vi.waitFor(() => expect(mockGenerate).toHaveBeenCalled());
+      // Chrome drops focus from a button that is hidden or disabled. jsdom does not, and cannot blur a disabled one.
+      button.disabled = false;
+      button.blur();
+      button.disabled = true;
+      expect(document.activeElement).toBe(document.body);
+      const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      finish({ text: 'Moving the knight develops a piece.' });
+      await vi.waitFor(() => expect(document.activeElement?.id).toBe('btn-explain-move'));
+      focus.mockRestore();
+    });
+
+    it('closes the copy menu when focus leaves it, and keeps panel shortcuts out of it', async () => {
+      click('btn-explain-move');
+      await settle(40);
+      click('btn-copy-menu');
+      const send = vi.mocked(chrome.tabs.sendMessage);
+      send.mockClear();
+      key('ArrowRight', el('btn-copy-plain'));
+      expect(send).not.toHaveBeenCalled();
+      expect(el('copy-format-menu').style.display).toBe('flex');
+      el('btn-rate-up').focus();
+      expect(el('copy-format-menu').style.display).toBe('none');
+    });
+
+    it('cancels the delete question with Escape before it closes the settings', () => {
+      click('btn-settings-open');
+      click('btn-delete-model');
+      key('Escape');
+      expect(el('delete-confirm-row').style.display).toBe('none');
+      expect(document.activeElement?.id).toBe('btn-delete-model');
+      expect(el('settings-modal').classList.contains('open')).toBe(true);
+      key('Escape');
+      expect(el('settings-modal').classList.contains('open')).toBe(false);
+    });
+
+    it('still closes the settings with Escape while a model is being deleted', async () => {
+      let finish = () => {};
+      mockDeleteModelCache.mockImplementationOnce(() => new Promise<void>((r) => (finish = r)));
+      click('btn-settings-open');
+      click('btn-delete-model');
+      click('btn-confirm-delete-yes');
+      await settle(10);
+      key('Escape');
+      expect(el('settings-modal').classList.contains('open')).toBe(false);
+      finish();
+      await settle(10);
+    });
+
+    it('tells screen readers which move is selected when the user steps from the panel', () => {
+      const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      el('sr-announcer').textContent = '';
+      push(nextMove());
+      expect(text('sr-announcer')).toBe('');
+      focus.mockReturnValue(true);
+      push(tabResponse);
+      expect(text('sr-announcer')).toBe('2... Nc6');
+      focus.mockRestore();
+      // The settings dialog makes the rest of the panel inert, so the announcer must be outside it
+      expect(el('sr-announcer').closest('#app-shell')).toBeNull();
+    });
   });
 
   describe('first run without a model (v1.1.2)', () => {
@@ -2249,7 +2704,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const click = (id: string) => (document.getElementById(id) as HTMLButtonElement).click();
     const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const push = (payload: any) => {
-      for (const fn of messageListeners) fn({ type: 'LICHESS_STATE_UPDATE', payload });
+      for (const fn of messageListeners) fn({ type: 'PAGE_STATE_UPDATE', payload });
     };
     const liveGame = () => ({
       url: 'https://lichess.org/abcdefgh',

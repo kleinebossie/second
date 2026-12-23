@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Шахматный тренер с ИИ: анализ партий на Lichess и Chess.com - Second"
+  },
+  "extNameShort": {
+    "message": "Шахматный тренер с ИИ - Second"
+  },
+  "extDescription": {
+    "message": "Бесплатная боковая панель для Lichess и Chess.com: локально разбирает ходы по одному после партии. Объяснения на английском."
+  }
+}

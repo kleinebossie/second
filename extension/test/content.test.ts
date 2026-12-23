@@ -2,25 +2,9 @@
 // @vitest-environment-options { "url": "https://lichess.org/" }
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  fetchLichessGameApi,
-  clearApiGameCache,
-  extractMovesFromDom,
-  extractFenFromDom,
-  extractInitialFenFromUrlAndDom,
-  isLikelyFen,
-  hasLichessGameEndCueInDom,
-  navigateLichessMove,
-  getLichessGameState,
-  broadcastState,
-  initContentScript,
-  handleBridgeMessage,
-  resetBridgeState,
-} from '../src/content.js';
-import {
-  BRIDGE_EVENT_TYPE,
-  BRIDGE_NAV_TYPE,
-} from '../src/lichessBridge.js';
+import { fetchLichessGameApi, clearApiGameCache, navigateLichessMove, getPageState, broadcastState, initContentScript, handleBridgeMessage, resetBridgeState } from '../src/content.js';
+import { extractMovesFromDom, extractFenFromDom, extractInitialFenFromUrlAndDom, isLikelyFen, hasLichessGameEndCueInDom } from '../src/lichessPage.js';
+import { BRIDGE_NAV_TYPE, LICHESS_EVENT_TYPE } from '../src/bridgeMessages.js';
 import { clearGameStatusCache } from '../src/lock.js';
 import { OVERLAY_ELEMENT_ID, destroyBoardOverlay } from '../src/boardOverlay.js';
 
@@ -271,7 +255,7 @@ describe('Content Script: Lichess move-list extraction', () => {
 
     // Point the jsdom URL at the real game URL from the report.
     window.history.replaceState(null, '', '/GGRmK9Q0?pov=joebossie#10');
-    const state = await getLichessGameState(mockFetch as any);
+    const state = await getPageState(mockFetch as any);
 
     expect(state.moves?.[9]).toBe('Nc6');
     expect(state.selectedMoveSan).toBe('Nc6');
@@ -334,7 +318,7 @@ describe('Content Script: Lichess move-list extraction', () => {
     expect(domRes.selectedMoveSan).toBeUndefined();
     expect(domRes.activeLine).toEqual([]);
 
-    const state = await getLichessGameState();
+    const state = await getPageState();
     expect(state.activePly).toBe(0);
     expect(state.selectedMoveSan).toBeUndefined();
     expect(state.activeLine).toEqual([]);
@@ -347,7 +331,7 @@ describe('Content Script: Lichess move-list extraction', () => {
       <div class="ruser-bottom"><a class="user-link">WhitePlayer</a></div>
     `;
     window.history.replaceState(null, '', '/analysis');
-    const whiteBottom = await getLichessGameState();
+    const whiteBottom = await getPageState();
     expect(whiteBottom.whitePlayer).toBe('WhitePlayer');
     expect(whiteBottom.blackPlayer).toBe('BlackPlayer');
 
@@ -356,7 +340,7 @@ describe('Content Script: Lichess move-list extraction', () => {
       <div class="ruser-top"><a class="user-link">WhiteFlipped</a></div>
       <div class="ruser-bottom"><a class="user-link">BlackFlipped</a></div>
     `;
-    const blackBottom = await getLichessGameState();
+    const blackBottom = await getPageState();
     expect(blackBottom.whitePlayer).toBe('WhiteFlipped');
     expect(blackBottom.blackPlayer).toBe('BlackFlipped');
   });
@@ -769,7 +753,7 @@ describe('Content Script: Lichess move-list extraction', () => {
         source: window,
         origin: window.location.origin,
         data: {
-          type: BRIDGE_EVENT_TYPE,
+          type: LICHESS_EVENT_TYPE,
           url: window.location.href,
           hasLichessApi: true,
           hasAnalysisApi: true,
@@ -780,13 +764,13 @@ describe('Content Script: Lichess move-list extraction', () => {
       })
     );
 
-    const state = await getLichessGameState(vi.fn() as any);
+    const state = await getPageState(vi.fn() as any);
     expect(state.isAllowed).toBe(true);
     expect(state.fen).toBe(bridgeFen);
 
     // Bridge FEN from a stale/different URL is ignored
     window.history.replaceState(null, '', '/study/Other123/Chap4567');
-    const otherState = await getLichessGameState(vi.fn() as any);
+    const otherState = await getPageState(vi.fn() as any);
     expect(otherState.fen).toBeUndefined();
 
     // Navigation dispatches BRIDGE_NAV_TYPE when bridge reports hasAnalysisApi=true

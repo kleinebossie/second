@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Trener szachowy AI: analiza partii na Lichess i Chess.com - Second"
+  },
+  "extNameShort": {
+    "message": "Trener szachowy AI - Second"
+  },
+  "extDescription": {
+    "message": "Darmowy panel boczny dla Lichess i Chess.com: wyjaśnia ruchy po partii, po jednym naraz, lokalnie. Wyjaśnienia są po angielsku."
+  }
+}

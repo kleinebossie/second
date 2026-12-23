@@ -1,5 +1,6 @@
 /**
- * Background Service Worker for Second Chrome Extension (Manifest V3).
+ * Background script for the Second extension (Manifest V3): a service worker in Chrome and Edge,
+ * an event page in Firefox.
  *
  * Responsibilities:
  * - Opens the side panel on extension icon click.
@@ -9,6 +10,7 @@
 
 import type { ExtensionMessage, TabBadgeState } from './types.js';
 import {
+  hasPanelPerWindow,
   isWindowsPlatform,
   PENDING_EXPLAIN_COMMAND_KEY,
   type PendingExplainCommand,
@@ -16,6 +18,11 @@ import {
 
 function isWindowsServiceWorker(): boolean {
   return isWindowsPlatform();
+}
+
+/** Firefox only. Both calls must happen synchronously in the user gesture. */
+function firefoxSidebar(): { open(): Promise<void>; toggle(): Promise<void> } | undefined {
+  return typeof chrome !== 'undefined' ? (chrome as any).sidebarAction : undefined;
 }
 
 function configureSidePanelBehavior(): void {
@@ -54,11 +61,12 @@ function applyTabBadge(tabId: number | undefined, state: TabBadgeState): void {
 export function handleBackgroundCommand(command: string, tab?: chrome.tabs.Tab): void {
   if (command !== 'explain-move') return;
 
-  const isWindows = isWindowsServiceWorker();
+  const opensPanel = hasPanelPerWindow();
+  firefoxSidebar()?.open().catch(() => {});
   // On Windows, detect OS synchronously so cold-waking SWs preserve the user-gesture token
   // required by chrome.sidePanel.open(), letting the shortcut work even if the panel was closed.
   if (
-    isWindows &&
+    opensPanel &&
     typeof chrome !== 'undefined' &&
     chrome.sidePanel &&
     typeof chrome.sidePanel.open === 'function' &&
@@ -69,7 +77,7 @@ export function handleBackgroundCommand(command: string, tab?: chrome.tabs.Tab):
     });
   }
 
-  const commandId = isWindows
+  const commandId = opensPanel
     ? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     : undefined;
   const msg: ExtensionMessage = {
@@ -80,11 +88,11 @@ export function handleBackgroundCommand(command: string, tab?: chrome.tabs.Tab):
   };
 
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
-  const queuePendingForWindows = () => {
-    // Side panel for this window was closed and is still booting on Windows (including when
+  const queuePendingCommand = () => {
+    // Side panel for this window was closed and is still booting (including when
     // another window's open panel answered `{ ack: false }`): queue a short-lived pending command
     // in session storage so the target window's panel executes it right after initialization.
-    if (isWindows && chrome.storage?.session?.set) {
+    if (opensPanel && chrome.storage?.session?.set) {
       const pending: PendingExplainCommand = {
         tabId: typeof tab?.id === 'number' ? tab.id : undefined,
         windowId: typeof tab?.windowId === 'number' ? tab.windowId : undefined,
@@ -98,12 +106,12 @@ export function handleBackgroundCommand(command: string, tab?: chrome.tabs.Tab):
   };
   Promise.resolve(chrome.runtime.sendMessage(msg))
     .then((response: any) => {
-      if (isWindows && response?.ack !== true) {
-        queuePendingForWindows();
+      if (opensPanel && response?.ack !== true) {
+        queuePendingCommand();
       }
     })
     .catch(() => {
-      queuePendingForWindows();
+      queuePendingCommand();
     });
 }
 
@@ -124,10 +132,15 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.onStartup) {
   });
 }
 
-// Fallback if setPanelBehavior is unavailable or failed.
+// Firefox, or fallback if setPanelBehavior is unavailable or failed.
 if (typeof chrome !== 'undefined' && chrome.action?.onClicked) {
   chrome.action.onClicked.addListener((tab) => {
-    if (chrome.sidePanel && typeof chrome.sidePanel.open === 'function' && tab?.windowId !== undefined) {
+    const sidebar = firefoxSidebar();
+    if (sidebar) {
+      sidebar.toggle().catch((err) => {
+        console.error('Failed to toggle the sidebar:', err);
+      });
+    } else if (chrome.sidePanel && typeof chrome.sidePanel.open === 'function' && tab?.windowId !== undefined) {
       chrome.sidePanel.open({ windowId: tab.windowId }).catch((err) => {
         console.error('Failed to open side panel:', err);
       });

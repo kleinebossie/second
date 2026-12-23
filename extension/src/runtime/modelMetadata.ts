@@ -9,6 +9,7 @@
 import { MODEL_SHARDS } from './modelShards.js';
 import {
   detectWindows32Bit,
+  isFirefox,
   isWindowsIntegratedGpu,
   isWindowsPlatform,
 } from './platform.js';
@@ -81,7 +82,7 @@ const WASM_RELAXED_SIMD_PROBE = new Uint8Array([
 ]);
 
 // Validated 36-byte WASM Relaxed SIMD probe (i8x16.relaxed_swizzle, matching @wllama/wllama)
-// used on Windows so Chrome/Edge detect Relaxed SIMD accurately (and only flag Edge Enhanced
+// used in Firefox, and on Windows so Chrome/Edge detect Relaxed SIMD accurately (and only flag Edge Enhanced
 // Security when Relaxed SIMD is genuinely disabled) without altering Linux/Ubuntu behavior.
 const WINDOWS_WASM_RELAXED_SIMD_PROBE = new Uint8Array([
   0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 0,
@@ -153,7 +154,7 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
     if (wasmSupported) {
       try {
         relaxedSimdSupported = WebAssembly.validate(
-          isWindows ? WINDOWS_WASM_RELAXED_SIMD_PROBE : WASM_RELAXED_SIMD_PROBE
+          isWindows || isFirefox() ? WINDOWS_WASM_RELAXED_SIMD_PROBE : WASM_RELAXED_SIMD_PROBE
         );
       } catch {
         relaxedSimdSupported = false;

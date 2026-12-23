@@ -10,13 +10,14 @@ repository-code: "https://github.com/kleinebossie/second"
 url: "https://kleinebossie.github.io/second"
 abstract: >-
   Second is an open-source, offline-first post-game chess move explainer for
-  Lichess. It combines deterministic Stockfish fact extraction with compact
+  Lichess and Chess.com. It combines deterministic Stockfish fact extraction with compact
   Qwen 3.5 models (0.8B, 2B, and 4B) trained via teacher distillation and
   verifiable-reward GRPO (Reward v3) to explain chess moves in plain English
-  directly inside a Chrome or Edge side panel via wllama WebAssembly.
+  directly inside a Chrome, Edge, or Firefox side panel via wllama WebAssembly.
 keywords:
   - chess
   - lichess
+  - chess.com
   - stockfish
   - reinforcement-learning
   - verifiable-rewards

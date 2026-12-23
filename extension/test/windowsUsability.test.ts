@@ -11,7 +11,7 @@ import {
   requestPersistentStorageBestEffort,
   acquireWakeLockBestEffort,
   withWindowsOpfsLock,
-  formatWindowsFriendlyError,
+  formatFriendlyError,
 } from '../src/runtime/platform.js';
 import {
   checkHardwareCapabilities,
@@ -379,14 +379,14 @@ describe('Windows Platform & Usability Utilities', () => {
   });
 
   it('formats common Windows errors including Modern Standby drops and Edge Enhanced Security', () => {
-    expect(formatWindowsFriendlyError('QuotaExceededError: Cannot write past 1024', 'download').suggest08B).toBe(true);
-    expect(formatWindowsFriendlyError('NoModificationAllowedError', 'delete').message).toMatch(/locked/i);
-    expect(formatWindowsFriendlyError('TypeError: Failed to fetch', 'download').message).toMatch(/antivirus|firewall/i);
-    expect(formatWindowsFriendlyError('net::ERR_NETWORK_CHANGED', 'download').message).toMatch(/resume/i);
-    expect(formatWindowsFriendlyError('Incomplete download: 500 of 1000 bytes', 'download').message).toMatch(/resume/i);
-    expect(formatWindowsFriendlyError('WebAssembly.CompileError: relaxed simd', 'load').message).toMatch(/Enhance your security/i);
-    expect(formatWindowsFriendlyError('DXGI_ERROR_DEVICE_REMOVED during WebGPU', 'generate').suggestCpuFallback).toBe(true);
-    expect(formatWindowsFriendlyError('RangeError: Invalid typed array length', 'generate').suggest08B).toBe(true);
+    expect(formatFriendlyError('QuotaExceededError: Cannot write past 1024', 'download').suggest08B).toBe(true);
+    expect(formatFriendlyError('NoModificationAllowedError', 'delete').message).toMatch(/locked/i);
+    expect(formatFriendlyError('TypeError: Failed to fetch', 'download').message).toMatch(/antivirus|firewall/i);
+    expect(formatFriendlyError('net::ERR_NETWORK_CHANGED', 'download').message).toMatch(/resume/i);
+    expect(formatFriendlyError('Incomplete download: 500 of 1000 bytes', 'download').message).toMatch(/resume/i);
+    expect(formatFriendlyError('WebAssembly.CompileError: relaxed simd', 'load').message).toMatch(/Relaxed SIMD/);
+    expect(formatFriendlyError('DXGI_ERROR_DEVICE_REMOVED during WebGPU', 'generate').suggestCpuFallback).toBe(true);
+    expect(formatFriendlyError('RangeError: Invalid typed array length', 'generate').suggest08B).toBe(true);
   });
 
   it('keeps Linux manifest shortcuts unchanged while setting non-conflicting Chrome+Edge Windows shortcuts and min Chrome version', () => {
@@ -966,7 +966,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         caughtMsg = String(e?.message || e);
       }
       expect(caughtMsg).toMatch(/Windows WebGPU error during generation/i);
-      const formatted = formatWindowsFriendlyError(caughtMsg, 'generate');
+      const formatted = formatFriendlyError(caughtMsg, 'generate');
       expect(formatted.suggestCpuFallback).toBe(true);
       expect(formatted.suggest08B).toBeUndefined();
 

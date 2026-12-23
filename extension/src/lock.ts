@@ -2,7 +2,7 @@
  * Live-Game Lock (Fail Closed) for Second Chess Assistant.
  *
  * Implements strict fair-play verification per PLAN.md Section 9.3:
- * - Allowed: /analysis, /study/..., and game pages where the Lichess API confirms the game has ended.
+ * - Allowed: analysis boards, studies, and game pages where the site confirms the game has ended.
  * - Disallowed: active live games, puzzles, storm, racer, streak, TV, or unconfirmed games.
  * - Fail closed: if the API request fails, times out, or returns an ambiguous status -> LOCKED.
  */
@@ -10,6 +10,22 @@
 import type { ApiGameData } from './types.js';
 
 export type { ApiGameData };
+
+export type ChessSite = 'lichess' | 'chesscom';
+
+const SITE_ORIGINS: Record<string, ChessSite> = {
+  'https://lichess.org': 'lichess',
+  'https://www.chess.com': 'chesscom',
+};
+
+/** Only the real sites are trusted: other hosts, ports and plain http are never verified as safe. */
+export function siteFromUrl(rawUrl: string | URL | undefined): ChessSite | null {
+  try {
+    return SITE_ORIGINS[new URL(rawUrl ?? '').origin] ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export type PageDetection =
   | { pageType: 'analysis'; isAllowedType: true }
@@ -30,10 +46,19 @@ export type AccessEvaluation =
 
 export const LOCK_OFF_MESSAGE = 'Second is off during live games. Open the game after it ends.';
 export const PUZZLE_OFF_MESSAGE = 'Second is off during puzzles and tactical challenges.';
-export const VERIFYING_GAME_MESSAGE = 'Checking with Lichess that this game has ended.';
+export const VERIFYING_GAME_MESSAGE = 'Checking that this game has ended.';
 export const CHECK_FAILED_MESSAGE =
-  'Could not check with Lichess if this game has ended. Second will retry automatically, or you can reload the page.';
-export const OTHER_PAGE_MESSAGE = 'Open a finished Lichess game, analysis board, or study to use Second.';
+  'Could not check if this game has ended. Second will retry automatically, or you can reload the page.';
+export const CHESSCOM_ACCESS_MESSAGE =
+  'On Chess.com, click the button below to allow access. On Lichess, open a finished game, analysis board, or study.';
+export const SITE_ACCESS_MESSAGE = 'Second has no access to Lichess. Click the button below to allow it.';
+export const BOTH_SITES_ACCESS_MESSAGE =
+  'Second has no access to Lichess or Chess.com. Click the button below to allow access.';
+export const UNREADABLE_BOARD_MESSAGE =
+  'Second is off because it could not read the board on this page. Try reloading the page.';
+export const UNREADABLE_GAME_MESSAGE =
+  'Second could not read the moves from this game. Open it in the Chess.com analysis board.';
+export const OTHER_PAGE_MESSAGE = 'Open a finished game, analysis board, or study to use Second.';
 
 /**
  * Standard Lichess game termination statuses indicating a finished game.
@@ -104,22 +129,47 @@ const STUDY_LOBBY_SEGMENTS = new Set([
 ]);
 
 /**
- * Detect the Lichess page type from a URL.
+ * chess.com numbers live and daily games separately, so the same number can be two games. The game
+ * ID therefore keeps the kind: `live-123`, `daily-123`, or `any-123` when the URL does not say.
  */
+const CHESSCOM_GAME_ID_RE = /^(live|daily|any)-(\d{1,20})$/;
+
+function detectChesscomPage(rawPathname: string): PageDetection {
+  const pathname = rawPathname.replace(/^\/[a-z]{2}(?:[-_][A-Za-z]{2})?(?=\/)/, ''); // e.g. /fr/analysis
+
+  if (/^\/(?:puzzles|daily-chess-puzzle)(?:\/|$)/.test(pathname)) {
+    return { pageType: 'puzzle', isAllowedType: false };
+  }
+
+  // The analysis board of a daily game also opens while that game is running, so it needs the check.
+  const game =
+    pathname.match(/^\/(?:analysis\/)?game\/(live|daily)\/(\d{1,20})(?:\/|$)/) ??
+    pathname.match(/^\/(live|daily)\/game\/(\d{1,20})(?:\/|$)/);
+  if (game) {
+    return { pageType: 'game', gameId: `${game[1]}-${game[2]}`, isAllowedType: true };
+  }
+  const untyped = pathname.match(/^\/game\/(\d{1,20})(?:\/|$)/);
+  if (untyped) {
+    return { pageType: 'game', gameId: `any-${untyped[1]}`, isAllowedType: true };
+  }
+
+  // Boards that hold no game against a person: an empty board, a pasted PGN, or a finished bot game.
+  if (/^\/analysis(?:$|\/game\/(?:pgn|computer)\/)/.test(pathname)) {
+    return { pageType: 'analysis', isAllowedType: true };
+  }
+
+  return { pageType: 'other', isAllowedType: false };
+}
+
+/** Detects the page type from a Lichess or chess.com URL. */
 export function detectPageType(rawUrl: string | URL): PageDetection {
-  let url: URL;
-  try {
-    url = typeof rawUrl === 'string' ? new URL(rawUrl) : rawUrl;
-  } catch {
+  const site = siteFromUrl(rawUrl);
+  if (!site) {
     return { pageType: 'other', isAllowedType: false };
   }
 
-  // Only the real site is trusted: other hosts, ports and plain http are never verified as safe.
-  if (url.origin !== 'https://lichess.org') {
-    return { pageType: 'other', isAllowedType: false };
-  }
-
-  const pathname = url.pathname.replace(/\/+$/, ''); // trim trailing slashes
+  const pathname = new URL(rawUrl).pathname.replace(/\/+$/, ''); // trim trailing slashes
+  if (site === 'chesscom') return detectChesscomPage(pathname);
 
   // 1. Analysis board
   if (pathname === '/analysis' || pathname.startsWith('/analysis/')) {
@@ -170,7 +220,7 @@ const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 60_000;
 const gameStatusCache = new Map<string, { result: GameStatusResult; expiresAt: number }>();
 const finishedGameDataCache = new Map<string, { data: ApiGameData; expiresAt: number }>();
 const inFlightStatusChecks = new Map<string, Promise<GameStatusResult>>();
-let statusCooldownUntil = 0;
+const cooldownUntil: Record<ChessSite, number> = { lichess: 0, chesscom: 0 };
 
 function setGameStatusCache(gameId: string, result: GameStatusResult, ttlMs: number): void {
   if (gameStatusCache.has(gameId)) {
@@ -182,7 +232,7 @@ function setGameStatusCache(gameId: string, result: GameStatusResult, ttlMs: num
   gameStatusCache.set(gameId, { result, expiresAt: Date.now() + ttlMs });
 }
 
-/** True only when the Lichess API already confirmed that this game has ended. */
+/** True only when the site already confirmed that this game has ended. */
 export function isGameConfirmedFinished(gameId: string): boolean {
   const cached = gameStatusCache.get(gameId);
   return Boolean(cached && cached.result.isFinished && Date.now() < cached.expiresAt);
@@ -231,7 +281,8 @@ export function clearGameStatusCache(): void {
   gameStatusCache.clear();
   finishedGameDataCache.clear();
   inFlightStatusChecks.clear();
-  statusCooldownUntil = 0;
+  cooldownUntil.lichess = 0;
+  cooldownUntil.chesscom = 0;
 }
 
 function parseApiGameDataFromStatusPayload(data: any): ApiGameData | undefined {
@@ -265,24 +316,94 @@ function parseApiGameDataFromStatusPayload(data: any): ApiGameData | undefined {
 export interface CheckGameStatusOptions {
   /**
    * When true, bypasses cached non-finished (live/error) results so a game-end
-   * DOM cue can immediately re-verify termination via Lichess API.
+   * cue on the page can immediately re-verify termination with the site.
    * Always respects HTTP 429 rate-limit cooldowns and 24h finished-game cache.
    */
   bypassLiveCache?: boolean;
 }
 
+/** One site's answer about a game. `unclear` answers are errors: the game stays locked. */
+type GameAnswer =
+  | { status: string; isFinished: boolean; data?: ApiGameData }
+  | { unclear: string };
+
+type GameRequest = (url: string) => Promise<any>;
+
+class HttpStatusError extends Error {
+  constructor(
+    readonly status: number,
+    readonly headers: Headers | undefined
+  ) {
+    super(`The site returned status ${status}`);
+  }
+}
+
+async function askLichess(gameId: string, request: GameRequest): Promise<GameAnswer> {
+  const data = await request(
+    `https://lichess.org/game/export/${gameId}?moves=true&pgnInJson=false&clocks=false&evals=false&opening=true`
+  );
+  const status = (data?.status || '').toLowerCase().trim();
+  if (!status) return { unclear: 'Empty status in API response' };
+  if (data.id !== undefined && data.id !== gameId) return { unclear: 'API answered for another game' };
+  return {
+    status,
+    isFinished: FINISHED_GAME_STATUSES.has(status),
+    data: parseApiGameDataFromStatusPayload(data),
+  };
+}
+
+const CHESSCOM_RESULTS = new Set(['1-0', '0-1', '1/2-1/2']);
+
 /**
- * Query Lichess API to check if a specific game has ended.
+ * Reads the answer of the endpoint that the chess.com board itself loads. It is not documented, so
+ * two fields must agree: one renamed or misread field must never unlock a running game.
+ * Returns null when the answer does not describe game `id`.
+ */
+function readChesscomAnswer(payload: any, id: string): Exclude<GameAnswer, { unclear: string }> | null {
+  const game = payload?.game;
+  if (!game || typeof game !== 'object') return null;
+  // String() turns [5] into "5" and throws on some objects
+  if (!['string', 'number'].includes(typeof game.id) || String(game.id) !== id) return null;
+  const isFinished = game.isFinished === true && CHESSCOM_RESULTS.has(game.pgnHeaders?.Result);
+  return {
+    isFinished,
+    status: isFinished ? String(game.gameEndReason || 'finished') : 'started',
+    data: { moves: [], chesscomGame: game },
+  };
+}
+
+async function askChesscom(gameId: string, request: GameRequest): Promise<GameAnswer> {
+  const [, kind, id] = gameId.match(CHESSCOM_GAME_ID_RE)!;
+  const ask = async (type: string) =>
+    readChesscomAnswer(await request(`https://www.chess.com/callback/${type}/game/${id}`), id);
+  const missingIs404 = (err: unknown) => {
+    if (err instanceof HttpStatusError && err.status === 404) return undefined;
+    throw err;
+  };
+
+  // Without a kind in the URL the number can be a live game, a daily game or both. All must have ended.
+  const answers =
+    kind === 'any'
+      ? await Promise.all([ask('live').catch(missingIs404), ask('daily').catch(missingIs404)])
+      : [await ask(kind)];
+  const games = answers.filter((game) => game !== undefined);
+  if (games.length === 0 || games.includes(null)) return { unclear: 'No clear answer about this game' };
+  return games.find((game) => !game!.isFinished) ?? games[0]!;
+}
+
+/**
+ * Asks the site if a specific game has ended.
  * Fail-closed: any network failure, timeout, non-200 response, or unclear status returns isFinished: false.
  * Deduplicates in-flight calls and caches finished games for 24h, live games for 5s, and errors briefly.
- * Also caches finished-game moves and metadata from the single response to avoid a duplicate `/game/export/` fetch.
+ * Also caches finished-game moves and metadata from the same response to avoid a second request.
  */
 export async function checkGameStatus(
   gameId: string,
   fetchFn: typeof fetch = fetch,
   options: CheckGameStatusOptions = {}
 ): Promise<GameStatusResult> {
-  if (!gameId || !/^[a-zA-Z0-9]{8}$/.test(gameId)) {
+  const site: ChessSite = CHESSCOM_GAME_ID_RE.test(gameId) ? 'chesscom' : 'lichess';
+  if (site === 'lichess' && !/^[a-zA-Z0-9]{8}$/.test(gameId)) {
     return { isFinished: false, error: 'Invalid game ID' };
   }
 
@@ -297,8 +418,8 @@ export async function checkGameStatus(
     gameStatusCache.delete(gameId);
   }
 
-  if (now < statusCooldownUntil) {
-    return { isFinished: false, error: 'Lichess API rate-limit cooldown active' };
+  if (now < cooldownUntil[site]) {
+    return { isFinished: false, error: 'Rate-limit cooldown active' };
   }
 
   if (fetchFn === fetch) {
@@ -307,81 +428,47 @@ export async function checkGameStatus(
   }
 
   const runCheck = async (): Promise<GameStatusResult> => {
-    const exportUrl = `https://lichess.org/game/export/${gameId}?moves=true&pgnInJson=false&clocks=false&evals=false&opening=true`;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
+    const request: GameRequest = async (url) => {
+      const init: RequestInit = {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      };
+      const response = await (fetchFn === globalThis.fetch
+        ? fetchFn.call(globalThis, url, init)
+        : fetchFn(url, init));
+      if (!response.ok) throw new HttpStatusError(response.status, response.headers);
+      return response.json();
+    };
+    const fail = (error: string, ttlMs: number): GameStatusResult => {
+      const result: GameStatusResult = { isFinished: false, error };
+      setGameStatusCache(gameId, result, ttlMs);
+      return result;
+    };
 
     try {
-      const activeFetch = fetchFn || globalThis.fetch;
-      const response = await (activeFetch === globalThis.fetch
-        ? activeFetch.call(globalThis, exportUrl, {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-          })
-        : activeFetch(exportUrl, {
-            method: 'GET',
-            headers: { Accept: 'application/json' },
-            signal: controller.signal,
-          }));
+      const answer = await (site === 'chesscom' ? askChesscom : askLichess)(gameId, request);
+      if ('unclear' in answer) return fail(answer.unclear, 3_000);
 
-      if (response.status === 429) {
-        const cooldownMs = parseRetryAfterMs(response.headers, DEFAULT_RATE_LIMIT_COOLDOWN_MS);
-        statusCooldownUntil = Date.now() + cooldownMs;
-        const rateLimitResult: GameStatusResult = {
-          isFinished: false,
-          error: 'Lichess API returned status 429',
-        };
-        setGameStatusCache(gameId, rateLimitResult, Math.min(cooldownMs, 10_000));
-        return rateLimitResult;
-      }
-
-      if (!response.ok) {
-        const httpErrResult: GameStatusResult = {
-          isFinished: false,
-          error: `Lichess API returned status ${response.status}`,
-        };
-        setGameStatusCache(gameId, httpErrResult, 5_000);
-        return httpErrResult;
-      }
-
-      const data = await response.json();
-      const status = (data?.status || '').toLowerCase().trim();
-
-      if (!status) {
-        const emptyResult: GameStatusResult = { isFinished: false, error: 'Empty status in API response' };
-        setGameStatusCache(gameId, emptyResult, 3_000);
-        return emptyResult;
-      }
-
-      if (data.id !== undefined && data.id !== gameId) {
-        const mismatch: GameStatusResult = { isFinished: false, error: 'API answered for another game' };
-        setGameStatusCache(gameId, mismatch, 3_000);
-        return mismatch;
-      }
-
-      const isFinished = FINISHED_GAME_STATUSES.has(status);
+      const { status, isFinished, data } = answer;
+      // Finished games cached for 24h; live games cached for 5s.
+      const ttlMs = isFinished ? 86_400_000 : 5_000;
       const result: GameStatusResult = isFinished
         ? { isFinished: true, status }
         : { isFinished: false, status };
-
-      // Finished games cached for 24h; live games cached for 5s.
-      const ttlMs = isFinished ? 86_400_000 : 5_000;
       setGameStatusCache(gameId, result, ttlMs);
-      if (isFinished) {
-        const gameData = parseApiGameDataFromStatusPayload(data);
-        if (gameData) {
-          setFinishedGameDataCache(gameId, gameData, ttlMs);
-        }
-      }
+      if (isFinished && data) setFinishedGameDataCache(gameId, data, ttlMs);
       return result;
     } catch (err: any) {
-      const errorResult: GameStatusResult = {
-        isFinished: false,
-        error: err?.message || 'Network error fetching game status',
-      };
-      setGameStatusCache(gameId, errorResult, 3_000);
-      return errorResult;
+      if (err instanceof HttpStatusError) {
+        if (err.status !== 429) return fail(err.message, 5_000);
+        const cooldownMs = parseRetryAfterMs(err.headers, DEFAULT_RATE_LIMIT_COOLDOWN_MS);
+        cooldownUntil[site] = Date.now() + cooldownMs;
+        return fail(err.message, Math.min(cooldownMs, 10_000));
+      }
+      return fail(err?.message || 'Network error fetching game status', 3_000);
     } finally {
       clearTimeout(timeoutId);
     }
@@ -420,7 +507,7 @@ export async function evaluatePageAccess(
     case 'study':
       return {
         allowed: true,
-        reason: 'Lichess Study is open for review.',
+        reason: 'Study is open for review.',
         pageType: 'study',
       };
 

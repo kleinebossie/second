@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Second - Free Local Stockfish Move Explainer for Lichess</title>
-  <meta name="description" content="Free, open-source Chrome and Edge side panel for Lichess post-game review. Stockfish computes the score and best move; a local AI model explains why. Off during live games. Independent project by Joe Bos (kleinebossie), unaffiliated with chess-second.com." />
+  <title>Second - Free Local Stockfish Move Explainer for Lichess and Chess.com</title>
+  <meta name="description" content="Free, open-source browser side panel for Lichess and Chess.com post-game review on Chrome, Edge, and desktop Firefox. Stockfish computes the score and best move; a local AI model explains why. Off during live games. Independent project by Joe Bos (kleinebossie), unaffiliated with Lichess, Chess.com, or chess-second.com." />
   <meta name="google-site-verification" content="Efm7lRQ1XeHKr8TZvHjyhZ4CfqcT1RZTO_iRqCT5rAE" />
   <link rel="canonical" href="https://kleinebossie.github.io/second/" />
   <link rel="icon" type="image/svg+xml" href="./assets/logo-mark.svg" />
@@ -13,29 +13,29 @@
   <!-- OpenGraph / Social Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://kleinebossie.github.io/second/" />
-  <meta property="og:title" content="Second - Free Local Stockfish Move Explainer for Lichess" />
-  <meta property="og:description" content="Free, open-source Chrome and Edge side panel for Lichess post-game analysis. Runs locally in WebAssembly with no accounts, API keys, or telemetry. Locked during live games." />
+  <meta property="og:title" content="Second - Free Local Stockfish Move Explainer for Lichess and Chess.com" />
+  <meta property="og:description" content="Free, open-source browser side panel for Lichess and Chess.com post-game analysis on Chrome, Edge, and desktop Firefox. Runs locally in WebAssembly with no accounts, API keys, or telemetry. Locked during live games." />
   <meta property="og:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Second - Free Local Stockfish Move Explainer for Lichess" />
-  <meta name="twitter:description" content="Free local Stockfish move explainer in the Lichess Chrome/Edge side panel. No accounts or API keys. Locked during live games." />
+  <meta name="twitter:title" content="Second - Free Local Stockfish Move Explainer for Lichess and Chess.com" />
+  <meta name="twitter:description" content="Free local Stockfish move explainer for Lichess and Chess.com in Chrome, Edge, and desktop Firefox. No accounts or API keys. Locked during live games." />
   <meta name="twitter:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
 
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    "name": "Second - Local AI Chess Coach for Lichess",
+    "name": "AI Chess Coach: Game Review for Lichess & Chess.com - Second",
     "alternateName": "Second Chess Extension (kleinebossie/second)",
     "applicationCategory": "EducationalApplication",
     "applicationSubCategory": "BrowserExtension",
-    "operatingSystem": "Chrome, Microsoft Edge (Windows, macOS, Linux)",
-    "softwareVersion": "1.1.2",
+    "operatingSystem": "Chrome, Microsoft Edge, Firefox 153+ (Windows, macOS, Linux)",
+    "softwareVersion": "1.1.3",
     "url": "https://kleinebossie.github.io/second/",
     "downloadUrl": "https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb",
     "installUrl": "https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb",
     "screenshot": "https://kleinebossie.github.io/second/assets/social-preview-1280x640.png",
-    "description": "Free, open-source Chrome and Edge side-panel extension for Lichess that explains Stockfish evaluations in plain English locally via WebAssembly (wllama + Stockfish). Fail-closed lock disables analysis during live games and puzzles. Independent open-source project by Joe Bos (kleinebossie), unaffiliated with chess-second.com.",
+    "description": "Free, open-source browser side-panel extension for Lichess and Chess.com that explains Stockfish evaluations in plain English locally via WebAssembly (wllama + Stockfish) on Chrome, Edge, and desktop Firefox. Fail-closed lock disables analysis during live games, unfinished daily games, and puzzles. Independent open-source project by Joe Bos (kleinebossie), unaffiliated with Lichess, Chess.com, or chess-second.com.",
     "license": "https://github.com/kleinebossie/second/blob/main/extension/LICENSE",
     "isAccessibleForFree": true,
     "offers": {
@@ -713,9 +713,9 @@
     <section class="hero">
       <div class="container">
         <div class="hero-copy">
-          <h1>Plain-English post-game analysis for Lichess.</h1>
+          <h1>Plain-English post-game analysis for Lichess and Chess.com.</h1>
           <p class="hero-lead">
-            Stockfish computes the evaluation and best move; a small AI model running in your Chrome or Edge side panel writes the explanation. Free, open source, and off during live games.
+            Stockfish computes the evaluation and best move, and a small AI model running in your browser side panel writes the explanation. Free, open source, and off during live games.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb">
@@ -732,7 +732,7 @@
             No accounts, API keys, or telemetry (Apache 2.0 / GPLv3). Edge installs directly from the Chrome Web Store.
           </p>
           <p class="hero-pgn-tip">
-            Playing on Chess.com? Paste a PGN into <a href="https://lichess.org/paste">Lichess Analysis</a> or the <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a> for local explanations.
+            On Chess.com in Chrome or Edge, click <strong>Use Second on Chess.com</strong> in the panel to grant access once. The add-on for desktop Firefox 153+ is not on Mozilla Add-ons yet; <a href="#platforms">details below</a>.
           </p>
         </div>
 
@@ -829,30 +829,30 @@
       <div class="container">
         <h2>Can you use this during a game?</h2>
         <p class="section-intro">
-          No. Both Stockfish and the model stay off during live games and puzzles. The lock only checks the Lichess tab next to the panel, not your other tabs or windows, so do not use Second while you have a live game open elsewhere.
+          No. Both Stockfish and the model stay off during live games, unfinished daily games, and puzzles on Lichess and Chess.com. The lock checks only the tab next to the panel, not your other tabs or windows, so do not use Second while a live game is open elsewhere.
         </p>
 
         <div class="lock-grid">
           <div class="lock-column lock-allowed">
             <h3>Works on</h3>
             <ul>
-              <li>Analysis boards (<code>/analysis</code>)</li>
-              <li>Studies (<code>/study/{id}</code>)</li>
-              <li>Finished games confirmed as ended by Lichess</li>
+              <li>Lichess analysis boards (<code>/analysis</code>), studies (<code>/study/{id}</code>), and confirmed finished games</li>
+              <li>Chess.com analysis boards (including side variations) and confirmed finished live or daily games (game and game review pages)</li>
+              <li>Standard chess and Chess960 on both sites (no other variants)</li>
             </ul>
           </div>
           <div class="lock-column lock-blocked">
             <h3>Locked on</h3>
             <ul>
-              <li>Live and correspondence games</li>
-              <li>Puzzles (<code>/training</code>), Storm, Racer, Streak, and TV</li>
-              <li>Any page where the check fails or times out</li>
+              <li>Live games and unfinished daily or correspondence games</li>
+              <li>Puzzles, Storm, Racer, Streak, TV, events, and broadcasts</li>
+              <li>Any page or game that cannot be verified, or any board still being played</li>
             </ul>
           </div>
         </div>
 
         <p class="lock-proof">
-          Check the lock yourself in <a href="https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts">lock.ts</a> or read the <a href="https://github.com/kleinebossie/second/blob/main/docs/privacy.md">privacy policy</a>.
+          On Chess.com, Second requires both a finished flag and a real result before unlocking. Check the lock yourself in <a href="https://github.com/kleinebossie/second/blob/main/extension/src/lock.ts">lock.ts</a> or read the <a href="https://github.com/kleinebossie/second/blob/main/docs/privacy.md">privacy policy</a>.
         </p>
       </div>
     </section>
@@ -924,19 +924,23 @@
       <div class="container">
         <div class="platform-box">
           <div>
-            <h3>On Chess.com or Firefox?</h3>
+            <h3>Where it works</h3>
             <p>
-              Lichess on Chrome and Edge only for now. You can still paste any Chess.com PGN into <a href="https://lichess.org/paste">Lichess Analysis</a> or the <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a>. Follow the tracking issues below for <code>v1.2</code>.
+              Second runs on Chrome, Edge, and desktop Firefox 153 or newer (not Firefox for Android). On Chrome and Edge, Lichess works without extra permissions and Chess.com access is optional: click <strong>Use Second on Chess.com</strong> in the panel to grant it once, and revoke it anytime in extension settings. Firefox opens Second as a sidebar with both sites listed at install. It is not on Mozilla Add-ons yet; until then, you can build it from source and load it temporarily. On Chess.com, studies/lessons/library, events and broadcasts, and bot games on the play page are not supported.
             </p>
           </div>
           <div class="tracker-links">
-            <a class="tracker-link" href="https://github.com/kleinebossie/second/issues/1">
-              <span>Chess.com support</span>
-              <span class="tracker-meta">Issue #1</span>
+            <a class="tracker-link" href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb">
+              <span>Chrome and Edge</span>
+              <span class="tracker-meta">Chrome Web Store</span>
             </a>
-            <a class="tracker-link" href="https://github.com/kleinebossie/second/issues/2">
-              <span>Firefox port</span>
-              <span class="tracker-meta">Issue #2</span>
+            <a class="tracker-link" href="https://github.com/kleinebossie/second#development">
+              <span>Desktop Firefox 153+</span>
+              <span class="tracker-meta">Build from source</span>
+            </a>
+            <a class="tracker-link" href="https://github.com/kleinebossie/second/blob/main/docs/privacy.md">
+              <span>Network and permissions</span>
+              <span class="tracker-meta">Privacy policy</span>
             </a>
           </div>
         </div>
@@ -946,7 +950,7 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>Open-source project by Joe Bos (<code>kleinebossie</code>) · Apache 2.0 / GPLv3 · Unaffiliated with chess-second.com</span>
+      <span>Open-source project by Joe Bos (<code>kleinebossie</code>) · Apache 2.0 / GPLv3 · Unaffiliated with Lichess, Chess.com, or chess-second.com</span>
       <div class="footer-links">
         <a href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb">Chrome Web Store</a>
         <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a>

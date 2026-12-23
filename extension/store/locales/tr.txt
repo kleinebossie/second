@@ -1,0 +1,23 @@
+Second, biten satranç oyunlarındaki hamleleri incelemeniz için ücretsiz ve açık kaynaklı bir yan paneldir. Lichess ve Chess.com'daki bitmiş oyunlarda, analiz tahtalarında ve Lichess çalışmalarında çalışır. Başta belirtelim: arayüz ve tüm açıklamalar yalnızca İngilizcedir.
+
+Nasıl çalışır
+Bir hamle seçip açıklama istersiniz; Second her seferinde tek bir hamleyi inceler. Stockfish değerlendirmeyi, yargıyı (büyük hata, hata gibi) ve en iyi hamleyi verir. Ardından bilgisayarınızda çalışan küçük bir yapay zeka modeli, hamlenin neden iyi ya da kötü olduğunu birkaç cümleyle yazar. Daha fazla ayrıntı için Longer düğmesine basabilirsiniz. Açıklamaları düz metin, Lichess çalışma yorumu veya Discord kartı olarak kopyalamak da mümkündür.
+
+Yapay zekanın sınırları
+Model küçüktür ve hata yapar. Second, konumla çeliştiğini kanıtlayabildiği cümleleri elese de testlerimizde açıklamaların neredeyse yarısında en az bir yanlış ayrıntı kaldı. Değerlendirme, yargı ve en iyi hamle konusunda her zaman Stockfish'e güvenin.
+
+İndirme, çevrimdışı kullanım ve gizlilik
+Second ücretsizdir ve açık kaynaklıdır; hesap, API anahtarı, abonelik ya da telemetri yoktur. İlk kullanımda tek seferlik bir model indirilir: varsayılan Second 0.8B (yaklaşık 508 MB) veya Second 2B (yaklaşık 1,2 GB). İstediğiniz zaman Settings üzerinden silebilirsiniz. İndirme bittikten sonra motor ve model çevrimdışı çalışır. Second yalnızca oyunun bitip bitmediğini kontrol etmek için Lichess veya Chess.com'a, ayrıca kapatabileceğiniz Cloud Eval özelliği için Lichess'e bağlanır. Chess.com için tarayıcınız bir kez izin ister.
+
+Kısayollar: Windows'ta paneli açmak için Ctrl+Shift+2, seçili hamleyi açıklamak için Ctrl+Shift+9 kullanılır. Linux ve macOS'ta Alt+Shift+S ve Alt+Shift+E geçerlidir.
+
+Adil oyun
+Canlı oyunlarda, bulmacalarda ve Second'ın doğrulayamadığı sayfalarda sistem kapalı kalır. Kilit yalnızca yan panelin yanındaki sekmeyi kontrol eder, diğer sekmelerinizi veya pencerelerinizi göremez. Bu yüzden başka bir yerde canlı oyununuz açıkken Second'ı kullanmayın.
+
+Ekran görüntüleri ve video, gerçek yan paneli yerel bir demo tahtasının yanında gösterir.
+
+Kurulum yapmadan web demosunu deneyin:
+https://huggingface.co/spaces/joebos/second-chess-demo
+
+Kaynak kodu (Apache 2.0 / GPLv3):
+https://github.com/kleinebossie/second

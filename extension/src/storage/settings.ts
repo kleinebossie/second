@@ -13,7 +13,6 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
-  density: 'comfortable',
 };
 
 const SETTINGS_KEY = 'second_settings';
@@ -72,10 +71,6 @@ function sanitizeSettings(raw: unknown): ExtensionSettings {
       typeof obj.showBoardArrows === 'boolean'
         ? obj.showBoardArrows
         : DEFAULT_SETTINGS.showBoardArrows,
-    density:
-      obj.density === 'comfortable' || obj.density === 'compact'
-        ? obj.density
-        : DEFAULT_SETTINGS.density,
   };
   if (typeof obj.modelSizeExplicit === 'boolean') {
     result.modelSizeExplicit = obj.modelSizeExplicit;
@@ -110,26 +105,33 @@ function sanitizeSettings(raw: unknown): ExtensionSettings {
   return result;
 }
 
+function readChromeSettings(storageApi: chrome.storage.LocalStorageArea): Promise<ExtensionSettings> {
+  return new Promise((resolve, reject) => {
+    storageApi.get([SETTINGS_KEY], (result) => {
+      const lastError = chrome.runtime?.lastError;
+      if (lastError) {
+        reject(new Error(lastError.message || 'Failed to load settings'));
+        return;
+      }
+      const sanitized = sanitizeSettings(result?.[SETTINGS_KEY]);
+      cachedSettings = sanitized;
+      resolve({ ...sanitized });
+    });
+  });
+}
+
 export async function loadSettings(): Promise<ExtensionSettings> {
   const storageApi = ensureSettingsCacheBinding();
   if (storageApi) {
     if (cachedSettings) {
       return { ...cachedSettings };
     }
-    return new Promise((resolve) => {
-      storageApi.get([SETTINGS_KEY], (result) => {
-        const lastError = chrome.runtime?.lastError;
-        if (lastError) {
-          console.warn('Failed to load settings from chrome.storage.local:', lastError.message);
-          resolve({ ...DEFAULT_SETTINGS });
-          return;
-        }
-        const stored = result?.[SETTINGS_KEY];
-        const sanitized = sanitizeSettings(stored);
-        cachedSettings = sanitized;
-        resolve({ ...sanitized });
-      });
-    });
+    try {
+      return await readChromeSettings(storageApi);
+    } catch (err) {
+      console.warn('Failed to load settings from chrome.storage.local:', err);
+      return { ...DEFAULT_SETTINGS };
+    }
   }
 
   // Fallback for non-extension environments (tests)
@@ -150,7 +152,8 @@ export async function loadSettings(): Promise<ExtensionSettings> {
 export function saveSettings(settings: Partial<ExtensionSettings>): Promise<ExtensionSettings> {
   return enqueueSettingsWrite(async () => {
     const storageApi = ensureSettingsCacheBinding();
-    const current = storageApi && cachedSettings ? cachedSettings : await loadSettings();
+    // A failed read must fail the save, or the defaults would replace the user's other settings
+    const current = storageApi ? (cachedSettings ?? (await readChromeSettings(storageApi))) : await loadSettings();
     const updated: ExtensionSettings = sanitizeSettings({
       ...current,
       ...settings,

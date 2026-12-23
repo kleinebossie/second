@@ -186,6 +186,18 @@ describe('Live SVG Board Overlay', () => {
     expect(firstBoard.style.position).toBe('');
   });
 
+  it('draws the shorter arrow on top, so a longer move along the same line does not hide it', () => {
+    document.body.innerHTML = '<div class="cg-wrap orientation-white"><cg-container></cg-container></div>';
+    renderBoardHighlight({
+      arrows: [
+        { from: 'e2', to: 'e3', color: 'emerald' },
+        { from: 'e2', to: 'e4', color: 'coral' },
+      ],
+    });
+    const drawn = [...document.querySelectorAll('.second-overlay-arrow')].map((a) => a.getAttribute('data-to'));
+    expect(drawn).toEqual(['e4', 'e3']);
+  });
+
   it('draws on the main board, not on a mini board that comes first', () => {
     document.body.innerHTML = `
       <div class="mini-game"><div class="cg-wrap orientation-black"><cg-container></cg-container></div></div>

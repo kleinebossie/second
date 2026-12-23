@@ -1,0 +1,23 @@
+O Second é um painel lateral gratuito e de código aberto para revisar lances depois que a partida acaba. Funciona em partidas finalizadas e tabuleiros de análise no Lichess e no Chess.com, além de estudos do Lichess. Aviso logo de início: a interface e as explicações são apenas em inglês.
+
+Como funciona
+Você escolhe um lance e pede uma explicação, um lance por vez. O Stockfish dá a avaliação, o veredito e o melhor lance. Em seguida, um pequeno modelo de IA no seu próprio computador escreve algumas frases explicando o porquê. O botão Longer mostra mais detalhes quando você quiser. Também dá para copiar a explicação como texto simples, comentário de estudo do Lichess ou card para o Discord.
+
+Os limites da IA
+O modelo é pequeno e erra. O Second descarta frases que consegue provar estarem erradas na posição, mas mesmo assim, nos nossos testes, quase metade das explicações ainda tinha pelo menos um detalhe errado. Confie sempre no Stockfish para a avaliação, o veredito e o melhor lance.
+
+Download, modo offline e privacidade
+O Second é gratuito e open source, sem conta, chave de API, assinatura ou telemetria. Na primeira vez, você baixa um modelo uma única vez: o Second 0.8B por padrão (cerca de 508 MB) ou o Second 2B (cerca de 1,2 GB). Depois disso, motor e modelo rodam offline. Dá para apagar o modelo quando quiser em Settings. O Second só consulta o Lichess ou o Chess.com para confirmar se a partida terminou, e o Lichess para o Cloud Eval (que pode ser desativado). No Chess.com, a extensão pede permissão uma só vez.
+
+Atalhos: no Windows, Ctrl+Shift+2 abre o painel e Ctrl+Shift+9 explica o lance selecionado. No Linux e no macOS, use Alt+Shift+S e Alt+Shift+E.
+
+Fair play
+O Second fica desligado durante partidas ao vivo, problemas táticos e em qualquer página que ele não consiga verificar. A trava olha apenas a aba ao lado do painel e não enxerga suas outras abas ou janelas, então não use o Second enquanto tiver uma partida ao vivo aberta em outro lugar.
+
+As capturas de tela e o vídeo mostram o painel real ao lado de um tabuleiro de demonstração local.
+
+Teste na demo web sem instalar nada:
+https://huggingface.co/spaces/joebos/second-chess-demo
+
+Código-fonte (Apache 2.0 / GPLv3):
+https://github.com/kleinebossie/second

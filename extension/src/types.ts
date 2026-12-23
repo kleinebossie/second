@@ -28,7 +28,6 @@ export interface ExtensionSettings {
   cloudEval: boolean;
   autoExplain: boolean;
   showBoardArrows: boolean;
-  density: 'comfortable' | 'compact';
   modelSizeExplicit?: boolean;
   completedExplanationsCount?: number;
   reviewPromptDismissed?: boolean;
@@ -72,9 +71,11 @@ export interface ApiGameData {
   opening?: string;
   initialFen?: string;
   variant?: string;
+  /** chess.com's answer as it came in. `readChesscomGame` turns it into the fields above. */
+  chesscomGame?: Record<string, any>;
 }
 
-export interface LichessGameState {
+export interface BoardPageState {
   url: string;
   pageType: PageType;
   gameId?: string;
@@ -105,7 +106,7 @@ export interface LichessGameState {
 
 export type ExtensionMessage =
   | { type: 'GET_PAGE_STATE' }
-  | { type: 'LICHESS_STATE_UPDATE'; payload: LichessGameState }
+  | { type: 'PAGE_STATE_UPDATE'; payload: BoardPageState }
   | { type: 'HIGHLIGHT_BOARD'; payload: BoardHighlightPayload }
   | { type: 'CLEAR_BOARD_HIGHLIGHT' }
   | { type: 'NAVIGATE_MOVE'; direction: NavigateMoveDirection; ply?: number }

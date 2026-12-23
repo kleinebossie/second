@@ -88,6 +88,7 @@ def main() -> int:
     )
     _run_step("Extension tests + fair-play lock properties", ["npm", "test"], cwd=REPO_ROOT / "extension")
     _run_step("Extension production build + CSP verification", ["npm", "run", "build"], cwd=REPO_ROOT / "extension")
+    _run_step("Firefox add-on production build", ["npm", "run", "build:firefox"], cwd=REPO_ROOT / "extension")
     _run_step("Demo Space static production build", ["node", "demo_space/static/build.js"])
 
     if args.mutation:

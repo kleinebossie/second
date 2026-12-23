@@ -79,13 +79,12 @@ function enqueueRatingsWrite(task: () => Promise<void>): Promise<void> {
 async function chromeGet(
   storageApi: chrome.storage.LocalStorageArea,
   keys: string[]
-): Promise<Record<string, any> | undefined> {
-  return new Promise((resolve) => {
+): Promise<Record<string, any>> {
+  return new Promise((resolve, reject) => {
     storageApi.get(keys, (result) => {
       const lastError = chrome.runtime?.lastError;
       if (lastError) {
-        console.warn('Failed to load ratings from chrome.storage.local:', lastError.message);
-        resolve(undefined);
+        reject(new Error(lastError.message || 'Failed to load ratings'));
         return;
       }
       resolve(result || {});
@@ -125,6 +124,7 @@ async function chromeRemove(
   });
 }
 
+/** Rejects when storage cannot be read: a write on top of an empty index would lose every rating. */
 async function loadChromeIndexAndMigrate(
   storageApi: chrome.storage.LocalStorageArea
 ): Promise<string[]> {
@@ -133,9 +133,6 @@ async function loadChromeIndexAndMigrate(
   }
 
   const res = await chromeGet(storageApi, [RATINGS_INDEX_KEY, LEGACY_RATINGS_KEY]);
-  if (!res) {
-    return [];
-  }
 
   const rawIndex = Array.isArray(res[RATINGS_INDEX_KEY])
     ? (res[RATINGS_INDEX_KEY] as string[])
@@ -275,28 +272,32 @@ export function deleteRating(id: string): Promise<void> {
 export async function getRatings(): Promise<UserRating[]> {
   const storageApi = ensureRatingsCacheBinding();
   if (storageApi) {
-    const index = await loadChromeIndexAndMigrate(storageApi);
-    if (index.length === 0) {
-      cachedRatingsMap = new Map();
+    try {
+      const index = await loadChromeIndexAndMigrate(storageApi);
+      if (index.length === 0) {
+        cachedRatingsMap = new Map();
+        return [];
+      }
+      if (cachedRatingsMap && index.every((id) => cachedRatingsMap!.has(id))) {
+        return index.map((id) => cachedRatingsMap!.get(id)!);
+      }
+      const keys = index.map(ratingKey);
+      const items = await chromeGet(storageApi, keys);
+      const map = new Map<string, UserRating>();
+      const results: UserRating[] = [];
+      for (const id of index) {
+        const entry = items[ratingKey(id)];
+        if (entry && typeof entry === 'object') {
+          map.set(id, entry as UserRating);
+          results.push(entry as UserRating);
+        }
+      }
+      cachedRatingsMap = map;
+      return results;
+    } catch (err) {
+      console.warn('Failed to load ratings from chrome.storage.local:', err);
       return [];
     }
-    if (cachedRatingsMap && index.every((id) => cachedRatingsMap!.has(id))) {
-      return index.map((id) => cachedRatingsMap!.get(id)!);
-    }
-    const keys = index.map(ratingKey);
-    const items = await chromeGet(storageApi, keys);
-    if (!items) return [];
-    const map = new Map<string, UserRating>();
-    const results: UserRating[] = [];
-    for (const id of index) {
-      const entry = items[ratingKey(id)];
-      if (entry && typeof entry === 'object') {
-        map.set(id, entry as UserRating);
-        results.push(entry as UserRating);
-      }
-    }
-    cachedRatingsMap = map;
-    return results;
   }
 
   try {

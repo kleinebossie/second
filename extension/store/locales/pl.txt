@@ -1,0 +1,23 @@
+Second to darmowy, otwartoźródłowy panel boczny do omawiania ruchów po zakończonej partii. Działa w zakończonych partiach i na szachownicach analizy na Lichess i Chess.com, a także w studiach na Lichess. Ważna uwaga na start: interfejs i wszystkie wyjaśnienia są wyłącznie po angielsku.
+
+Jak to działa
+Wybierasz konkretny ruch i prosisz o omówienie. Second analizuje po jednym ruchu naraz. Stockfish podaje ocenę pozycji, werdykt i najlepszy ruch, a mały model AI na Twoim komputerze dopisuje kilka zdań o tym, dlaczego dany ruch jest dobry albo zły. Przycisk Longer daje szerszy opis. Wyjaśnienie skopiujesz jako zwykły tekst, komentarz do studium Lichess albo kartę na Discorda.
+
+Ograniczenia modelu
+Model jest niewielki i popełnia błędy. Second usuwa zdania, które potrafi od razu zweryfikować jako błędne, ale w naszych testach niemal połowa wyjaśnień i tak miała przynajmniej jeden błędny szczegół. W kwestii oceny, werdyktu i najlepszego ruchu zawsze ufaj Stockfishowi.
+
+Pobieranie, praca offline i prywatność
+Second jest darmowy i otwartoźródłowy, bez konta, klucza API, subskrypcji ani telemetrii. Przy pierwszym uruchomieniu pobiera jednorazowo model: domyślny Second 0.8B (ok. 508 MB) albo większy Second 2B (ok. 1,2 GB). W Settings możesz go w każdej chwili usunąć. Po pobraniu silnik i model działają offline. Second łączy się z Lichess lub Chess.com tylko po to, żeby sprawdzić, czy partia już się skończyła, oraz z Lichess po Cloud Eval (możesz to wyłączyć). Na Chess.com poprosi o zgodę jeden raz.
+
+Skróty klawiszowe: na Windowsie Ctrl+Shift+2 otwiera panel, a Ctrl+Shift+9 wyjaśnia wybrany ruch. Na Linuksie i macOS są to Alt+Shift+S oraz Alt+Shift+E.
+
+Fair play
+Podczas trwających partii, zadań szachowych i na stronach, których nie da się zweryfikować, Second pozostaje wyłączony. Blokada sprawdza wyłącznie kartę obok panelu i nie widzi innych kart ani okien, więc nie korzystaj z rozszerzenia, kiedy masz gdzieś otwartą aktywną partię.
+
+Zrzuty ekranu i film pokazują prawdziwy panel boczny obok lokalnej szachownicy demonstracyjnej.
+
+Wypróbuj demo w przeglądarce bez instalacji:
+https://huggingface.co/spaces/joebos/second-chess-demo
+
+Kod źródłowy (Apache 2.0 / GPLv3):
+https://github.com/kleinebossie/second

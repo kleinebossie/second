@@ -103,9 +103,9 @@ describe('Persistent Bounded LRU Explanation Cache', () => {
     expect(k1).not.toBe(k5);
   });
 
-  it('does not reuse explanations from before the claim check (revision 1 and unversioned)', () => {
+  it('does not reuse explanations from before the last change to the claim check', () => {
     const revision = Number(/\0r(\d+)$/.exec(makeExplanationCacheKey('fen', 'e2e4', 'club', 'short', '2B', true))?.[1]);
-    expect(revision).toBeGreaterThanOrEqual(2);
+    expect(revision).toBeGreaterThanOrEqual(3);
   });
 
   it('persists entries across simulated panel reopens and preserves votes, evals, and metrics', async () => {
@@ -259,5 +259,70 @@ describe('Persistent Bounded LRU Explanation Cache', () => {
     expect(afterExternal?.text).toBe('Updated by other tab');
     expect(afterExternal?.vote).toBe('up');
     expect(getSpy).toHaveBeenCalled();
+  });
+
+  it('keeps the older explanations when one write fails', async () => {
+    const { store, api } = createMockChromeStorage();
+    (globalThis as any).chrome = api;
+    const first = makeEntry({ moveUci: 'e2e4' });
+    const second = makeEntry({ moveUci: 'd2d4' });
+    await putCachedExplanation(first);
+    const before = structuredClone(store);
+
+    const set = api.storage.local.set.getMockImplementation()!;
+    api.storage.local.set.mockImplementationOnce((_items, cb) => {
+      api.runtime.lastError = { message: 'QUOTA_BYTES quota exceeded' };
+      cb();
+      api.runtime.lastError = undefined;
+    });
+    await expect(putCachedExplanation(second)).rejects.toThrow('QUOTA_BYTES');
+    expect(store).toEqual(before);
+    expect(await getCachedExplanation(second.key)).toBeNull();
+
+    api.storage.local.set.mockImplementation(set);
+    await putCachedExplanation(second);
+    expect((await listRecentExplanations()).map((e) => e.key).sort()).toEqual([first.key, second.key].sort());
+  });
+
+  it('does not wipe the saved explanations when one read fails', async () => {
+    const mock = createMockChromeStorage();
+    (globalThis as any).chrome = mock.api;
+    const old = makeEntry({ text: 'old' });
+    await putCachedExplanation(old);
+
+    // The panel opens again and its first read fails
+    const reopened = createMockChromeStorage();
+    Object.assign(reopened.store, structuredClone(mock.store));
+    const read = reopened.api.storage.local.get.getMockImplementation()!;
+    reopened.api.storage.local.get.mockImplementationOnce((_keys, cb) => {
+      reopened.api.runtime.lastError = { message: 'IO error' };
+      cb(undefined as any);
+      reopened.api.runtime.lastError = undefined;
+    });
+    (globalThis as any).chrome = reopened.api;
+    expect(await getCachedExplanation(old.key)).toBeNull();
+    reopened.api.storage.local.get.mockImplementation(read);
+
+    await putCachedExplanation(makeEntry({ moveUci: 'd2d4', text: 'new' }));
+    expect((await getCachedExplanation(old.key))?.text).toBe('old');
+  });
+
+  it('keeps an explanation that is saved while the list is still loading', async () => {
+    const mock = createMockChromeStorage();
+    const { get, set } = mock.api.storage.local;
+    const [read, write] = [get.getMockImplementation()!, set.getMockImplementation()!];
+    // Chrome answers later, in the order of the calls
+    get.mockImplementation((keys, cb) => read(keys, (res) => setTimeout(() => cb(res), 1)));
+    set.mockImplementation((items, cb) => write(items, () => setTimeout(cb, 1)));
+    (globalThis as any).chrome = mock.api;
+
+    const first = makeEntry({ text: 'first' });
+    const saving = putCachedExplanation(first);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.all([saving, listRecentExplanations()]);
+    await putCachedExplanation(makeEntry({ moveUci: 'd2d4', text: 'second' }));
+    expect((await listRecentExplanations()).map((e) => e.text).sort()).toEqual(['first', 'second']);
+    expect((await getCachedExplanation(first.key))?.text).toBe('first');
   });
 });

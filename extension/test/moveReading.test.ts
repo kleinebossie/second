@@ -2,16 +2,9 @@
 // @vitest-environment-options { "url": "https://lichess.org/" }
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  clearApiGameCache,
-  extractMovesFromDom,
-  getLichessGameState,
-  handleBridgeMessage,
-  isLikelyFen,
-  initContentScript,
-  resetBridgeState,
-} from '../src/content.js';
-import { BRIDGE_EVENT_TYPE } from '../src/lichessBridge.js';
+import { clearApiGameCache, getPageState, handleBridgeMessage, initContentScript, resetBridgeState } from '../src/content.js';
+import { extractMovesFromDom, isLikelyFen } from '../src/lichessPage.js';
+import { LICHESS_EVENT_TYPE } from '../src/bridgeMessages.js';
 import { clearGameStatusCache } from '../src/lock.js';
 import { resolveMoveContext } from '../src/core/moveResolution.js';
 
@@ -41,7 +34,7 @@ function bridge(data: Record<string, unknown>): void {
       source: window,
       origin: window.location.origin,
       data: {
-        type: BRIDGE_EVENT_TYPE,
+        type: LICHESS_EVENT_TYPE,
         url: window.location.href,
         hasLichessApi: true,
         hasAnalysisApi: true,
@@ -123,7 +116,7 @@ describe('Move reading: variations on finished games', () => {
       move(pathOf(1), 'e4') + move(pathOf(2), 'e5') + move(pathOf(2) + 'x1', 'Nc3', 'active') +
         `<interrupt><lines><line>${move(pathOf(3), 'Nf3')}</line></lines></interrupt>`
     );
-    const state = await getLichessGameState(gameApi({ moves: GAME.join(' ') }));
+    const state = await getPageState(gameApi({ moves: GAME.join(' ') }));
     expect(state.activeLine).toEqual(['e4', 'e5', 'Nc3']);
     expect(state.activePly).toBe(3);
   });
@@ -134,7 +127,7 @@ describe('Move reading: variations on finished games', () => {
       move(pathOf(1), 'e4') + move(pathOf(2), 'e5') + move(pathOf(2) + 'x1', 'Bc4') +
         move(pathOf(2) + 'x1x2', 'Nc6', 'active')
     );
-    const state = await getLichessGameState(gameApi({ moves: GAME.join(' ') }));
+    const state = await getPageState(gameApi({ moves: GAME.join(' ') }));
     expect(state.activeLine).toEqual(['e4', 'e5', 'Bc4', 'Nc6']);
   });
 
@@ -146,7 +139,7 @@ describe('Move reading: variations on finished games', () => {
         `<interrupt><lines><line>${move('zz' + 'x1', 'Nc3', 'active')}</line></lines></interrupt>`
     );
     bridge({ fen, path: 'zzx1' });
-    const state = await getLichessGameState(gameApi({ moves: GAME.join(' ') }));
+    const state = await getPageState(gameApi({ moves: GAME.join(' ') }));
     const ctx = resolveMoveContext(state.activeLine ?? state.moves, state.activePly, state.selectedMoveSan, state.fen, state.initialFen);
     expect(ctx.moveUci).toBeUndefined();
     expect(ctx.fenBefore).toBe(fen);
@@ -160,7 +153,7 @@ describe('Move reading: start position and variant', () => {
     goto(STUDY);
     page(move('aa', 'e4', 'active'));
     bridge({ hasGameData: true, initialFen: custom, variant: 'fromPosition' });
-    const state = await getLichessGameState(vi.fn() as any);
+    const state = await getPageState(vi.fn() as any);
     expect(state.initialFen).toBe(custom);
     expect(resolveMoveContext(state.activeLine, 1, 'e4', state.fen, state.initialFen).fenBefore).toBe(custom);
   });
@@ -169,7 +162,7 @@ describe('Move reading: start position and variant', () => {
     goto(`/analysis/standard/${custom.replace(/ /g, '_')}`);
     page(move('aa', 'e4', 'active'));
     bridge({ hasGameData: true, variant: 'standard' });
-    expect((await getLichessGameState(vi.fn() as any)).initialFen).toBeUndefined();
+    expect((await getPageState(vi.fn() as any)).initialFen).toBeUndefined();
   });
 
   it.each([
@@ -179,7 +172,7 @@ describe('Move reading: start position and variant', () => {
   ])('reports the variant shown on %s', async (path, variant) => {
     goto(path);
     page(move('aa', 'e4', 'active'), { variant });
-    expect((await getLichessGameState(vi.fn() as any)).variant).toBe(variant);
+    expect((await getPageState(vi.fn() as any)).variant).toBe(variant);
   });
 
   it('accepts Chess960 castling fields', () => {
@@ -194,9 +187,9 @@ describe('Move reading: board FEN', () => {
     goto(STUDY);
     page(move('aa', 'e4') + move('aabb', 'e5', 'active'));
     bridge({ fen: afterE4, path: 'aa' }); // analysis.change is throttled, so the DOM can be ahead
-    expect((await getLichessGameState(vi.fn() as any)).fen).toBeUndefined();
+    expect((await getPageState(vi.fn() as any)).fen).toBeUndefined();
     page(move('aa', 'e4', 'active') + move('aabb', 'e5'));
-    expect((await getLichessGameState(vi.fn() as any)).fen).toBe(afterE4);
+    expect((await getPageState(vi.fn() as any)).fen).toBe(afterE4);
   });
 
   it('prefers the board FEN over text typed into the FEN box', async () => {
@@ -204,7 +197,7 @@ describe('Move reading: board FEN', () => {
     page(move('aa', 'e4', 'active'));
     document.body.insertAdjacentHTML('beforeend', `<input class="copyable" value="${START}">`);
     bridge({ fen: afterE4, path: 'aa' });
-    expect((await getLichessGameState(vi.fn() as any)).fen).toBe(afterE4);
+    expect((await getPageState(vi.fn() as any)).fen).toBe(afterE4);
   });
 
   it('does not keep an old FEN for a new path when the new FEN is unusable', async () => {
@@ -212,7 +205,7 @@ describe('Move reading: board FEN', () => {
     page(move('aa', 'e4') + move('aabb', 'e5', 'active'));
     bridge({ fen: afterE4, path: 'aa' });
     bridge({ fen: 'garbage', path: 'aabb' });
-    expect((await getLichessGameState(vi.fn() as any)).fen).toBeUndefined();
+    expect((await getPageState(vi.fn() as any)).fen).toBeUndefined();
   });
 });
 
@@ -223,7 +216,7 @@ describe('Move reading: round page after the game ends', () => {
     goto('/RoundEnd');
     document.body.innerHTML = ROUND;
     bridge({ ply: 2 });
-    const state = await getLichessGameState(gameApi({ moves: 'e4 e5 Nf3 Nc6' }));
+    const state = await getPageState(gameApi({ moves: 'e4 e5 Nf3 Nc6' }));
     expect(state).toMatchObject({ activePly: 2, selectedMoveSan: 'e5', activeLine: ['e4', 'e5'] });
   });
 
@@ -231,7 +224,7 @@ describe('Move reading: round page after the game ends', () => {
     goto('/RoundBlk');
     document.body.innerHTML = ROUND;
     bridge({ ply: 12 });
-    const state = await getLichessGameState(
+    const state = await getPageState(
       gameApi({ moves: 'Ke7 e4 Kd7', initialFen: '4k3/8/8/8/8/8/4P3/4K3 b - - 0 6', variant: 'fromPosition' })
     );
     expect(state).toMatchObject({ activePly: 1, selectedMoveSan: 'Ke7' });
