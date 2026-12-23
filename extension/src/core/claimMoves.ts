@@ -7,9 +7,16 @@ import { SquareSet } from 'chessops/squareSet';
 import { type Color, isNormal, type Role } from 'chessops/types';
 import { opposite, parseSquare } from 'chessops/util';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
-import { capturedRole, hasMateInOne, type LineMove, plain, readSan } from './claimBoard.js';
-import { ANY_SAN_RE, FORK_RE, PINNED_PIECE_RE, PINNED_TO_RE } from './claimPatterns.js';
-import type { ClaimPosition } from './claimPosition.js';
+import { capturedRole, hasMateInOne, type LineMove, plain, playSan, readSan } from './claimBoard.js';
+import {
+  ANY_SAN_RE,
+  FORK_RE,
+  IS_PINNED_RE,
+  NAMED_MOVE_RE,
+  PINNED_PIECE_RE,
+  PINNED_TO_RE,
+} from './claimPatterns.js';
+import type { Claim, ClaimPosition } from './claimPosition.js';
 
 /** The sides that can play a SAN somewhere in the known positions. */
 export function sidesOf(k: ClaimPosition, san: string): Set<Color> {
@@ -31,17 +38,23 @@ export function playersOf(k: ClaimPosition, words: string): Set<Color> {
   return sides;
 }
 
-/** Every known move that a claim can mean: the one that "this" points at, or every move that the SAN can stand for. */
-export function movesNamed(k: ClaimPosition, san: string | undefined, topic: LineMove | undefined): LineMove[] {
-  const { positions } = k;
-  if (!san) return topic ? [topic] : [];
-  return positions.flatMap((p) => {
-    const m = readSan(p, plain(san));
-    if (!m) return [];
-    const next = p.clone();
-    next.play(m);
-    return [{ move: m, from: p, to: next }];
-  });
+/** Side lines that a sentence names are short. This stops a long list of moves from branching without end. */
+const MAX_NAMED_MOVES = 60;
+
+/** Play the moves that a sentence names, one after the other, from every known position. */
+export function followNamed(k: ClaimPosition, sentence: string): LineMove[] {
+  const reached: LineMove[] = [];
+  for (const [san] of sentence.matchAll(NAMED_MOVE_RE)) {
+    if (reached.length > MAX_NAMED_MOVES) break;
+    reached.push(...[...k.positions, ...reached.map((m) => m.to)].flatMap((p) => playSan(p, san) ?? []));
+  }
+  return reached;
+}
+
+/** Every move that a claim can mean: the one that "this" points at, or every move that the SAN can stand for. */
+export function movesNamed(k: ClaimPosition, san: string | undefined, claim: Claim): LineMove[] {
+  if (!san) return claim.topic ? [claim.topic] : [];
+  return [...k.positions, ...claim.named.map((m) => m.to)].flatMap((p) => playSan(p, plain(san)) ?? []);
 }
 
 /** The pieces that a SAN takes in the known positions. */
@@ -115,15 +128,17 @@ export function namesRealFork(k: ClaimPosition, sentence: string, previous: stri
 }
 
 /** Return true when a line piece holds a `front` piece on the way to a more valuable piece behind it. */
-export function pinIsReal(k: ClaimPosition, sentence: string): boolean {
-  const { positions } = k;
+export function pinIsReal(k: ClaimPosition, { sentence }: Claim): boolean {
   const pair = PINNED_TO_RE.exec(sentence);
   const piece = PINNED_PIECE_RE.exec(sentence);
-  const front = (pair?.[1] ?? piece?.[2])?.toLowerCase() as Role | undefined;
-  const behind = pair?.[3].toLowerCase() as Role | undefined;
-  const behindColor = pair?.[2]?.toLowerCase();
-  const square = piece?.[1] ?? piece?.[3];
-  return positions.some((p) =>
+  const passive = piece ? null : IS_PINNED_RE.exec(sentence);
+  const front = (pair?.[1] ?? piece?.[2] ?? passive?.[2])?.toLowerCase() as Role | undefined;
+  const behind = (pair?.[3] ?? passive?.[5])?.toLowerCase() as Role | undefined;
+  const behindColor = (pair?.[2] ?? passive?.[4])?.toLowerCase();
+  const square = piece?.[1] ?? piece?.[3] ?? passive?.[1] ?? passive?.[3];
+  // "White could play Bg5 to pin the knight": the move is not on the board yet, and it can be a plan
+  const planned = [...sentence.matchAll(NAMED_MOVE_RE)].flatMap(([san]) => k.positions.flatMap((p) => playSan(p, san, true)?.to ?? []));
+  return [...k.positions, ...planned].some((p) =>
     [...p.board.bishop.union(p.board.rook).union(p.board.queen)].some((from) => {
       const slider = p.board.get(from)!;
       if (behindColor === slider.color) return false;

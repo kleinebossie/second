@@ -4,7 +4,18 @@ import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { Color, Role, Square } from 'chessops/types';
 import { opposite, parseSquare } from 'chessops/util';
-import { canFollow, capturedRole, isUncastled, type LineMove, plain, reaching, readSan } from './claimBoard.js';
+import {
+  balance,
+  canFollow,
+  capturedRole,
+  isUncastled,
+  type Line,
+  type LineMove,
+  plain,
+  playSan,
+  reaching,
+  readSan,
+} from './claimBoard.js';
 import { gainsMaterial } from './claimMaterial.js';
 import { isRetaken, isThreat, movesNamed, playersOf, rolesTakenBy, sidesOf } from './claimMoves.js';
 import {
@@ -13,10 +24,13 @@ import {
   BEST_REPLY_RE,
   CAPTURE_SAN_RE,
   CHECK_SIGN_RE,
+  CHECKS_PIECE_RE,
+  DROPS_RE,
   FREE_RE,
   GIVES_CHECK_RE,
   HAS_CASTLED_RE,
   HYPOTHETICAL_RE,
+  MATE_SIGN_RE,
   MOVE_ATTACKS_LATER_RE,
   MOVE_ATTACKS_RE,
   MOVE_CAPTURES_RE,
@@ -30,6 +44,7 @@ import {
   SIDE_MOVES_RE,
   SIDE_NAME_RE,
   SIDE_TAKES_RE,
+  SIDE_WINS_RE,
   SUPPORTS_RE,
   TAKES_AGAIN_RE,
   TAKES_COLOR_RE,
@@ -41,7 +56,7 @@ import {
   WINS_MATERIAL_RE,
   WINS_PIECE_RE,
 } from './claimPatterns.js';
-import type { Claim, ClaimPosition } from './claimPosition.js';
+import type { Claim, ClaimPosition, Reason } from './claimPosition.js';
 import { isNegated, isPlanned, sideNear } from './claimWords.js';
 
 interface Attack {
@@ -86,8 +101,8 @@ function reachesPiece({ from, to }: LineMove, { verb, role, square }: Attack): b
 }
 
 /** Claims that the engine lines or the board after one named move settle at once. */
-export function checkNamedMove(k: ClaimPosition, claim: Claim): string | null {
-  const { sentence, topic } = claim;
+export function checkNamedMove(k: ClaimPosition, claim: Claim): Reason | null {
+  const { sentence } = claim;
   const { after, before, bestSan, isGoodVerdict, lineMoves, moveSan, mover, positions, replySan } = k;
   const bestClaim = BEST_MOVE_RE.exec(sentence)?.[1];
   const said = bestClaim && bestSan ? readSan(before, plain(bestClaim)) : undefined;
@@ -103,17 +118,23 @@ export function checkNamedMove(k: ClaimPosition, claim: Claim): string | null {
   }
   const check = GIVES_CHECK_RE.exec(sentence);
   if (check && !HYPOTHETICAL_RE.test(sentence)) {
-    const later = movesNamed(k, check[1] ?? check[2], topic);
+    const later = movesNamed(k, check[1] ?? check[2], claim);
     if (later.length > 0 && !later.some((m) => m.to.isCheck())) return 'check';
   }
   for (const m of HYPOTHETICAL_RE.test(sentence) || /\b(?:threat|later|follow)/i.test(sentence) ? [] : sentence.matchAll(CHECK_SIGN_RE)) {
-    const later = movesNamed(k, m[1], undefined);
+    const later = movesNamed(k, m[1], claim);
     if (later.length > 0 && !later.some(({ to }) => to.isCheck())) return 'check';
+  }
+  if (CHECKS_PIECE_RE.test(sentence)) return 'check';
+  for (const [, san] of HYPOTHETICAL_RE.test(sentence) ? [] : sentence.matchAll(MATE_SIGN_RE)) {
+    // "White threatens Qxh7#" is a move for later
+    const later = [...positions, ...claim.named.map((m) => m.to)].flatMap((p) => playSan(p, san, true) ?? []);
+    if (later.length > 0 && !later.some(({ to }) => to.isCheckmate())) return 'mate';
   }
   const attack = readAttack(sentence);
   if (attack && !HYPOTHETICAL_RE.test(sentence)) {
     const { san, verb, color } = attack;
-    const later = movesNamed(k, san, topic).filter(({ to }) => !color || (verb === 'attack' ? to.turn : opposite(to.turn)) === color);
+    const later = movesNamed(k, san, claim).filter(({ to }) => !color || (verb === 'attack' ? to.turn : opposite(to.turn)) === color);
     if (later.length > 0 && !later.some((m) => reachesPiece(m, attack))) return `${verb}s`;
   }
   const castled = HAS_CASTLED_RE.exec(sentence);
@@ -131,7 +152,7 @@ export function checkNamedMove(k: ClaimPosition, claim: Claim): string | null {
 }
 
 /** Which side plays a move, or owns the piece that it is about. */
-export function checkSides(k: ClaimPosition, claim: Claim): string | null {
+export function checkSides(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence, topicSan, topic } = claim;
   const { mover, positions } = k;
   // "White replies with Nd4" when only Black can play Nd4
@@ -187,8 +208,8 @@ function isDoneBy(k: ClaimPosition, sentence: string, san: string, index: number
 }
 
 /** Return true when a capture then attacks a `role`, or when the same side takes one later on the engine lines. */
-function winsNext(k: ClaimPosition, san: string, role: Role): boolean {
-  return movesNamed(k, san, undefined).some(({ move, from, to }) => {
+function winsNext(k: ClaimPosition, claim: Claim, san: string, role: Role): boolean {
+  return movesNamed(k, san, claim).some(({ move, from, to }) => {
     const attacked = [...to.board.pieces(to.turn, role)].some((sq) => reaching(to, from.turn, sq).has(move.to));
     const later = [...k.lineMoves].some(
       ([name, m]) => name !== san && m.from.turn === from.turn && capturedRole(m.from, m.move) === role
@@ -206,8 +227,11 @@ function canTake(k: ClaimPosition, side: Color, role: Role): boolean {
   });
 }
 
+/** "The best line with dxc4 wins material": the facts compare longer lines than this check does. */
+const isKnownWin = (k: ClaimPosition, san: string): boolean => k.factText.includes(`with ${plain(san).toLowerCase()} wins `);
+
 /** What a move takes, and whether it wins something. */
-export function checkCaptures(k: ClaimPosition, claim: Claim): string | null {
+export function checkCaptures(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence, topicSan, topic } = claim;
   const { bestSan, factText, lineMoves } = k;
   // "Nxe4 wins a pawn" when it takes a knight
@@ -225,7 +249,7 @@ export function checkCaptures(k: ClaimPosition, claim: Claim): string | null {
         ? [...roles].some((r) => r !== 'pawn')
         : roles.has(said as Role) || (/^win\w* a pawn/i.test(taken[0]) && /\b(?:wins|losing) a pawn\b/.test(factText));
     // "Nxc7+ forks the king and the rook, winning the rook": the second piece falls later
-    const winsLater = said === 'piece' ? gainsMaterial(k, sans[0]) : said !== 'pawn' && winsNext(k, sans[0], said as Role);
+    const winsLater = said === 'piece' ? gainsMaterial(k, sans[0]) : said !== 'pawn' && winsNext(k, claim, sans[0], said as Role);
     if (roles.size > 0 && !fits && !(/^win/i.test(taken[0]) && winsLater)) return 'captured piece';
   }
   for (const m of HYPOTHETICAL_RE.test(sentence) ? [] : sentence.matchAll(SIDE_TAKES_RE)) {
@@ -255,12 +279,12 @@ export function checkCaptures(k: ClaimPosition, claim: Claim): string | null {
   }
   if (free && winner && !isNegated(sentence, free.index) && isRetaken(k, winner)) return 'free';
   const wins = winsPiece ?? WINS_MATERIAL_RE.exec(sentence);
-  if (wins && winner && !isNegated(sentence, wins.index) && isRetaken(k, winner, true) && !gainsMaterial(k, winner)) return 'even trade';
+  if (wins && winner && !isKnownWin(k, winner) && !isNegated(sentence, wins.index) && isRetaken(k, winner, true) && !gainsMaterial(k, winner)) return 'even trade';
   return null;
 }
 
 /** Moves that a side threatens to play next. */
-export function checkThreats(k: ClaimPosition, claim: Claim): string | null {
+export function checkThreats(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence, topicSan, topic } = claim;
   const { before, mover } = k;
   const threat = THREAT_SAN_RE.exec(sentence);
@@ -268,6 +292,42 @@ export function checkThreats(k: ClaimPosition, claim: Claim): string | null {
   const follow = MOVE_THREAT_RE.exec(sentence);
   if (follow && topic?.from === before && topicSan !== follow[1] && sideNear(sentence, follow.index) !== opposite(mover)) {
     if (!canFollow(topic, follow[1])) return 'threat';
+  }
+  return null;
+}
+
+/** An engine line shorter than this says little about what falls later. */
+const MIN_LINE_PLIES = 6;
+
+/** Pieces and material that a side is said to win or lose, against what falls on the engine lines. */
+export function checkWinnings(k: ClaimPosition, claim: Claim): Reason | null {
+  const { sentence } = claim;
+  if (HYPOTHETICAL_RE.test(sentence) || k.hasMate) return null;
+  const lineOf = (san: string) => [k.played, k.best].find((l) => l.moves[0] && plain(makeSan(k.before, l.moves[0])) === plain(san));
+  const falls = (line: Line, owner: Color, role: string): boolean =>
+    line.moves.some((move, i) => {
+      const taken = capturedRole(line.all[i], move);
+      return line.all[i].turn !== owner && taken !== undefined && (role === 'piece' ? taken !== 'pawn' : taken === role);
+    });
+  const drops = DROPS_RE.exec(sentence);
+  const dropLine = drops ? lineOf(drops[1]) : undefined;
+  if (dropLine && dropLine.moves.length >= MIN_LINE_PLIES) {
+    // A rook that is traded is lost, but it was not dropped
+    const isTraded = !/\bloses\b/i.test(drops![0]) && dropLine.quiet.every((p) => balance(p, k.mover) >= balance(k.before, k.mover));
+    if (isTraded || !falls(dropLine, k.mover, drops![2].toLowerCase())) return 'loss';
+  }
+  const wins = SIDE_WINS_RE.exec(sentence);
+  if (wins && !isNegated(sentence, wins.index) && !isPlanned(sentence, wins.index)) {
+    const loser = opposite(wins[1].toLowerCase() as Color);
+    const lines = [k.played, k.best].filter((l) => l.moves.length > 0);
+    const isLong = lines.every((l) => l.moves.length >= MIN_LINE_PLIES);
+    if (isLong && !lines.some((l) => falls(l, loser, wins[2].toLowerCase()))) return 'captured piece';
+  }
+  const gains = WINS_MATERIAL_RE.exec(sentence);
+  const san = gains ? [...sentence.slice(0, gains.index).matchAll(NAMED_MOVE_RE)].map((m) => m[0]) : [];
+  const line = san.length === 1 && sentence.startsWith(san[0]) ? lineOf(san[0]) : undefined;
+  if (line && !isKnownWin(k, san[0]) && line.moves.length >= MIN_LINE_PLIES && !isNegated(sentence, gains!.index)) {
+    if ([...line.quiet, ...line.all.slice(-1)].every((p) => balance(p, k.mover) <= balance(k.before, k.mover))) return 'material';
   }
   return null;
 }

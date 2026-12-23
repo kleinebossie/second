@@ -1,19 +1,28 @@
 /** Who has more material, in the positions that a sentence can mean. */
 
 import type { Chess } from 'chessops/chess';
+import { makeSan } from 'chessops/san';
 import type { Color } from 'chessops/types';
 import { opposite } from 'chessops/util';
-import { balance, isUp, movesInto } from './claimBoard.js';
+import { balance, isEnPrise, isUp, type LineMove, movesInto, plain } from './claimBoard.js';
+import { followNamed } from './claimMoves.js';
 import { AFTER_LOSS_RE, CONTRAST_RE, SHORT_LIVED_RE } from './claimPatterns.js';
 import type { ClaimPosition } from './claimPosition.js';
 import { namesMove } from './claimWords.js';
 
 /** The settled positions that a sentence talks about. A named move rules out the position before it. */
 export function settledFor(k: ClaimPosition, sentence: string): Chess[] {
+  const isSideMove = (m: LineMove) => !k.positions.includes(m.from) || !k.lineMoves.has(plain(makeSan(m.from, m.move)));
+  const aside = followNamed(k, sentence).filter((m) => isSideMove(m) && !isEnPrise(m.to, m.move.to));
+  return [...settledOnLines(k, sentence), ...aside.map((m) => m.to)];
+}
+
+function settledOnLines(k: ClaimPosition, sentence: string): Chess[] {
   const { before, best, bestSan, moveSan, played, settled } = k;
   if (!moveSan || !bestSan || bestSan === moveSan) return settled;
   const namesBest = namesMove(sentence, bestSan);
-  const line = namesMove(sentence, moveSan) === namesBest ? (AFTER_LOSS_RE.test(sentence) ? played : null) : namesBest ? best : played;
+  if (AFTER_LOSS_RE.test(sentence) && played.quiet.length > 0) return played.quiet.slice(-1);
+  const line = namesMove(sentence, moveSan) === namesBest ? null : namesBest ? best : played;
   const later = line?.quiet.filter((p) => p !== before) ?? [];
   return later.length > 0 ? later : settled;
 }

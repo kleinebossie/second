@@ -15,6 +15,7 @@ import {
   CONNECTS_ROOKS_RE,
   DELIVERS_MATE_RE,
   DENIED_RE,
+  DEVELOPS_PIECE_RE,
   DEVELOPS_RE,
   FILE_PLAN_RE,
   FILE_RE,
@@ -39,10 +40,10 @@ import {
   UNDEFENDED_RE,
   WRONG_WING_RE,
 } from './claimPatterns.js';
-import type { Claim, ClaimPosition } from './claimPosition.js';
+import type { Claim, ClaimPosition, Reason } from './claimPosition.js';
 import { isAbsent, isDenied, isNegated, isPlanned, sideNear } from './claimWords.js';
 
-const MOTIFS: Array<[RegExp, string]> = [
+const MOTIFS: Array<[RegExp, Reason]> = [
   [FORK_RE, 'fork'],
   [/\bskewer(?:s|ed|ing)?\b/i, 'skewer'],
   [/\bdiscovered (?:attack|check)\b/i, 'discovered'],
@@ -51,7 +52,7 @@ const MOTIFS: Array<[RegExp, string]> = [
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five'];
 
 /** Forks, pins, skewers and mates. */
-export function checkMotifs(k: ClaimPosition, claim: Claim): string | null {
+export function checkMotifs(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence, previous } = claim;
   const { factText, hasDiscoveredCheck, hasMate, mateDistances } = k;
   for (const [re, word] of MOTIFS) {
@@ -65,7 +66,7 @@ export function checkMotifs(k: ClaimPosition, claim: Claim): string | null {
   if (PIN_RE.test(sentence) && !laterPin && !isDenied(sentence, PIN_RE) && !/\bpins\b/.test(factText)) {
     // "This pin" stands or falls with the sentence that names it
     const refersBack = /\bthis pin\b/i.test(sentence) && !PINNED_PIECE_RE.test(sentence) && PIN_RE.test(previous);
-    if (!refersBack && !pinIsReal(k, sentence)) return 'pin';
+    if (!refersBack && !pinIsReal(k, claim)) return 'pin';
   }
   if (MATE_RE.test(sentence) && !hasMate && !isDenied(sentence, MATE_RE)) {
     if (!MATE_THREAT_RE.test(sentence) || !mateIsNear(k)) return 'mate';
@@ -77,7 +78,7 @@ export function checkMotifs(k: ClaimPosition, claim: Claim): string | null {
 }
 
 /** Castling, king safety and checks. */
-export function checkKings(k: ClaimPosition, claim: Claim): string | null {
+export function checkKings(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence, topic } = claim;
   const { before, best, mover, played, positions } = k;
   const castles = CAN_CASTLE_RE.exec(sentence);
@@ -120,11 +121,15 @@ export function checkKings(k: ClaimPosition, claim: Claim): string | null {
   return null;
 }
 
+/** "A rook lift is possible", "White can prepare a rook lift": no line has to show it. */
+const isOption = (sentence: string): boolean =>
+  HYPOTHETICAL_RE.test(sentence) || PLAN_RE.test(sentence) || /\b(?:possible|can|may|allow\w*|chance|option)\b/i.test(sentence);
+
 /** Rook lifts and connected rooks. */
-export function checkRooks(k: ClaimPosition, claim: Claim): string | null {
+export function checkRooks(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence } = claim;
   const { lineMoves, positions } = k;
-  if (ROOK_LIFT_RE.test(sentence) && !isDenied(sentence, ROOK_LIFT_RE) && !HYPOTHETICAL_RE.test(sentence)) {
+  if (ROOK_LIFT_RE.test(sentence) && !isDenied(sentence, ROOK_LIFT_RE) && !isOption(sentence)) {
     const lifts = [...lineMoves.values()].some(({ move: m, from }) => {
       const piece = from.board.get(m.from);
       const rank = (sq: Square) => (piece?.color === 'white' ? sq >> 3 : 7 - (sq >> 3));
@@ -145,7 +150,7 @@ export function checkRooks(k: ClaimPosition, claim: Claim): string | null {
 }
 
 /** Which pieces stand where, and what they attack, hold or defend. */
-export function checkPieces(k: ClaimPosition, claim: Claim): string | null {
+export function checkPieces(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence } = claim;
   const { before, best, facts, played, positions } = k;
   for (const [, role, square, verb, target, targetSquare] of HYPOTHETICAL_RE.test(sentence) ? [] : sentence.matchAll(PIECE_REACHES_RE)) {
@@ -159,13 +164,15 @@ export function checkPieces(k: ClaimPosition, claim: Claim): string | null {
       );
     });
     // "The pawn on g2 protects the king" from what comes along the file
-    if (!real && target.toLowerCase() !== 'king') return verb.toLowerCase();
+    if (!real && target.toLowerCase() !== 'king') return verb.toLowerCase() as Reason;
   }
   const develops = DEVELOPS_RE.exec(sentence);
   if (develops) {
     const moved = SAN_ROLES[develops[2].toUpperCase() as keyof typeof SAN_ROLES];
     if (moved !== develops[3].toLowerCase() || !leavesHome(k, develops[1])) return 'develops';
   }
+  const piece = DEVELOPS_PIECE_RE.exec(sentence);
+  if (piece && !/^[NBRQ]/.test(piece[1])) return 'develops';
   const pinned = PINNED_TO_RE.exec(sentence);
   if (pinned) {
     const pair = `${pinned[1]} ${pinned[3]}`.toLowerCase();
@@ -173,7 +180,7 @@ export function checkPieces(k: ClaimPosition, claim: Claim): string | null {
       const m = /pins the (\w+) on \w+ to the (\w+)/.exec(f);
       return m ? [`${m[1]} ${m[2]}`] : [];
     });
-    if (known.length > 0 && !known.includes(pair) && !pinIsReal(k, sentence)) return 'pin';
+    if (known.length > 0 && !known.includes(pair) && !pinIsReal(k, claim)) return 'pin';
   }
 
   for (const m of sentence.matchAll(PIECE_ON_RE)) {
@@ -248,7 +255,7 @@ export function checkPieces(k: ClaimPosition, claim: Claim): string | null {
 }
 
 /** Open files, and who has a rook or queen on them. */
-export function checkFiles(k: ClaimPosition, claim: Claim): string | null {
+export function checkFiles(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence } = claim;
   const { positions } = k;
   const file = FILE_RE.exec(sentence);

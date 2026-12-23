@@ -11,8 +11,8 @@
  * - "Nc6 plus" becomes "Nc6+".
  *
  * claimPosition.ts reads the position and the engine lines. claimMoves.ts, claimMaterial.ts and
- * claimChances.ts answer questions about them. claimMoveChecks.ts, claimBoardChecks.ts and
- * claimChanceChecks.ts hold the checks, and claimChecks.ts runs them. claimPatterns.ts holds the
+ * claimChances.ts answer questions about them. claimMoveChecks.ts, claimBoardChecks.ts,
+ * claimStructureChecks.ts and claimChanceChecks.ts hold the checks, and claimChecks.ts runs them. claimPatterns.ts holds the
  * wording, claimWords.ts and claimBoard.ts the small helpers.
  */
 
@@ -28,7 +28,7 @@ import {
   SPELLED_CHECK_RE,
   SUBJECT_MOVE_RE,
 } from './claimPatterns.js';
-import { type ClaimContext, readPosition } from './claimPosition.js';
+import { type ClaimContext, type Reason, readPosition } from './claimPosition.js';
 import { namesMove } from './claimWords.js';
 
 export type { ClaimContext };
@@ -67,7 +67,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
 
 
   /** Reasons that mean the sentence was wrong about who is better. */
-  const OUTLOOK_REASONS = new Set(['who is better', 'balance', 'advantage', 'win', 'chances', 'draw']);
+  const OUTLOOK_REASONS = new Set<Reason>(['who is better', 'balance', 'advantage', 'win', 'chances', 'draw']);
   /** Who really stands better after the move that the false sentence was about. */
   const standingFact = (sentence: string, topic: string | null): string => {
     const isBest = Boolean(bestSan && bestSan !== moveSan && (namesMove(sentence, bestSan) || topic === plain(bestSan)));
@@ -82,6 +82,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     if (!moveSan) return bestSan ? `The best move here is ${bestSan}.` : '';
     if (after.isCheckmate()) return `${moveSan} is checkmate.`;
     if (after.isStalemate()) return `${moveSan} is stalemate, so the game is a draw.`;
+    if (!ctx.verdict) return replyFact;
     const lead = wasBad
       ? `${moveSan} is ${/^[AEIOU]/.test(ctx.verdict!) ? 'an' : 'a'} ${ctx.verdict!.toLowerCase()}.`
       : ctx.verdict === 'Best' || ctx.verdict === 'Only move'
@@ -90,8 +91,8 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     return replyFact ? `${lead} ${replyFact}` : lead;
   }
 
-  const verdicts = new Map<string, string | null>();
-  const reasonFor = (sentence: string, previous: string, topic: string | null): string | null => {
+  const verdicts = new Map<string, Reason | null>();
+  const reasonFor = (sentence: string, previous: string, topic: string | null): Reason | null => {
     const key = `${topic}\n${previous}\n${sentence}`;
     let reason = verdicts.get(key);
     if (reason === undefined) {
@@ -148,6 +149,10 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
           }
           isLead = false;
         });
+        // The model can still name the best move itself, after a false opening sentence
+        if (!moveSan && dropped.length > 0 && kept[0] === engineLead() && partIndex === 0) {
+          if (kept.slice(1).some((t) => namesMove(t, bestSan)) && !DEPENDENT_RE.test(kept[1])) kept.shift();
+        }
         if (kept.length > 0) paragraphs.push(kept.join(' '));
       });
       let out = paragraphs.join('\n\n');

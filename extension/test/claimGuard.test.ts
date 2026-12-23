@@ -1051,4 +1051,54 @@ describe('wording that once cost a true sentence', () => {
     const ctx = context('8/8/8/8/8/8/8/2R1K1nk w - - 0 1', 'e1f2', [9000, 'e1f2 g1h3'], [9000, 'g1h3 f2g3'], 'Best');
     expect(drops(ctx, 'Some words first. White would be slightly better after the second-best move Rc2.')).toEqual([]);
   });
+
+  // Positions and engine lines from the fourth review of v1.1.4
+  const context4 = (fen: string, move: string, bestScore: number, best: string, score: number, reply: string, verdict: string): ClaimContext =>
+    context(fen, move, [bestScore, best], [score, reply], verdict);
+  const QUIET_ITALIAN = context4('r1bq1rk1/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 b - - 0 6', 'd7d6', -41, 'h7h6 b1c3 d7d6 c3a4 c5b6 c2c3 c6e7', 47, 'c2c3 c5b6 a2a4 h7h6 h2h3 a7a5 b1a3', 'Inaccuracy');
+  const FRIED_LIVER = context4('r1bqkb1r/ppp2ppp/2n5/3np1N1/2B5/8/PPPP1PPP/RNBQK2R w KQkq - 0 6', 'g5f7', 218, 'g5f7 e8f7 d1f3 f7e8 c4d5 d8f6 f3d1', 114, 'e8f7 d1f3 f7e8 c4d5 d8f6 e1g1 f6f3', 'Best');
+  const SHORT_LINE = context4('4rrk1/1ppn1pp1/p2p3p/3P2q1/4PR2/1PP3P1/P2NQ2P/R5K1 b - - 2 19', 'd7f6', -257, 'g5d5', -21, 'e2d3 g5g6 a1f1 h6h5 c3c4 e8e7 f4f5', 'Blunder');
+  const SPANISH = context4('r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4', 'b5c6', 87, 'b5c6 d7c6 e1g1 f8d6 d2d4 e5d4 d1d4', 48, 'd7c6 e1g1 f8d6 c2c3 c8g4 d2d4 g8f6', 'Good');
+  const SCANDINAVIAN = context4('rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', 'e4d5', 60, 'e4d5 d8d5 b1c3 d5a5 d2d4 g8f6 g1f3', 60, 'd8d5 b1c3 d5a5 d2d4 g8f6 g1f3 c8f5', 'Best');
+  const CASTLED = context4('r4rk1/pp3ppp/2p1b3/4q3/8/2P1B3/PPQ2PPP/3R1RK1 b - - 0 18', 'e5h5', 0, 'a8d8 d1d8 f8d8 a2a3 h7h6 f1d1 d8d1', 5, 'a2a3 a8d8 d1d8 f8d8 f1d1 d8d1 c2d1', 'Good');
+
+  it.each<[string, ClaimContext, string[]]>([
+    ['a pin in other words', QUIET_ITALIAN, ['The f7 pawn is pinned to the king.', 'The f7 pawn is pinned.']],
+    ['a planned pin', QUIET_ITALIAN, ['White could play Bg5 to pin the knight on f6.', 'White can play Bg5, pinning the knight on f6 to the queen.']],
+    ['material during a series of checks', FRIED_LIVER, ['White is down a piece after Kxf7.', 'Black is up a piece for a pawn.', 'White loses a knight for a pawn.']],
+    ['a short line that ends on a capture', SHORT_LINE, ['After Qxd5, Black is up a pawn.', 'Playing Qxd5 secures an extra pawn.']],
+    ['a side line in the sentence', SPANISH, ['After dxc6 Nxe5, Qd4 attacks the knight.', 'Nxe5 looks tempting, but Qd4 attacks the knight and the pawn on e4.']],
+    ['a rook lift that is only possible', SPANISH, ['A rook lift to d4 is possible.']],
+    ['pawns after a trade', SPANISH, ['Black has doubled pawns on the c-file.']],
+    ['pieces and squares', CASTLED, ['The white king is on g1.', 'The bishop on e6 is defended by the pawn on f7.', 'Black recaptures with the rook.', 'White castled kingside.', 'White has not castled queenside.', 'Black has no isolated pawns.']],
+    ['a recapture', SCANDINAVIAN, ['Black recaptures with the queen.', 'Black takes back with the queen on d5.', 'White has not castled yet.', 'The d-file is not open.']],
+  ])('keeps the truth about %s', (_name, ctx, sentences) => {
+    for (const sentence of sentences) expect([sentence, drops(ctx, `Some words first. ${sentence}`)]).toEqual([sentence, []]);
+  });
+
+  it.each<[string, ClaimContext, string[]]>([
+    ['pins', QUIET_ITALIAN, ['White can play Bg5, pinning the bishop on c5.', 'The knight on c6 is pinned to the king.', 'The knight on f6 is pinned to the queen.']],
+    ['places', CASTLED, ['The white king is on e1.', 'The rook on f1 is attacked by the queen.', 'Black has more space with pawns on d5 and e5.']],
+    ['castling', CASTLED, ['Black has not castled yet.', 'White castles queenside.', 'White should castle now.']],
+    ['pawns', CASTLED, ['Black has doubled pawns.', 'White has doubled pawns on the c-file.', 'The pawn on c3 is isolated.', 'Black has a passed pawn.', 'The e-file is closed.']],
+    ['the pieces that are left', CASTLED, ['Black still has both knights.', 'White has the bishop pair.']],
+    ['the verdict', CASTLED, ['This is a losing move.', 'Qh5 is a terrible move.']],
+    ['what falls', CASTLED, ['Qh5 drops a rook.', 'Qh5 hangs the bishop.', 'Qh5 wins material.', 'White will win the queen.']],
+    ['recaptures and trades', SCANDINAVIAN, ['Black takes back with the bishop.', 'Black recaptures with the knight on f6.', 'The queens come off the board.', 'White traded queens.', 'exd5 develops a piece.', 'This is an endgame.']],
+    ['checks', SPANISH, ['White plays Nxe5 to check the queen.', 'White threatens Qd4#.']],
+  ])('drops false claims about %s', (_name, ctx, sentences) => {
+    for (const sentence of sentences) expect([sentence, drops(ctx, `Some words first. ${sentence}`)]).toEqual([sentence, [sentence]]);
+  });
+
+  it('names the best move once when it replaces the opening of a position text', () => {
+    const { moveUci: _move, evalAfter: _after, ...position } = QUIET;
+    const guard = createClaimGuard({ ...position, facts: [], verdict: null })!;
+    expect(guard.check('White has already castled. The best move is Nc6.', true).text).toBe('The best move is Nc6.');
+    expect(guard.check('White has already castled. The center is open.', true).text).toBe('The best move here is Nc6. The center is open.');
+  });
+
+  it('does not call a move good when nobody judged it', () => {
+    const guard = createClaimGuard({ ...QUIET, verdict: null })!;
+    expect(guard.check('Nc6 forks the king and the queen.', true).text).toBe("After Nc6, White's best reply is Bb5.");
+  });
 });

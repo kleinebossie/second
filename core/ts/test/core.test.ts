@@ -897,4 +897,29 @@ describe("Trades and Chess960 castling", () => {
     const guarded = Chess.fromSetup(parseFen(fen.replace("6pp", "7p").replace("6k1", "5k2")).unwrap()).unwrap();
     expect(computeThreatFact(guarded, "black")).toBe("Black threatens Rxa4.");
   });
+
+  it("does not call a piece safe when the engine takes it next", () => {
+    const cases = [
+      ["1r5k/1p4pp/3Q1b1q/p1p5/2Pp4/P2P1R2/1P4PP/4R1K1 b - - 0 28", "b8d8", "d6d8 f6d8 e1e8", "e1e2 d8g8"],
+      ["2r2rk1/p3p1bp/3pp1p1/1p3q2/B2nN3/P1P4P/1P1Q1PP1/R3R1K1 w - - 0 18", "a4c2", "d4c2 e4g3 f5f2", "a7a6 c2d1"],
+    ];
+    for (const [fen, uci, taken, quiet] of cases) {
+      const facts = (reply: string) => extractFacts("explain_move", fen, cp(0, [uci]), cp(0, reply.split(" ")), uci).join(" ");
+      expect(facts(taken)).not.toMatch(/ moves the attacked \w+ to safety/);
+      expect(facts(quiet)).toMatch(/ moves the attacked \w+ to safety/);
+    }
+    // The same for the best reply: Qb5 is taken on the next move
+    const fen = "r4rk1/3q1pbp/P3p1p1/1Q1pP3/2nP4/4PN2/1P2N1PP/R4RK1 w - - 1 22";
+    const reply = (line: string) => extractFacts("explain_move", fen, cp(0, ["b5b7"]), cp(0, line.split(" ")), "b5b7");
+    expect(reply("d7d8 b2b3")).toContain("Qd8 moves the attacked queen to safety.");
+    expect(reply("d7c8 b7c8").join(" ")).not.toContain("Qc8 moves");
+  });
+
+  it("calls a best move that mates checkmate, not a fork", () => {
+    const fen = "r1b2rk1/bpp2pp1/p2p2q1/3Np2Q/8/3P3P/PPP2PP1/R1B2RK1 w - - 5 19";
+    const before = { fen, pvs: [{ score: { type: "mate" as const, value: 1 }, moves: ["d5e7"] }] };
+    const facts = extractFacts("explain_move", fen, before, cp(105, ["g8h8", "d5e7"]), "h5f3");
+    expect(facts).toContain("Best move Ne7# is checkmate.");
+    expect(facts.join(" ")).not.toContain("forks");
+  });
 });

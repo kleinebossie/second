@@ -31,6 +31,7 @@ import {
   LOSER_RE,
   LOSES_RE,
   MUCH_BETTER_RE,
+  NAMED_MOVE_RE,
   OTHER_ADVANTAGE_RE,
   QUEEN_TRADE_RE,
   SHIFT_RE,
@@ -40,13 +41,14 @@ import {
   STANDS_RE,
   STRONG_POSITION_RE,
   STRUGGLES_RE,
+  THIS_IS_BAD_RE,
   THIS_VERDICT_RE,
   TRADE_OPTION_RE,
   UP_RE,
   WINNER_RE,
   WINS_GAME_RE,
 } from './claimPatterns.js';
-import type { Claim, ClaimPosition } from './claimPosition.js';
+import type { Claim, ClaimPosition, Reason } from './claimPosition.js';
 import { isNegated, isPlanned, namesMove, sideNear } from './claimWords.js';
 
 /** Around +0.4 pawns: less than that is an equal game. */
@@ -64,8 +66,15 @@ const BIG_DROP = 6;
 /** The lowest win chance that supports such words. */
 const ADVANTAGE_MIN_CHANCE = { winning: 62, other: 58 };
 
+/** "Black is up a rook and a pawn", when the facts say so. */
+const isKnownBalance = (k: ClaimPosition, sentence: string): boolean =>
+  k.facts.some((f) => {
+    const known = /^(?:White|Black) is up (?:an? |the |two |three ).+?(?=(?: in material)?\.$)/.exec(f)?.[0];
+    return known !== undefined && sentence.includes(known);
+  });
+
 /** Who wins, loses or holds material. */
-export function checkMaterial(k: ClaimPosition, claim: Claim): string | null {
+export function checkMaterial(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence } = claim;
   const { before, best, factText, hasMate, moveSan, mover, played } = k;
   const loses = LOSES_RE.exec(sentence);
@@ -89,7 +98,7 @@ export function checkMaterial(k: ClaimPosition, claim: Claim): string | null {
   }
   for (const m of sentence.matchAll(UP_RE)) {
     const sign = /up|ahead/i.test(m[1]) ? 1 : -1;
-    if (isNegated(sentence, m.index)) continue;
+    if (isNegated(sentence, m.index) || isKnownBalance(k, sentence)) continue;
     if (!materialFits(k, sentence, sideNear(sentence, m.index), sign, m[2])) return 'material';
   }
   for (const m of sentence.matchAll(AMOUNT_UP_RE)) {
@@ -117,16 +126,22 @@ export function checkMaterial(k: ClaimPosition, claim: Claim): string | null {
   return null;
 }
 
+/** A sentence that names another move can be the one that "this is a mistake" goes on about. */
+const otherMoveIn = (k: ClaimPosition, sentence: string): boolean =>
+  [...sentence.matchAll(NAMED_MOVE_RE)].some(([san]) => san !== plain(k.moveSan ?? ''));
+
 /** How good the played move is called. */
-export function checkVerdict(k: ClaimPosition, claim: Claim): string | null {
-  const { sentence, previous } = claim;
-  const { bestSan, isGoodVerdict, moveSan, verdict, wasBad } = k;
+export function checkVerdict(k: ClaimPosition, claim: Claim): Reason | null {
+  const { sentence, previous, topic } = claim;
+  const { before, bestSan, isGoodVerdict, moveSan, verdict, wasBad } = k;
   const claimed = CLAIMED_VERDICT_RE.exec(sentence);
   if (claimed && moveSan && plain(claimed[1]) === plain(moveSan)) {
-    const saysBad = /blunder|mistake|inaccuracy/i.test(claimed[2]);
+    const saysBad = /blunder|mistake|inaccuracy|bad|terrible|poor|weak|awful|horrible|losing/i.test(claimed[2]);
     const isBad = verdict === 'Blunder' || verdict === 'Mistake';
     if (saysBad ? isGoodVerdict : isBad || (wasBad && CLAIMS_BEST_RE.test(sentence))) return 'verdict';
   }
+  const isPlayed = !topic || topic.from === before;
+  if (isGoodVerdict && isPlayed && THIS_IS_BAD_RE.test(sentence) && !otherMoveIn(k, previous)) return 'verdict';
   const praised = THIS_VERDICT_RE.exec(sentence);
   if (praised && moveSan && wasBad && !namesMove(`${previous} ${sentence}`, bestSan)) {
     if (verdict !== 'Inaccuracy' || CLAIMS_BEST_RE.test(sentence)) return 'verdict';
@@ -135,7 +150,7 @@ export function checkVerdict(k: ClaimPosition, claim: Claim): string | null {
 }
 
 /** Who is winning, better or equal. */
-export function checkStanding(k: ClaimPosition, claim: Claim): string | null {
+export function checkStanding(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence } = claim;
   const { chances } = k;
   const stands = STANDS_RE.exec(sentence);
@@ -165,7 +180,7 @@ export function checkStanding(k: ClaimPosition, claim: Claim): string | null {
 }
 
 /** Advantages, and wins that a move is said to secure. */
-export function checkAdvantage(k: ClaimPosition, claim: Claim): string | null {
+export function checkAdvantage(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence, topic } = claim;
   const { chances } = k;
   const keeps = KEEPS_ADVANTAGE_RE.exec(sentence);
@@ -195,7 +210,7 @@ export function checkAdvantage(k: ClaimPosition, claim: Claim): string | null {
 }
 
 /** How the win chances change, and how strong the words for it are. */
-export function checkChanges(k: ClaimPosition, claim: Claim): string | null {
+export function checkChanges(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence } = claim;
   const { chanceAfter, chanceBest, mover, wasBad } = k;
   const equalizes = EQUALIZE_RE.exec(sentence);
@@ -245,7 +260,7 @@ export function checkChanges(k: ClaimPosition, claim: Claim): string | null {
 }
 
 /** Whose position is good. */
-export function checkOutlook(k: ClaimPosition, claim: Claim): string | null {
+export function checkOutlook(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence } = claim;
   const { chances, mover } = k;
   const sideIn = (m: RegExpExecArray) => (m[1] ?? m[2]).toLowerCase() as Color;

@@ -1656,7 +1656,11 @@ def compute_refutation_reason_fact(
     best_to = best_move.to_square
     best_piece = board_before.piece_at(best_move.from_square)
 
-    # 1. Best move captures a piece
+    # 1. Best move ends the game, or captures a piece
+    board_best = board_before.copy(stack=False)
+    board_best.push(best_move)
+    if board_best.is_checkmate():
+        return f"Best move {best_san} is checkmate."
     if board_before.is_capture(best_move):
         cap_sq = best_to
         target = board_before.piece_at(best_to)
@@ -1668,8 +1672,6 @@ def compute_refutation_reason_fact(
             sq_name = chess.square_name(cap_sq)
             return f"Best move {best_san} captures the {target_name} on {sq_name}."
 
-    board_best = board_before.copy(stack=False)
-    board_best.push(best_move)
     forked = _check_fork_on_board(board_best, best_to, mover_color)
     if forked is not None:
         one, two = (f"{PIECE_NAMES[p.piece_type]} on {chess.square_name(sq)}" for p, sq in forked)
@@ -2219,9 +2221,12 @@ def _board_after_exchange(
 
 
 def _compute_move_service_fact(
-    board: chess.Board, move: chess.Move, following: chess.Board
+    board: chess.Board, move: chess.Move, following: chess.Board, answer: chess.Move | None = None
 ) -> str | None:
-    """Say that a move answers a check, saves an attacked piece, or defends one."""
+    """Say that a move answers a check, saves an attacked piece, or defends one.
+
+    `answer` is the engine's next move: a piece that it captures was not brought to safety.
+    """
     piece = board.piece_at(move.from_square)
     if piece is None:
         return None
@@ -2234,6 +2239,8 @@ def _compute_move_service_fact(
     to = move.to_square
     if _is_king_takes_friendly_rook(board, move):
         to = following.king(piece.color) or to
+    if answer is not None and answer.to_square == to and answer in following.legal_moves:
+        return None
     if (
         piece.piece_type not in (chess.PAWN, chess.KING)
         and _is_en_prise(board, move.from_square)
@@ -2358,7 +2365,7 @@ def _compute_reply_purpose_fact(
         if _is_en_prise(following, target_sq):
             return attack
 
-    service = _compute_move_service_fact(board_after, reply, following)
+    service = _compute_move_service_fact(board_after, reply, following, _parse_line_move(line, 1))
     if service is not None:
         return service
     return compute_move_positional_fact(board_after, reply, following)
@@ -2478,7 +2485,8 @@ def extract_facts(
 
         # 7. What a quiet move is for
         if not board_before.is_capture(move):
-            raw_facts.append(_compute_move_service_fact(board_before, move, board_after))
+            next_move = _parse_line_move(((eval_after or {}).get("pvs") or [{}])[0].get("moves") or [], 0)
+            raw_facts.append(_compute_move_service_fact(board_before, move, board_after, next_move))
         raw_facts.append(compute_move_positional_fact(board_before, move, board_after))
 
         # 8. Shared position facts

@@ -652,7 +652,7 @@
     },
     {
      "id": "test_127",
-     "text": "The move f4 is a mistake because Black simply captures the pawn with Qxf4. This loses material and lets Black win easily. The best move is e6. This move keeps all pawns safe and stops Black from gaining an advantage. Playing e6 leads to a much better position for White in this endgame.",
+     "text": "The move f4 is a mistake because it loses a pawn. Black simply captures with Qxf4. This weakens White's position significantly. The best move is e6. This move keeps all pawns safe. It stops Black from winning material easily. Playing e6 leads to a much better game for White. Do not push f4 when the opponent can take the pawn.",
      "failed": []
     },
     {
@@ -802,7 +802,7 @@
     },
     {
      "id": "test_157",
-     "text": "The move Rd8 is a blunder because it loses the game. White simply plays Qxd8+ to capture the rook. This forces a checkmate in two moves. The best move is Ra8. This move saves the rook from the queen attack. It keeps the position safe and avoids the immediate loss. Playing Ra8 allows Black to survive the attack instead of falling.",
+     "text": "The move Rd8 is a blunder because it loses the rook. White simply plays Qxd8+ to capture the piece. This forces a quick checkmate for White. The best move is Ra8. This move saves the rook from the check. It keeps the game going instead of losing immediately. Playing Ra8 avoids the trap and keeps Black in the game.",
      "failed": []
     },
     {
@@ -964,7 +964,7 @@
     },
     {
      "id": "test_189",
-     "text": "The move Nd5 is a mistake because it lets Black trade knights. Black replies with Nxd5, and White simply recaptures with exd5. This trade keeps material equal and gives Black a slight edge. The best move is Nd1. This move saves the knight from danger immediately. It keeps the position balanced and avoids giving Black an easy advantage. Playing Nd1 is the correct choice here.",
+     "text": "The move Nd5 is a mistake because it loses time. Black simply captures the knight with Nxd5. This trade leaves both sides with equal material. The better choice is Nd1. This move keeps the knight safe on the back rank. It avoids the trade and keeps the game balanced. Playing Nd1 leads to a more equal position for both players.",
      "failed": []
     },
     {
@@ -1461,7 +1461,7 @@
     },
     {
      "id": "test_288",
-     "text": "The move Nd2 is a blunder because it misses a quick win. White should play Qh8# instead. This move delivers checkmate immediately. After Nd2, Black can capture the g7 pawn with the king. This allows Black to stay in the game. After Nd2, Black is clearly better. Always look for checkmate before making other moves.",
+     "text": "The move Nd2 is a blunder because it misses a quick win. White should play Qh8# instead to checkmate immediately. After Nd2, Black can capture the pawn with Kxg7. After Nd2, Black is clearly better. The best move is Qh8#, which ends the game right now. Playing Nd2 lets Black fight back and loses the winning advantage.",
      "failed": []
     },
     {
@@ -1616,7 +1616,7 @@
     },
     {
      "id": "test_319",
-     "text": "The best move here is Bb3. White should play Bb3 immediately to secure the piece. This move prepares to develop the bishop while keeping the position flexible. Alternatives like Nxe5 or d4 are playable but less precise. By choosing Bb3, White maintains equal material and controls key central squares. This solid approach leads to a balanced game with good winning chances for White.",
+     "text": "White should play Bb3 immediately to secure the piece. This move prepares to develop the bishop while keeping the position flexible. Alternatives like Nxe5 or d4 are playable but less precise. By choosing Bb3, White maintains equal material and controls key central squares. This solid approach leads to a balanced game with good winning chances for White.",
      "failed": []
     },
     {
@@ -2076,7 +2076,7 @@
     },
     {
      "id": "test_089",
-     "text": "The move Qb7 is a blunder because it allows Black to trade queens with Qxb7. This exchange leaves White with no extra material and reduces winning chances significantly. The best move is Qxd7, which captures the undefended black queen immediately. Taking the queen wins material and secures a clear advantage. White should have taken the queen instead of moving it to safety.",
+     "text": "The move Qb7 is a blunder because it allows Black to trade queens with Qxb7. This exchange leaves White with no extra material and reduces winning chances significantly. The best move is Qxd7, which captures the undefended black queen immediately. Taking the queen wins material and secures a clear advantage. White should have taken the queen instead of trading.",
      "failed": []
     },
     {
@@ -2101,7 +2101,7 @@
     },
     {
      "id": "test_094",
-     "text": "White plays Qa3 to stay safe. Black replies with Qe1+ to check the king. White moves the king to h2. Black checks again with Qe5+. White pushes the f pawn to f4. Black takes the pawn with Qxf4+. White wins the black bishop. After Qa3, Black is winning. The move is the best choice here.",
+     "text": "White plays Qa3 to stay safe. Black replies with Qe1+ to check the king. White moves the king to h2. Black checks again with Qe5+. White pushes the f pawn to f4. Black takes the pawn with Qxf4+. After Qa3, Black is winning. The move is the best choice here.",
      "failed": []
     },
     {
@@ -2270,7 +2270,7 @@
     },
     {
      "id": "test_127",
-     "text": "The move f4 is a mistake because Black simply captures the pawn with Qxf4. White loses material and the game becomes much harder to win. The best move is e6. Playing e6 gives White a much better chance to fight back in this endgame.",
+     "text": "The move f4 is a mistake because Black simply captures the pawn with Qxf4. White loses a piece and the game becomes much harder. The best move is e6. This move keeps all pawns safe and avoids losing material. Playing e6 gives White a much better chance to win the game.",
      "failed": []
     },
     {
@@ -2424,7 +2424,7 @@
     },
     {
      "id": "test_157",
-     "text": "The move Rd8 is a blunder because it loses the rook. White simply plays Qxd8+ to capture the piece. This forces a quick checkmate in two moves. The best move is Ra8. This move saves the rook from the queen. It keeps the game going instead of ending immediately. Always check if a piece is safe before moving it.",
+     "text": "The move Rd8 is a blunder because it loses the rook. White simply plays Qxd8+ to capture the piece. This forces a quick checkmate in two moves. The best move is Ra8. This move saves the rook from the white queen. It keeps the game going instead of ending immediately. Always check if a piece is safe before moving it.",
      "failed": []
     },
     {
@@ -3095,7 +3095,7 @@
     },
     {
      "id": "test_288",
-     "text": "The move Nd2 is a blunder because it misses a quick win. White should play Qh8# instead. This move delivers checkmate immediately. After Nd2, Black can capture the pawn with Kxg7. This allows Black to survive. The game ends right now with Qh8#. White had a guaranteed win but lost it.",
+     "text": "The move Nd2 is a blunder because it misses a quick win. White should play Qh8# instead. This move delivers checkmate and ends the game immediately. Playing Nd2 lets Black survive. Black can then capture the g7 pawn with the king. White loses the winning chance by waiting. Always look for checkmate before making other moves.",
      "failed": []
     },
     {

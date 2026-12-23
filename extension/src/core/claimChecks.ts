@@ -10,9 +10,11 @@ import {
   checkStanding,
   checkVerdict,
 } from './claimChanceChecks.js';
-import { checkCaptures, checkNamedMove, checkSides, checkThreats } from './claimMoveChecks.js';
+import { checkCaptures, checkNamedMove, checkSides, checkThreats, checkWinnings } from './claimMoveChecks.js';
+import { followNamed } from './claimMoves.js';
 import { AFTER_MOVE_RE, SAME_MOVE_RE, SIDE_NAME_RE } from './claimPatterns.js';
-import type { Claim, ClaimPosition } from './claimPosition.js';
+import type { Claim, ClaimPosition, Reason } from './claimPosition.js';
+import { checkArmies, checkCastled, checkPawns, checkPlaces, checkRetakes } from './claimStructureChecks.js';
 import { namesMove } from './claimWords.js';
 
 /** The line move behind a SAN. When both sides play it, the side that the text names decides. */
@@ -33,7 +35,7 @@ function readClaim(k: ClaimPosition, sentence: string, previous: string, topicSa
     const isBest = topic.from === before ? topicSan === plain(bestSan) : best.all.includes(topic.from);
     line = isBest ? 'best' : 'played';
   }
-  return { sentence, previous, topicSan: topic ? topicSan : null, topic, line };
+  return { sentence, previous, topicSan: topic ? topicSan : null, topic, named: followNamed(k, sentence), line };
 }
 
 /** "If White plays Ka5 instead, Black wins": the engine lines say nothing about a third move. */
@@ -49,11 +51,17 @@ const BOARD_CHECKS = [
   checkNamedMove,
   checkSides,
   checkCaptures,
+  checkWinnings,
   checkThreats,
   checkKings,
   checkRooks,
   checkPieces,
   checkFiles,
+  checkPlaces,
+  checkCastled,
+  checkRetakes,
+  checkPawns,
+  checkArmies,
   checkMaterial,
 ];
 
@@ -65,7 +73,7 @@ export function findContradiction(
   sentence: string,
   previous: string,
   topicSan: string | null
-): string | null {
+): Reason | null {
   if (k.facts.includes(sentence)) return null;
   // After stalemate, only advice about the best move can still speak of winning
   if (k.after.isStalemate() && namesMove(sentence, k.bestSan)) return null;

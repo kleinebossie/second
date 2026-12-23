@@ -27,9 +27,22 @@ export interface Line {
   quiet: Chess[];
 }
 
-function canCaptureOn(pos: Chess, square: Square): boolean {
-  return [...pos.allDests().values()].some((dests) => dests.has(square));
+/** Points that the side to move wins by taking on a square, when both sides take back with their cheapest piece. */
+function takingGain(pos: Chess, square: Square): number {
+  const target = pos.board.get(square);
+  if (!target) return 0;
+  const cost = (sq: Square) => PIECE_VALUES[pos.board.getRole(sq)!] || Infinity;
+  const [taker] = [...pos.allDests()]
+    .flatMap(([from, dests]) => (dests.has(square) ? [from] : []))
+    .sort((a, b) => cost(a) - cost(b));
+  if (taker === undefined) return 0;
+  const next = pos.clone();
+  next.play({ from: taker, to: square });
+  return PIECE_VALUES[target.role] - Math.max(0, takingGain(next, square));
 }
+
+/** Return true when the side to move wins something by taking the piece on this square. */
+export const isEnPrise = (pos: Chess, square: Square): boolean => takingGain(pos, square) > 0;
 
 /** Return true when one of the two sides could mate with one move, if it were its turn. */
 export function hasMateInOne(pos: Chess): boolean {
@@ -68,15 +81,15 @@ export function followLine(start: Chess, uciMoves: string[]): Line {
     const next = pos.clone();
     next.play(move);
     const captures = pos.board.occupied.size() !== next.board.occupied.size();
-    if (!captures && !pos.isCheck() && !next.isCheck()) quiet.push(pos);
+    if (!captures) quiet.push(pos);
     finished = !captures;
     lastTo = move.to;
     all.push(next);
     moves.push(move);
     pos = next;
   }
-  // A line can stop on a capture that nobody can take back
-  if (finished || (lastTo !== undefined && !canCaptureOn(pos, lastTo))) quiet.push(pos);
+  // A line can stop on a capture that is not worth taking back. After a single move nobody knows.
+  if (finished || moves.length === 1 || (lastTo !== undefined && !isEnPrise(pos, lastTo))) quiet.push(pos);
   return { all, moves, quiet };
 }
 
@@ -159,6 +172,22 @@ export function canFollow(topic: { from: Chess; to: Chess }, san: string): boole
       attacksOf({ role, color: side }, from, topic.to.board.occupied).has(parseSquare(target)!)
   );
 }
+
+/** Play a SAN, also when it would be the other side's turn. Return null when the move is not possible. */
+export function playSan(pos: Chess, san: string, anySide = false): LineMove | null {
+  const move = readSan(pos, san);
+  if (move) {
+    const to = pos.clone();
+    to.play(move);
+    return { move, from: pos, to };
+  }
+  if (!anySide || pos.isCheck()) return null;
+  const flipped = pos.clone();
+  flipped.turn = opposite(pos.turn);
+  flipped.epSquare = undefined;
+  return playSan(flipped, san);
+}
+
 /** Return true when `san` is the move that leads from one position to the next. */
 export function movesInto(from: Chess, to: Chess, san: string): boolean {
   const m = readSan(from, san);

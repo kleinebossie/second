@@ -18,6 +18,18 @@ export interface ClaimContext {
   verdict?: string | null;
 }
 
+/** Why a sentence is false. */
+export type Reason =
+  // Tactics
+  | 'fork' | 'skewer' | 'discovered' | 'pin' | 'mate' | 'check' | 'threat'
+  // Moves and captures
+  | 'attacks' | 'defends' | 'protects' | 'captured piece' | 'free' | 'trade' | 'even trade' | 'queen trade' | 'develops'
+  | 'best move' | 'side' | 'verdict'
+  // The board
+  | 'piece' | 'undefended' | 'pawns' | 'file' | 'rooks' | 'rook lift' | 'phase' | 'castling rights' | 'castling side' | 'king safety'
+  // Material and win chances
+  | 'material' | 'loss' | 'who is better' | 'balance' | 'advantage' | 'win' | 'chances' | 'draw';
+
 /** One sentence of the model, with what it is about. */
 export interface Claim {
   sentence: string;
@@ -25,6 +37,8 @@ export interface Claim {
   /** The engine move that "this move" means, without a check sign. */
   topicSan: string | null;
   topic: LineMove | undefined;
+  /** The moves of a line that the sentence itself names, as in "After dxc6 Nxe5, Qd4 attacks the knight". */
+  named: LineMove[];
   /** The line that this move belongs to, when the played and the best move differ. */
   line: 'played' | 'best' | null;
 }

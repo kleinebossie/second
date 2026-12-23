@@ -12,6 +12,7 @@ URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move re
 
 - **Lichess Live Game Lock & Overlay Cleanup:** Open a live Lichess game → red lock banner appears immediately, controls stay disabled, and any board arrow overlays from a previous tab are removed. Once the game ends, verify unlocking via `/game/export/{id}`.
 - **Lichess DOM & Variation Tracking:** On `/analysis` and a public `/study/{id}`, step through mainline moves, ply `0`, and a side variation; confirm the move pill, board arrows, and explain shortcut (`Ctrl+Shift+9` on Windows, `Alt+Shift+E` on Linux and macOS) stay synced.
+- **Chess960 Castling:** Open a finished Chess960 game on Lichess where a king that does not start on the e-file castles. Step to that move and explain it: the panel shows `O-O` or `O-O-O`, not a king move, and the best-move chip and the arrow match Stockfish. Then explain a normal king move in the same game.
 - **Chess.com Permission Button (Chrome / Edge):** Open a Chess.com page before granting site access. Confirm Lichess works without it, the panel shows **Use Second on Chess.com**, clicking it opens the browser's permission prompt once, and taking access back in extension settings returns the prompt.
 - **Chess.com Finished Live Game:** Open a finished live game on Chess.com (both the game page and its game review page). Confirm Second verifies the game, unlocks, tracks moves, and draws arrows cleanly.
 - **Chess.com Finished Daily Game:** Open a finished daily game on Chess.com and confirm it unlocks and tracks moves as expected.

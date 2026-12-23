@@ -410,6 +410,32 @@ def test_move_out_of_check_facts() -> None:
     assert "Kb8 is the only legal move, because Black is in check." in facts
 
 
+def test_safety_fact_needs_a_safe_square() -> None:
+    """A piece that the engine takes next was not brought to safety."""
+    cases = [
+        ("1r5k/1p4pp/3Q1b1q/p1p5/2Pp4/P2P1R2/1P4PP/4R1K1 b - - 0 28", "b8d8", ["d6d8", "f6d8"], ["e1e2", "d8g8"]),
+        ("2r2rk1/p3p1bp/3pp1p1/1p3q2/B2nN3/P1P4P/1P1Q1PP1/R3R1K1 w - - 0 18", "a4c2", ["d4c2"], ["a7a6"]),
+    ]
+    for fen, move, taken, quiet in cases:
+        assert not any("to safety" in f for f in _move_facts(fen, move, [move], taken))
+        assert any("to safety" in f for f in _move_facts(fen, move, [move], quiet))
+    fen = "r4rk1/3q1pbp/P3p1p1/1Q1pP3/2nP4/4PN2/1P2N1PP/R4RK1 w - - 1 22"
+    assert "Qd8 moves the attacked queen to safety." in _move_facts(fen, "b5b7", ["b5b7"], ["d7d8", "b2b3"])
+    assert not any("Qc8 moves" in f for f in _move_facts(fen, "b5b7", ["b5b7"], ["d7c8", "b7c8"]))
+
+
+def test_mating_best_move_is_called_checkmate() -> None:
+    """A best move that mates is checkmate, also when it attacks two pieces."""
+    fen = "r1b2rk1/bpp2pp1/p2p2q1/3Np2Q/8/3P3P/PPP2PP1/R1B2RK1 w - - 5 19"
+    board = chess.Board(fen)
+    board.push_uci("h5f3")
+    before = {"fen": fen, "pvs": [{"score": {"type": "mate", "value": 1}, "moves": ["d5e7"]}]}
+    after = {"fen": board.fen(), "pvs": [{"score": {"type": "cp", "value": 105}, "moves": ["g8h8", "d5e7"]}]}
+    facts = extract_facts("explain_move", fen, before, after, "h5f3")
+    assert "Best move Ne7# is checkmate." in facts
+    assert not any("forks" in f for f in facts)
+
+
 def test_compute_checks_and_captures_stockfish_pv_and_drop() -> None:
     """Verify PV checks within one hundred centipawns qualify and weak PV checks drop."""
     b = chess.Board("r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQK2R w KQkq - 0 5")

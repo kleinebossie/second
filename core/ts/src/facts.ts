@@ -1868,7 +1868,10 @@ export function computeRefutationReasonFact(
   const bestTo = normalizeMoveTo(posBefore, bestMove, moverColor);
   const pieceBefore = posBefore.board.get(bestMove.from);
 
-  // 1. Best move captures a piece
+  // 1. Best move ends the game, or captures a piece
+  const sim = posBefore.clone();
+  sim.play(bestMove);
+  if (sim.isCheckmate()) return `Best move ${bestSan} is checkmate.`;
   const targetBefore = posBefore.board.get(bestTo);
   const isEnPassant =
     pieceBefore?.role === "pawn" &&
@@ -1886,8 +1889,6 @@ export function computeRefutationReasonFact(
     return `Best move ${bestSan} captures the pawn on ${sqName}.`;
   }
 
-  const sim = posBefore.clone();
-  sim.play(bestMove);
   const forked = checkForkOnBoard(sim, bestTo, moverColor);
   if (forked) {
     const [one, two] = forked.map((f) => `${f.target.role} on ${makeSquare(f.sq)}`);
@@ -2514,8 +2515,11 @@ function isEnPrise(pos: Chess, sq: number): boolean {
   return getLegalMoves(res.value).some((m) => m.to === sq && exchangeGain(res.value, m.move) > 0);
 }
 
-/** Say that a move answers a check, saves an attacked piece, or defends one. */
-function computeMoveServiceFact(pos: Chess, move: NormalMove, next: Chess): string | null {
+/**
+ * Say that a move answers a check, saves an attacked piece, or defends one.
+ * `answer` is the engine's next move: a piece that it captures was not brought to safety.
+ */
+function computeMoveServiceFact(pos: Chess, move: NormalMove, next: Chess, answer?: string): string | null {
   const piece = pos.board.get(move.from);
   if (!piece) return null;
   const san = makeSan(pos, move);
@@ -2525,6 +2529,8 @@ function computeMoveServiceFact(pos: Chess, move: NormalMove, next: Chess): stri
       : `${san} gets out of check.`;
   }
   const to = normalizeMoveTo(pos, move);
+  const taker = answer ? parseUci(answer) : undefined;
+  if (taker?.to === to && next.isLegal(taker)) return null;
   if (piece.role !== "pawn" && piece.role !== "king" && isEnPrise(pos, move.from) && !isEnPrise(next, to)) {
     return `${san} moves the attacked ${piece.role} to safety.`;
   }
@@ -2612,7 +2618,7 @@ function computeReplyPurposeFact(
   const target = attack ? parseSquare(/ on ([a-h][1-8])/.exec(attack)?.[1] ?? "") : undefined;
   if (attack && target !== undefined && isEnPrise(next, target)) return attack;
 
-  const service = computeMoveServiceFact(posAfter, reply, next);
+  const service = computeMoveServiceFact(posAfter, reply, next, line[1]);
   if (service) return service;
   return computeMovePositionalFact(posAfter, reply, next);
 }
@@ -2752,7 +2758,10 @@ export function extractFacts(
     rawFacts.push(computeLineComparisonFact(posBefore, move, posAfter, evalBefore, evalAfter, moveUci));
 
     // 7. What a quiet move is for
-    if (!isCaptureMove(posBefore, move)) rawFacts.push(computeMoveServiceFact(posBefore, move, posAfter));
+    if (!isCaptureMove(posBefore, move)) {
+      const answer = evalAfter?.pvs?.[0]?.moves?.[0];
+      rawFacts.push(computeMoveServiceFact(posBefore, move, posAfter, answer));
+    }
     rawFacts.push(computeMovePositionalFact(posBefore, move, posAfter));
 
     // 8. Shared position facts
