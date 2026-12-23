@@ -4,17 +4,17 @@
 
 # Second
 
-Second is a free, open-source Chrome and Edge side panel for Lichess. Stockfish computes the evaluation and best move; a small AI model running in your browser (`wllama` WebAssembly) writes a short plain-English explanation. No account, API key, or telemetry.
+Second is a free, open-source browser side panel for Lichess and Chess.com. Stockfish computes the evaluation and best move, and a small AI model running in your browser (`wllama` WebAssembly) writes a short plain-English explanation. It runs on Chrome, Edge, and desktop Firefox (153 or newer), with no account, API key, or telemetry.
 
-[Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Site](https://kleinebossie.github.io/second) · [Install (Chrome / Edge)](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb) · [HF Collection](https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
+[Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Site](https://kleinebossie.github.io/second) · [Install (Chrome / Edge)](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb) · [Firefox (from source)](#where-it-works) · [HF Collection](https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
 
 <p align="center">
   <img src="media/second-demo-12s.gif" alt="Second explaining the blunder 3. e3 in the side panel, then locking on a live game" width="100%" />
 </p>
 
-> **Fair-play lock:** [`extension/src/lock.ts`](extension/src/lock.ts) keeps Stockfish and the model off everywhere except `/analysis`, `/study/...`, and games confirmed as finished by Lichess. Live games, puzzles, broadcasts, and failed checks stay locked. The lock only checks the Lichess tab next to the panel, not your other tabs or windows, so do not use Second while you have a live game open elsewhere.
+> **Fair-play lock:** [`extension/src/lock.ts`](extension/src/lock.ts) locks first and only unlocks on analysis boards, Lichess studies, and games confirmed as finished by Lichess or Chess.com (requiring both a finished flag and a real result on Chess.com). Live games, unfinished daily or correspondence games, puzzles, broadcasts, and any page or game that cannot be verified stay locked, and an active board stays locked regardless of the server response. The lock checks only the tab next to the panel, not your other tabs or windows, so do not use Second while a live game is open elsewhere.
 
-> **Accuracy:** Stockfish sets the evaluation, verdict, and best move; a small AI model writes the words and can get details wrong. Second checks each sentence against the board and drops ones it can prove false ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but mistakes still get through. On 100 fresh positions, a blind check by an AI reviewer found at least one false claim in 46 of the `0.8B` explanations, down from 67 before v1.1.2. After that test, the check changed 7 of the 100 texts by one sentence ([data](eval/reports/claim-check-v1.1.2.json)).
+> **Accuracy:** Stockfish sets the evaluation, verdict, and best move; a small AI model writes the words and can get details wrong. Second checks each sentence against the board and drops ones it can prove false ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but mistakes still get through. A blind check by an AI reviewer on 100 fresh positions found at least one false claim in 46 of the `0.8B` explanations in v1.1.2, down from 67 before it ([data](eval/reports/claim-check-v1.1.2.json)). For v1.1.3, running the old and new checks on the same model text for 160 other positions cut explanations with a known false claim left from 24 to 18 ([data](eval/reports/claim-check-v1.1.3.json)). Positions and counting differ, so 46 of 100 and 18 of 160 cannot be compared; the first is the better guide to how often a user meets a mistake.
 
 ## Example (Trompowsky Attack, `Second-1.1-0.8B`)
 
@@ -39,12 +39,12 @@ Hard-fail counts only errors a script can prove, so it is much lower than the sh
 
 All three were distilled from [`Second-1.1-27B`](https://huggingface.co/joebos/Second-1.1-27B) and trained with SFT + GRPO under 11 deterministic chess checks (using byte-identical [`core/python`](core/python/) / [`core/ts`](core/ts/) fact extraction). Failure cases are public in [`eval/reports/`](eval/reports/).
 
-## Roadmap (`v1.2`)
+## Where it works
 
-Lichess on Chrome and Edge only for now. If you play on Chess.com, you can paste a PGN into [Lichess Analysis](https://lichess.org/paste) or the [Web Demo](https://huggingface.co/spaces/joebos/second-chess-demo). Tracking issues for what comes next:
+Second supports standard chess and Chess960 on **Lichess** (analysis boards, studies, and finished games) and **Chess.com** (finished live and daily games on both the game and game review pages, plus the analysis board with side variations). On Chess.com, studies/lessons/library, events and broadcasts, and bot games on the play page are not supported. Second is not affiliated with Lichess or Chess.com.
 
-- [Chess.com support (#1)](https://github.com/kleinebossie/second/issues/1)
-- [Firefox port (#2)](https://github.com/kleinebossie/second/issues/2)
+- **Chrome and Edge:** Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb). Lichess works without extra permissions; Chess.com access is optional. On a Chess.com page, click **Use Second on Chess.com** in the panel to grant access once, and you can revoke it anytime in your browser's extension settings.
+- **Firefox:** Desktop Firefox 153 or newer (not Firefox for Android). Second opens as a sidebar with the same engine, models, and lock (shortcuts: `Alt+Shift+J` opens it, `Alt+Shift+Q` explains the move); access to both sites is included at install and can be withdrawn per site. The add-on is not on Mozilla Add-ons yet. Until it is listed, build it from source below and load `extension/dist-firefox/manifest.json` temporarily via `about:debugging`.
 
 ## Development
 
@@ -54,8 +54,11 @@ pip install -r requirements-dev.txt
 (cd core/ts && npm ci) && (cd extension && npm ci)
 python scripts/verify.py
 
-# Package Chrome extension
-cd extension && npm run build && npm run package
+# Build (extension/dist) and package for Chrome / Edge
+(cd extension && npm run build && npm run package)
+
+# Build (extension/dist-firefox) and package for Firefox
+(cd extension && npm run build:firefox && npm run package:firefox)
 
 # Build GitHub Pages site locally (site/dist/)
 python3 site/build.py

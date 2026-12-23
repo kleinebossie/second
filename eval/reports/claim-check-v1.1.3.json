@@ -1,0 +1,5688 @@
+{
+ "about": "Saved Second-1.1-0.8B outputs (Q4_K_M, temperature 0) for the 160 even-numbered items of testset-1.1. An AI reviewer read all 1,104 sentences and labelled them against the board and the engine lines. The rules of the new claim check were written on the odd-numbered items, and the even-numbered items were read only once that version was frozen (v1.1.3_as_tested). Labels are judgement calls, and a false claim that the reviewer missed is not counted. v1.1.2 and v1.1.3 check the same texts, so the model itself is not compared.",
+ "note": "v1.1.3_shipped has later fixes, some for mistakes found in this test, so its counts are not a blind result. Sentences that only this build drops were not judged again.",
+ "positions": 160,
+ "sentences": 1104,
+ "known_false_claims": 87,
+ "results": {
+  "v1.1.2": {
+   "false_claims_left": 26,
+   "texts_with_a_known_false_claim": 24,
+   "true_sentences_removed": 10,
+   "sentences_removed_because_they_lean_on_one": 9
+  },
+  "v1.1.3_as_tested": {
+   "false_claims_left": 20,
+   "texts_with_a_known_false_claim": 18,
+   "true_sentences_removed": 4,
+   "sentences_removed_because_they_lean_on_one": 8
+  },
+  "v1.1.3_shipped": {
+   "false_claims_left": 12,
+   "texts_with_a_known_false_claim": 11,
+   "true_sentences_removed": 2,
+   "sentences_removed_because_they_lean_on_one": 8
+  }
+ },
+ "items": [
+  {
+   "id": "test_002",
+   "sentences": [
+    {
+     "text": "The move Be6 is a solid choice that develops the bishop to a strong central square.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This setup immediately attacks the white bishop on c4, creating immediate pressure.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black also prepares to threaten a check with Bb4+.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although the engine suggests Nf6 is slightly better, Be6 remains a good move.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It keeps the position balanced while forcing White to decide how to handle the developing piece.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_004",
+   "sentences": [
+    {
+     "text": "The move e5 is a blunder because it ignores a better chance.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should play Nxd5 instead.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This captures the black pawn and keeps the attack strong.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "After e5, Black can reply with Nc6 to defend well.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This reply makes Black's position much safer.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White loses the advantage and the game becomes equal.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is clearly Nxd5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It wins material and keeps White ahead.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing e5 gives Black too much time to organize.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should have taken the pawn immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This simple capture leads to a winning position.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_006",
+   "sentences": [
+    {
+     "text": "Black faces a choice in this opening phase where material remains equal.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is c5 to challenge White's center and prepare future expansion.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move creates immediate tension and limits White's options effectively.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other candidates like Be7 or Nbd7 are playable but less direct.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black also holds a threat of Qa5+ against the white king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Capturing the bishop with Bxd3 is possible but may not yield the same results as playing c5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position requires careful play to maintain the advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By advancing the c-pawn, Black seizes space and restricts White's pieces.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This approach aligns with the goal of equalizing the game while keeping winning chances high.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_008",
+   "sentences": [
+    {
+     "text": "The move Nc6 is a good choice for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It brings the knight closer to the center of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White can reply with a check by moving the knight to c7.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This check attacks both the king and the rook at the same time.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black loses the rook on a8 after this fork.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move for Black is actually Ra7.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the position safe without losing material immediately.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_010",
+   "sentences": [
+    {
+     "text": "The move Nd7 is a blunder that destroys Black's winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White simply replies with Rxe8 to capture the undefended rook.",
+     "label": "false"
+    },
+    {
+     "text": "This exchange leaves Black down material and in a losing position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The correct play is Rxe1+, which captures the loose rook on e1 immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This forces White to respond with Nf1, allowing Black to continue with Re7.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The follow-up Ne3 and Nd7 keeps the attack alive while White's queen is exposed.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Capturing the rook on e1 secures a winning advantage by winning material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file and active pieces make this tactical shot far superior to the passive knight move.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_012",
+   "sentences": [
+    {
+     "text": "Black should play d5 to fight for the center right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move challenges White immediately and opens lines for the queen and bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is still in the opening phase with equal material on the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing d5 is the best choice because it creates tension and gives Black good chances to win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other moves like e5 or h5 are possible but less effective here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "After d5, White might push d4, but Black can respond with g4 to create space.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This plan helps Black develop pieces safely while keeping the game balanced.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The goal is to control key squares and prepare for the middle game.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_014",
+   "sentences": [
+    {
+     "text": "Black must play Kf8 as the only move to survive.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This step allows White to check with Qh8+, pinning the undefended knight on g7.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black must respond by moving the king to e7 to escape the immediate threat.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains equal in material, but Black has successfully navigated the endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This precise king move avoids losing the knight and keeps the position balanced.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_016",
+   "sentences": [
+    {
+     "text": "The move Na5 is a mistake because it puts the knight in danger.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White can reply with b4 to create strong pressure.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Nb8.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move saves the knight from being captured by the bishop.",
+     "label": "false"
+    },
+    {
+     "text": "It also stops White from placing pieces in the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White is already up a pawn and has not castled yet.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Moving the knight to b8 keeps the position balanced.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move helps Black stay safe while White tries to gain an advantage.",
+     "label": "leans on a dropped sentence",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The game is in the middlegame phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Nb8 leads to a better chance for Black to fight back.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_018",
+   "sentences": [
+    {
+     "text": "Black holds a strong advantage with two extra pawns in this middlegame position.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The move h5 is the best choice to create immediate threats against the white king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This pawn push forces White to react, allowing Black to gain more space and activity.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other options like Kh8 or b5 are playable but less effective at exploiting the material edge.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By playing h5, Black seizes the initiative and prepares to launch a coordinated attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The resulting line shows Black can easily convert the extra material into a winning campaign.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White struggles to defend against the coming pressure from the knight and rook.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_020",
+   "sentences": [
+    {
+     "text": "Black plays h6 to prepare a strong pawn chain.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has developed pieces faster than Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal material right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is in the middlegame phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing h6 keeps the game balanced and safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely respond with Nd2 to control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move helps Black build a solid position without taking risks.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_022",
+   "sentences": [
+    {
+     "text": "The move Nf4 is an inaccuracy because it allows White to play Rd2.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This reply pins the black bishop on d7 against the rook on d8.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The pin creates a dangerous weakness that limits Black's piece activity.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is c5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This pawn push gains central space and challenges White's position directly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Unlike the knight move, c5 keeps Black's pieces more active and dangerous.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black threatens to capture the rook on d3 with the knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file remains a key feature of this endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds a material advantage with the exchange.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing c5 maintains better winning chances than the premature knight sortie.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_024",
+   "sentences": [
+    {
+     "text": "Black should play Bxf3 to take the white knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move wins a piece because the knight is trapped.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White has not moved the king to safety yet.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "After Black captures, White must recapture with the g-pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Then Black can take the d4 pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This sequence helps Black develop pieces safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced in material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal pieces on the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black has not yet moved the king to the kingside.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has also not moved the king to safety.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The central pawns create tension in the middle.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is a normal middlegame where both players must be careful.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Taking the knight is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It improves Black's position without taking unnecessary risks.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_026",
+   "sentences": [
+    {
+     "text": "White plays Kh4 to escape the immediate threat of checkmate.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black holds a massive material advantage with an extra queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The rook on h1 remains undefended and is under direct attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must move the king to h4 to avoid losing the game instantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the only way to survive the endgame phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely capture the rook next, but White has no better options.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_028",
+   "sentences": [
+    {
+     "text": "The move Bd6 is a mistake because it blocks the bishop and slows down development.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White can reply with Nf3 to control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Be7.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move saves the bishop from being attacked and keeps it active.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It also prepares to develop the other bishop later.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White currently holds more space in the middle of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal material right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Be7 gives Black better chances to fight back.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced but active for Black after the correct bishop move.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_030",
+   "sentences": [
+    {
+     "text": "White holds a slight edge with equal material in this middlegame position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file offers activity for the rook, while the threat of Bb5+ creates immediate pressure on Black's king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is f3, which solidifies the center and prepares to challenge Black's bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move supports the pawn chain and keeps the king safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Alternatives like a4 or Ke2 are playable but less precise.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By playing f3, White maintains control and keeps the initiative.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The resulting line leads to a balanced game where White can exploit the open lines effectively.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_032",
+   "sentences": [
+    {
+     "text": "The move h5 is a good choice for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It attacks the white bishop on g4 with both the pawn and the queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This creates immediate trouble for White to defend.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black also threatens to capture the bishop with the pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must respond carefully, likely moving the bishop to h3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This active play helps Black fight for the game.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_034",
+   "sentences": [
+    {
+     "text": "The move Bg5 is an inaccuracy because it allows Black to reply with Nbd7, which neutralizes the attack on the knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This response reduces White's winning chances significantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Ne5, which relocates the knight to a safe square while keeping pressure.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move also prepares to challenge Black's bishop on g5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black is currently up a pawn, so White must be careful.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The move Ne5 maintains tension and keeps the position dynamic.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Bg5 gives Black too much time to organize their defense.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should focus on developing pieces safely rather than chasing the knight prematurely.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_036",
+   "sentences": [
+    {
+     "text": "Black holds a huge advantage with two extra minor pieces.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The rook on c2 has no defenders, so moving it is safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Rc8.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the rook active and prepares to support the attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black threatens a check on b2 soon.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps the king move freely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White cannot stop the coming attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "After Rc8, Black will win easily.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is an endgame where material matters most.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has no good way to fight back.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black should play Rc8 to finish the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move leads to a clear victory for Black.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_038",
+   "sentences": [
+    {
+     "text": "The move Rc1 is a solid choice that places the rook on the open c-file.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This creates immediate pressure on the black knight at c2.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although Black holds a massive material advantage with an extra queen, this rook lift is a good defensive resource.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black must respond carefully, likely with e6 to stop the attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "While the best move is d5, this rook move remains a strong and practical decision in this complex middlegame position.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_040",
+   "sentences": [
+    {
+     "text": "The move a3 is a mistake because it does not improve the position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black can reply with b6 to challenge the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move leaves the king in the middle of the board, which is dangerous.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Rhe1.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move protects the king better than a3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It also prepares to meet Black's threats.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black might play Ng4+ to check the king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should respond carefully to keep the advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has more space in the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The material is equal right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Rhe1 keeps the winning chances higher.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Avoiding a3 helps White stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is in the middlegame phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_042",
+   "sentences": [
+    {
+     "text": "Black faces a choice in this opening phase where material remains equal.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is e6 to solidify the center and prepare for future development.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move supports the d5 pawn and keeps options open for the bishop.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Other candidates like a6 or Re8 are playable but less precise.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing e6 leads to a balanced game where Black maintains good chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position requires careful piece placement to avoid early weaknesses.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By choosing e6, Black ensures the center remains flexible while developing the light-squared bishop safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This approach fits the current situation well and keeps the game dynamic.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_044",
+   "sentences": [
+    {
+     "text": "White plays Nf6 to attack the black rook and bishop at the same time.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move wins a piece because the bishop has no defenders.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must trade rooks to stop the loss.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps a strong advantage in this endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open e-file helps White control the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best move to keep the winning chance high.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_046",
+   "sentences": [
+    {
+     "text": "The move g6 is a blunder because it allows White to play Bxf6 and capture a central pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange leaves Black with a material deficit in the endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file becomes a dangerous target for the white knight.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The best move is Kf7, which keeps the king safe and avoids losing the f6 pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By playing Kf7, Black maintains equal material and keeps winning chances alive.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The sequence shows that moving the king first leads to a much better position than the risky pawn push.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_048",
+   "sentences": [
+    {
+     "text": "Black faces a tough choice in this opening position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has developed pieces faster than Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Nf6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This step brings the knight into the game and helps Black fight back.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Capturing the knight with Nxd4 is possible but not the strongest choice.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Bd7 or Bg7 are other options, yet they are less effective.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black needs to activate pieces quickly to catch up.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The knight on f6 supports the center and prepares for castling.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the game balanced and gives Black good chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must be careful not to lose more ground.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_050",
+   "sentences": [
+    {
+     "text": "White plays Rxd3 to capture the knight and secure a winning advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move leaves the black queen on h6 completely undefended.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White now threatens to take the e5 pawn with the knight.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black must respond with Re6 to defend the queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds more central space and is already up a knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This sequence keeps White in a dominant position with ninety-two percent winning chances.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_052",
+   "sentences": [
+    {
+     "text": "The move Re8 is a mistake because it blocks the bishop and delays the attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White can reply with e5 to gain space and control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is dxe4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This captures the white pawn and creates a strong threat of Qa5 check.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has not moved the king to safety yet, so Black must act quickly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Taking the pawn opens lines for the queen and knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This sequence leads to a better position for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The central tension between the pawns should be resolved immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing dxe4 keeps the pressure high and improves Black's chances significantly.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_054",
+   "sentences": [
+    {
+     "text": "The move Be6 is a mistake because it allows Black to play Nxh3 plus.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This check forces White to lose a piece or face trouble.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Nxf2.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This captures the knight and wins material without giving Black a chance.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White is already up a pawn, so taking the knight keeps the advantage safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Do not play Be6 when a simple capture wins more material.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_056",
+   "sentences": [
+    {
+     "text": "Black holds a strong advantage with an extra piece and pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The d-file remains open for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must move the king to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best choice is Kc4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the king active while avoiding immediate danger.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other options like Kb4 or Kc6 are less effective here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has very little hope to win this endgame.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_058",
+   "sentences": [
+    {
+     "text": "Black plays the knight to e7 to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is good because Black has two extra pawns.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White will likely take the pawn on h7 with the king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black still threatens a strong check on f5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps Black control the center.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Even though the king move to c7 is the best choice, this knight move is still very strong.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black keeps the winning advantage in this endgame.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The position remains clear and safe for the black pieces.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_060",
+   "sentences": [
+    {
+     "text": "White plays Qxd4 to capture the central pawn and win a full piece.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move centralizes the queen while pinning the g7 pawn to the rook.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2"
+     ]
+    },
+    {
+     "text": "Black must respond with Nf6 to defend.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although Black can take the bishop with Qxc4, White remains ahead in development.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position stays equal in material, but White controls the center better.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best move to seize the initiative early in the opening.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_062",
+   "sentences": [
+    {
+     "text": "The move Rb6 is a mistake because it lets Black take the pawn on a3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This weakens White's position and lowers winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is h3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move wins a pawn for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black cannot stop this gain easily.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "After h3, Black might take the rook, but White recaptures and keeps the extra pawn.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.3_as_tested"
+     ]
+    },
+    {
+     "text": "Black has not moved the king to safety yet.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is in the middle stage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing h3 creates a clear advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should avoid moves that let Black capture material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The knight on c3 is safe, but the pawn on a3 is the target.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_064",
+   "sentences": [
+    {
+     "text": "The move Qh4 is a blunder because it misses a quick win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black should play Rh1+ instead.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This check forces the king to capture the rook.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Then Black plays Qh4+ to deliver checkmate.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The game ends immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Qh4 allows White to take the g3 pawn with the bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This weakens Black's position and lowers winning chances significantly.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_066",
+   "sentences": [
+    {
+     "text": "Black holds a huge material advantage with an extra rook and two pawns.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White must play Rfd1 to stay in the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the position balanced and avoids immediate loss.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Capturing the knight with Qxe5 is possible but not the best choice right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is in the middlegame phase, so careful play is needed.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has very little hope to win this difficult position.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_068",
+   "sentences": [
+    {
+     "text": "White plays Bh2 to prepare a strong attack on the kingside.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the best choice because it keeps the position balanced while improving the bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond carefully with Kf7 to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both kings remain in the center, so the open e-file remains a key feature for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Material is equal, which means every small advantage matters.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has not moved the king to safety yet, so the position is still tense.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is in the middlegame phase with good chances for both players.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move sets up a solid plan for the coming battles.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_070",
+   "sentences": [
+    {
+     "text": "Black delivers immediate checkmate with the queen moving to h2.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The white king on h4 has no escape squares because the queen controls the flight path.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This brilliant finish ends the game instantly in Black's favor.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black holds a massive material advantage with an extra queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is a complete win for Black in this endgame phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "No further moves are needed since the game concludes here.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_072",
+   "sentences": [
+    {
+     "text": "The move g6 is a mistake because it weakens Black's position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White can reply with d4 to take more space in the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This weakens Black's control of the middle squares.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is e5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move grabs important central space immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It keeps strong control over the center like g6 does.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing e5 leads to a better game for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains equal in material, but the central control matters most.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black should avoid passive moves like g6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Instead, active play with e5 is much stronger.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This helps Black fight for the game early on.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_074",
+   "sentences": [
+    {
+     "text": "The move g5 is a mistake because it attacks the bishop but allows White to defend easily.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White simply moves the bishop to g3 to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This weakens Black's position and lowers winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Bb4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This develops the bishop quickly and prepares to castle.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It keeps Black ahead in development while staying safe.",
+     "label": "false"
+    },
+    {
+     "text": "Playing Bb4 is much stronger than pushing the pawn.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_076",
+   "sentences": [
+    {
+     "text": "Black should play Nc6 to develop the knight quickly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has developed pieces faster right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move helps Black fight back in the opening.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other moves like d5 or d6 are possible but less active.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Nc6 keeps the game balanced and gives Black good chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains equal with equal material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must act fast to stay in the game.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_078",
+   "sentences": [
+    {
+     "text": "Black plays the rook to g4 to give check.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move attacks the white king and the a4 pawn at the same time.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The white king must move to h2 to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black is already winning because of an extra pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This check keeps the white king under pressure.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps black pieces move freely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has no good way to stop the attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The black rook and queen work together well.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This is the strongest move available.",
+     "label": "no false claim found; dropped only by the shipped build",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "It secures the win easily.",
+     "label": "no false claim found; dropped only by the shipped build",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White cannot defend against the coming threats.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is now completely in black hands.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_080",
+   "sentences": [
+    {
+     "text": "White must play Rf2 as the only move to secure the win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This rook lift creates a powerful threat against the black king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black responds with a5 to challenge the center, but White remains up two pawns.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds more central space and controls the endgame effectively.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The rook on f2 exerts pressure that Black cannot easily overcome.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This precise move keeps the winning chances steady at eighty-four percent.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_082",
+   "sentences": [
+    {
+     "text": "The move f6 is a mistake because it blocks the bishop and slows down development.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White can easily reply with e4 to control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Nf6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This develops the knight to a strong square and prepares to castle safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Nf6 keeps all pieces active and ready for the middle game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It is much stronger than pushing the f pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black should focus on getting pieces out rather than making early pawn moves.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This simple plan helps Black fight for the game more easily.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_084",
+   "sentences": [
+    {
+     "text": "The move Nh4 is a mistake because it lets Black play d5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This reply takes strong space in the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is d4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move controls the center well.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It stops Black from gaining too much ground.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black is already up a knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing d4 keeps White's position solid.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Do not move the knight here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Stick to the center instead.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_086",
+   "sentences": [
+    {
+     "text": "White should play a4 to stop Black from pushing the a pawn forward.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the position balanced and safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Capturing the knight with Bxf6 is possible but not the best choice right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is still in the opening phase with equal material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing a4 helps White control the center without creating weaknesses.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This simple plan gives White a slight edge in the game.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_088",
+   "sentences": [
+    {
+     "text": "The move Bd3 is a solid choice for White in this opening position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It brings the bishop out to fight for control of the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This helps White keep the game balanced while Black plays well.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black will likely respond by moving the knight to d8 to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal material right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is still in the early opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has a slight edge with a sixty-five percent chance of winning.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is actually a4, but Bd3 is still very good.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It follows basic opening principles perfectly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps the position flexible and ready for the next steps.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_090",
+   "sentences": [
+    {
+     "text": "Black plays cxd6 to capture the knight and open lines.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is best because it creates immediate threats like Bxe3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must reply with Qe2 to pin the e7 pawn to the king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Even though White holds a material advantage, this exchange simplifies the position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both kings remain in the center, so safety matters.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The move keeps Black's winning chances steady at three percent.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_092",
+   "sentences": [
+    {
+     "text": "The move Rb7 is a blunder because it ignores the danger to the knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black replies with Kxf6 to capture the undefended piece.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This loses material and ruins White's winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is e5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This pawn push protects the knight on f6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It also creates a strong threat of Nd5 plus check.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing e5 keeps the knight safe and maintains the attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should have played e5 instead of Rb7.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is in the middlegame where material matters.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Losing the knight makes the game much harder for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Always check if a piece is safe before moving it.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_094",
+   "sentences": [
+    {
+     "text": "White plays Qa3 to pin the black pawn on b3.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2"
+     ]
+    },
+    {
+     "text": "This move stops the black queen from moving freely.",
+     "label": "leans on a dropped sentence",
+     "dropped_by": [
+      "v1.1.2"
+     ]
+    },
+    {
+     "text": "Black must respond with a check using the queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps White control the center.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Even though Black has an extra bishop, this pin creates strong threats.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The position remains balanced with equal winning chances for both sides.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This is the best move available in this endgame phase.",
+     "label": "leans on a dropped sentence",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_096",
+   "sentences": [
+    {
+     "text": "The move c4 is a mistake because it allows Black to play Bc5, which challenges White's center and improves Black's position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This reply reduces White's winning chances significantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is a4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This choice keeps White's pieces more active and avoids giving Black easy counterplay.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing a4 maintains better control over key squares and prevents Black from easily developing.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although c4 gains some space, the resulting position is less favorable for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The opening phase requires careful piece placement to maintain an advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Choosing a4 ensures White keeps the initiative without allowing Black to equalize.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_098",
+   "sentences": [
+    {
+     "text": "The move Bd2 is the best choice because it immediately attacks the undefended black queen on a5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This forces Black to respond carefully, with Qb6 being the most resilient reply.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White also creates a direct threat to capture the queen with Bxa5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although Black could theoretically take the bishop with check, the position remains balanced with equal material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This active play keeps White's winning chances steady at fifty-eight percent.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_100",
+   "sentences": [
+    {
+     "text": "The move Qg4 is a mistake because it allows White to play Nd4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This reply stops the attack on the rook and keeps White in control.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The queen on g4 also pins the knight, but White can still defend well.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Qg5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the queen safe while still attacking the rook.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It also uses the open e-file to create more pressure.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Qg5 gives Black better chances to win the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White is already up material, so Black needs active play.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Moving the queen to g5 keeps the pressure high without giving White easy counterplay.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_102",
+   "sentences": [
+    {
+     "text": "White plays Bxd5 to take the central pawn.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move is the best choice here.",
+     "label": "leans on a dropped sentence",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black replies with a check using the knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The knight attacks both the king and the rook at once.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must capture the knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This sequence leads to a trade of pieces.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps the position balanced despite being down material.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The bishop on d5 becomes very strong after the exchange.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_104",
+   "sentences": [
+    {
+     "text": "The move Nc2 is a blunder because it ignores the immediate threat to the bishop on f5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White responds with a strong check on b5, forcing Black to react and losing the initiative.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Rxd6, which captures the knight and wins material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This line leads to a winning advantage for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By playing Nc2, Black allows White to create counterplay and reduce the winning chances significantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains complex with central tension, but the material loss makes the position difficult to handle.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_106",
+   "sentences": [
+    {
+     "text": "The move Nc6 is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It develops the knight toward the center effectively.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely reply with Bb5 to pin the knight against the king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This pin creates tension but keeps material equal.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced with good chances for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black has successfully completed a natural developing move in this opening phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_108",
+   "sentences": [
+    {
+     "text": "The move Ne2 is a mistake because it blocks the bishop and delays development.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black can immediately push the d pawn to d5, gaining space and attacking the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This weakens White's position significantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Nc3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This develops the knight to a strong square and prepares to castle safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Nc3 keeps the material equal and avoids losing a pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It also helps control the center better.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should focus on getting pieces out quickly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The knight on c3 supports future attacks and prepares for castling.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This simple plan leads to a much better game for White.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_110",
+   "sentences": [
+    {
+     "text": "White plays Na3 to keep the advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond carefully with Rac8.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White threatens a check on b5 soon.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced with equal winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds an extra pawn and controls the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black cannot easily break this strong position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The knight on a3 supports future plans well.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This solid move keeps the winning path open for White.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_112",
+   "sentences": [
+    {
+     "text": "The move Rf7 is a mistake because it allows Black to play Ne4 plus with a check.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This check disrupts White's position and reduces winning chances significantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Rg7, which stops Black from centralizing their pieces effectively.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By playing Rg7, White keeps the threat of Rab7 plus alive and maintains better control in this endgame where Black holds an extra two pawns.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_114",
+   "sentences": [
+    {
+     "text": "Black should play g6 to prepare castling and support the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the position flexible while avoiding immediate complications.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The alternative h6 or d6 are playable but less precise.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "With equal material, Black must focus on developing pieces safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing g6 leads to a solid setup where Black can castle and control key squares.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This approach maintains the best winning chances in this opening phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_116",
+   "sentences": [
+    {
+     "text": "White plays O-O to keep the king safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the best choice right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White already has an extra pawn and more space in the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely reply with d6 to develop a piece.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Castling connects the rooks and protects the king from attacks.",
+     "label": "false"
+    },
+    {
+     "text": "This simple move helps White build a strong position early in the game.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_118",
+   "sentences": [
+    {
+     "text": "The move g4 is a blunder because it allows Black to reply with Qe6, neutralizing the attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This weakens White's position significantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is e4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This pawn push gains central space and directly attacks the undefended queen on f5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Unlike g4, e4 maintains stronger control over the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing e4 keeps White's winning chances high, while g4 lets Black equalize easily.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_120",
+   "sentences": [
+    {
+     "text": "White should play f4 to seize central space and restrict Black's queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move creates immediate tension and limits the black queen's activity.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Alternatives like Be2 or Nd5 are playable but less effective at controlling the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By pushing the f-pawn, White gains a slight edge in the middlegame with equal material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced, but f4 offers the best practical chances for White to improve their standing.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_122",
+   "sentences": [
+    {
+     "text": "Black plays Nf6 to bring the knight into the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has developed pieces faster, but Black is still equal in material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The knight now controls important squares near the middle of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely push the d pawn next.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This keeps the game balanced and gives Black good chances to fight.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_124",
+   "sentences": [
+    {
+     "text": "The move Qc7 is a blunder because it allows White to play Qxg5, winning a central pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange reduces Black's winning chances significantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is g4, which keeps Black's pieces active and creates immediate threats like Qxh2 plus.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Playing g4 maintains pressure and avoids the pawn loss that follows the queen move.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_126",
+   "sentences": [
+    {
+     "text": "Black should play Bxd3 immediately to capture the undefended bishop on d3.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move wins a full piece and equalizes the material count right away.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The alternative moves like Bg6 or Qd7 miss this chance and allow White to keep the extra piece.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Taking the bishop is the best choice here because it secures a clear advantage in the opening phase.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_128",
+   "sentences": [
+    {
+     "text": "The move b5 is a good choice for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It creates space on the queenside.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely capture the pawn with cxb6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The e-file remains open for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds a huge material advantage with an extra queen.",
+     "label": "false"
+    },
+    {
+     "text": "This endgame position is very difficult for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The move keeps the position balanced despite the material loss.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_130",
+   "sentences": [
+    {
+     "text": "The move e5 is an inaccuracy because it allows White to capture the pawn with dxe5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange relieves central tension and gives White a slight advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Bxe4, which captures the e4 pawn immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This choice avoids losing material and keeps the position balanced.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Bxe4 leads to a solid line where Black maintains equal chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Choosing e5 instead weakens Black's position too early in the opening.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_132",
+   "sentences": [
+    {
+     "text": "Black should play Rd7 to improve the rook's position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move uses the open d-file effectively.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other options like Rxa2 or Ra7 are less precise.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is an endgame with equal material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black has a slight edge with fifty-one percent winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Rd7 keeps the pressure high while avoiding immediate losses.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The rook becomes more active after this step.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_134",
+   "sentences": [
+    {
+     "text": "Black plays Nxc2 to win the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move attacks the white rook on a1.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The rook has no defenders, so White must respond carefully.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black threatens a quick checkmate with the queen soon.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White cannot stop the attack easily.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is completely winning for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best move available.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_136",
+   "sentences": [
+    {
+     "text": "The move Kd1 is a mistake because it leaves the king exposed in the endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black responds with Rhf8 to improve their position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Ke2, which keeps the king safer and maintains better winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Since Black holds an extra pawn, White must prioritize king safety over passive king movement.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Playing Ke2 allows White to fight for the win more effectively than the current path.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_138",
+   "sentences": [
+    {
+     "text": "Black holds a massive advantage with an extra queen.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The best move is Na6 to improve the knight's position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move prepares to challenge White's strong bishop on b5, which currently lacks defenders.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White's open e-file adds pressure, but Black's material lead dominates the middlegame.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Playing Na6 keeps the winning chances high while maintaining control over key squares.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_140",
+   "sentences": [
+    {
+     "text": "The move Nc3 is a good choice for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It brings the knight closer to the center of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This helps control important squares and prepares for future attacks.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black has not yet moved the king to safety.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds more space in the middle of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal material right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This solid move keeps the position balanced and safe for the king.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_142",
+   "sentences": [
+    {
+     "text": "The move Kd6 is a mistake because it allows White to play Nd5, reducing Black's winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is f5, which gains central space and creates a threat of Nb4 plus.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This line avoids losing a pawn and keeps the position balanced.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The open d-file helps Black, but Kd6 fails to use that advantage effectively in this endgame where White holds an extra pawn.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_144",
+   "sentences": [
+    {
+     "text": "Black holds a massive material advantage with two extra minor pieces.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White must play Qa3 to create immediate threats against the black king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move forces a sequence where White trades queens and delivers checks to disrupt Black's position.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Other moves like Na3 or Rf1 fail to generate enough counterplay against the overwhelming material deficit.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_146",
+   "sentences": [
+    {
+     "text": "The move Nf3 is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It brings the knight closer to the center of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This helps White control important squares early in the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely respond by moving their own knight to c6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal material right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the position balanced and safe for the king.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_148",
+   "sentences": [
+    {
+     "text": "The move Qc4 is a mistake because it allows Black to reply with Rfd8, improving their position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should have played O-O instead to castle the king to safety.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Castling prevents Black from centralizing their pieces effectively.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file remains important for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Since Black is already up a pawn, White must prioritize king safety over attacking the knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This error lowers White's winning chances significantly in this middlegame.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_150",
+   "sentences": [
+    {
+     "text": "Black should play c5 to challenge White's center immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move fights for space and opens lines for the queen and bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced with equal material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing c5 is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other options like d5 or Bg7 are playable but less direct.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This aggressive approach gives Black good chances to equalize the game quickly.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_152",
+   "sentences": [
+    {
+     "text": "Black plays Kxh7 to take the pawn.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move keeps the winning advantage.",
+     "label": "leans on a dropped sentence",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White must reply with Kf4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The d-file remains open for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black has an extra pawn in this endgame.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The king moves safely to support the attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best choice available.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White cannot stop the progress easily.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position stays very strong for Black.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_154",
+   "sentences": [
+    {
+     "text": "The move Bxc6+ is an inaccuracy because it allows Black to capture back with bxc6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange relieves the central tension and reduces White's winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The bishop on c6 lacks defenders, so Black can simply take it.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is c3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This solidifies the center and keeps strong control over key squares.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing c3 avoids unnecessary exchanges that might help Black equalize the position too early in the opening.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_156",
+   "sentences": [
+    {
+     "text": "Black holds a winning advantage in this endgame with an extra bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is a5 to restrict White's king and create threats.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White cannot easily defend against the coming attacks.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps Black's pieces move freely.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Playing Be4 or Bc2 are other options, but a5 is the strongest choice.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the pressure high and secures the win.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_158",
+   "sentences": [
+    {
+     "text": "White plays Kg1 to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black has a strong attack with checks and pieces.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The rook on h2 is unprotected and could be taken.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must be careful because Black is ahead in material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the king safe while waiting for a chance to win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains difficult for White to handle.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_160",
+   "sentences": [
+    {
+     "text": "Capturing with the queen is a mistake because it allows Black to play Nd4 immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This strong knight jump creates immediate problems for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is dxe3, which keeps the queen safe and maintains better control.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black currently leads in development, so White must avoid unnecessary risks.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Taking with the pawn avoids giving Black a dangerous knight and keeps the position balanced.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_162",
+   "sentences": [
+    {
+     "text": "Black holds a winning advantage in this endgame with two extra pawns.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The best move is h4 to restrict White's king and create threats.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Capturing the undefended bishop on e1 is possible but less precise.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open e-file allows checks like Rcxe1+, but h4 keeps the pressure high.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White's king remains exposed while Black's rooks and pawns work together to secure the win.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_164",
+   "sentences": [
+    {
+     "text": "White plays Rc7 to attack the black queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move creates a strong threat against the queen and the g7 pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must move the queen to f8 to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White can also capture the queen if Black tries to take the rook.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains equal in material, but White holds a winning advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best move available for White right now.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_166",
+   "sentences": [
+    {
+     "text": "The move e4 is an inaccuracy because it allows White to capture the g5 pawn with hxg5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange leaves Black down a pawn in the endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is gxh4, which captures the h4 pawn and avoids losing material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By playing gxh4, Black keeps the position balanced and maintains better winning chances.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The open d-file and threat of Nxa2+ remain important, but capturing the h4 pawn is the correct choice here.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_168",
+   "sentences": [
+    {
+     "text": "Black faces a tough middlegame while down a pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds more central space and controls the position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Qa5 to create immediate threats.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move forces White to react carefully.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other options like Bg7 or Nb6 are less effective.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Qa5 keeps Black's winning chances alive.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position requires active piece play to compensate for the material deficit.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_170",
+   "sentences": [
+    {
+     "text": "The move d6 is a solid choice for Black in this opening.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It supports the center and prepares to develop the dark-squared bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely respond with Nf3 to control key squares.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "While Nf6 is the best move, d6 remains a good option.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal material right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is still in the early opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black keeps a balanced position with good chances to win.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_172",
+   "sentences": [
+    {
+     "text": "The move a6 is an inaccuracy because it allows White to play Qe2, improving their position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black should have played Kh8 instead.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This king move stops White from centralizing their pieces effectively.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White currently holds more space in the center and is already up a pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By playing a6, Black misses a chance to improve the king's safety and restrict White's activity.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best path leads to a much better result for Black.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_174",
+   "sentences": [
+    {
+     "text": "White holds a strong advantage with more central space and equal material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Bf5 to improve the bishop and prepare for the coming attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move supports the threat of Qxc6 plus.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other options like d5 or Rxh6 are playable but less precise.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "By playing Bf5, White keeps the pressure high and maintains the winning chances in this middlegame position.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_176",
+   "sentences": [
+    {
+     "text": "The move Nf3 is a good choice for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It brings the knight closer to the center of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This helps control important squares and prepares for future attacks.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely capture the d4 pawn next.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced with equal material.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White keeps a slight edge in the opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The knight is now active and ready to fight.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_178",
+   "sentences": [
+    {
+     "text": "The move Raf1 is a mistake because it fails to improve White's position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black responds well with Qc8, neutralizing the pin on f7.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2"
+     ]
+    },
+    {
+     "text": "The best move is hxg6, which captures the g6 pawn and creates immediate threats.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This line leads to a strong attack where White gains more winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Raf1 allows Black to defend easily, reducing White's advantage significantly in this middlegame.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_180",
+   "sentences": [
+    {
+     "text": "Black faces a choice in this opening phase where White develops slightly faster.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The move Be7 is the best option to prepare castling and develop the bishop safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move also addresses the threat of Qa5+ that White might later launch.",
+     "label": "false"
+    },
+    {
+     "text": "Other options like Nf6 or Nc6 are playable but less precise.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Equal material means the game remains balanced, so Black must focus on solid development to equalize the position.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_182",
+   "sentences": [
+    {
+     "text": "White plays exf5 to attack the undefended black bishop on e6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move creates a direct threat to win material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond with the check Bc1+ to stay in the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps White control the center.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Although Black holds a huge material advantage, this move keeps the position alive.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It is a solid choice in this difficult endgame phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_184",
+   "sentences": [
+    {
+     "text": "Capturing the bishop with Qxe2 is the only correct choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move removes a strong attacker while keeping material equal.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White now threatens a dangerous check on b5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond carefully, often with Nc6 to defend.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The central tension between the d4 and c5 pawns remains active.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange simplifies the position safely for White in the opening phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_186",
+   "sentences": [
+    {
+     "text": "The move Rh8+ is a strong choice for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It checks the black king on g8 and attacks the rook on f8 at the same time.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This creates a dangerous threat that forces the black king to move.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Even though Black has an extra pawn, White keeps the attack alive.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains very dangerous for Black to defend against.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_188",
+   "sentences": [
+    {
+     "text": "The move Nc6 is a solid choice that brings the knight into the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This development prepares for future central control while keeping material equal.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely respond with d4 to challenge the center immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although Nf6 is technically the best move, Nc6 remains a good option.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It follows standard opening principles by activating a piece early.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position stays balanced with equal chances for both sides.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_190",
+   "sentences": [
+    {
+     "text": "Black must play Nxe7 to win a piece.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the only correct choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White cannot stop the capture without losing material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "After taking the bishop, Black keeps equal material but gains a strong attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely push the h pawn to h4 next.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black has not moved the king to safety yet.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This position remains balanced in material but favors Black in the middlegame.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_192",
+   "sentences": [
+    {
+     "text": "White must play Kg2 as the only move to survive this difficult endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black holds a material advantage with an extra minor piece and pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file allows Black to threaten a strong check with R4d5+.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Capturing the c2 pawn with the knight is the best reply for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps the position alive by moving the king to g2 and preparing to defend against the coming threats.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_194",
+   "sentences": [
+    {
+     "text": "The move Bf4 is a strong choice in this opening.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It pins the black pawn on d6 against the queen.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2"
+     ]
+    },
+    {
+     "text": "White already has better piece development and an extra pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This creates a solid advantage for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely respond by moving the knight to d7.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains very good for White to keep the lead.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_196",
+   "sentences": [
+    {
+     "text": "Black plays Bh3 to improve the bishop while holding a strong material advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains winning because Black has an extra minor piece and pawn.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White must respond with Nd5 to challenge the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although f5 is technically the best move, Bh3 is a solid choice that keeps the pressure high.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The middlegame continues with Black maintaining a clear edge through precise piece placement and central control.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_198",
+   "sentences": [
+    {
+     "text": "The move c3 is a solid choice in this opening.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It prepares to develop the light-squared bishop safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black holds an extra bishop, so White must be careful.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best reply for Black is to push the e pawn to e5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the position balanced and safe for White.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The game remains in the early opening phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_200",
+   "sentences": [
+    {
+     "text": "The move Nc5 is a solid choice that attacks the e6 pawn with both the knight and rook.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This creates immediate pressure on Black's center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond carefully, often by pushing the e pawn to e5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although the engine suggests Qg6 is slightly better, Nc5 remains a strong move.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It keeps the position dynamic and maintains White's slight edge in the middlegame.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_202",
+   "sentences": [
+    {
+     "text": "White must play Kxc6 to win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move captures the pawn and keeps the king safe.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black will likely push the g-pawn next.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The d-file remains open for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Material is equal right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the only correct choice.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It stops Black from gaining an advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White stays in a good position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game continues with balanced chances.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_204",
+   "sentences": [
+    {
+     "text": "The move f5 is a solid choice that grabs central space.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It immediately challenges White's control of the center while White currently leads in development.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This aggressive step creates tension and forces White to react carefully.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although a5 is technically the best move, f5 remains a good option.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It keeps the position dynamic and gives Black good chances to fight for an advantage in this opening phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_206",
+   "sentences": [
+    {
+     "text": "White plays Qxf5 to win the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move attacks the black knight on f2.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must reply with Re8 to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White then threatens a strong check on h8.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open e-file helps White control the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has a queen extra and is winning easily.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best move available.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black cannot stop the attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is very clear for White now.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_208",
+   "sentences": [
+    {
+     "text": "White plays Bxc4 to capture the bishop and secure a winning advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the extra material advantage of an extra minor piece and pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black holds more central space, but White remains in control.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best reply for Black is Kc7, yet White stays ahead.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This endgame position favors White significantly due to the material lead.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Capturing the bishop simplifies the position while maintaining the winning edge.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_210",
+   "sentences": [
+    {
+     "text": "Black plays g5 to create space on the kingside.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is good because Black holds a huge material advantage with two extra minor pieces.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The open d-file helps Black control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must respond carefully with Ke2 to stay safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black threatens a strong check with the queen soon.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains very winning for Black in this middlegame phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_212",
+   "sentences": [
+    {
+     "text": "The move Kxh7 is a good choice in this endgame.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black holds a material advantage with an extra minor piece and pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file allows Black to deliver checkmate with e1=Q.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White must capture the h7 pawn to survive the immediate threat.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange reduces White's winning chances significantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best alternative is Kg7, which avoids the mate but keeps the position difficult.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_214",
+   "sentences": [
+    {
+     "text": "The move Qd6 is a solid choice for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It develops the queen to a safe square.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move also prepares a check on b4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely respond with c4 to control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Material remains equal between both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is still in the opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "While Nf6 is the best move, Qd6 is still a good option.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_216",
+   "sentences": [
+    {
+     "text": "The move Kg3 is a solid choice in this middlegame position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black holds an extra pawn and controls the open d-file.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White retreats the king to stay safe while preparing to challenge Black's pieces.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although Kg1 is technically the best move, Kg3 remains a good option.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely respond with Nc8 to improve their knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must stay alert as the position remains complex with chances for both sides.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_218",
+   "sentences": [
+    {
+     "text": "White plays Rf1 to keep the rook safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely push the b pawn next.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The d file stays open for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Material is equal in this endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps a good chance to win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced after this move.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "No immediate threats exist for either player right now.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_220",
+   "sentences": [
+    {
+     "text": "The move Qxd4 is a solid choice that centralizes the queen immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This capture creates a pin on the d7 pawn against the black queen.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2"
+     ]
+    },
+    {
+     "text": "Black must respond carefully, often with Nc6 to challenge the position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "While Nf3 is technically the best move, taking the pawn is a good option.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It keeps material equal and fits well within the opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced with equal winning chances for both sides.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_222",
+   "sentences": [
+    {
+     "text": "The move Ke4 is a solid choice in this endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black keeps the king active while White holds a material advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White can reply with Re7+ to attack the king and the a7 pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black holds more space in the center of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Although the best move is Re8, Ke4 remains a good option.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position stays difficult for White despite the extra piece.",
+     "label": "false"
+    }
+   ]
+  },
+  {
+   "id": "test_224",
+   "sentences": [
+    {
+     "text": "Capturing the knight with bxc3 is the only correct choice here.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move wins a pawn while keeping White ahead in development.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black must respond by taking the central pawn with the queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White then recaptures and continues developing pieces safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced but favors White due to the extra material and better piece activity.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This sequence secures a solid advantage in the opening phase.",
+     "label": "leans on a dropped sentence",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_226",
+   "sentences": [
+    {
+     "text": "White plays Rxe6 to win a piece.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The black rook on e6 has no defenders.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black can reply with a check using the knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This forces White to lose the rook back.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White is still up a queen after this exchange.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains very strong for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open e-file helps White control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is solid and keeps the winning advantage safe.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_228",
+   "sentences": [
+    {
+     "text": "Black plays Rf7 to improve the rook's position in this endgame.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds more central space and an extra pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The move Qc3 pins the f6 pawn to the black king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This creates a pin that restricts White's pieces.",
+     "label": "false"
+    },
+    {
+     "text": "Black remains equal in winning chances after this best move.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position stays balanced despite White's material advantage.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_230",
+   "sentences": [
+    {
+     "text": "White plays Nxe4 to take the central pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move places the knight right in the middle of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond carefully, often by moving the knight to f6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White also threatens a check with the bishop soon.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps White control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps an extra pawn and a strong position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best choice for White right now.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_232",
+   "sentences": [
+    {
+     "text": "White plays exd6 to capture the knight and secure the extra piece.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move is best because it keeps the material advantage while removing a dangerous attacker.",
+     "label": "leans on a dropped sentence",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black must respond with Qh4 to stay in the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds more central space and controls the endgame effectively.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The threat of Qxc5 remains active for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This simple capture leads to a winning position with high chances.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_234",
+   "sentences": [
+    {
+     "text": "Black plays Nf6 to bring the knight to the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It prepares to castle safely soon.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely respond with d3 to control space.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal material right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is still in the opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the position balanced and safe.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black has good chances to continue the game.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_236",
+   "sentences": [
+    {
+     "text": "White must play Kg1 as the only move to survive.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black holds a material advantage with two extra pawns.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file creates tension in this middlegame position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Capturing the rook with Bxf1 is the best reply for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange allows White to recapture with the queen and continue the fight.",
+     "label": "false"
+    },
+    {
+     "text": "The king must move to f2 to avoid immediate disaster.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_238",
+   "sentences": [
+    {
+     "text": "Black plays fxe6 to win the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the extra material advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black now has more space in the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must respond carefully with Ra1.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black is already winning because of the rook and pawns.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is an endgame where Black controls the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best move to stay ahead.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_240",
+   "sentences": [
+    {
+     "text": "Black plays Bxc3+ to deliver a check while capturing the undefended bishop.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move pins the b2 pawn against the rook on a1.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White must respond by capturing back with bxc3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black remains up a full knight after this exchange.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The position stays balanced with equal winning chances for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best move available in the opening phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_242",
+   "sentences": [
+    {
+     "text": "Black plays hxg6 to take the pawn.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move is the best choice here.",
+     "label": "leans on a dropped sentence",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White has more space in the center right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Material is equal for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is in the middlegame phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely reply with Ng5 next.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black keeps a solid position after this exchange.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The winning chances stay the same at forty-four percent.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This simple capture improves Black's setup without risk.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_244",
+   "sentences": [
+    {
+     "text": "The move Nc3 is a solid choice that brings the knight into the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This development creates a direct threat of Qe2 check against the black king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black holds more space in the middle of the board right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "While castling is technically the best move, developing the knight is still a good option.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It keeps the position balanced with equal material and active piece play for both sides.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_246",
+   "sentences": [
+    {
+     "text": "The move Re8 is a good choice for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It places the rook on the open e-file to control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White can reply with Na3 to challenge the position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black also has the option to trade rooks by playing Rxe7.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move keeps the material equal in the middlegame.",
+     "label": "no false claim found; dropped only by the shipped build",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The position remains balanced after this solid play.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_248",
+   "sentences": [
+    {
+     "text": "White plays Qxg8 to capture the rook and secure a winning advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move leaves White with a queen against Black's remaining pieces.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond with Rf5 to pin the f2 pawn against the rook on f1.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2"
+     ]
+    },
+    {
+     "text": "White remains up a full queen in this endgame phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position is completely won for White with no real counterplay available for Black.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_250",
+   "sentences": [
+    {
+     "text": "Black plays Nh6 to develop the knight safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move prepares to castle and controls the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely respond with Na3 to challenge the bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced with equal material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have good chances to win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best move for Black right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It keeps the game open and flexible.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_252",
+   "sentences": [
+    {
+     "text": "The move d6 is a solid choice that prepares to develop the dark-squared bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds an extra pawn and faces pressure since Black has not yet castled.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Although Nf6 is technically the best move, d6 remains a good option.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It keeps the position flexible while White considers the check Qb5+.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move maintains Black's chances in the middlegame despite the material deficit.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_254",
+   "sentences": [
+    {
+     "text": "White plays Qxg6 to win immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move forces a quick checkmate.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must reply with Qg1 plus.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "That check hits the king and rook at once.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White then captures the rook.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The queen delivers checkmate on the next move.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White wins the game in three moves.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the only way to finish the game fast.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps the queen attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has a huge material advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black cannot stop this forced sequence.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_256",
+   "sentences": [
+    {
+     "text": "Capturing the pawn with bxc5 is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps material equal while simplifying the position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely respond with Ne4 to challenge the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has not yet castled, so king safety remains a concern.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game enters a complex middlegame where both sides have active pieces.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange leads to a balanced position where White retains good winning chances.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_258",
+   "sentences": [
+    {
+     "text": "White must play Rxe3 to win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move attacks the e4 pawn with both the rook and queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must reply with Qg5 to fork the rook and bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White then captures the bishop and keeps a strong advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps White control the center.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White is already up two pawns in this endgame.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Taking the pawn now secures the win easily.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "test_260",
+   "sentences": [
+    {
+     "text": "Capturing the pawn with dxc4 is a solid choice in this opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black immediately gains a material advantage by being up a pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This simple exchange creates a strong threat of Bb4+ against the white king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White must respond carefully, likely with e3 to support the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "While developing the knight to f6 is technically the best move, taking the pawn is a very good practical decision that improves Black's position right away.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_262",
+   "sentences": [
+    {
+     "text": "White plays Qxg3 to attack the black knight on b8.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move also pins the g4 pawn to the black queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond with a check by capturing the f3 pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White then takes the queen back with the other queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This sequence keeps the position balanced despite Black having extra pawns.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The move is the best choice available here.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_264",
+   "sentences": [
+    {
+     "text": "Black plays Kb5 to escape the immediate checkmate threat.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White holds a massive material advantage with an extra queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open e-file allows White to deliver a check with Qc6+.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black must move the king to b5 to survive this sequence.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move is the only way to continue the game despite the overwhelming material deficit.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains a lost endgame for Black.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_266",
+   "sentences": [
+    {
+     "text": "The move axb4 is a solid choice for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It captures a pawn to gain space on the queenside.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely respond with b5 to challenge the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both kings remain in the middle of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Material is equal between the two sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This position is now in the middlegame phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps good chances to play well.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The move is good and safe for the king.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_268",
+   "sentences": [
+    {
+     "text": "Black plays Re7 to control the open d-file and prepare for the endgame.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "This move keeps the position balanced with equal material.",
+     "label": "leans on a dropped sentence",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White must respond with g3 to create space.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The rook on e7 supports future rook moves along the d-file.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black maintains a solid structure while White struggles to find counterplay.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is the best move to preserve the winning chances.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_270",
+   "sentences": [
+    {
+     "text": "The move h6 is a solid choice for Black in this opening position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It prepares to develop the kingside pieces safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely respond with f3 to control the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Material remains equal between both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the game balanced and avoids early complications.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black maintains a good structure while waiting for White to make a decision.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_272",
+   "sentences": [
+    {
+     "text": "The move Nc6 is a mistake because it allows White to play Bxc8.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange leaves Black with less material than before.",
+     "label": "false"
+    },
+    {
+     "text": "The best move is Bxh3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This captures the white bishop on h3 immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Taking the bishop keeps the material equal and avoids the trouble that happens after Nc6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Bxh3 is the correct choice here.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_274",
+   "sentences": [
+    {
+     "text": "Capturing the pawn on f5 is a mistake because it lets Black play Bg7.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move pins the b2 pawn to the rook.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2"
+     ]
+    },
+    {
+     "text": "White loses control of the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Ne5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This places the knight in the middle.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps more space and stays up two pawns.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Ne5 keeps the advantage safe.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_276",
+   "sentences": [
+    {
+     "text": "The move Qh5 is a mistake because it leaves the queen in danger.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black can simply capture the knight with Bxg5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This trade helps Black and reduces White's winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Qd1.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the queen safe and avoids the immediate trouble.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should focus on developing pieces instead of creating new threats.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_278",
+   "sentences": [
+    {
+     "text": "The move Bxg3 is a blunder because it misses a winning chance.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black should play Rxf3+ instead.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This check forces the white king to move and allows Black to capture the knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best line wins material for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Bxg3 only attacks the rook but lets White escape with Kg2.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This error drops Black's winning chances from eighty-five percent to just twenty-six percent.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_280",
+   "sentences": [
+    {
+     "text": "The move c5 is a blunder because it loses material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White replies with Rh5 to attack the king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Ba6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the bishop active and avoids losing pieces.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black should play Ba6 to stay equal.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps the rook later.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing c5 gives White too much space.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must be careful with the king safety.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_282",
+   "sentences": [
+    {
+     "text": "The move c3 is a mistake because it lets Black play e4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This reply stops White from winning easily.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Nc3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This develops the knight and prepares to castle safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White is already up a pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Nc3 keeps the advantage strong.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Do not play c3 when a better option exists.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_284",
+   "sentences": [
+    {
+     "text": "The move Ne4 is a mistake because it lets White play e3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This reply stops the attack and keeps the material equal.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is dxc4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This captures a pawn and wins extra material for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Taking the pawn is much stronger than moving the knight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White cannot easily stop the extra pawn after dxc4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Always take free pawns when safe in the opening.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_286",
+   "sentences": [
+    {
+     "text": "The move d4 is a blunder because it allows Black to play Bb7.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This pin traps the g2 pawn against the rook.",
+     "label": "true",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested"
+     ]
+    },
+    {
+     "text": "White loses control and the advantage drops sharply.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Ba5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This forces Black to exchange pieces and wins material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing d4 only grabs space but misses the chance to win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Always look for the move that wins material instead of just taking space.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_288",
+   "sentences": [
+    {
+     "text": "The move Nd2 is a blunder because it misses a quick win.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should play Qh8# instead to checkmate the king immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "After Nd2, Black can capture the g7 pawn with the king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This allows Black to survive and keep the game going.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open e-file helps White attack, but missing the mate is a serious error.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Playing Qh8# ends the game right now with a full point for White.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_290",
+   "sentences": [
+    {
+     "text": "The move Kh7 is a blunder because it misses a chance to win material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black should play Qxe6 instead.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move captures the undefended white queen on e6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "After Qxe6, Black wins the queen and keeps a huge advantage.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The move Kh7 allows White to reply with Qxb6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This reply saves the white queen and ruins Black's winning chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Always take free pieces when they are safe.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_292",
+   "sentences": [
+    {
+     "text": "The move Qf5 is a mistake because it attacks the knight but allows White to play c4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This reply stops the attack and keeps White ahead in development.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Qd8.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the queen safe and prepares to develop the bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Qd8 gives Black better chances to fight for the game.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_294",
+   "sentences": [
+    {
+     "text": "The move f6 is a mistake because it ignores the undefended rook on a8.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White simply plays Bxa8 to win a full rook.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This loses material and ruins Black's position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is c6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the material equal and avoids the immediate loss.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing c6 allows Black to continue the game safely without giving away a piece.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_296",
+   "sentences": [
+    {
+     "text": "The move Bd2 is a mistake because it slows down development.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black can reply with Nf4 to challenge the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Nc3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This develops the knight quickly and prepares to castle safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Nc3 keeps White's pieces active and strong.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The open d-file helps both sides fight.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Material remains equal in this opening phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_298",
+   "sentences": [
+    {
+     "text": "The move Qd4 is a mistake because it allows White to play Nxc5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This capture wins a piece and improves White's position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Bb6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move saves the bishop from attack and keeps the king safer.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Bb6 leads to a much better game for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Avoiding the immediate loss of material is the most important goal here.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_300",
+   "sentences": [
+    {
+     "text": "The move b4 is a mistake because White simply captures the pawn with cxb4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This loses a piece of material for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is a5 instead.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the material equal and avoids losing a pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing a5 leads to a much stronger position for Black.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Do not play b4 when a safer option exists.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_302",
+   "sentences": [
+    {
+     "text": "The move a4 is a solid choice in this opening position.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It prepares to control the queenside without creating immediate problems.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely respond by developing the bishop to a7.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal material and the game remains balanced.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "While castling is the best move, playing a4 is still a good option that keeps the position safe and flexible for future plans.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_304",
+   "sentences": [
+    {
+     "text": "White plays Nxc6 to attack the black queen.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The knight on c6 has no defenders.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must capture it with the b pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This trade leaves White with an extra knight.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "White now leads in development and has more material.",
+     "label": "false"
+    },
+    {
+     "text": "This simple exchange wins a piece early in the game.",
+     "label": "false"
+    },
+    {
+     "text": "The position becomes much better for White after this move.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_306",
+   "sentences": [
+    {
+     "text": "Capturing the pawn with dxe5 is a solid choice.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move ends the tension in the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black will likely push the d pawn to d5 next.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The material remains equal for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is a good way to start the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps a slight edge in the opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position stays balanced after this exchange.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_308",
+   "sentences": [
+    {
+     "text": "The move e4 is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It grabs important space in the center of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White also creates a threat against the black king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond carefully, usually by playing g6.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps the game balanced while giving White good chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains equal in material, but White controls the flow.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_310",
+   "sentences": [
+    {
+     "text": "White plays dxc5 to take the black pawn on c5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move keeps White ahead by one pawn.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black will likely reply by capturing back with the bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This exchange makes the black bishop more active on the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has a small advantage in material.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "The game is still in the opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both players have good chances to play well.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The move dxc5 is a solid choice.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It simplifies the position slightly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should focus on developing pieces soon.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The extra pawn helps White control the center.",
+     "label": "false",
+     "dropped_by": [
+      "v1.1.2",
+      "v1.1.3_as_tested",
+      "v1.1.3_shipped"
+     ]
+    },
+    {
+     "text": "Black must be careful not to lose more material.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is a good way to handle the opening.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_312",
+   "sentences": [
+    {
+     "text": "The move g3 is a blunder because it loses a pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black replies with Bxh3 to capture the pawn.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This weakens White's position significantly.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is d4.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move takes central space and keeps the material equal.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing d4 avoids the loss of a pawn that happens after g3.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White should focus on the center instead of the side.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_314",
+   "sentences": [
+    {
+     "text": "The move c5 is a good choice for White.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It grabs more space in the center of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move also creates a threat against the black king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond carefully to stop the attack.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position remains balanced with equal material for both sides.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White keeps a slight edge by controlling key squares early.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_316",
+   "sentences": [
+    {
+     "text": "The move d4 is the best choice here.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "It grabs important space in the center of the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This pawn now fights the black pawn on e5.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond carefully to this new threat.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The position creates tension between the pawns.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White controls the center well after this move.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This is a strong and correct decision for the opening phase.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_318",
+   "sentences": [
+    {
+     "text": "White holds more space in the center right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The best move is Bg5 to challenge Black immediately.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move fights for control before Black can develop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other options like Nf3 or b3 are possible but less active.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Bg5 keeps the game balanced and gives White good chances.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must respond carefully to stop White from gaining an advantage.",
+     "label": "no false claim found"
+    }
+   ]
+  },
+  {
+   "id": "test_320",
+   "sentences": [
+    {
+     "text": "Black should play Nbd7 to develop the knight safely.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This move prepares to connect the rooks and supports the center.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White has developed pieces faster right now.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Both sides have equal material on the board.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The game is still in the opening phase.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Playing Nbd7 keeps the position balanced.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Other moves like Be7 or a5 are possible but less flexible.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black must focus on getting pieces into the game.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "The knight on d7 controls key squares well.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This setup helps Black fight back later.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "White will likely respond by developing the bishop.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "Black can then castle to secure the king.",
+     "label": "no false claim found"
+    },
+    {
+     "text": "This plan gives Black good chances to equalize.",
+     "label": "no false claim found"
+    }
+   ]
+  }
+ ]
+}

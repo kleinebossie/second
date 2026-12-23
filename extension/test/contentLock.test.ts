@@ -4,12 +4,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearApiGameCache,
-  getLichessGameState,
+  getPageState,
   handleBridgeMessage,
   initContentScript,
   resetBridgeState,
 } from '../src/content.js';
-import { BRIDGE_EVENT_TYPE } from '../src/lichessBridge.js';
+import { LICHESS_EVENT_TYPE } from '../src/bridgeMessages.js';
 import { clearGameStatusCache } from '../src/lock.js';
 import {
   destroyBoardOverlay,
@@ -159,7 +159,7 @@ describe('Content script fair-play lock', () => {
     window.history.replaceState(null, '', '/Finish01');
     document.body.innerHTML = BOARD;
 
-    const pending = getLichessGameState(fetchMock as any);
+    const pending = getPageState(fetchMock as any);
     window.history.replaceState(null, '', '/training/abcde');
     answer(jsonResponse({ status: 'mate', moves: 'e4 e5 Nf3' }));
 
@@ -202,7 +202,7 @@ describe('Content script fair-play lock', () => {
   ])('locks a %s', async (_name, path, html) => {
     window.history.replaceState(null, '', path);
     document.body.innerHTML = html;
-    expect((await getLichessGameState(fetchMock as any)).isAllowed).toBe(false);
+    expect((await getPageState(fetchMock as any)).isAllowed).toBe(false);
   });
 
   it('locks a study that turns into a broadcast while open', async () => {
@@ -314,9 +314,9 @@ describe('Content script arrows and URL hash updates', () => {
       new MessageEvent('message', {
         source: window,
         origin: window.location.origin,
-        data: { type: BRIDGE_EVENT_TYPE, url: 'https://lichess.org/analysis', hasLichessApi: true, hasAnalysisApi: true },
+        data: { type: LICHESS_EVENT_TYPE, url: 'https://lichess.org/analysis', hasLichessApi: true, hasAnalysisApi: true },
       })
     );
-    expect((await getLichessGameState(vi.fn() as any)).isAllowed).toBe(false);
+    expect((await getPageState(vi.fn() as any)).isAllowed).toBe(false);
   });
 });

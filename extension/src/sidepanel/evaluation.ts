@@ -1,0 +1,499 @@
+/** Engine scores: Cloud Eval and Stockfish, before and after the selected move. */
+
+import { StockfishEngine } from '../engine/stockfish.js';
+import { CloudEvalClient } from '../engine/cloudEval.js';
+import { deriveEvalAfterSafe } from '../core/analysisInsights.js';
+import { type MoveContext, resolveMoveContext } from '../core/moveResolution.js';
+import type { BoardPageState, EngineEval } from '../types.js';
+import { panel } from './state.js';
+import { applyDefaultBoardArrows } from './board.js';
+import { createProgressCoalescer, isUnsupportedVariant, makePreEvalKey } from './helpers.js';
+import { clearEngineIntelligence, renderEngineIntelligence, setStatusIndicator } from './view.js';
+
+let preEvalTimer: ReturnType<typeof setTimeout> | null = null;
+let preEvalAbortController: AbortController | null = null;
+let preEvalKey: string | null = null;
+
+// Controller Singletons (ModelRunner and promptBuilder are lazy-loaded to keep initial UI parse fast)
+export const stockfish = new StockfishEngine();
+
+export const cloudEval = new CloudEvalClient();
+
+/**
+ * Derives `evalAfter` directly from `evalBefore.pvs` when the played move matches
+ * one of the evaluated top-N PVs with enough continuation depth (or terminal mate).
+ */
+export function deriveEvalAfterFromPv(
+  evalBefore: EngineEval,
+  moveUci: string | undefined,
+  fenAfter: string | undefined
+): EngineEval | null {
+  return deriveEvalAfterSafe(evalBefore?.fen || '', moveUci, evalBefore, fenAfter);
+}
+
+export function cancelLocalPreEval(preserveKey?: string): void {
+  if (preEvalTimer !== null) {
+    clearTimeout(preEvalTimer);
+    preEvalTimer = null;
+  }
+  if (preserveKey && preEvalKey === preserveKey) {
+    return;
+  }
+  if (preEvalAbortController) {
+    preEvalAbortController.abort();
+    preEvalAbortController = null;
+  }
+  preEvalKey = null;
+}
+
+/**
+ * Speculatively pre-evaluates the selected position using LOCAL Stockfish ONLY
+ * (`priority: 'low'`) so both instant eval/best-line previews AND subsequent
+ * Explain Move runs feel immediate. Strictly gated to allowed standard-chess
+ * pages, visible sidepanels, and positions that do not already have a restored
+ * cached explanation & evaluation.
+ */
+export function scheduleLocalPreEval(moveCtx: MoveContext): void {
+  const isHidden =
+    typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
+  if (
+    !panel.currentPageState?.isAllowed ||
+    isUnsupportedVariant(panel.currentPageState.variant) ||
+    (!panel.hasMoveSelected && !panel.canExplainPosition) ||
+    !moveCtx.fenBefore ||
+    isHidden ||
+    panel.isGenerating ||
+    panel.isWarmingModel
+  ) {
+    cancelLocalPreEval();
+    return;
+  }
+
+  const targetKey = makePreEvalKey(moveCtx);
+
+  // Never let speculative local Stockfish overwrite a restored cached explanation + eval (e.g. Cloud d42)
+  if (
+    panel.lastExplanation &&
+    panel.currentEvalBefore &&
+    makePreEvalKey(panel.currentMoveCtx) === targetKey
+  ) {
+    cancelLocalPreEval();
+    return;
+  }
+
+  // If cached evals already exist, display them immediately without waiting!
+  const cachedCloudBefore = panel.currentSettings.cloudEval
+    ? cloudEval.getCached?.(moveCtx.fenBefore)
+    : null;
+  const cachedSfBefore = stockfish.getCached?.(moveCtx.fenBefore, { multiPv: 3 });
+  const existingBefore = cachedCloudBefore || cachedSfBefore;
+  if (existingBefore) {
+    const derivedAfter = moveCtx.fenAfter
+      ? deriveEvalAfterFromPv(existingBefore, moveCtx.moveUci, moveCtx.fenAfter)
+      : null;
+    const existingAfter =
+      derivedAfter ||
+      (moveCtx.fenAfter
+        ? (panel.currentSettings.cloudEval ? cloudEval.getCached?.(moveCtx.fenAfter) : null) ||
+          stockfish.getCached?.(moveCtx.fenAfter, { multiPv: 1 })
+        : null);
+    renderEngineIntelligence(moveCtx, existingBefore, existingAfter);
+    if (existingAfter || !moveCtx.moveUci) {
+      applyDefaultBoardArrows();
+      return;
+    }
+  }
+
+  if (
+    preEvalKey === targetKey &&
+    preEvalAbortController &&
+    !preEvalAbortController.signal.aborted
+  ) {
+    return;
+  }
+
+  cancelLocalPreEval();
+
+  const targetFen = moveCtx.fenBefore;
+  const targetFenAfter = moveCtx.fenAfter;
+  const targetMoveUci = moveCtx.moveUci;
+  const settleMs = panel.currentSettings.cloudEval ? 450 : 300;
+  preEvalTimer = setTimeout(() => {
+    preEvalTimer = null;
+    if (
+      !panel.currentPageState?.isAllowed ||
+      isUnsupportedVariant(panel.currentPageState.variant) ||
+      (!panel.hasMoveSelected && !panel.canExplainPosition) ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+      panel.isGenerating ||
+      panel.isWarmingModel
+    ) {
+      return;
+    }
+    if (panel.lastExplanation && panel.currentEvalBefore && makePreEvalKey(panel.currentMoveCtx) === targetKey) {
+      return;
+    }
+    const latestCtx = resolveStateMoveContext(panel.currentPageState);
+    if (makePreEvalKey(latestCtx) !== targetKey) {
+      return;
+    }
+    const ctrl = new AbortController();
+    preEvalAbortController = ctrl;
+    preEvalKey = targetKey;
+    void (async () => {
+      const progressCoalescer = createProgressCoalescer((partial) => {
+        if (
+          ctrl.signal.aborted ||
+          panel.isGenerating ||
+          makePreEvalKey(panel.currentMoveCtx) !== targetKey ||
+          (panel.lastExplanation && panel.currentEvalBefore)
+        ) {
+          return;
+        }
+        renderEngineIntelligence(latestCtx, partial, null, { isPartial: true });
+      });
+      try {
+        const evalBefore =
+          stockfish.getCached?.(targetFen, { multiPv: 3 }) ??
+          (await stockfish.evaluate(targetFen, {
+            multiPv: 3,
+            priority: 'low',
+            signal: ctrl.signal,
+            onProgress: progressCoalescer.push,
+          }));
+        progressCoalescer.cancel();
+        if (
+          ctrl.signal.aborted ||
+          !panel.currentPageState?.isAllowed ||
+          panel.isGenerating ||
+          panel.isWarmingModel ||
+          (typeof document !== 'undefined' && document.visibilityState === 'hidden') ||
+          makePreEvalKey(panel.currentMoveCtx) !== targetKey ||
+          (panel.lastExplanation && panel.currentEvalBefore)
+        ) {
+          return;
+        }
+
+        let evalAfter: EngineEval | null = null;
+        if (targetFenAfter && targetMoveUci) {
+          evalAfter =
+            deriveEvalAfterFromPv(evalBefore, targetMoveUci, targetFenAfter) ??
+            stockfish.getCached?.(targetFenAfter, { multiPv: 1 }) ??
+            null;
+          if (!evalAfter) {
+            renderEngineIntelligence(latestCtx, evalBefore, null, { isPartial: true });
+            evalAfter = await stockfish.evaluate(targetFenAfter, {
+              multiPv: 1,
+              priority: 'low',
+              signal: ctrl.signal,
+            });
+          }
+        }
+        if (
+          ctrl.signal.aborted ||
+          !panel.currentPageState?.isAllowed ||
+          panel.isGenerating ||
+          makePreEvalKey(panel.currentMoveCtx) !== targetKey ||
+          (panel.lastExplanation && panel.currentEvalBefore)
+        ) {
+          return;
+        }
+        renderEngineIntelligence(latestCtx, evalBefore, evalAfter);
+        applyDefaultBoardArrows();
+      } catch {
+        // The row waits for a score that will not come
+        const isCurrent = makePreEvalKey(panel.currentMoveCtx) === targetKey;
+        if (isCurrent && !ctrl.signal.aborted && !panel.isGenerating) clearEngineIntelligence();
+      } finally {
+        progressCoalescer.cancel();
+        if (preEvalAbortController === ctrl) {
+          preEvalAbortController = null;
+          preEvalKey = null;
+        }
+      }
+    })();
+  }, settleMs);
+}
+
+export function resolveStateMoveContext(state: BoardPageState): MoveContext {
+  const line =
+    state.activeLine && state.activeLine.length > 0 ? state.activeLine : undefined;
+  const moves = line ?? state.moves ?? [];
+  const activePly = line ? line.length : state.activePly;
+  return resolveMoveContext(
+    moves,
+    activePly,
+    state.selectedMoveSan,
+    state.fen,
+    state.initialFen
+  );
+}
+
+async function getPositionEvaluation(
+  fen: string,
+  signal?: AbortSignal,
+  options: {
+    multiPv?: number;
+    useAuxWorker?: boolean;
+    skipCloudEval?: boolean;
+    priority?: 'high' | 'low';
+    onCloudMiss?: () => void;
+    onSfAttached?: () => void;
+    onProgress?: (partial: EngineEval) => void;
+  } = {}
+): Promise<EngineEval> {
+  if (signal?.aborted) {
+    throw new Error('Evaluation aborted');
+  }
+  const multiPv = options.multiPv ?? 3;
+  const priority = options.priority ?? 'high';
+  const useCloud = panel.currentSettings.cloudEval && !options.skipCloudEval;
+  const runLocalSf = (sfSignal?: AbortSignal) => {
+    const p =
+      options.useAuxWorker && typeof stockfish.evaluateAux === 'function'
+        ? stockfish.evaluateAux(fen, { signal: sfSignal, multiPv, priority })
+        : stockfish.evaluate(fen, {
+            signal: sfSignal,
+            multiPv,
+            priority,
+            onProgress: options.onProgress,
+          });
+    options.onSfAttached?.();
+    return p;
+  };
+
+  if (useCloud) {
+    const cachedCloud = cloudEval.getCached?.(fen);
+    if (cachedCloud) {
+      options.onSfAttached?.();
+      return { ...cachedCloud, fen };
+    }
+  }
+
+  const cachedSf = stockfish.getCached?.(fen, { multiPv });
+  const cloudUnavailable =
+    !useCloud ||
+    Boolean(cloudEval.isInCooldown?.()) ||
+    Boolean(cloudEval.isPositionNegativeCached?.(fen));
+
+  if (cloudUnavailable) {
+    if (cachedSf) {
+      options.onSfAttached?.();
+      return cachedSf;
+    }
+    setStatusIndicator('Stockfish...', 'busy');
+    options.onCloudMiss?.();
+    return await runLocalSf(signal);
+  }
+
+  if (cachedSf) {
+    options.onSfAttached?.();
+    setStatusIndicator('Evaluating...', 'busy');
+    const cloudController = new AbortController();
+    const onParentAbort = () => cloudController.abort();
+    signal?.addEventListener('abort', onParentAbort, { once: true });
+    let capTimer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const cloudRes = await Promise.race<EngineEval | null>([
+        cloudEval.getEvaluation(fen, { signal: cloudController.signal }).catch(() => null),
+        new Promise<null>((resolve) => {
+          capTimer = setTimeout(() => {
+            capTimer = null;
+            cloudController.abort();
+            resolve(null);
+          }, 300);
+        }),
+      ]);
+      if (signal?.aborted) {
+        throw new Error('Evaluation aborted');
+      }
+      if (cloudRes) {
+        return cloudRes;
+      }
+      options.onCloudMiss?.();
+      return cachedSf;
+    } finally {
+      if (capTimer !== null) clearTimeout(capTimer);
+      signal?.removeEventListener('abort', onParentAbort);
+    }
+  }
+
+  setStatusIndicator('Evaluating...', 'busy');
+  const cloudController = new AbortController();
+  const sfController = new AbortController();
+  const onParentAbort = () => {
+    cloudController.abort();
+    sfController.abort();
+  };
+  signal?.addEventListener('abort', onParentAbort, { once: true });
+
+  let cloudMissNotified = false;
+  const notifyCloudMissOnce = () => {
+    if (!cloudMissNotified && !cloudController.signal.aborted) {
+      cloudMissNotified = true;
+      options.onCloudMiss?.();
+    }
+  };
+
+  const cloudPromise = cloudEval
+    .getEvaluation(fen, { signal: cloudController.signal })
+    .then((res) => {
+      if (!res) notifyCloudMissOnce();
+      return res;
+    })
+    .catch(() => {
+      notifyCloudMissOnce();
+      return null;
+    });
+  const sfPromise = runLocalSf(sfController.signal);
+  void sfPromise.catch(() => {});
+
+  try {
+    type RaceOutcome =
+      | { source: 'cloud'; res: EngineEval | null }
+      | { source: 'sf'; res: EngineEval }
+      | { source: 'sf_err'; err: unknown };
+
+    const winner = await Promise.race<RaceOutcome>([
+      cloudPromise.then((res) => ({ source: 'cloud' as const, res })),
+      sfPromise.then(
+        (res) => ({ source: 'sf' as const, res }),
+        (err) => ({ source: 'sf_err' as const, err })
+      ),
+    ]);
+
+    if (winner.source === 'cloud') {
+      if (winner.res) {
+        sfController.abort();
+        return winner.res;
+      }
+      return await sfPromise;
+    }
+    if (winner.source === 'sf') {
+      cloudController.abort();
+      return winner.res;
+    }
+
+    const fallbackCloud = await cloudPromise;
+    if (fallbackCloud) {
+      return fallbackCloud;
+    }
+    throw winner.err;
+  } catch (err) {
+    cloudController.abort();
+    sfController.abort();
+    throw err;
+  } finally {
+    signal?.removeEventListener('abort', onParentAbort);
+  }
+}
+
+export async function evaluateMovePair(
+  moveCtx: MoveContext,
+  signal: AbortSignal,
+  thisEpoch: number
+): Promise<{ evalBefore: EngineEval; evalAfter: EngineEval | null }> {
+  const afterController = new AbortController();
+  const onParentAbort = () => afterController.abort();
+  signal.addEventListener('abort', onParentAbort, { once: true });
+
+  const parallelAfter: { promise: Promise<EngineEval> | null } = { promise: null };
+  let graceTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearGraceTimer = () => {
+    if (graceTimer !== null) {
+      clearTimeout(graceTimer);
+      graceTimer = null;
+    }
+  };
+
+  const canUseParallelAux =
+    !stockfish.isUsingMultiThread?.() && typeof stockfish.evaluateAux === 'function';
+  let beforeMissedCloud = false;
+
+  const startParallelAfter = () => {
+    clearGraceTimer();
+    if (
+      parallelAfter.promise ||
+      !moveCtx.fenAfter ||
+      !moveCtx.moveUci ||
+      signal.aborted ||
+      !canUseParallelAux
+    ) {
+      return;
+    }
+    const p = stockfish.evaluateAux(moveCtx.fenAfter, {
+      multiPv: 1,
+      priority: 'high',
+      signal: afterController.signal,
+    });
+    void p.catch(() => {});
+    parallelAfter.promise = p;
+  };
+
+  if (canUseParallelAux && panel.currentSettings.cloudEval && moveCtx.fenAfter && moveCtx.moveUci) {
+    graceTimer = setTimeout(() => {
+      graceTimer = null;
+      startParallelAfter();
+    }, 250);
+  }
+
+  const progressCoalescer = createProgressCoalescer((partial) => {
+    if (thisEpoch === panel.generationEpoch && !signal.aborted) {
+      renderEngineIntelligence(moveCtx, partial, null, { isPartial: true });
+    }
+  });
+
+  try {
+    const evalBefore = await getPositionEvaluation(moveCtx.fenBefore, signal, {
+      multiPv: 3,
+      priority: 'high',
+      onCloudMiss: () => {
+        beforeMissedCloud = true;
+        startParallelAfter();
+      },
+      onSfAttached: () => cancelLocalPreEval(),
+      onProgress: progressCoalescer.push,
+    });
+    progressCoalescer.cancel();
+    clearGraceTimer();
+    if (thisEpoch !== panel.generationEpoch || signal.aborted) {
+      afterController.abort();
+      return { evalBefore, evalAfter: null };
+    }
+
+    if (!moveCtx.fenAfter || !moveCtx.moveUci) {
+      afterController.abort();
+      return { evalBefore, evalAfter: null };
+    }
+
+    const derivedAfter = deriveEvalAfterFromPv(evalBefore, moveCtx.moveUci, moveCtx.fenAfter);
+    if (derivedAfter) {
+      afterController.abort();
+      return { evalBefore, evalAfter: derivedAfter };
+    }
+
+    if (parallelAfter.promise) {
+      const evalAfter = await parallelAfter.promise;
+      return { evalBefore, evalAfter };
+    }
+
+    const evalAfter = await getPositionEvaluation(moveCtx.fenAfter, signal, {
+      multiPv: 1,
+      priority: 'high',
+      useAuxWorker: false,
+      skipCloudEval: beforeMissedCloud,
+    });
+    return { evalBefore, evalAfter };
+  } catch (err) {
+    progressCoalescer.cancel();
+    clearGraceTimer();
+    afterController.abort();
+    throw err;
+  } finally {
+    progressCoalescer.cancel();
+    clearGraceTimer();
+    cancelLocalPreEval();
+    signal.removeEventListener('abort', onParentAbort);
+  }
+}

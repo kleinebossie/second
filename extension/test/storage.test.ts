@@ -19,6 +19,38 @@ if (typeof globalThis.localStorage === 'undefined') {
   } as any;
 }
 
+/** A chrome.storage.local whose next read can be made to fail. */
+function stubChromeStorage(store: Record<string, any>) {
+  let fail = false;
+  const runtime: { lastError?: { message: string } } = {};
+  (globalThis as any).chrome = {
+    runtime,
+    storage: {
+      local: {
+        get: (keys: string[], cb: (res?: Record<string, any>) => void) => {
+          if (fail) {
+            fail = false;
+            runtime.lastError = { message: 'IO error' };
+            cb(undefined);
+            runtime.lastError = undefined;
+            return;
+          }
+          cb(Object.fromEntries(keys.filter((k) => k in store).map((k) => [k, structuredClone(store[k])])));
+        },
+        set: (items: Record<string, any>, cb: () => void) => {
+          Object.assign(store, structuredClone(items));
+          cb();
+        },
+        remove: (keys: string[], cb: () => void) => {
+          for (const k of keys) delete store[k];
+          cb();
+        },
+      },
+    },
+  };
+  return { store, failNextRead: () => (fail = true) };
+}
+
 describe('Settings Storage Controller', () => {
   const originalChrome = (globalThis as any).chrome;
 
@@ -41,7 +73,6 @@ describe('Settings Storage Controller', () => {
       modelSize: '0.8B',
       autoExplain: true,
       showBoardArrows: false,
-      density: 'compact',
     });
     const settings = await loadSettings();
 
@@ -50,7 +81,6 @@ describe('Settings Storage Controller', () => {
     expect(settings.cloudEval).toBe(true); // preserved default
     expect(settings.autoExplain).toBe(true);
     expect(settings.showBoardArrows).toBe(false);
-    expect(settings.density).toBe('compact');
   });
 
   it('persists and sanitizes v1.1 onboarding, attribution, and review prompt settings', async () => {
@@ -105,7 +135,6 @@ describe('Settings Storage Controller', () => {
         cloudEval: 'yes',
         autoExplain: 1,
         showBoardArrows: 'nope',
-        density: 'spacious',
       })
     );
     const settings = await loadSettings();
@@ -115,7 +144,6 @@ describe('Settings Storage Controller', () => {
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
-      density: 'comfortable',
     });
   });
 
@@ -142,7 +170,7 @@ describe('Settings Storage Controller', () => {
       saveSettings({ level: 'beginner' }),
       saveSettings({ modelSize: '0.8B' }),
       saveSettings({ cloudEval: false }),
-      saveSettings({ autoExplain: true, density: 'compact' }),
+      saveSettings({ autoExplain: true }),
     ]);
 
     const final = await loadSettings();
@@ -152,7 +180,6 @@ describe('Settings Storage Controller', () => {
       cloudEval: false,
       autoExplain: true,
       showBoardArrows: true,
-      density: 'compact',
     });
   });
 
@@ -170,6 +197,14 @@ describe('Settings Storage Controller', () => {
     const loaded = await loadSettings();
     expect(loaded).toEqual(DEFAULT_SETTINGS);
     await expect(saveSettings({ level: 'beginner' })).rejects.toThrow('QUOTA_BYTES');
+  });
+
+  it('does not reset the other settings when the read before a save fails', async () => {
+    const { store, failNextRead } = stubChromeStorage({ second_settings: { ...DEFAULT_SETTINGS, cloudEval: false } });
+    failNextRead();
+    await expect(saveSettings({ autoExplain: true })).rejects.toThrow('IO error');
+    expect(store.second_settings.cloudEval).toBe(false);
+    expect((await saveSettings({ autoExplain: true })).cloudEval).toBe(false);
   });
 });
 
@@ -436,6 +471,24 @@ describe('User Ratings Storage & JSON Export', () => {
       const second = await getRatings();
       expect(second).toHaveLength(1);
       expect(second[0].id).toBe('r_unwritten');
+    } finally {
+      (globalThis as any).chrome = originalChrome;
+    }
+  });
+
+  it('keeps the stored ratings when the read before a change fails', async () => {
+    const originalChrome = (globalThis as any).chrome;
+    const rating = (id: string): UserRating => ({
+      id, timestamp: 1, fen: 'f', move: 'e4', rating: 'up', prompt: 'p', output: 'o', level: 'club', detail: 'short', model: '2B',
+    });
+    const { failNextRead } = stubChromeStorage({ second_user_ratings_index: ['r_old'], second_rating_r_old: rating('r_old') });
+    try {
+      failNextRead();
+      await expect(saveRating(rating('r_new'))).rejects.toThrow('IO error');
+      failNextRead();
+      await expect(deleteRating('r_x')).rejects.toThrow('IO error');
+      await saveRating(rating('r_new'));
+      expect((await getRatings()).map((r) => r.id)).toEqual(['r_old', 'r_new']);
     } finally {
       (globalThis as any).chrome = originalChrome;
     }

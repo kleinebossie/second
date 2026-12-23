@@ -10,13 +10,13 @@ export async function launch({profile,headless=true,w=1280,h=900,panelW=400,scal
   const board=await browser.newPage(); await board.setViewport({width:w,height:h,deviceScaleFactor:scale});
   return {browser,id,board};
 }
-// Side panel runs in its own window; tabs.query and windows.getCurrent are pointed at the Lichess tab, everything else is the shipped code.
-// On Windows the panel ignores tabs from other windows, so it must see the Lichess window as its own.
+// Side panel runs in its own window; tabs.query and windows.getCurrent are pointed at the board tab, everything else is the shipped code.
+// On Windows the panel ignores tabs from other windows, so it must see the board's window as its own.
 export async function openPanel(ctx,{w=400,h=900,scale=1,pre}={}){
   const {browser,id,board}=ctx; const p=await browser.newPage({type:'window'}); await p.setViewport({width:w,height:h,deviceScaleFactor:scale});
-  await p.evaluateOnNewDocument(()=>{ if(!globalThis.chrome?.tabs) return; const q=chrome.tabs.query.bind(chrome.tabs);
-    chrome.tabs.query=(o,cb)=>{const r=q({url:'https://lichess.org/*'}); if(cb){r.then(cb);return;} return r;};
-    chrome.windows.getCurrent=(...a)=>{const cb=a.find(x=>typeof x==='function'),r=q({url:'https://lichess.org/*'}).then(([t])=>chrome.windows.get(t.windowId)); if(cb){r.then(cb);return;} return r;};});
+  await p.evaluateOnNewDocument(()=>{ if(!globalThis.chrome?.tabs) return; const q=chrome.tabs.query.bind(chrome.tabs),sites=['https://lichess.org/*','https://www.chess.com/*'].filter(s=>chrome.runtime.getManifest().host_permissions.includes(s));
+    chrome.tabs.query=(o,cb)=>{const r=q({url:sites}); if(cb){r.then(cb);return;} return r;};
+    chrome.windows.getCurrent=(...a)=>{const cb=a.find(x=>typeof x==='function'),r=q({url:sites}).then(([t])=>chrome.windows.get(t.windowId)); if(cb){r.then(cb);return;} return r;};});
   const logs=[]; p.on('console',m=>logs.push(m.type()+': '+m.text())); p.on('pageerror',e=>logs.push('PAGEERROR '+e.message));
   await serve(p,ctx.routes||{}).catch(()=>{});
   if(pre) await pre(p);

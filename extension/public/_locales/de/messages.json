@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Schachtrainer mit KI: Partieanalyse für Lichess & Chess.com - Second"
+  },
+  "extNameShort": {
+    "message": "Schachtrainer: Lichess & Chess.com - Second"
+  },
+  "extDescription": {
+    "message": "Gratis Seitenleiste für Lichess & Chess.com: erklärt Züge nach der Partie lokal auf deinem Rechner. Erklärungen auf Englisch."
+  }
+}

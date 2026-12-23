@@ -15,6 +15,11 @@ import {
   isWindows32BitSync,
   isWindowsPlatform,
 } from '../runtime/platform.js';
+import { isNearFiftyMoveDraw } from './fiftyMoves.js';
+
+/** Shown to the user after "Could not finish explanation:". */
+export const ENGINE_FAILED_MESSAGE =
+  'Stockfish stopped responding. Click "Explain move" to try again.';
 
 export interface StockfishOptions {
   workerScriptUrl?: string;
@@ -102,6 +107,7 @@ interface InFlightStockfishEntry {
 
 interface QueuedSearchTask {
   priority: StockfishPriority;
+  entry: InFlightStockfishEntry;
   run: (releaseQueue: () => void) => void;
 }
 
@@ -389,7 +395,7 @@ export class StockfishEngine {
 
   private normalizeFen(fen: string): string {
     const parts = fen.trim().split(/\s+/);
-    return parts.slice(0, 4).join(' ');
+    return parts.slice(0, isNearFiftyMoveDraw(fen) ? 5 : 4).join(' ');
   }
 
   private getCachedEval(
@@ -468,8 +474,10 @@ export class StockfishEngine {
     if (!next) return;
     this.isSearchRunning = true;
     let released = false;
+    const generation = this.initGeneration;
     const release = () => {
-      if (released) return;
+      // terminate() has already freed the queue, and a newer search may hold it now
+      if (released || generation !== this.initGeneration) return;
       released = true;
       this.isSearchRunning = false;
       this.activeSearchPriority = null;
@@ -658,6 +666,7 @@ export class StockfishEngine {
     entry.promise = new Promise<EngineEval>((resolve, reject) => {
       const task: QueuedSearchTask = {
         priority,
+        entry,
         run: (releaseQueue) => {
           queuedTaskRef = null;
           this.activeSearchPriority = entry.priority;
@@ -753,11 +762,13 @@ export class StockfishEngine {
         defaultDepth: this.defaultDepth,
         defaultTimeMs: this.defaultTimeMs,
         multiPv: 1,
-        maxCacheSize: 0, // Cache is shared on the primary engine
+        maxCacheSize: this.maxCacheSize,
         multiThread: false,
         safetyGraceMs: this.safetyGraceMs,
         stopTimeoutMs: this.stopTimeoutMs,
       });
+      // One cache for both workers. Only a search that ran to its end writes to it.
+      this.auxEngine.evalCache = this.evalCache;
     }
 
     const entryController = new AbortController();
@@ -795,15 +806,6 @@ export class StockfishEngine {
             listener(partial);
           }
         },
-      })
-      .then((result) => {
-        const hasCacheablePv =
-          result.pvs.length > 0 &&
-          (result.pvs[0].moves.length > 0 || result.pvs[0].score.type === 'mate');
-        if (!entryController.signal.aborted && hasCacheablePv) {
-          this.setCachedEval(normFen, result, multiPv, depth, timeMs);
-        }
-        return result;
       })
       .finally(() => {
         if (this.inFlightByFen.get(normFen) === entry) {
@@ -889,12 +891,11 @@ export class StockfishEngine {
       };
     }
 
-    return new Promise<EngineEval>((resolve) => {
+    return new Promise<EngineEval>((resolve, reject) => {
       const pvsMap = new Map<number, EnginePv>();
       const exactPvIndices = new Set<number>();
       let achievedDepth = 0;
       let lastNps: number | undefined = undefined;
-      let bestMove = '';
       let timer: any = null;
       let stopTimer: any = null;
       let callerSettled = false;
@@ -920,7 +921,7 @@ export class StockfishEngine {
 
         if (sortedPvs.length === 0) {
           sortedPvs.push({
-            moves: bestMove ? [bestMove] : [],
+            moves: [],
             score: { type: 'cp', value: 0 },
           });
         }
@@ -968,6 +969,16 @@ export class StockfishEngine {
         resolve(buildResult());
       };
 
+      /** For a search that ended without any score: an empty result would read as a dead equal position. */
+      const settleFailedSearch = () => {
+        if (!callerSettled && pvsMap.size === 0) {
+          callerSettled = true;
+          cleanupCaller();
+          reject(new Error(ENGINE_FAILED_MESSAGE));
+        }
+        resolveCallerOnce();
+      };
+
       const armStopTimeout = () => {
         if (stopTimer || queueReleased) return;
         stopTimer = setTimeout(() => {
@@ -975,7 +986,7 @@ export class StockfishEngine {
             if (this.worker === currentWorker) {
               this.terminateWorkerOnly();
             }
-            resolveCallerOnce();
+            settleFailedSearch();
             releaseOnce();
           }
         }, this.stopTimeoutMs);
@@ -992,7 +1003,7 @@ export class StockfishEngine {
         if (this.worker === currentWorker) {
           this.terminateWorkerOnly();
         }
-        resolveCallerOnce();
+        settleFailedSearch();
         releaseOnce();
       };
 
@@ -1064,22 +1075,9 @@ export class StockfishEngine {
             }
           }
         } else if (line.startsWith('bestmove')) {
-          const parts = line.split(/\s+/);
-          if (
-            !aborted &&
-            parts[1] &&
-            /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(parts[1])
-          ) {
-            bestMove = parts[1];
-          }
           if (!aborted && !callerSettled) {
-            const result = buildResult();
-            if (pvsMap.size > 0 || bestMove) {
-              this.setCachedEval(normFen, result, multiPv, depth, timeMs);
-            }
-            callerSettled = true;
-            cleanupCaller();
-            resolve(result);
+            if (pvsMap.size > 0) this.setCachedEval(normFen, buildResult(), multiPv, depth, timeMs);
+            settleFailedSearch();
           } else {
             resolveCallerOnce();
           }
@@ -1142,9 +1140,14 @@ export class StockfishEngine {
       this.rejectPendingInit(new Error('Stockfish engine terminated'));
     }
     this.readyPromise = null;
-    this.pendingTasks.length = 0;
+    const queued = this.pendingTasks.splice(0);
     if (this.abortActiveSearch) {
       this.abortActiveSearch();
+    }
+    for (const task of queued) {
+      // A cancelled task resolves at once, without starting the engine
+      task.entry.cancel();
+      task.run(() => {});
     }
     this.auxEngine?.terminate();
     this.auxEngine = null;

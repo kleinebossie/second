@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Satranç Koçu (Yapay Zeka): Lichess ve Chess.com Oyun Analizi - Second"
+  },
+  "extNameShort": {
+    "message": "Satranç Koçu (Yapay Zeka) - Second"
+  },
+  "extDescription": {
+    "message": "Lichess ve Chess.com'da biten oyunlardaki hamleleri yerel olarak tek tek açıklayan ücretsiz yan panel. Açıklamalar İngilizcedir."
+  }
+}

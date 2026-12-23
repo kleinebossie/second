@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Schaakcoach met AI: partijanalyse voor Lichess en Chess.com - Second"
+  },
+  "extNameShort": {
+    "message": "Schaakcoach: Lichess & Chess.com - Second"
+  },
+  "extDescription": {
+    "message": "Gratis zijpaneel dat je zetten op Lichess en Chess.com na de partij uitlegt, gewoon op je eigen computer. Uitleg in het Engels."
+  }
+}

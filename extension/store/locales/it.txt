@@ -1,0 +1,23 @@
+Second è un pannello laterale gratuito e open source per rivedere le partite di scacchi una volta finite. Funziona sulle partite concluse e sulle scacchiere di analisi di Lichess e Chess.com, oltre che sugli studi di Lichess. Nota importante: sia l'interfaccia sia le spiegazioni sono solo in inglese.
+
+Come funziona
+Scegli una mossa e chiedi una spiegazione, una mossa alla volta. Stockfish calcola la valutazione, il giudizio e la mossa migliore. Poi un piccolo modello di IA sul tuo computer scrive qualche frase per spiegare il perché. Con il pulsante Longer puoi ottenere più dettagli, e puoi copiare la spiegazione come testo semplice, commento per uno studio Lichess o scheda per Discord.
+
+Limiti del modello
+Il modello è piccolo e commette errori. Anche se Second elimina le frasi che riesce a dimostrare sbagliate rispetto alla posizione, nei nostri test quasi metà delle spiegazioni conteneva comunque almeno un dettaglio errato. Per valutazione, giudizio e mossa migliore, fai sempre affidamento su Stockfish.
+
+Download, offline e privacy
+Second è gratis, open source e non richiede account, chiavi API o abbonamenti, né raccoglie telemetria. Al primo avvio scarica un modello una sola volta: Second 0.8B di default (circa 508 MB) oppure Second 2B (circa 1,2 GB). Puoi eliminarlo in qualsiasi momento da Settings. Dopo il download, motore e modello lavorano offline. Second contatta Lichess o Chess.com solo per verificare che la partita sia terminata, e Lichess per Cloud Eval, funzione che puoi disattivare. Su Chess.com ti chiede l'autorizzazione una volta sola.
+
+Scorciatoie: su Windows, Ctrl+Shift+2 apre il pannello e Ctrl+Shift+9 spiega la mossa selezionata. Su Linux e macOS si usano Alt+Shift+S e Alt+Shift+E.
+
+Fair play
+Second resta spento durante le partite in corso, nei problemi tattici e sulle pagine che non riesce a verificare. Il blocco controlla soltanto la scheda accanto al pannello e non vede le altre schede o finestre: non usare Second mentre hai una partita attiva aperta altrove.
+
+Gli screenshot e il video mostrano il vero pannello laterale accanto a una scacchiera demo locale.
+
+Prova la demo web senza installare nulla:
+https://huggingface.co/spaces/joebos/second-chess-demo
+
+Codice sorgente (Apache 2.0 / GPLv3):
+https://github.com/kleinebossie/second

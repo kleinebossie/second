@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Allenatore di scacchi IA: analisi partite su Lichess e Chess.com - Second"
+  },
+  "extNameShort": {
+    "message": "Allenatore di scacchi IA - Second"
+  },
+  "extDescription": {
+    "message": "Pannello laterale gratis per Lichess e Chess.com: spiega le mosse una per volta in locale. Le spiegazioni sono in inglese."
+  }
+}

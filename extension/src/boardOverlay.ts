@@ -2,9 +2,9 @@
  * Live SVG Board Overlay for Second Chrome Extension.
  *
  * Renders crisp, pointer-events-none arrows and square highlights directly
- * over Lichess's Chessground board (`.cg-wrap` / `cg-container`) using a
- * normalized `0 0 8 8` SVG coordinate system that automatically adapts to
- * board orientation (`orientation-white` / `orientation-black`) and resizes.
+ * over Lichess's Chessground board (`.cg-wrap` / `cg-container`) or chess.com's
+ * `<wc-chess-board>`, using a normalized `0 0 8 8` SVG coordinate system that
+ * automatically adapts to board orientation and resizes.
  */
 
 import type {
@@ -75,7 +75,7 @@ export function squareToBoardCoords(square: string, isFlipped: boolean): BoardCo
 }
 
 /**
- * Finds the Lichess board container element suitable for hosting the SVG overlay.
+ * Finds the board container element suitable for hosting the SVG overlay.
  */
 function findBoardHost(root: ParentNode = document): HTMLElement | null {
   if (typeof document === 'undefined') return null;
@@ -86,18 +86,20 @@ function findBoardHost(root: ParentNode = document): HTMLElement | null {
     root.querySelector<HTMLElement>('.cg-wrap cg-container') ||
     root.querySelector<HTMLElement>('.cg-wrap') ||
     root.querySelector<HTMLElement>('cg-container') ||
-    root.querySelector<HTMLElement>('cg-board')
+    root.querySelector<HTMLElement>('cg-board') ||
+    root.querySelector<HTMLElement>('wc-chess-board')
   );
 }
 
 /**
- * Returns true when the Lichess board is oriented with Black at the bottom.
+ * Returns true when the board is oriented with Black at the bottom.
  */
 function isBoardFlipped(
   host?: HTMLElement | null,
   wrap?: Element | null,
   root: ParentNode = document
 ): boolean {
+  if (host?.tagName === 'WC-CHESS-BOARD') return host.classList.contains('flipped');
   if (wrap && wrap.isConnected) {
     return wrap.classList.contains('orientation-black');
   }
@@ -498,6 +500,7 @@ class BoardOverlayController {
       }
 
       const destSeen = new Map<string, number>();
+      const arrowEls: Array<{ el: SVGGElement; fromSq: string; length: number }> = [];
       for (let i = 0; i < normalizedArrows.length; i++) {
         const arrow = normalizedArrows[i];
         let options: ArrowLayoutOptions = {};
@@ -522,7 +525,15 @@ class BoardOverlayController {
           flipped,
           options
         );
-        if (arrowEl) fragment.appendChild(arrowEl);
+        if (arrowEl) {
+          const from = normalizedSquareToBoardCoords(arrow.fromSq, flipped);
+          const to = normalizedSquareToBoardCoords(arrow.toSq, flipped);
+          const length = Math.hypot(to.x - from.x, to.y - from.y);
+          // From one square the shorter arrow goes on top: a longer one along the same line would hide it
+          const shorter = arrowEls.find((a) => a.fromSq === arrow.fromSq && a.length < length);
+          fragment.insertBefore(arrowEl, shorter?.el ?? null);
+          arrowEls.push({ el: arrowEl, fromSq: arrow.fromSq, length });
+        }
       }
     }
 

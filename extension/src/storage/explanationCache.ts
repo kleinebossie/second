@@ -61,6 +61,7 @@ let memoryIndex: StoredCacheIndex | null = null;
 let memoryIdByKey: Map<string, string> | null = null;
 let memoryEntries: Map<string, CachedExplanationEntry> | null = null;
 let allEntriesHydrated = false;
+let indexLoad: Promise<ChromeCacheState | null> | null = null;
 let lastWrittenRev: string | null = null;
 let lastWrittenEntryKey: string | null = null;
 let lastWrittenEntryTimestamp: number | null = null;
@@ -81,6 +82,7 @@ function getChromeStorageLocal(): chrome.storage.LocalStorageArea | undefined {
 }
 
 function invalidateMemoryState(): void {
+  indexLoad = null;
   memoryIndex = null;
   memoryIdByKey = null;
   memoryEntries = null;
@@ -339,28 +341,41 @@ function touchIndexEntry(entries: Array<[string, string]>, key: string, id: stri
   return true;
 }
 
-async function ensureChromeIndex(
-  storageApi: chrome.storage.LocalStorageArea
-): Promise<{
+interface ChromeCacheState {
   index: StoredCacheIndex;
   idByKey: Map<string, string>;
   entries: Map<string, CachedExplanationEntry>;
-}> {
+}
+
+/**
+ * Returns the shared index, or null when storage cannot be read. Callers that ask at the same
+ * time share one read: a second, older answer must not replace an index that already has a new entry.
+ */
+async function ensureChromeIndex(storageApi: chrome.storage.LocalStorageArea): Promise<ChromeCacheState | null> {
   if (memoryIndex !== null && memoryIdByKey !== null && memoryEntries !== null) {
     return { index: memoryIndex, idByKey: memoryIdByKey, entries: memoryEntries };
   }
-
-  const res = await chromeGet(storageApi, [INDEX_KEY, LEGACY_STORAGE_KEY]);
-  if (!res) {
-    const emptyIndex: StoredCacheIndex = { entries: [], nextId: 1 };
-    const emptyIds = new Map<string, string>();
-    const emptyMap = new Map<string, CachedExplanationEntry>();
-    memoryIndex = emptyIndex;
-    memoryIdByKey = emptyIds;
-    memoryEntries = emptyMap;
-    allEntriesHydrated = true;
-    return { index: emptyIndex, idByKey: emptyIds, entries: emptyMap };
+  indexLoad ??= loadChromeIndex(storageApi);
+  const load = indexLoad;
+  const state = await load;
+  if (indexLoad === load) {
+    indexLoad = null;
+    if (state) {
+      memoryIndex = state.index;
+      memoryIdByKey = state.idByKey;
+      memoryEntries = state.entries;
+      allEntriesHydrated = state.entries.size === state.index.entries.length;
+    }
+  } else if (state) {
+    // Another caller has stored this state, or it went stale while it was loading
+    return ensureChromeIndex(storageApi);
   }
+  return state;
+}
+
+async function loadChromeIndex(storageApi: chrome.storage.LocalStorageArea): Promise<ChromeCacheState | null> {
+  const res = await chromeGet(storageApi, [INDEX_KEY, LEGACY_STORAGE_KEY]);
+  if (!res) return null;
 
   const parsed = sanitizeStoredIndex(res[INDEX_KEY]);
   const legacyRaw = res[LEGACY_STORAGE_KEY];
@@ -392,21 +407,12 @@ async function ensureChromeIndex(
       // Fall back to in-memory migrated state without dropping data
     }
 
-    memoryIndex = migratedIndex;
-    memoryIdByKey = idByKey;
-    memoryEntries = migratedMap;
-    allEntriesHydrated = true;
     return { index: migratedIndex, idByKey, entries: migratedMap };
   }
 
   const index: StoredCacheIndex = parsed?.index ?? { entries: [], nextId: 1 };
   const idByKey = parsed?.idByKey ?? new Map<string, string>();
-  const entries = new Map<string, CachedExplanationEntry>();
-  memoryIndex = index;
-  memoryIdByKey = idByKey;
-  memoryEntries = entries;
-  allEntriesHydrated = index.entries.length === 0;
-  return { index, idByKey, entries };
+  return { index, idByKey, entries: new Map() };
 }
 
 function hydrateLocalStorageCache(): Map<string, CachedExplanationEntry> {
@@ -463,7 +469,7 @@ async function loadSingleChromeEntry(
 }
 
 /** Raise this when prompt facts or text checks change, so that old explanations are not reused. */
-const EXPLANATION_REVISION = 2;
+const EXPLANATION_REVISION = 3;
 
 /**
  * Builds a deterministic cache key for a move or position explanation.
@@ -487,9 +493,10 @@ export function makeExplanationCacheKey(
 export async function getCachedExplanation(key: string): Promise<CachedExplanationEntry | null> {
   const storageApi = ensureStorageBinding();
   if (storageApi) {
-    const { index, idByKey, entries } = await ensureChromeIndex(storageApi);
-    const id = idByKey.get(key);
-    if (!id) return null;
+    const state = await ensureChromeIndex(storageApi);
+    const id = state?.idByKey.get(key);
+    if (!state || !id) return null;
+    const { index, idByKey, entries } = state;
     const entry = await loadSingleChromeEntry(storageApi, idByKey, entries, key);
     if (!entry) return null;
     touchIndexEntry(index.entries, key, id);
@@ -514,7 +521,10 @@ export function putCachedExplanation(entry: CachedExplanationEntry): Promise<voi
     const stored = cloneEntry(normalizeEntry(entry));
 
     if (storageApi) {
-      const { index, idByKey, entries } = await ensureChromeIndex(storageApi);
+      const state = await ensureChromeIndex(storageApi);
+      // Writing a fresh index here would lose every saved explanation
+      if (!state) throw new Error('Failed to read the explanation cache');
+      const { index, idByKey, entries } = state;
       const evictedStorageKeys: string[] = [];
 
       let id = idByKey.get(stored.key);
@@ -590,9 +600,10 @@ export function updateCachedExplanationVote(
     const storageApi = ensureStorageBinding();
 
     if (storageApi) {
-      const { index, idByKey, entries } = await ensureChromeIndex(storageApi);
-      const id = idByKey.get(key);
-      if (!id) return false;
+      const state = await ensureChromeIndex(storageApi);
+      const id = state?.idByKey.get(key);
+      if (!state || !id) return false;
+      const { index, idByKey, entries } = state;
       const existing = await loadSingleChromeEntry(storageApi, idByKey, entries, key);
       if (!existing) return false;
 
@@ -650,7 +661,9 @@ export async function listRecentExplanations(
   let values: CachedExplanationEntry[];
 
   if (storageApi) {
-    const { index, entries } = await ensureChromeIndex(storageApi);
+    const state = await ensureChromeIndex(storageApi);
+    if (!state) return [];
+    const { index, entries } = state;
     if (!allEntriesHydrated && index.entries.length > 0) {
       const missingKeys: Array<{ cacheKey: string; storageKey: string }> = [];
       for (const [cacheKey, id] of index.entries) {
@@ -707,6 +720,7 @@ export function clearExplanationCache(): Promise<void> {
           }
         }
       }
+      indexLoad = null;
       memoryIndex = { entries: [], nextId: 1 };
       memoryIdByKey = new Map();
       memoryEntries = new Map();

@@ -21,7 +21,7 @@ This file holds the profile copy and tier drafts for **Second** (`kleinebossie/s
 ```markdown
 ### Hi, I'm Joe. I build Second.
 
-**Second** is a free, open-source Chrome and Edge side panel for reviewing finished Lichess games.
+**Second** is a free, open-source browser side panel for reviewing finished Lichess and Chess.com games.
 
 Stockfish gives you an evaluation (`+1.4`, `-3.2`) and a line of moves, but it does not explain the idea in plain English. Second pairs Stockfish with a small fine-tuned Qwen 3.5 model running locally in your browser (`wllama` WebAssembly) so you can read short post-game explanations without subscriptions, accounts, or API keys.
 

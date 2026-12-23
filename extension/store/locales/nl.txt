@@ -1,0 +1,21 @@
+Met Second krijg je na je partij direct uitleg bij losse zetten, gewoon in een zijpaneel naast het bord. Het werkt bij afgelopen partijen en op het analysebord van Lichess en Chess.com, en ook in Lichess-studies. Let op: de interface en alle uitleg zijn alleen in het Engels.
+
+Je klikt een zet aan en vraagt waarom die goed of fout was. Second legt steeds één zet tegelijk uit. Stockfish geeft de evaluatie, het oordeel (zoals een blunder of onnauwkeurigheid) en de beste zet. Daarna schrijft een klein AI-model op je eigen computer een paar zinnen om uit te leggen waarom. Via de knop Longer krijg je meer uitleg over de stelling. Je kopieert de uitleg makkelijk als gewone tekst, als notitie voor een Lichess-studie of als Discord-kaart.
+
+Second is gratis en open source. Je hebt geen account, API-sleutel of abonnement nodig, en Second stuurt geen telemetrie. Je downloadt één keer een model: standaard Second 0.8B (ongeveer 508 MB), of anders Second 2B (ongeveer 1,2 GB). Daarna werken Stockfish en het model ook zonder internet. Wil je het model weer kwijt, dan verwijder je het in Settings. Second checkt bij Lichess of Chess.com alleen of een partij echt is afgelopen; voor Chess.com vraagt het één keer om toestemming. Ook gebruikt Second Lichess Cloud Eval, maar dat kun je uitzetten.
+
+Handige sneltoetsen: op Windows open je het zijpaneel met Ctrl+Shift+2 en vraag je uitleg met Ctrl+Shift+9. Op Linux en macOS gebruik je Alt+Shift+S en Alt+Shift+E.
+
+De AI maakt fouten
+Het model is klein en zit er soms naast. Second filtert zinnen weg waarvan het kan aantonen dat ze niet kloppen met de stelling, maar dat vangt niet alles af. In onze test zat er in bijna de helft van de uitleg toch minstens één fout detail. Vertrouw dus altijd op Stockfish voor de evaluatie, het oordeel en de beste zet.
+
+Fair play
+Tijdens lopende partijen en puzzels staat Second uit. Dat geldt ook voor pagina's die Second niet kan controleren. Het zijpaneel kijkt alleen naar het tabblad ernaast en ziet je andere tabbladen of vensters niet. Gebruik Second dus niet terwijl je ergens anders nog een partij speelt.
+
+De screenshots en de video laten het echte zijpaneel zien naast een lokaal demobord.
+
+Eerst proberen in de webdemo:
+https://huggingface.co/spaces/joebos/second-chess-demo
+
+Broncode (Apache 2.0 / GPLv3):
+https://github.com/kleinebossie/second

@@ -1,12 +1,8 @@
 // @vitest-environment jsdom
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import {
-  BRIDGE_EVENT_TYPE,
-  BRIDGE_NAV_TYPE,
-  BRIDGE_PING_TYPE,
-  initLichessBridge,
-} from '../src/lichessBridge.js';
+import { BRIDGE_NAV_TYPE, BRIDGE_PING_TYPE, LICHESS_EVENT_TYPE } from '../src/bridgeMessages.js';
+import { initLichessBridge } from '../src/lichessBridge.js';
 
 describe('Lichess Public JS API Bridge (MAIN world)', () => {
   let cleanup: (() => void) | null = null;
@@ -55,7 +51,7 @@ describe('Lichess Public JS API Bridge (MAIN world)', () => {
     // Initial snapshot emitted on attach
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: BRIDGE_EVENT_TYPE,
+        type: LICHESS_EVENT_TYPE,
         hasLichessApi: true,
         hasAnalysisApi: true,
       }),
@@ -67,7 +63,7 @@ describe('Lichess Public JS API Bridge (MAIN world)', () => {
     handlers['analysis.change'](fen, '01');
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: BRIDGE_EVENT_TYPE,
+        type: LICHESS_EVENT_TYPE,
         hasLichessApi: true,
         hasAnalysisApi: true,
         fen,
@@ -79,7 +75,7 @@ describe('Lichess Public JS API Bridge (MAIN world)', () => {
     handlers['ply'](1, true);
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: BRIDGE_EVENT_TYPE,
+        type: LICHESS_EVENT_TYPE,
         ply: 1,
       }),
       window.location.origin
@@ -105,7 +101,7 @@ describe('Lichess Public JS API Bridge (MAIN world)', () => {
     expect(onSpy).toHaveBeenCalledWith('ply', expect.any(Function));
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: BRIDGE_EVENT_TYPE,
+        type: LICHESS_EVENT_TYPE,
         hasLichessApi: true,
         hasAnalysisApi: true,
       }),
@@ -178,7 +174,7 @@ describe('Lichess Public JS API Bridge (MAIN world)', () => {
 
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: BRIDGE_EVENT_TYPE,
+        type: LICHESS_EVENT_TYPE,
         hasLichessApi: true,
         hasAnalysisApi: false,
       }),

@@ -115,6 +115,7 @@ function isWindowsGpuFailureError(err: unknown): boolean {
  * - On WebGPU (full offload), uses 2–4 threads (avoiding spawning 12 idle pthreads when layers run on GPU).
  * - On CPU WASM (and hybrid GPU+CPU offload), matches physical core estimates on SMT laptops and
  *   Apple Silicon P-cores (`<=8 -> 4`, `<=12 -> 6`, `>12 -> min(12, floor(hc * 0.75))`).
+ * - Without SharedArrayBuffer (Firefox), always 1.
  * - For future >3.5 GiB models (above wllama 4.0 `RPC_CONFIG.mainMemMax = 3584 MiB`),
  *   divides the thread budget across the exact estimated WASM worker count (`ceil(approxSizeMB / 3584)`).
  */
@@ -126,6 +127,9 @@ export function computeOptimalThreads(
     Number.isFinite(hardwareConcurrency) && (hardwareConcurrency as number) > 0
       ? Math.floor(hardwareConcurrency as number)
       : 4;
+
+  // Firefox extension pages have no SharedArrayBuffer, so wllama runs on one thread whatever we ask
+  if (typeof SharedArrayBuffer === 'undefined') return 1;
 
   if (options.useWebGpu) {
     if (hc <= 2) return 1;

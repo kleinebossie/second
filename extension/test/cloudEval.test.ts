@@ -20,6 +20,17 @@ describe('Polite Lichess Cloud Eval Client', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  it('does not ask or reuse a score near the 50-move draw, because Cloud Eval ignores the clock', async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ depth: 30, pvs: [{ moves: 'a1a2', cp: 600 }] }) });
+    const at = (clock: number) => `8/8/8/8/8/1k6/8/K6R w - - ${clock} 90`;
+    expect(await client.getEvaluation(at(10))).not.toBeNull();
+    expect(await client.getEvaluation(at(96))).toBeNull();
+    expect(client.getCached(at(96))).toBeUndefined();
+    expect(client.isPositionNegativeCached(at(96))).toBe(true);
+    expect(client.getCached(at(10))).toBeDefined();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('parses valid cloud eval response with cp score', async () => {
     mockFetch.mockResolvedValue({
       ok: true,
@@ -273,5 +284,26 @@ describe('Polite Lichess Cloud Eval Client', () => {
     expect(lruClient.getCached('pos1 w - - 0 1')).toBeDefined();
     expect(lruClient.getCached('pos2 w - - 0 1')).toBeUndefined();
     expect(lruClient.getCached('pos3 w - - 0 1')).toBeDefined();
+  });
+
+  it('starts a new request when the same position is asked again right after a cancel', async () => {
+    const answer = { ok: true, status: 200, json: async () => ({ depth: 40, pvs: [{ moves: 'e2e4', cp: 20 }] }) };
+    const fetchFn = vi.fn(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((resolve, reject) => {
+          init.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          setTimeout(() => resolve(answer), 5);
+        })
+    );
+    const client = new CloudEvalClient({ fetchFn: fetchFn as any });
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const controller = new AbortController();
+    const cancelled = client.getEvaluation(fen, controller.signal);
+    await Promise.resolve();
+    controller.abort();
+    const again = client.getEvaluation(fen);
+
+    expect(await cancelled).toBeNull();
+    expect((await again)?.pvs[0].moves).toEqual(['e2e4']);
   });
 });

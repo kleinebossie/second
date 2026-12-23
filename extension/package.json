@@ -1,12 +1,14 @@
 {
   "name": "second-extension",
-  "version": "1.1.2",
-  "description": "Second - Local AI Chess Coach Chrome Extension",
+  "version": "1.1.3",
+  "description": "Second - Local AI Chess Coach Browser Extension",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "node build.js",
+    "build:firefox": "node build.js --target=firefox",
     "package": "node package.js",
+    "package:firefox": "node package.js --target=firefox",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

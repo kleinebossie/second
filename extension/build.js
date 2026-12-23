@@ -3,8 +3,18 @@ import { execFileSync } from 'child_process';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import { toFirefoxManifest, useStaticWllamaWorkers, wllamaWorkerFiles } from './firefox.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const isFirefox = process.argv.includes('--target=firefox');
+const distDir = resolve(__dirname, isFirefox ? 'dist-firefox' : 'dist');
+
+/** Scripts that run in web pages, by source file in src/, with their global name. */
+const IIFE_SCRIPTS = {
+  content: 'SecondContentScript',
+  lichessBridge: 'SecondLichessBridge',
+  chesscomBridge: 'SecondChesscomBridge',
+};
 
 function syncFileIfChanged(srcPath, dstPath, transform) {
   if (!fs.existsSync(srcPath)) return;
@@ -78,7 +88,7 @@ async function runBuild() {
   console.log('Starting Second extension build...');
 
   // 1. Build Sidepanel and Background Worker (ES modules)
-  console.log('Building sidepanel and background service worker...');
+  console.log('Building sidepanel and background script...');
   await build({
     configFile: false,
     publicDir: resolve(__dirname, 'public'),
@@ -97,6 +107,17 @@ async function runBuild() {
           return null;
         },
       },
+      ...(isFirefox
+        ? [
+            {
+              name: 'static-wllama-workers',
+              transform: (code, id) =>
+                id.includes('@wllama/wllama/esm/index.js')
+                  ? { code: useStaticWllamaWorkers(code), map: null }
+                  : null,
+            },
+          ]
+        : []),
     ],
     resolve: {
       dedupe: ['chessops'],
@@ -121,7 +142,7 @@ async function runBuild() {
       drop: ['debugger'],
     },
     build: {
-      outDir: resolve(__dirname, 'dist'),
+      outDir: distDir,
       emptyOutDir: true,
       target: 'esnext',
       minify: 'esbuild',
@@ -141,68 +162,44 @@ async function runBuild() {
     },
   });
 
-  // 2. Build Content Script & MAIN-world Lichess API bridge (IIFEs)
-  console.log('Building content script (IIFE)...');
-  await build({
-    configFile: false,
-    publicDir: false,
-    esbuild: {
-      legalComments: 'none',
-      drop: ['debugger'],
-    },
-    build: {
-      outDir: resolve(__dirname, 'dist'),
-      emptyOutDir: false,
-      target: 'esnext',
-      minify: 'esbuild',
-      rollupOptions: {
-        input: {
-          content: resolve(__dirname, 'src/content.ts'),
-        },
-        output: {
-          entryFileNames: 'content.js',
-          format: 'iife',
-          name: 'SecondContentScript',
+  // 2. Build the scripts that run in web pages (IIFEs)
+  for (const [script, name] of Object.entries(IIFE_SCRIPTS)) {
+    console.log(`Building ${script} (IIFE)...`);
+    await build({
+      configFile: false,
+      publicDir: false,
+      esbuild: {
+        legalComments: 'none',
+        drop: ['debugger'],
+      },
+      build: {
+        outDir: distDir,
+        emptyOutDir: false,
+        target: 'esnext',
+        minify: 'esbuild',
+        rollupOptions: {
+          input: { [script]: resolve(__dirname, `src/${script}.ts`) },
+          output: { entryFileNames: `${script}.js`, format: 'iife', name },
         },
       },
-    },
-  });
+    });
+  }
 
-  console.log('Building MAIN-world Lichess API bridge (IIFE)...');
-  await build({
-    configFile: false,
-    publicDir: false,
-    esbuild: {
-      legalComments: 'none',
-      drop: ['debugger'],
-    },
-    build: {
-      outDir: resolve(__dirname, 'dist'),
-      emptyOutDir: false,
-      target: 'esnext',
-      minify: 'esbuild',
-      rollupOptions: {
-        input: {
-          lichessBridge: resolve(__dirname, 'src/lichessBridge.ts'),
-        },
-        output: {
-          entryFileNames: 'lichessBridge.js',
-          format: 'iife',
-          name: 'SecondLichessBridge',
-        },
-      },
-    },
-  });
-
-  // 3. Copy manifest.json into dist
-  console.log('Copying manifest.json to dist...');
-  fs.copyFileSync(
-    resolve(__dirname, 'manifest.json'),
-    resolve(__dirname, 'dist/manifest.json')
-  );
+  // 3. Write the manifest, and for Firefox the wllama workers
+  const manifestPath = resolve(__dirname, 'manifest.json');
+  if (isFirefox) {
+    const manifest = toFirefoxManifest(JSON.parse(fs.readFileSync(manifestPath, 'utf8')));
+    fs.writeFileSync(resolve(distDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+    const workers = await wllamaWorkerFiles(resolve(__dirname, 'node_modules/@wllama/wllama'));
+    for (const [file, code] of Object.entries(workers)) {
+      fs.writeFileSync(resolve(distDir, file), code);
+    }
+  } else {
+    fs.copyFileSync(manifestPath, resolve(distDir, 'manifest.json'));
+  }
 
   // 4. Remove placeholder .gitkeep copied from public/
-  fs.rmSync(resolve(__dirname, 'dist/.gitkeep'), { force: true });
+  fs.rmSync(resolve(distDir, '.gitkeep'), { force: true });
 
   // 5. Post-build CSP & artifact integrity verification
   verifyBuiltDist();
@@ -212,11 +209,11 @@ async function runBuild() {
 
 const REQUIRED_BUILD_ASSETS = [
   'manifest.json',
+  '_locales/en/messages.json',
   'sidepanel.html',
   'sidepanel.js',
   'background.js',
-  'content.js',
-  'lichessBridge.js',
+  ...Object.keys(IIFE_SCRIPTS).map((script) => `${script}.js`),
   'opfs-header-patch-worker.js',
   'wasm/wllama.wasm',
   'engine/stockfish.wasm.js',
@@ -225,10 +222,10 @@ const REQUIRED_BUILD_ASSETS = [
   'engine/mt/stockfish.js',
   'engine/mt/stockfish.wasm',
   'engine/mt/stockfish.worker.js',
+  ...[16, 32, 48, 128].map((size) => `icons/icon${size}.png`),
 ];
 
 function verifyBuiltDist() {
-  const distDir = resolve(__dirname, 'dist');
   for (const relPath of REQUIRED_BUILD_ASSETS) {
     const fullPath = resolve(distDir, relPath);
     if (!fs.existsSync(fullPath)) {
@@ -240,8 +237,7 @@ function verifyBuiltDist() {
   const jsFilesToScan = [
     'sidepanel.js',
     'background.js',
-    'content.js',
-    'lichessBridge.js',
+    ...Object.keys(IIFE_SCRIPTS).map((script) => `${script}.js`),
     'opfs-header-patch-worker.js',
     'engine/mt/stockfish.worker.js',
   ]
@@ -255,6 +251,11 @@ function verifyBuiltDist() {
         jsFilesToScan.push(resolve(assetsDir, file));
       }
     }
+  }
+
+  // A page bridge starts itself, so content.js must not contain one (see src/bridgeMessages.ts)
+  if (/__second\w+BridgeCleanup/.test(fs.readFileSync(resolve(distDir, 'content.js'), 'utf8'))) {
+    throw new Error('Build verification failed: content.js contains a page bridge');
   }
 
   for (const filePath of jsFilesToScan) {

@@ -1,0 +1,496 @@
+/** Draws the parts of the panel: banners, buttons, status, engine strip and commentary. */
+
+import { isWindowsPlatform } from '../runtime/platform.js';
+import {
+  classifyMoveVerdict,
+  collectLegalPawnPushes,
+  evalToWhiteWinChance,
+  formatEngineScore,
+  formatMultiPvLines,
+} from '../core/analysisInsights.js';
+import type { Verdict } from '../core/promptBuilder.js';
+import type { MoveContext } from '../core/moveResolution.js';
+import type { EngineEval } from '../types.js';
+import {
+  escapeHtml,
+  formatCommentaryHtml,
+  formatMoveWithNumber,
+  formatParagraphInnerHtml,
+  type HighlightOptions,
+  plyFromFen,
+} from './highlighter.js';
+import { ui } from './elements.js';
+import { panel } from './state.js';
+import { buildEngineBrief, sideToMoveLabel } from './engineBrief.js';
+import { formatVariantLabel, isFairPlayLock, isUnsupportedVariant, makePreEvalKey } from './helpers.js';
+
+let settingsFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Title of the reading area: the move, the position with the side to move, or neither. */
+export function setMoveTitle(move?: string, positionFen?: string): void {
+  ui.selectedMovePill.textContent =
+    move ?? (positionFen ? `Position, ${sideToMoveLabel(positionFen)}` : 'No move selected');
+  ui.selectedMovePill.classList.toggle('is-position', !move && Boolean(positionFen));
+  ui.selectedMovePill.classList.toggle('is-empty', !move && !positionFen);
+}
+
+export function setHeaderVerdict(verdict?: Verdict | string | null): void {
+  if (!verdict) {
+    ui.selectedMoveVerdict.style.display = 'none';
+    ui.selectedMoveVerdict.textContent = '';
+    ui.selectedMoveVerdict.className = 'verdict-label';
+    return;
+  }
+
+  ui.selectedMoveVerdict.style.display = 'inline-block';
+  ui.selectedMoveVerdict.textContent = verdict;
+  const slug = verdict.toLowerCase().replace(/\s+/g, '-');
+  ui.selectedMoveVerdict.className = `verdict-label verdict-${slug}`;
+}
+
+export function syncShellBannerClasses(): void {
+  const hasLock = ui.lockBanner.style.display !== 'none';
+  const hasVariant = ui.variantBanner.style.display !== 'none';
+  const hasModel = ui.modelBanner.style.display !== 'none';
+  ui.appShell.classList.toggle('is-locked', hasLock);
+  ui.appShell.classList.toggle('is-unsupported', hasVariant);
+  ui.appShell.classList.toggle('is-downloading', panel.isDownloadingModel);
+  ui.appShell.classList.toggle('has-banner', hasLock || hasVariant || hasModel);
+}
+
+export function setDockMode(active: boolean): void {
+  if (active) {
+    ui.ratingsBar.classList.remove('is-idle');
+    ui.readingRoom.classList.remove('is-idle');
+  } else {
+    ui.ratingsBar.classList.add('is-idle');
+    ui.readingRoom.classList.add('is-idle');
+  }
+  ui.btnRegenerate.disabled = !active || panel.isGenerating || !panel.currentPageState?.isAllowed;
+  const copyDisabled = !active || !panel.lastExplanation?.text;
+  ui.btnCopyCommentary.disabled = copyDisabled;
+  if (ui.btnCopyMenu) ui.btnCopyMenu.disabled = copyDisabled;
+  if (copyDisabled) closeCopyFormatMenu();
+}
+
+export function setRatingVoteState(vote: 'up' | 'down' | null, enabled: boolean): void {
+  ui.btnRateUp.disabled = !enabled;
+  ui.btnRateDown.disabled = !enabled;
+
+  if (vote === 'up') {
+    ui.btnRateUp.className = 'btn-thumb up active-up';
+    ui.btnRateUp.setAttribute('aria-pressed', 'true');
+    ui.btnRateDown.className = 'btn-thumb down';
+    ui.btnRateDown.setAttribute('aria-pressed', 'false');
+  } else if (vote === 'down') {
+    ui.btnRateDown.className = 'btn-thumb down active-down';
+    ui.btnRateDown.setAttribute('aria-pressed', 'true');
+    ui.btnRateUp.className = 'btn-thumb up';
+    ui.btnRateUp.setAttribute('aria-pressed', 'false');
+  } else {
+    ui.btnRateUp.className = 'btn-thumb up';
+    ui.btnRateUp.setAttribute('aria-pressed', 'false');
+    ui.btnRateDown.className = 'btn-thumb down';
+    ui.btnRateDown.setAttribute('aria-pressed', 'false');
+  }
+}
+
+export function setLongerButtonState(mode: 'idle' | 'ready' | 'longer-complete'): void {
+  if (mode === 'idle') {
+    ui.btnMoreDetail.disabled = true;
+    ui.btnMoreDetail.textContent = 'Longer';
+    ui.btnMoreDetail.title = 'Generate a longer explanation for this move (L)';
+    ui.btnMoreDetail.classList.remove('active-mode');
+  } else if (mode === 'ready') {
+    ui.btnMoreDetail.disabled = panel.isGenerating || panel.isReloadingRuntime || !panel.currentPageState?.isAllowed;
+    ui.btnMoreDetail.textContent = 'Longer';
+    ui.btnMoreDetail.title = 'Generate a longer explanation for this move (L)';
+    ui.btnMoreDetail.classList.remove('active-mode');
+  } else {
+    ui.btnMoreDetail.disabled = panel.isGenerating || panel.isReloadingRuntime || !panel.currentPageState?.isAllowed;
+    ui.btnMoreDetail.textContent = 'Shorter';
+    ui.btnMoreDetail.title = 'Switch to a shorter explanation for this move (L)';
+    ui.btnMoreDetail.classList.remove('active-mode');
+  }
+}
+
+function setExplainButtonLabel(label: string): void {
+  const span = ui.btnExplainMove.querySelector('span');
+  if (span) {
+    span.textContent = label;
+  } else {
+    ui.btnExplainMove.textContent = label;
+  }
+}
+
+export function setExportButtonCount(count?: number): void {
+  const span = ui.btnExportRatings.querySelector('span');
+  const label =
+    typeof count === 'number' && count > 0
+      ? `Export ratings (${count})`
+      : 'Export ratings';
+  if (span) {
+    span.textContent = label;
+  } else {
+    ui.btnExportRatings.textContent = label;
+  }
+}
+
+export function showSettingsToast(message: string, isError = false): void {
+  if (settingsFeedbackTimer !== null) {
+    clearTimeout(settingsFeedbackTimer);
+    settingsFeedbackTimer = null;
+  }
+  ui.settingsFeedback.textContent = message;
+  ui.settingsFeedback.classList.toggle('is-error', isError);
+  if (!isError && message) {
+    settingsFeedbackTimer = setTimeout(() => {
+      settingsFeedbackTimer = null;
+      if (ui.settingsFeedback.textContent === message) {
+        ui.settingsFeedback.textContent = '';
+      }
+    }, 2400);
+  }
+}
+
+const BRAND_EMBLEM_SVG = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+  <path fill="#e5c07b" d="M 11.2 2.2 L 12.8 3.9 C 16.8 4.4, 19.2 7.2, 18.8 11.0 C 18.4 13.9, 16.0 15.9, 11.8 17.5 L 6.1 17.5 C 7.0 15.0, 10.4 12.9, 12.9 10.4 C 14.0 9.3, 13.5 7.6, 11.8 7.3 C 10.5 7.1, 9.4 7.9, 8.7 9.2 L 6.3 10.7 C 5.1 11.1, 4.1 10.1, 4.7 8.8 L 7.0 5.8 C 7.8 4.7, 9.0 4.0, 10.4 3.8 Z"/>
+  <circle cx="8.5" cy="6.8" r="0.65" fill="#121316"/>
+  <rect x="5.7" y="18.8" width="10.1" height="2.2" rx="0.7" fill="#f1ebd9"/>
+  <rect x="16.7" y="18.8" width="2.2" height="2.2" rx="0.7" fill="#34d399"/>
+</svg>`;
+
+type StatusTone = 'ready' | 'busy' | 'locked' | 'error' | 'idle';
+
+export function setStatusIndicator(text: string, tone: StatusTone = 'idle'): void {
+  // Busy steps change quickly. They stay visible but are not read out one by one.
+  ui.statusIndicator.setAttribute('aria-live', tone === 'busy' ? 'off' : 'polite');
+  if (ui.statusIndicator.textContent !== text) ui.statusIndicator.textContent = text;
+  ui.statusIndicator.dataset.tone = tone;
+}
+
+/** Sends one message to screen readers. The commentary area itself is not a live region. */
+export function announce(message: string): void {
+  ui.srAnnouncer.textContent = message;
+}
+
+/** Shows the status that matches the current state when no explanation is running. */
+export function setRestingStatus(): void {
+  if (!panel.currentPageState?.isAllowed) {
+    const fairPlay = !panel.currentPageState || isFairPlayLock(panel.currentPageState.pageType);
+    setStatusIndicator(fairPlay ? 'Locked' : 'Off', fairPlay ? 'locked' : 'idle');
+  } else if (panel.isDownloadingModel) {
+    setStatusIndicator(panel.isStartingModel ? 'Starting model' : 'Downloading', 'busy');
+  } else if (panel.isWarmingModel) {
+    setStatusIndicator('Loading model', 'busy');
+  } else if (isUnsupportedVariant(panel.currentPageState.variant)) {
+    setStatusIndicator('Unsupported', 'idle');
+  } else if (!panel.hasMoveSelected && !panel.canExplainPosition) {
+    setStatusIndicator('Select a move', 'idle');
+  } else if (panel.modelMissing) {
+    setStatusIndicator('No model', 'idle');
+  } else {
+    setStatusIndicator('Ready', 'ready');
+  }
+}
+
+function formatPlaceholderHtml(message: string): string {
+  const match = message.match(/^Explain (.+) \(E\)\.$/);
+  if (match) {
+    return `Explain <code class="welcome-move-code">${escapeHtml(match[1])}</code> with <kbd class="kbd-hint">E</kbd>`;
+  }
+  return escapeHtml(message);
+}
+
+export function renderPlaceholder(
+  message: string,
+  variant: 'welcome' | 'notice' = 'welcome'
+): void {
+  ui.outputText.setAttribute('aria-busy', 'false');
+  if (variant === 'notice') {
+    ui.outputText.innerHTML = `<div class="commentary-notice"><p class="commentary-placeholder">${escapeHtml(message)}</p></div>`;
+    return;
+  }
+  ui.outputText.innerHTML = `<div class="welcome-card">
+    <div class="welcome-emblem" aria-hidden="true">${BRAND_EMBLEM_SVG}</div>
+    <p class="commentary-placeholder">${formatPlaceholderHtml(message)}</p>
+  </div>`;
+}
+
+/**
+ * Fills the reading area when there is no explanation. Without the model it shows the
+ * Stockfish result, so the panel is useful before and during the download.
+ */
+export function renderIdleContent(): void {
+  if (panel.lastExplanation || panel.isGenerating) return;
+  if (!panel.currentPageState?.isAllowed) {
+    renderPlaceholder(getDefaultPlaceholderText(), panel.currentPageState ? 'notice' : 'welcome');
+    return;
+  }
+  const needsModel = panel.modelMissing || panel.isDownloadingModel;
+  if (!needsModel || !panel.currentEngineBrief) {
+    renderPlaceholder(getDefaultPlaceholderText(), 'welcome');
+    return;
+  }
+  const options = getHighlightOptionsForMove(panel.currentMoveCtx);
+  const { summary, detail } = panel.currentEngineBrief;
+  ui.outputText.setAttribute('aria-busy', 'false');
+  ui.outputText.innerHTML = `<div class="engine-brief">
+    <p class="engine-brief-source">From Stockfish</p>
+    <p class="commentary-para">${formatParagraphInnerHtml(summary, options)}</p>
+    ${detail ? `<p class="commentary-para">${formatParagraphInnerHtml(detail, options)}</p>` : ''}
+    <p class="engine-brief-next">${escapeHtml(getModelNextStepText())}</p>
+  </div>`;
+}
+
+export function getModelNextStepText(): string {
+  const subject = panel.hasMoveSelected ? 'move' : 'position';
+  const requested =
+    panel.explainAfterDownloadKey !== null && panel.explainAfterDownloadKey === makePreEvalKey(panel.currentMoveCtx);
+  if (panel.isDownloadingModel) {
+    return requested
+      ? `Second will explain this ${subject} when the download finishes.`
+      : `You can explain this ${subject} when the download finishes.`;
+  }
+  return requested
+    ? `Download the model above, and Second will explain this ${subject}.`
+    : 'Download the model to explain why.';
+}
+
+export function renderLoadingState(stageText: string): void {
+  ui.outputText.setAttribute('aria-busy', 'true');
+  ui.outputText.innerHTML = `<div class="commentary-loading"><span class="loading-dot" aria-hidden="true"></span><span>${escapeHtml(stageText)}</span></div>`;
+}
+
+export function renderErrorState(message: string): void {
+  ui.outputText.setAttribute('aria-busy', 'false');
+  ui.outputText.innerHTML = `<div class="commentary-error" role="alert">${escapeHtml(message)}</div>`;
+}
+
+export function getHighlightOptionsForMove(moveCtx?: MoveContext | null): HighlightOptions {
+  const ctx = moveCtx ?? panel.currentMoveCtx;
+  if (!ctx?.fenBefore) return { interactive: true };
+  const pushes = collectLegalPawnPushes(ctx.fenBefore, ctx.fenAfter, ctx.moveSan);
+  return {
+    legalPawnMoves: pushes.all,
+    legalPawnMovesBefore: pushes.before,
+    legalPawnMovesAfter: pushes.after,
+    interactive: true,
+  };
+}
+
+export function renderCommentary(rawText: string, moveCtx?: MoveContext | null): void {
+  panel.lastHoveredTokenEl = null;
+  if (!rawText || !rawText.trim()) {
+    renderIdleContent();
+    return;
+  }
+  ui.outputText.innerHTML = formatCommentaryHtml(rawText, getHighlightOptionsForMove(moveCtx));
+}
+
+export function clearEngineIntelligence(): void {
+  panel.currentEvalBefore = null;
+  panel.currentVerdictResult = null;
+  panel.currentFormattedPvs = [];
+  panel.currentEngineBrief = null;
+  panel.lastHoveredTokenEl = null;
+  ui.engineIntelStrip.style.display = 'none';
+  ui.readingRoom.classList.remove('has-engine-intel');
+  ui.bestMoveChip.style.display = 'none';
+  ui.bestMoveSan.textContent = '--';
+}
+
+/** Keeps the evaluation row in place between two moves, so the text below it does not jump. */
+export function showPendingEngineStrip(): void {
+  ui.engineIntelStrip.style.display = 'flex';
+  ui.engineIntelStrip.classList.add('is-score-pending');
+  ui.readingRoom.classList.add('has-engine-intel');
+  ui.evalScoreBadge.textContent = '\u2026';
+  ui.evalScoreBadge.className = 'eval-score-badge';
+}
+
+export function renderEngineIntelligence(
+  moveCtx: MoveContext,
+  evalBefore: EngineEval | null,
+  evalAfter: EngineEval | null,
+  options: { isPartial?: boolean } = {}
+): void {
+  if (!panel.currentPageState?.isAllowed || isUnsupportedVariant(panel.currentPageState.variant)) {
+    clearEngineIntelligence();
+    return;
+  }
+
+  panel.currentEvalBefore = evalBefore;
+
+  const displayEval = evalAfter || evalBefore;
+  const displayFen = evalAfter ? moveCtx.fenAfter || moveCtx.fenBefore : moveCtx.fenBefore;
+  if (!displayEval || !Array.isArray(displayEval.pvs) || displayEval.pvs.length === 0) {
+    ui.engineIntelStrip.style.display = 'none';
+    ui.readingRoom.classList.remove('has-engine-intel');
+    return;
+  }
+
+  try {
+    ui.engineIntelStrip.style.display = 'flex';
+    ui.readingRoom.classList.add('has-engine-intel');
+
+    // 1. Score badge & slim Monograph eval bar
+    const scoreText = formatEngineScore(displayEval, displayFen);
+    const whitePct = Math.max(
+      3,
+      Math.min(97, Math.round(evalToWhiteWinChance(displayEval, displayFen)))
+    );
+    ui.evalScoreBadge.textContent = scoreText;
+    ui.evalScoreBadge.className =
+      'eval-score-badge' +
+      (whitePct >= 56 ? ' is-white-adv' : whitePct <= 44 ? ' is-black-adv' : '');
+    ui.evalBarWhite.style.width = `${whitePct}%`;
+
+    // Until the played move has its own score, do not show the score from before it.
+    const isMate = /#$/.test(moveCtx.moveSan || '');
+    const isScorePending = Boolean(moveCtx.moveUci && !evalAfter && !isMate);
+    if (isMate && !evalAfter) {
+      const moverIsWhite = moveCtx.fenBefore.trim().split(/\s+/)[1] !== 'b';
+      ui.evalScoreBadge.textContent = '#';
+      ui.evalBarWhite.style.width = moverIsWhite ? '97%' : '3%';
+    }
+    ui.engineIntelStrip.classList.toggle('is-score-pending', isScorePending);
+    if (isScorePending) {
+      ui.evalScoreBadge.textContent = '\u2026';
+      ui.evalScoreBadge.className = 'eval-score-badge';
+    }
+
+    // 2. Verdict (only when both evalBefore and evalAfter exist for a played move)
+    if (evalBefore && evalAfter && moveCtx.moveUci && !options.isPartial) {
+      const moverColor = moveCtx.fenBefore.trim().split(/\s+/)[1] === 'b' ? 'black' : 'white';
+      const verdictRes = classifyMoveVerdict(
+        evalBefore,
+        evalAfter,
+        moverColor,
+        moveCtx.moveUci,
+        moveCtx.fenAfter
+      );
+      panel.currentVerdictResult = verdictRes;
+      setHeaderVerdict(verdictRes.verdict);
+    } else if (!moveCtx.moveUci) {
+      panel.currentVerdictResult = null;
+    }
+
+    // 3. Best move hint (only shown when a better move exists or in position mode)
+    const pvEval = evalBefore || evalAfter;
+    const pvFen = evalBefore ? moveCtx.fenBefore : displayFen;
+    const lines = pvEval ? formatMultiPvLines(pvFen, pvEval, 1) : [];
+    panel.currentFormattedPvs = lines;
+
+    const top = lines[0];
+    const playedUci = (moveCtx.moveUci || '').trim().toLowerCase();
+    const playedWasBest = Boolean(
+      top && playedUci && top.firstUci.toLowerCase() === playedUci
+    );
+    if (top?.firstSan && !playedWasBest) {
+      ui.bestMoveSan.textContent = top.firstSan;
+      ui.bestMoveChip.style.display = 'inline-flex';
+    } else {
+      ui.bestMoveChip.style.display = 'none';
+    }
+
+    // 4. Plain-language engine summary, shown while the model is not available
+    if (!options.isPartial) {
+      panel.currentEngineBrief = buildEngineBrief({
+        moveCtx,
+        moveLabel: ui.selectedMovePill.textContent || '',
+        evalBefore,
+        evalAfter,
+        verdict: panel.currentVerdictResult,
+      });
+      if (panel.modelMissing || panel.isDownloadingModel) renderIdleContent();
+    }
+  } catch (err) {
+    console.debug('Failed to render engine intelligence:', err);
+  }
+}
+
+export function syncActionControls(): void {
+  const unsupported = isUnsupportedVariant(panel.currentPageState?.variant);
+  const allowedAndSupported = Boolean(panel.currentPageState?.isAllowed && !unsupported);
+
+  if (panel.isGenerating) {
+    ui.btnExplainMove.disabled = true;
+    ui.btnExplainMove.style.display = 'none';
+    ui.btnStopGeneration.style.display = 'inline-flex';
+    ui.btnStopGeneration.disabled = false;
+  } else {
+    ui.btnStopGeneration.style.display = 'none';
+    ui.btnExplainMove.style.display = '';
+    const canRun = allowedAndSupported && !panel.isDownloadingModel && (panel.hasMoveSelected || panel.canExplainPosition);
+    ui.btnExplainMove.disabled = !canRun;
+    setExplainButtonLabel(panel.hasMoveSelected ? 'Explain move' : panel.canExplainPosition ? 'Explain position' : 'Explain move');
+  }
+
+  const lockModelSettings =
+    panel.isGenerating || panel.isDownloadingModel || panel.isReloadingRuntime || panel.isProbingDownload;
+  if (panel.isReloadingRuntime) {
+    ui.btnExplainMove.disabled = true;
+    ui.btnMoreDetail.disabled = true;
+  } else if (
+    isWindowsPlatform() &&
+    panel.lastExplanation &&
+    allowedAndSupported &&
+    !panel.isGenerating &&
+    !panel.isDownloadingModel
+  ) {
+    ui.btnMoreDetail.disabled = false;
+  }
+  ui.settingModel.disabled = lockModelSettings;
+  if (ui.settingWebGpu) ui.settingWebGpu.disabled = lockModelSettings;
+  ui.btnDeleteModel.disabled = lockModelSettings || ui.deleteConfirmRow.style.display !== 'none';
+  syncShellBannerClasses();
+  ui.btnRegenerate.disabled =
+    !panel.lastExplanation || panel.isGenerating || panel.isReloadingRuntime || !allowedAndSupported;
+  const copyDisabled = !panel.lastExplanation?.text;
+  ui.btnCopyCommentary.disabled = copyDisabled;
+  if (ui.btnCopyMenu) ui.btnCopyMenu.disabled = copyDisabled;
+  if (copyDisabled) closeCopyFormatMenu();
+}
+
+export function getDefaultPlaceholderText(): string {
+  if (panel.currentPageState && !panel.currentPageState.isAllowed) {
+    if (panel.currentPageState.pageType === 'game') {
+      return 'Available after the game ends.';
+    }
+    return 'Open an analysis board, study, or finished game.';
+  }
+  if (isUnsupportedVariant(panel.currentPageState?.variant)) {
+    return `${formatVariantLabel(panel.currentPageState!.variant!)} not supported. Standard chess and Chess960 only.`;
+  }
+  if (panel.currentPageState?.isAllowed && !panel.hasMoveSelected) {
+    if (panel.canExplainPosition) {
+      return 'Select a move, or click Explain position.';
+    }
+    return 'Select a move to explain.';
+  }
+  if (panel.currentPageState?.isAllowed && panel.hasMoveSelected && panel.lastResolvedSan) {
+    const move = labelMove(panel.lastResolvedSan, panel.lastResolvedPly, panel.currentMoveCtx);
+    if (panel.isDownloadingModel) return `You can explain ${move} when the download finishes.`;
+    if (panel.modelMissing) return `Download the model to explain ${move}.`;
+    return `Explain ${move} (E).`;
+  }
+  return 'Select a move, then click Explain move.';
+}
+
+export function closeCopyFormatMenu(): void {
+  if (ui.copyFormatMenu) {
+    ui.copyFormatMenu.style.display = 'none';
+  }
+  if (ui.btnCopyMenu) {
+    ui.btnCopyMenu.setAttribute('aria-expanded', 'false');
+  }
+  ui.readingRoom.classList.remove('has-copy-menu-open');
+}
+
+/** Numbers a move by its ply. Custom start positions count from their own move number instead. */
+export function labelMove(san?: string, ply?: number, ctx?: MoveContext | null): string {
+  const customPly =
+    panel.currentPageState?.initialFen && ctx?.moveUci ? plyFromFen(ctx.fenBefore) : undefined;
+  return formatMoveWithNumber(san, customPly ?? ply);
+}

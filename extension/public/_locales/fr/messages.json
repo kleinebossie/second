@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Coach d'échecs IA : analyse de parties sur Lichess et Chess.com - Second"
+  },
+  "extNameShort": {
+    "message": "Coach d'échecs IA - Second"
+  },
+  "extDescription": {
+    "message": "Panneau latéral gratuit pour Lichess et Chess.com : explique vos coups un par un en local. Explications en anglais uniquement."
+  }
+}

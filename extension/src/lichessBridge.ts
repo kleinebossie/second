@@ -6,9 +6,13 @@
  * Never references or calls `playUci`, `chessground`, `chat`, `socket`, or `overrides`.
  */
 
-export const BRIDGE_EVENT_TYPE = 'SECOND_LICHESS_BRIDGE_EVENT' as const;
-export const BRIDGE_NAV_TYPE = 'SECOND_LICHESS_BRIDGE_NAV' as const;
-export const BRIDGE_PING_TYPE = 'SECOND_LICHESS_BRIDGE_PING' as const;
+import {
+  BRIDGE_NAV_TYPE,
+  BRIDGE_PING_TYPE,
+  LICHESS_EVENT_TYPE,
+  isSameOriginMessage,
+  targetOrigin,
+} from './bridgeMessages.js';
 
 export type BridgeNavDirection = 'prev' | 'next' | 'first' | 'last';
 
@@ -17,7 +21,7 @@ const POLL_INTERVAL_MS = 250;
 const MAX_POLL_ATTEMPTS = 20;
 
 export interface LichessBridgePayload {
-  type: typeof BRIDGE_EVENT_TYPE;
+  type: typeof LICHESS_EVENT_TYPE;
   url: string;
   hasLichessApi: boolean;
   hasAnalysisApi: boolean;
@@ -39,20 +43,6 @@ interface LichessPublicApi {
     navigate?: Partial<Record<BridgeNavDirection, () => void>>;
     data?: () => { game?: { initialFen?: unknown; variant?: { key?: unknown } } } | undefined;
   };
-}
-
-function getTargetOrigin(win: Window): string {
-  const origin = win.location?.origin;
-  return origin && origin !== 'null' ? origin : '*';
-}
-
-function isSameOriginMessage(event: MessageEvent, win: Window): boolean {
-  if (event.source !== win) return false;
-  const winOrigin = win.location?.origin;
-  if (winOrigin && winOrigin !== 'null' && event.origin !== winOrigin) {
-    return false;
-  }
-  return true;
 }
 
 function getLichessApi(win: Window): LichessPublicApi | undefined {
@@ -83,7 +73,7 @@ function buildSnapshot(
   const hasLichessApi = Boolean(api?.events?.on);
   const hasAnalysisApi = Boolean(api?.analysis?.navigate);
   return {
-    type: BRIDGE_EVENT_TYPE,
+    type: LICHESS_EVENT_TYPE,
     url: win.location?.href ?? '',
     hasLichessApi,
     hasAnalysisApi,
@@ -114,7 +104,7 @@ export function initLichessBridge(win: Window = window): () => void {
     extra: Partial<Pick<LichessBridgePayload, 'fen' | 'path' | 'ply'>> = {}
   ) => {
     if (disposed) return;
-    win.postMessage(buildSnapshot(win, extra), getTargetOrigin(win));
+    win.postMessage(buildSnapshot(win, extra), targetOrigin(win));
   };
 
   const onAnalysisChange = (fen: unknown, path: unknown) => {

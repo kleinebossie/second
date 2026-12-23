@@ -118,6 +118,35 @@ export function isWindowsPlatform(nav: NavigatorLike | undefined = getDefaultNav
   return /^Win(?:32|64|CE)$/i.test(plat.trim());
 }
 
+export function isFirefox(nav: NavigatorLike | undefined = getDefaultNavigator()): boolean {
+  return /\bFirefox\//.test(nav?.userAgent ?? '');
+}
+
+/** The name to use in messages. Each store wants only its own browser in the extension. */
+export function browserName(nav: NavigatorLike | undefined = getDefaultNavigator()): 'Firefox' | 'Edge' | 'Chrome' {
+  if (isFirefox(nav)) return 'Firefox';
+  return /\bEdg\//.test(nav?.userAgent ?? '') ? 'Edge' : 'Chrome';
+}
+
+/** What the browser itself calls a private window. */
+export function privateModeName(nav: NavigatorLike | undefined = getDefaultNavigator()): string {
+  return { Firefox: 'private browsing', Edge: 'InPrivate', Chrome: 'Incognito' }[browserName(nav)];
+}
+
+export function relaxedSimdMessage(nav: NavigatorLike | undefined = getDefaultNavigator()): string {
+  const browser = browserName(nav);
+  const advice = browser === 'Edge' ? 'Update Edge or turn off "Enhance your security on the web" for extensions.' : `Update ${browser}.`;
+  return `WebAssembly Relaxed SIMD is disabled. ${advice}`;
+}
+
+/**
+ * True where every browser window has its own open panel, so a panel must ignore the other windows
+ * and a shortcut must open the panel of the window it was pressed in.
+ */
+export function hasPanelPerWindow(nav: NavigatorLike | undefined = getDefaultNavigator()): boolean {
+  return isWindowsPlatform(nav) || isFirefox(nav);
+}
+
 /**
  * Synchronous best-effort check for 32-bit Windows browsers (pre-UA-reduction or WOW64 UA).
  * Because Chrome 110+ freezes `navigator.userAgent` to `Win64; x64`, callers should also use
@@ -526,7 +555,7 @@ export async function withWindowsOpfsLock<T>(
  * tailored to common Windows failure modes (disk quota, Defender/OPFS locks, D3D12 TDR,
  * Modern Standby network drops, antivirus HTTPS blocking, Edge Enhanced Security, and OOM).
  */
-export function formatWindowsFriendlyError(
+export function formatFriendlyError(
   rawMessage: string,
   context: 'download' | 'load' | 'generate' | 'delete'
 ): FriendlyErrorResult {
@@ -534,8 +563,9 @@ export function formatWindowsFriendlyError(
 
   if (/QuotaExceededError|storage is full|Cannot write past|not enough space/i.test(msg)) {
     return {
-      message:
-        'Not enough browser storage space on disk (or InPrivate/Incognito limit reached). Free space on your drive or switch to 0.8B (~508 MB).',
+      message: `Not enough browser storage space on disk (or ${
+        privateModeName()
+      } limit reached). Free space on your drive or switch to 0.8B (~508 MB).`,
       suggest08B: true,
     };
   }
@@ -548,7 +578,7 @@ export function formatWindowsFriendlyError(
     if (context === 'delete') {
       return {
         message:
-          'Model files are temporarily locked by another tab or Windows Defender. Close other Lichess tabs and try again.',
+          'Model files are temporarily locked by another tab or Windows Defender. Close other chess tabs and try again.',
       };
     }
     return {
@@ -577,8 +607,7 @@ export function formatWindowsFriendlyError(
 
   if (/CompileError|relaxed.?simd|WebAssembly.*compile/i.test(msg)) {
     return {
-      message:
-        'Browser blocked WebAssembly Relaxed SIMD. Update Chrome/Edge or disable Edge "Enhance your security on the web" for extensions.',
+      message: relaxedSimdMessage(),
     };
   }
 

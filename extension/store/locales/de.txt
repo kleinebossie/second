@@ -1,0 +1,22 @@
+Second ist eine kostenlose Open-Source-Seitenleiste für die Nachanalyse deiner Partien. Sie funktioniert bei beendeten Partien und auf dem Analysebrett von Lichess und Chess.com sowie in Lichess-Studien. Wichtig vorab: Oberfläche und Erklärungen sind ausschließlich auf Englisch.
+
+Du wählst einen Zug aus und fragst nach, warum er gut oder schlecht war. Second erklärt immer nur einen Zug auf einmal. Stockfish liefert die Bewertung, das Urteil (etwa Patzer oder Ungenauigkeit) und den besten Zug. Ein kleines KI-Modell auf deinem eigenen Rechner erklärt in ein paar Sätzen, warum der Zug in dieser Stellung funktioniert oder schiefgeht. Über "Longer" bekommst du mehr Details. Jede Erklärung lässt sich als einfacher Text, als Kommentar für eine Lichess-Studie oder als Discord-Karte kopieren.
+
+Grenzen der KI
+Das Modell ist klein und macht Fehler. Second streicht zwar Sätze, die sich anhand der Stellung widerlegen lassen, aber perfekt ist das nicht: In unserem Test enthielt fast die Hälfte der Erklärungen trotzdem mindestens ein falsches Detail. Verlass dich bei Bewertung, Urteil und bestem Zug deshalb immer auf Stockfish.
+
+Download, Offline-Betrieb und Datenschutz
+Second ist komplett gratis und quelloffen. Du brauchst weder Konto noch API-Schlüssel oder Abo, und es gibt keine Telemetrie. Beim ersten Start lädt Second einmalig ein Modell herunter: standardmäßig Second 0.8B (rund 508 MB) oder wahlweise Second 2B (rund 1,2 GB). Danach laufen Engine und Modell offline. In den Settings kannst du das Modell jederzeit wieder löschen. Im Betrieb fragt Second nur noch bei Lichess oder Chess.com nach, ob eine Partie beendet ist, und nutzt Lichess Cloud Eval (abschaltbar). Bei Chess.com fragt die Erweiterung einmalig nach der Berechtigung.
+
+Tastenkürzel: Unter Windows öffnet Ctrl+Shift+2 die Seitenleiste und Ctrl+Shift+9 erklärt den gewählten Zug. Unter Linux und macOS sind es Alt+Shift+S und Alt+Shift+E.
+
+Fair Play
+Bei laufenden Partien, Taktikaufgaben und auf Seiten, die Second nicht eindeutig prüfen kann, bleiben Engine und Modell abgeschaltet. Die Sperre sieht allerdings nur den Tab direkt neben der Seitenleiste und kennt deine anderen Tabs oder Fenster nicht. Nutze Second also nicht, solange woanders noch eine laufende Partie offen ist.
+
+Die Screenshots und das Video zeigen die echte Seitenleiste neben einem lokalen Demobrett.
+
+Web-Demo ohne Installation ausprobieren:
+https://huggingface.co/spaces/joebos/second-chess-demo
+
+Quellcode (Apache 2.0 / GPLv3):
+https://github.com/kleinebossie/second

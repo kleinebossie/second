@@ -1,0 +1,23 @@
+Second est un panneau latéral gratuit et open source qui explique vos coups d'échecs une fois la partie terminée. Il fonctionne sur les parties finies et les échiquiers d'analyse de Lichess et Chess.com, ainsi que sur les études Lichess. À noter d'emblée : l'interface et toutes les explications sont uniquement en anglais.
+
+Fonctionnement
+Sélectionnez un coup et demandez une explication. Second traite un coup à la fois, à votre demande. Stockfish calcule l'évaluation, le verdict et le meilleur coup, puis un petit modèle d'IA sur votre ordinateur rédige quelques phrases pour expliquer pourquoi. Le bouton Longer donne plus de détails si besoin. Vous pouvez copier l'explication en texte brut, en commentaire d'étude Lichess ou sous forme de carte Discord.
+
+Limites de l'IA
+Le modèle est petit et fait des erreurs. Second supprime les phrases qu'il parvient à contredire sur la position, mais cela ne suffit pas tout à fait : lors de nos tests, près de la moitié des explications comportaient encore au moins un détail faux. Fiez-vous toujours à Stockfish pour l'évaluation, le verdict et le meilleur coup.
+
+Installation, hors ligne et vie privée
+Second est gratuit et open source, sans compte, clé API, abonnement ni télémétrie. Au premier lancement, vous téléchargez un modèle une seule fois : Second 0.8B par défaut (environ 508 Mo) ou Second 2B (environ 1,2 Go). Ensuite, le moteur et le modèle tournent hors ligne. Vous pouvez supprimer le modèle à tout moment dans Settings. Second interroge seulement Lichess ou Chess.com pour vérifier que la partie est bien finie, et Lichess pour Cloud Eval (désactivable). Sur Chess.com, une autorisation vous est demandée une seule fois.
+
+Raccourcis clavier : Ctrl+Shift+2 ouvre le panneau et Ctrl+Shift+9 explique le coup sélectionné sous Windows. Sous Linux et macOS, utilisez Alt+Shift+S et Alt+Shift+E.
+
+Fair-play
+Second reste désactivé pendant les parties en cours, sur les problèmes tactiques et sur toute page qu'il ne peut pas vérifier. Le blocage ne surveille que l'onglet placé à côté du panneau et ne voit ni vos autres onglets ni vos autres fenêtres. N'utilisez donc pas Second tant qu'une partie en direct est ouverte ailleurs.
+
+Les captures d'écran et la vidéo montrent le vrai panneau latéral à côté d'un échiquier de démonstration local.
+
+Essayer la démo web sans rien installer :
+https://huggingface.co/spaces/joebos/second-chess-demo
+
+Code source (Apache 2.0 / GPLv3) :
+https://github.com/kleinebossie/second
