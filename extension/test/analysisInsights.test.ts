@@ -187,6 +187,21 @@ describe('analysisInsights — fast chess intelligence helper', () => {
     expect(lines[1].pvSteps[1]).toMatchObject({ san: 'O-O', from: 'e8', to: 'g8' });
   });
 
+  it('keeps Chess960 castling apart from the king move to the same square', () => {
+    const fen = 'r4k1r/ppp2ppp/8/8/8/8/PPP2PPP/5K1R w Hh - 0 1';
+    const evalObj: EngineEval = { fen, pvs: [{ moves: ['f1h1', 'a8d8'], score: { type: 'cp', value: 20 } }] };
+    expect(formatMultiPvLines(fen, evalObj, 1)[0]).toMatchObject({ firstSan: 'O-O', firstUci: 'f1h1', from: 'f1', to: 'g1' });
+  });
+
+  it('reads a FEN that names the castling rook by its file', () => {
+    const fen = 'r3k2r/pppp1ppp/8/8/8/8/PPPP1PPP/R3K2R w HAha - 0 1';
+    const evalObj: EngineEval = {
+      fen,
+      pvs: [{ moves: ['e1h1', 'e8g8'], score: { type: 'cp', value: 20 } }, { moves: ['a2a3'], score: { type: 'cp', value: 0 } }],
+    };
+    expect(classifyMoveVerdict(evalObj, evalObj, 'white', 'e1g1').verdict).toBe('Best');
+  });
+
   it('resolves SAN moves (including castling, captures, promotions, NAGs) to exact board squares', () => {
     const nf3 = resolveSanToSquares(START_FEN, 'Nf3!');
     expect(nf3).toMatchObject({ from: 'g1', to: 'f3', uci: 'g1f3', san: 'Nf3' });

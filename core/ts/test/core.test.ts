@@ -875,4 +875,26 @@ describe("Trades and Chess960 castling", () => {
     expect(facts).toContain("After O-O, Black's best reply is O-O.");
     expect(() => extractFacts("explain_move", fen, cp(0, []), null, "c1g1")).toThrow(/illegal move_uci/);
   });
+
+  it("keeps Kg1 and Chess960 castling apart", () => {
+    const fen = "r4k1r/ppp2ppp/8/8/8/8/PPP2PPP/5K1R w H - 0 1";
+    const before = { fen, pvs: [{ score: { type: "cp" as const, value: 20 }, moves: ["f1h1"] }] };
+    expect(classifyVerdict(before, cp(-300, ["a8d8"]), "f1g1")).toBe("Blunder");
+    expect(classifyVerdict(before, cp(20, ["a8d8"]), "f1h1")).toBe("Best");
+  });
+
+  it("knows both spellings of castling when only the other rook stands on a Chess960 square", () => {
+    const fen = "1r2k2r/pppppppp/2n2n2/8/8/2N2N2/PPPPPPPP/1R2K2R w KQkq - 0 1";
+    const before = { fen, pvs: [{ score: { type: "cp" as const, value: 20 }, moves: ["e1h1", "e8g8"] }] };
+    expect(classifyVerdict(before, cp(20, ["e8g8"]), "e1g1")).toBe("Best");
+    expect(extractFacts("explain_move", fen, before, cp(20, ["e8g8"]), "e1g1")).toContain("After O-O, Black's best reply is O-O.");
+  });
+
+  it("calls no capture a threat when it lets the other side mate", () => {
+    const fen = "r5k1/6pp/4pr2/2Bqbp1Q/NP6/P7/5PPP/5RK1 w - - 3 23";
+    const pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+    expect(computeThreatFact(pos, "black")).not.toBe("Black threatens Rxa4.");
+    const guarded = Chess.fromSetup(parseFen(fen.replace("6pp", "7p").replace("6k1", "5k2")).unwrap()).unwrap();
+    expect(computeThreatFact(guarded, "black")).toBe("Black threatens Rxa4.");
+  });
 });

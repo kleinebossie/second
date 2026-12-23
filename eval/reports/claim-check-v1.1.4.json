@@ -25,7 +25,7 @@
   "items": [
    {
     "fen": "3rr1k1/2n2pbp/2p1p1p1/p1P1Pbq1/3BB3/P4P2/3N1QPP/2R2RK1 b - - 2 22",
-    "move": "f5e4",
+    "move": "Bxe4",
     "verdict": "Blunder",
     "level": "beginner",
     "detail": "short",
@@ -53,7 +53,7 @@
    },
    {
     "fen": "6k1/8/R3R3/5Kp1/2r4p/5PP1/8/6r1 b - - 0 36",
-    "move": "g1g3",
+    "move": "Rxg3",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -88,7 +88,7 @@
    },
    {
     "fen": "1k4q1/1pp4p/6p1/n4p2/7r/PP1Q3P/1P6/1K1R1R2 b - - 5 32",
-    "move": "g8e6",
+    "move": "Qe6",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -116,7 +116,7 @@
    },
    {
     "fen": "1rb2rk1/p4p1p/3p1qp1/2pPpn1P/8/2PP2P1/P2QNPB1/R3K2R w KQ - 3 18",
-    "move": "g3g4",
+    "move": "g4",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -166,7 +166,7 @@
    },
    {
     "fen": "r1b1kb1N/pppp2qp/5n2/4p3/2BnP3/2N5/PPPP1PPP/R1BQK2R w KQq - 1 8",
-    "move": "h8f7",
+    "move": "Nf7",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -194,7 +194,7 @@
    },
    {
     "fen": "r1b2rk1/1pqpnp2/pb5Q/3P4/3n4/1B5N/PP3PPP/RN3RK1 b - - 0 17",
-    "move": "d4f5",
+    "move": "Ndf5",
     "verdict": "Blunder",
     "level": "beginner",
     "detail": "long",
@@ -237,7 +237,7 @@
    },
    {
     "fen": "2r5/5pk1/1p2r1pp/pP2Ppq1/P1pP4/8/1Q3PPP/2R1R1K1 w - - 0 26",
-    "move": "c1c3",
+    "move": "Rc3",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -257,7 +257,7 @@
    },
    {
     "fen": "2r2rk1/p3p1bp/3pp1p1/1p3q2/B2nN3/P1P4P/1P1Q1PP1/R3R1K1 w - - 0 18",
-    "move": "a4c2",
+    "move": "Bc2",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -299,7 +299,7 @@
    },
    {
     "fen": "r1bqkb1r/ppp2ppp/2n2n2/3Pp3/8/2N3P1/PP1PPPBP/R1BQK1NR b KQkq - 0 5",
-    "move": "f6d5",
+    "move": "Nxd5",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -319,7 +319,7 @@
    },
    {
     "fen": "rnb2rk1/ppp3p1/3bp3/3p2PQ/3Pp3/PP2P3/1BP2qP1/R2K1B1R b - - 1 13",
-    "move": "f2f1",
+    "move": "Qxf1+",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -362,7 +362,7 @@
    },
    {
     "fen": "2rqr1k1/1p2bpp1/p1b2n1p/3pN3/5B2/2PQ3N/PP3PPP/R4RK1 b - - 1 17",
-    "move": "f6h5",
+    "move": "Nh5",
     "verdict": "Blunder",
     "level": "beginner",
     "detail": "short",
@@ -405,7 +405,7 @@
    },
    {
     "fen": "r1b2bkr/p3p1p1/4q2p/2p5/8/2PQ4/P1P3PP/R1B2RK1 w - - 0 21",
-    "move": "c1e3",
+    "move": "Be3",
     "verdict": "Blunder",
     "level": "club",
     "detail": "long",
@@ -448,7 +448,7 @@
    },
    {
     "fen": "r1bqk2r/pppp1ppp/5n2/2P5/2n1P3/8/PPP2PPP/RNBQ1RK1 b kq - 0 7",
-    "move": "f6e4",
+    "move": "Nxe4",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -483,7 +483,7 @@
    },
    {
     "fen": "2kr3r/B1pb1pp1/1p2pb1p/8/2PPN3/6P1/PP3PBP/3R2K1 b - - 0 19",
-    "move": "c7c6",
+    "move": "c6",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -503,7 +503,7 @@
    },
    {
     "fen": "r4rk1/1p2pp1p/pqbp1bp1/8/4P3/2PQ1N2/PP2BPPP/R4RK1 w - - 2 14",
-    "move": "h2h4",
+    "move": "h4",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -523,7 +523,7 @@
    },
    {
     "fen": "r4bnr/p3kpp1/7p/1B1bB3/8/P7/1PP2PPP/2KR3R b - - 1 14",
-    "move": "d5g2",
+    "move": "Bxg2",
     "verdict": "Blunder",
     "level": "beginner",
     "detail": "short",
@@ -543,7 +543,7 @@
    },
    {
     "fen": "r4rk1/3pnppp/2p5/q7/p1B1P3/P1bP1Q2/3B1PPP/1R2K2R w K - 3 19",
-    "move": "b1d1",
+    "move": "Rd1",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -585,7 +585,7 @@
    },
    {
     "fen": "2r2rk1/4b2p/p2qp1pP/3pNpP1/1ppP1P2/2P2P2/PP4Q1/R3K2R w KQ - 0 22",
-    "move": "e5g6",
+    "move": "Nxg6",
     "verdict": "Blunder",
     "level": "club",
     "detail": "long",
@@ -635,7 +635,7 @@
    },
    {
     "fen": "rnb1k2r/ppp2ppp/8/8/2P5/8/PP1PBPqP/R1BQK2R w KQkq - 0 11",
-    "move": "d1a4",
+    "move": "Qa4+",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -660,7 +660,7 @@
    },
    {
     "fen": "1N5k/p6p/1pp1B1p1/3p4/3P1b2/2P4P/PP4P1/4K3 b - - 1 29",
-    "move": "c6c5",
+    "move": "c5",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -688,7 +688,7 @@
    },
    {
     "fen": "rnbq1rk1/1p2ppbp/p2p1np1/2p5/2B1P3/P1PP4/1P2NPPP/RNBQ1RK1 w - - 2 8",
-    "move": "f2f4",
+    "move": "f4",
     "verdict": "Inaccuracy",
     "level": "beginner",
     "detail": "short",
@@ -730,7 +730,7 @@
    },
    {
     "fen": "2r3k1/4bppp/1B2p3/4P3/p1b3P1/2P4P/3R4/3R2K1 b - - 0 27",
-    "move": "c8b8",
+    "move": "Rb8",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -766,7 +766,7 @@
    },
    {
     "fen": "r1bqk2r/ppp2pp1/2nb1n2/7p/8/1P3N2/PBP1PPPP/RN1QKB1R w KQkq - 0 7",
-    "move": "g2g3",
+    "move": "g3",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -809,7 +809,7 @@
    },
    {
     "fen": "r2r2k1/1b3ppp/p4n2/1p6/3pP3/5N2/PPB2PPP/3RR1K1 w - - 4 19",
-    "move": "d1d4",
+    "move": "Rxd4",
     "verdict": "Mistake",
     "level": "club",
     "detail": "long",
@@ -859,7 +859,7 @@
    },
    {
     "fen": "2r2rkb/pp5p/1nnppqpP/5p2/2PP4/1PN1BBP1/P2Q1P2/3RK2R b K - 2 17",
-    "move": "c8d8",
+    "move": "Rcd8",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -895,7 +895,7 @@
    },
    {
     "fen": "4bq2/p3k2r/1p1p1pRp/n1pPpP1P/P1P1P2K/2P1B3/Q3BP2/8 b - - 6 47",
-    "move": "e8d7",
+    "move": "Bd7",
     "verdict": "Mistake",
     "level": "beginner",
     "detail": "short",
@@ -923,7 +923,7 @@
    },
    {
     "fen": "r2q2k1/pb1nn1p1/1p3r1p/3pNp2/3P1P2/2NB4/PP4PP/R2Q1RK1 b - - 0 15",
-    "move": "e7c6",
+    "move": "Nc6",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -951,7 +951,7 @@
    },
    {
     "fen": "r1b2rk1/1pn1p1b1/p2pP2p/q5p1/1PBN1p2/P1N5/2Q2PPP/2RR2K1 b - - 0 20",
-    "move": "a5a3",
+    "move": "Qxa3",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -994,7 +994,7 @@
    },
    {
     "fen": "rnq2rk1/pp3pp1/2p2n1p/3pP3/3P4/2P3N1/PPQ3PP/R1B2RK1 b - - 0 16",
-    "move": "f6h7",
+    "move": "Nh7",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -1030,7 +1030,7 @@
    },
    {
     "fen": "rn1qkb1r/pp5p/2pp2pn/4ppB1/2P1P1b1/2NP1NP1/PP3PBP/R2Q1RK1 b kq - 1 9",
-    "move": "d8c8",
+    "move": "Qc8",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -1058,7 +1058,7 @@
    },
    {
     "fen": "r2qr1k1/1bb2ppp/p1n2n2/Pp1p1N2/1P2p3/B1P3N1/2BP1PPP/R2QK2R b KQ - 5 17",
-    "move": "c7g3",
+    "move": "Bxg3",
     "verdict": "Mistake",
     "level": "beginner",
     "detail": "long",
@@ -1093,7 +1093,7 @@
    },
    {
     "fen": "5rk1/2p1q1p1/R3pn1r/3p4/1P1P1P1P/2P1PB2/2Q5/4K2R b K - 2 25",
-    "move": "f6h5",
+    "move": "Nh5",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -1136,7 +1136,7 @@
    },
    {
     "fen": "r1bq3r/ppk1p1Qp/3p1np1/2p1n3/2B1P3/3P4/PPP2PPP/RNB1K1NR b KQ - 2 10",
-    "move": "e5c4",
+    "move": "Nxc4",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -1172,7 +1172,7 @@
    },
    {
     "fen": "2k3r1/ppq5/2pbp2p/5p2/PPpPnPrP/2P1BRPR/4N1K1/4Q3 b - - 8 26",
-    "move": "h6h5",
+    "move": "h5",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -1200,7 +1200,7 @@
    },
    {
     "fen": "r2q1rk1/pp2bppp/2pp1n2/7b/2P1P2P/3P1PP1/P5B1/RNBQ1RK1 w - - 0 13",
-    "move": "c1g5",
+    "move": "Bg5",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -1220,7 +1220,7 @@
    },
    {
     "fen": "rnbq1r2/4np1k/p2p2pp/1p1P1p2/4P3/2QB1N2/PP4PP/RN3RK1 b - - 0 15",
-    "move": "b8d7",
+    "move": "Nd7",
     "verdict": "Mistake",
     "level": "beginner",
     "detail": "short",
@@ -1256,7 +1256,7 @@
    },
    {
     "fen": "r1bqkb1r/pp2pppp/2n2n2/3p4/8/3B1N2/PPPP1PPP/RNBQ1RK1 b kq - 5 6",
-    "move": "g7g6",
+    "move": "g6",
     "verdict": "Mistake",
     "level": "club",
     "detail": "long",
@@ -1313,7 +1313,7 @@
    },
    {
     "fen": "r1bqkb1r/p1pp1p1p/6p1/6n1/3Q4/8/PP1P1PPP/RNB1K2R b KQkq - 0 11",
-    "move": "g5e6",
+    "move": "Ne6",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -1333,7 +1333,7 @@
    },
    {
     "fen": "r1bqkb1r/pp2nppp/3p1n2/3P2B1/8/2N2N2/PP3PPP/R2QKB1R b KQkq - 2 9",
-    "move": "e7g6",
+    "move": "Ng6",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -1376,7 +1376,7 @@
    },
    {
     "fen": "r1b2rk1/p1p1qppp/2pb1n2/8/4P3/4BP2/PPP1N1PP/RN1QK2R b KQ - 4 9",
-    "move": "d6b4",
+    "move": "Bb4+",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -1396,7 +1396,7 @@
    },
    {
     "fen": "3r1r2/1b1p1pkp/p2P1Npq/1p3n2/8/2Q3P1/PP3P1P/3RRBK1 b - - 4 25",
-    "move": "h6g5",
+    "move": "Qg5",
     "verdict": "Inaccuracy",
     "level": "beginner",
     "detail": "short",
@@ -1446,7 +1446,7 @@
    },
    {
     "fen": "rnbqk2r/1p2npbp/p1p1p1p1/4P3/3P4/2PB1N2/PP4PP/RNBQ1RK1 b kq - 1 9",
-    "move": "b7b5",
+    "move": "b5",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -1481,7 +1481,7 @@
    },
    {
     "fen": "3B2k1/1p2N1pp/p5b1/8/8/P6P/1Pn2PP1/6K1 b - - 3 26",
-    "move": "g8f8",
+    "move": "Kf8",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "long",
@@ -1566,7 +1566,7 @@
    },
    {
     "fen": "rn2k2r/p1qppp1p/bpp3pb/4P2n/3P4/2P3PN/PP3PBP/RNBQR1K1 w kq - 1 11",
-    "move": "g3g4",
+    "move": "g4",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -1594,7 +1594,7 @@
    },
    {
     "fen": "r2qk1nr/ppp2ppp/3b4/8/8/5Q2/PPP2PPP/RNB2RK1 b kq - 1 9",
-    "move": "b7b6",
+    "move": "b6",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -1614,7 +1614,7 @@
    },
    {
     "fen": "6B1/p1p2p2/6p1/3kn3/6P1/8/P2K3P/8 w - - 0 29",
-    "move": "h2h3",
+    "move": "h3",
     "verdict": "Inaccuracy",
     "level": "beginner",
     "detail": "short",
@@ -1678,7 +1678,7 @@
    },
    {
     "fen": "r2q1r2/1b4kp/5pp1/p1pP4/1pP5/3Q4/PP1NB1PP/5R1K w - - 0 25",
-    "move": "d2b3",
+    "move": "Nb3",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -1706,7 +1706,7 @@
    },
    {
     "fen": "rnbqk1nr/ppp2ppp/8/3p4/3P4/2PB4/P1P2PPP/R1BQK1NR b KQkq - 0 6",
-    "move": "c8d7",
+    "move": "Bd7",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -1749,7 +1749,7 @@
    },
    {
     "fen": "2kr3r/pbpq1p2/1pnb1n1p/3p2p1/3P4/P1NBBN1P/1PP2PP1/R1QR2K1 b - - 2 17",
-    "move": "h8e8",
+    "move": "Rhe8",
     "verdict": "Mistake",
     "level": "club",
     "detail": "long",
@@ -1806,7 +1806,7 @@
    },
    {
     "fen": "rnb1k1nQ/pppp1p1p/6p1/2b5/4q3/8/PPPPBPPP/RNB1K1NR b KQq - 1 6",
-    "move": "e8f8",
+    "move": "Kf8",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -1856,7 +1856,7 @@
    },
    {
     "fen": "r1b2rk1/pp3pp1/2p1p2p/8/3q4/3P1B1P/P1P2PPB/1Q2R1K1 b - - 1 17",
-    "move": "a7a5",
+    "move": "a5",
     "verdict": "Inaccuracy",
     "level": "beginner",
     "detail": "short",
@@ -1899,7 +1899,7 @@
    },
    {
     "fen": "r2q2k1/1bpnp3/p2p1b2/1p4N1/3P2Q1/2P1P3/PP1N1PP1/R3KB2 b Q - 2 14",
-    "move": "g8f8",
+    "move": "Kf8",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -1960,7 +1960,7 @@
    },
    {
     "fen": "2kr4/1pp2ppp/2n2nb1/pP1p2B1/1b4P1/3P3P/K1PN1P2/4rBNR w - - 2 18",
-    "move": "d2b3",
+    "move": "Nb3",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -2003,7 +2003,7 @@
    },
    {
     "fen": "r2qk1nr/1b1nbppp/p2pp3/1pp5/3PP3/P1N1BP2/1PPQN1PP/R3KB1R w KQkq - 1 9",
-    "move": "g2g3",
+    "move": "g3",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -2039,7 +2039,7 @@
    },
    {
     "fen": "2kr1b1r/pbp1q3/1p3n2/6pp/PPPNp3/4P3/2QN1PPP/R4RK1 b - - 0 17",
-    "move": "e7b4",
+    "move": "Qxb4",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -2067,7 +2067,7 @@
    },
    {
     "fen": "8/5pk1/p5p1/1p4Pp/6rb/P1PR3R/1P6/7K w - - 0 34",
-    "move": "h1h2",
+    "move": "Kh2",
     "verdict": "Mistake",
     "level": "beginner",
     "detail": "long",
@@ -2145,7 +2145,7 @@
    },
    {
     "fen": "rn1qk2r/ppp1bppp/4p3/3n3b/2BP4/3Q1N1P/PPP2PP1/RNB2RK1 b kq - 3 8",
-    "move": "h5g6",
+    "move": "Bg6",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -2188,7 +2188,7 @@
    },
    {
     "fen": "r4rk1/1bq1bpp1/p2p1n1p/1p6/2n1PB2/2N2N2/PPB1QPPP/2RR2K1 w - - 3 19",
-    "move": "c3d5",
+    "move": "Nd5",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -2208,7 +2208,7 @@
    },
    {
     "fen": "1kn5/3n4/2p1p1p1/1pP2pP1/1Q1P1P2/4P2r/3KB1q1/R4N2 b - - 1 33",
-    "move": "h3h1",
+    "move": "Rh1",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -2251,7 +2251,7 @@
    },
    {
     "fen": "6k1/r1p1q3/pp1p1rp1/3P2Qp/2PPp2P/8/PP4P1/2K1R2R b - - 2 23",
-    "move": "g8f7",
+    "move": "Kf7",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -2308,7 +2308,7 @@
    },
    {
     "fen": "rqb1k1nr/pp2b1pp/4p3/1NppPp2/8/3QP2P/PPP1BPP1/R1B2RK1 b kq - 0 13",
-    "move": "a7a6",
+    "move": "a6",
     "verdict": "Inaccuracy",
     "level": "beginner",
     "detail": "short",
@@ -2336,7 +2336,7 @@
    },
    {
     "fen": "3r3r/ppk3p1/2p1Bb1p/6p1/3P2P1/2P4P/PP3P2/2KRR3 b - - 1 20",
-    "move": "c7b6",
+    "move": "Kb6",
     "verdict": "Good",
     "level": "club",
     "detail": "long",
@@ -2390,7 +2390,7 @@
    },
    {
     "fen": "r4rk1/4Rp1p/5np1/1NP2bN1/8/1P1p2P1/P4P1P/R5K1 w - - 0 26",
-    "move": "a1d1",
+    "move": "Rd1",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -2410,7 +2410,7 @@
    },
    {
     "fen": "3rr1k1/1p4pp/p7/2p2p2/P2pR3/1P1P1P1P/1P3P1K/R7 w - - 0 22",
-    "move": "e4e1",
+    "move": "Ree1",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -2438,7 +2438,7 @@
    },
    {
     "fen": "1r3rk1/2n2ppp/4pb2/1qp5/N7/P4N2/1PQ1RPPP/3R2K1 b - - 3 21",
-    "move": "c5c4",
+    "move": "c4",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -2481,7 +2481,7 @@
    },
    {
     "fen": "8/p5Rp/3p4/1q3k2/7P/2P5/PP4P1/7K b - - 0 36",
-    "move": "b5f1",
+    "move": "Qf1+",
     "verdict": "Best",
     "level": "beginner",
     "detail": "short",
@@ -2509,7 +2509,7 @@
    },
    {
     "fen": "r3kb1r/ppp2ppp/8/4p3/3n4/3P4/PPPK1PPP/R1B2B1R b kq - 1 11",
-    "move": "f8c5",
+    "move": "Bc5",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -2552,7 +2552,7 @@
    },
    {
     "fen": "r5k1/p1p3pp/5p2/3p1r2/p6b/NP2B2N/P3R1KP/8 b - - 0 22",
-    "move": "a4b3",
+    "move": "axb3",
     "verdict": "Good",
     "level": "club",
     "detail": "long",
@@ -2580,7 +2580,7 @@
    },
    {
     "fen": "r6r/pp2b2p/2nnk1pP/4p3/8/1PN5/P2PQPP1/R3K2R b KQ - 0 20",
-    "move": "c6d4",
+    "move": "Nd4",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -2615,7 +2615,7 @@
    },
    {
     "fen": "1Q6/8/5p2/1P4p1/2K3k1/8/8/3q4 b - - 0 51",
-    "move": "d1c2",
+    "move": "Qc2+",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -2651,7 +2651,7 @@
    },
    {
     "fen": "r4rk1/ppq2ppp/8/b3pb2/2P1p3/P3P3/1BQPBPPP/R4RK1 b - - 3 16",
-    "move": "f8d8",
+    "move": "Rfd8",
     "verdict": "Good",
     "level": "beginner",
     "detail": "short",
@@ -2694,7 +2694,7 @@
    },
    {
     "fen": "3n3r/r3bk2/b2pN1p1/1N1PP3/p5p1/3Q4/PP1B1PP1/R4RK1 w - - 1 27",
-    "move": "e6g5",
+    "move": "Ng5+",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -2729,7 +2729,7 @@
    },
    {
     "fen": "r1bq1rk1/pp3ppp/2nbpn2/2pp4/3P4/1P1BPN2/PBPN1PPP/R2Q1RK1 b - - 6 8",
-    "move": "b7b6",
+    "move": "b6",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -2772,7 +2772,7 @@
    },
    {
     "fen": "3r1rk1/p5pp/4N3/4np2/2p5/3bP3/PP1B2PP/R2R2K1 b - - 1 21",
-    "move": "d3c2",
+    "move": "Bc2",
     "verdict": "Best",
     "level": "club",
     "detail": "long",
@@ -2829,7 +2829,7 @@
    },
    {
     "fen": "r2qk2r/pp2bppp/4p3/3pP3/3P4/2n2QP1/PP3P1P/R1B1R1K1 w kq - 0 15",
-    "move": "b2c3",
+    "move": "bxc3",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -2871,7 +2871,7 @@
    },
    {
     "fen": "8/8/8/P7/KrP4R/5k2/4p3/8 w - - 0 48",
-    "move": "a4b4",
+    "move": "Kxb4",
     "verdict": "Best",
     "level": "beginner",
     "detail": "short",
@@ -2906,7 +2906,7 @@
    },
    {
     "fen": "2k5/2p2p2/5p2/1p5p/7P/4KPr1/1p6/1R6 w - - 0 44",
-    "move": "b1b2",
+    "move": "Rxb2",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -2963,7 +2963,7 @@
    },
    {
     "fen": "r3k2r/p3q1pp/2Pp1p2/4p3/1pP5/3P2BP/1PKQ2P1/4RB1R w kq - 1 28",
-    "move": "d2b4",
+    "move": "Qxb4",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -2998,7 +2998,7 @@
    },
    {
     "fen": "r3k2r/pppqnpbp/3p2p1/4N3/4P3/2NP4/PPP3PP/R1BQ1RK1 b kq - 0 10",
-    "move": "d6e5",
+    "move": "dxe5",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -3034,7 +3034,7 @@
    },
    {
     "fen": "r1b1qr2/ppppn1pk/2n4N/2b1P2Q/2B5/2N5/PP3PPP/R1B2RK1 w - - 1 13",
-    "move": "h6f7",
+    "move": "Nf7+",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -3054,7 +3054,7 @@
    },
    {
     "fen": "r1bqkb1r/pp1np1pp/5n2/2p5/2Pp4/5P1P/PP1P2PQ/RNB1KBNR b KQkq - 2 8",
-    "move": "e7e5",
+    "move": "e5",
     "verdict": "Best",
     "level": "beginner",
     "detail": "long",
@@ -3103,7 +3103,7 @@
    },
    {
     "fen": "2b1r1k1/p2qnppp/2p1p3/4B3/2PPQ3/8/P3NPPP/1R4K1 w - - 5 21",
-    "move": "e4g4",
+    "move": "Qg4",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -3138,7 +3138,7 @@
    },
    {
     "fen": "8/8/pR4k1/1p1Bp3/8/P6P/5K2/1r6 b - - 1 39",
-    "move": "g6f5",
+    "move": "Kf5",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -3195,7 +3195,7 @@
    },
    {
     "fen": "r3k1nr/2p1p3/1pq2b2/p3Nbp1/1P2P3/P1PP2P1/6PP/2R2RK1 w - - 0 22",
-    "move": "e5c6",
+    "move": "Nxc6",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -3230,7 +3230,7 @@
    },
    {
     "fen": "r2qk2r/ppp1bppp/2n1pn2/5b2/2B4N/2N5/PPPP1PPP/R1BQR1K1 w kq - 6 9",
-    "move": "h4f5",
+    "move": "Nxf5",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -3258,7 +3258,7 @@
    },
    {
     "fen": "2k3rr/pp1qbppn/2np4/2p1pPB1/4P3/2PP1QNb/PP1N3P/R3R1KB w - - 7 16",
-    "move": "g5e7",
+    "move": "Bxe7",
     "verdict": "Best",
     "level": "beginner",
     "detail": "short",
@@ -3301,7 +3301,7 @@
    },
    {
     "fen": "r2qkb1r/pppPn1pp/3p2n1/3P4/8/3B1Np1/PPP3PP/RN1QK2R b KQkq - 0 12",
-    "move": "d8d7",
+    "move": "Qxd7",
     "verdict": "Only move",
     "level": "club",
     "detail": "long",
@@ -3343,7 +3343,7 @@
    },
    {
     "fen": "rn2k2r/pp2nNpp/q1p1Pp2/3p1p2/1P1P4/1QP5/P2B1PPP/bN3RK1 b kq - 1 15",
-    "move": "e8g8",
+    "move": "O-O",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -3400,7 +3400,7 @@
    },
    {
     "fen": "2rqr1k1/1b2bpp1/pp3n1p/2p1n3/P4B2/1BN1P3/1P3PPP/2RQR1K1 w - - 0 17",
-    "move": "f4e5",
+    "move": "Bxe5",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -3428,7 +3428,7 @@
    },
    {
     "fen": "rn1qk2r/pp3p1p/2p1b1pb/3pP3/3N4/3B3P/PPPQ1PP1/R3K2R w KQkq - 0 14",
-    "move": "d2h6",
+    "move": "Qxh6",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -3456,7 +3456,7 @@
    },
    {
     "fen": "r1b2rk1/pp3pbp/6p1/2NP4/4q3/2P4P/PP2B1P1/R2Q1RK1 b - - 0 17",
-    "move": "e4e3",
+    "move": "Qe3+",
     "verdict": "Only move",
     "level": "beginner",
     "detail": "short",
@@ -3492,7 +3492,7 @@
    },
    {
     "fen": "8/2RP4/p7/1p2p3/1P1bP3/P2Bk3/K1P5/r7 w - - 3 44",
-    "move": "a2b3",
+    "move": "Kb3",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -3520,7 +3520,7 @@
    },
    {
     "fen": "8/p5k1/1pN2ppp/2b2b2/P1B5/1P3KP1/7P/8 b - - 3 38",
-    "move": "a7a5",
+    "move": "a5",
     "verdict": "Only move",
     "level": "club",
     "detail": "long",
@@ -3563,7 +3563,7 @@
    },
    {
     "fen": "Q1kr2nr/1pp1b1pp/3pqp2/8/4P3/2N5/PPP2PPP/R1B1R1K1 b - - 2 12",
-    "move": "c8d7",
+    "move": "Kd7",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -3598,7 +3598,7 @@
    },
    {
     "fen": "1r3rk1/p1pq1ppp/4pn2/3pB3/3P2Q1/1P2P2P/P1P2PP1/R4RK1 w - - 3 18",
-    "move": "e5f6",
+    "move": "Bxf6",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -3618,7 +3618,7 @@
    },
    {
     "fen": "r2qk1nr/1p1b1ppp/p1nbp3/3pP3/Q7/4BN2/PPP2PPP/2KR1B1R w kq - 0 13",
-    "move": "e5d6",
+    "move": "exd6",
     "verdict": "Only move",
     "level": "beginner",
     "detail": "short",
@@ -3638,7 +3638,7 @@
    },
    {
     "fen": "r3kb1r/ppp2ppp/8/3q4/6b1/3P1n2/PPP1B1PP/R1BQK2R w KQkq - 0 10",
-    "move": "e2f3",
+    "move": "Bxf3",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -3685,7 +3685,7 @@
    },
    {
     "fen": "5rk1/5p2/1qp2p1p/3p1n2/3P1N2/1Q3P2/PKP3PP/4R2R b - - 2 23",
-    "move": "b6d4",
+    "move": "Qxd4+",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -3735,7 +3735,7 @@
    },
    {
     "fen": "2r1k2r/3bbpp1/p2p3p/1p1PpP2/4P3/1PqQ3P/P2N2P1/R1B2RK1 w k - 1 19",
-    "move": "d3c3",
+    "move": "Qxc3",
     "verdict": "Only move",
     "level": "club",
     "detail": "long",
@@ -3778,7 +3778,7 @@
    },
    {
     "fen": "3qrnk1/1p1b2p1/3Bp2p/1P1pPp2/N2b1P2/3B1R2/6PP/2rQ3K w - - 0 27",
-    "move": "d1c1",
+    "move": "Qxc1",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -3837,7 +3837,7 @@
   "items": [
    {
     "fen": "r2kr3/pp1bb1Q1/1q2p3/3pN2p/3P2p1/1PP3Pn/P2N4/R4R1K b - - 1 21",
-    "move": "b6d6",
+    "move": "Qd6",
     "verdict": "Blunder",
     "level": "beginner",
     "detail": "short",
@@ -3873,7 +3873,7 @@
    },
    {
     "fen": "1r2r3/p1p2kpp/3b4/6B1/2R5/8/PPP2PPP/1R4K1 w - - 1 22",
-    "move": "h2h3",
+    "move": "h3",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -3893,7 +3893,7 @@
    },
    {
     "fen": "4rrk1/1ppn1pp1/p2p3p/3P2q1/4PR2/1PP3P1/P2NQ2P/R5K1 b - - 2 19",
-    "move": "d7f6",
+    "move": "Nf6",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -3929,7 +3929,7 @@
    },
    {
     "fen": "3Q1bk1/1p3p1p/2p3p1/5q2/8/4B3/PPP2PPP/4n2K b - - 3 31",
-    "move": "f5h5",
+    "move": "Qh5",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -3949,7 +3949,7 @@
    },
    {
     "fen": "r2qkb1r/pbpnnp1p/1p1pp1p1/3P4/4P3/2NBBN2/PPP2PPP/R2QK2R w KQkq - 0 8",
-    "move": "e3d4",
+    "move": "Bd4",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -3992,7 +3992,7 @@
    },
    {
     "fen": "r3k2r/pppq2pp/2np1n2/4p1Bb/2B1P3/2PQ1N1P/P1P2PP1/1R3RK1 b kq - 4 12",
-    "move": "e8c8",
+    "move": "O-O-O",
     "verdict": "Blunder",
     "level": "beginner",
     "detail": "long",
@@ -4027,7 +4027,7 @@
    },
    {
     "fen": "r4rk1/p1Bb1pp1/2p4p/3p4/8/1B6/PnP2PPP/R4RK1 w - - 0 16",
-    "move": "f1d1",
+    "move": "Rfd1",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4063,7 +4063,7 @@
    },
    {
     "fen": "8/3b4/8/1p4k1/1P6/5KPP/8/8 b - - 5 57",
-    "move": "d7c6",
+    "move": "Bc6+",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4083,7 +4083,7 @@
    },
    {
     "fen": "r1b2rk1/bpp2pp1/p2p2q1/3Np2Q/8/3P3P/PPP2PP1/R1B2RK1 w - - 5 19",
-    "move": "h5f3",
+    "move": "Qf3",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4103,7 +4103,7 @@
    },
    {
     "fen": "rn2k2r/pppbq1p1/3p3p/3PppNQ/4P2P/2N5/PPP2PP1/R3K2R b KQkq - 1 12",
-    "move": "e8d8",
+    "move": "Kd8",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4139,7 +4139,7 @@
    },
    {
     "fen": "r4r1k/p1p3pp/2b1pp1b/1p5R/2qP4/2P4Q/PPB2PPP/R5K1 w - - 0 22",
-    "move": "h5h6",
+    "move": "Rxh6",
     "verdict": "Blunder",
     "level": "beginner",
     "detail": "short",
@@ -4159,7 +4159,7 @@
    },
    {
     "fen": "2k2r2/pp3pp1/1np1pbp1/2n1N3/P4BP1/1PN2P1P/2P5/1K1R4 w - - 5 24",
-    "move": "b3b4",
+    "move": "b4",
     "verdict": "Blunder",
     "level": "club",
     "detail": "long",
@@ -4209,7 +4209,7 @@
    },
    {
     "fen": "r4rk1/6pp/4p3/2Bqbp1Q/NP6/P7/5PPP/5RK1 b - - 2 22",
-    "move": "f8f6",
+    "move": "Rf6",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4229,7 +4229,7 @@
    },
    {
     "fen": "r3qrk1/pbp1n1bp/np4p1/3p2B1/8/P1N2NP1/1PP1QPBP/3R1RK1 w - - 0 15",
-    "move": "c3d5",
+    "move": "Nxd5",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4249,7 +4249,7 @@
    },
    {
     "fen": "r2qk2r/1b1p1ppp/p3pn2/1pb3B1/3pP3/P2P4/BPP1NPPP/R2Q1RK1 b kq - 5 11",
-    "move": "e6e5",
+    "move": "e5",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4269,7 +4269,7 @@
    },
    {
     "fen": "r1b1k2r/1pppnppp/p4q2/4p3/B2bP3/2NP4/PPP1QPPP/R1B2RK1 b kq - 1 9",
-    "move": "e7c6",
+    "move": "Nc6",
     "verdict": "Blunder",
     "level": "beginner",
     "detail": "short",
@@ -4289,7 +4289,7 @@
    },
    {
     "fen": "rnb1k2r/pp2np1p/2p3p1/1P2Q3/4P3/1BN5/P1KP2PP/R1B2qbR w kq - 1 14",
-    "move": "d2d4",
+    "move": "d4",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4309,7 +4309,7 @@
    },
    {
     "fen": "3rq2k/pp5p/2p2R2/3b2N1/7Q/7P/P5P1/7K b - - 9 27",
-    "move": "d5g2",
+    "move": "Bxg2+",
     "verdict": "Blunder",
     "level": "club",
     "detail": "long",
@@ -4373,7 +4373,7 @@
    },
    {
     "fen": "2r2r1k/3q2p1/7p/1R2p3/PQBB2n1/5pP1/7P/R5K1 w - - 2 33",
-    "move": "d4e5",
+    "move": "Bxe5",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4409,7 +4409,7 @@
    },
    {
     "fen": "3rk2r/2p3pp/4p3/5p2/3B4/3PKP2/PPP4q/R5R1 b k - 3 23",
-    "move": "e8g8",
+    "move": "O-O",
     "verdict": "Blunder",
     "level": "club",
     "detail": "short",
@@ -4452,7 +4452,7 @@
    },
    {
     "fen": "6k1/Bp3p2/6p1/3p3p/1P6/P6r/K7/6R1 w - - 0 44",
-    "move": "g1b1",
+    "move": "Rb1",
     "verdict": "Good",
     "level": "beginner",
     "detail": "short",
@@ -4480,7 +4480,7 @@
    },
    {
     "fen": "1r1qr1k1/3npp1p/2Np2pB/8/p7/P7/1bPQ3P/1K1R2NB b - - 1 21",
-    "move": "b2a3",
+    "move": "Bxa3+",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -4530,7 +4530,7 @@
    },
    {
     "fen": "r4r1k/p5pp/1p1q4/3p4/3Pp3/1QP2pP1/PP3P1P/4RRK1 b - - 1 22",
-    "move": "a8c8",
+    "move": "Rac8",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -4566,7 +4566,7 @@
    },
    {
     "fen": "rn1qk1nr/pbp2ppp/1p2p3/3pP3/3P4/2PB1N2/P1P2PPP/R1BQK2R b KQkq - 0 7",
-    "move": "b8d7",
+    "move": "Nd7",
     "verdict": "Mistake",
     "level": "club",
     "detail": "long",
@@ -4594,7 +4594,7 @@
    },
    {
     "fen": "rnb1k2r/pp1pppbp/5np1/q3P3/3B4/2N5/PPP1NPPP/R2QKB1R b KQkq - 0 8",
-    "move": "f6g4",
+    "move": "Ng4",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -4614,7 +4614,7 @@
    },
    {
     "fen": "r2qk2r/1p1bbppp/p1npp3/1Bp5/P3Q1PP/4P3/1PPP1P2/R1B1K1NR w KQkq - 0 10",
-    "move": "b5c6",
+    "move": "Bxc6",
     "verdict": "Mistake",
     "level": "beginner",
     "detail": "short",
@@ -4642,7 +4642,7 @@
    },
    {
     "fen": "rn1qkbnr/p5p1/2p5/1p2p2p/3pP1b1/6Q1/PPPP1PPP/R1B1KBNR b KQkq - 3 10",
-    "move": "g8f6",
+    "move": "Nf6",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -4678,7 +4678,7 @@
    },
    {
     "fen": "3r2k1/1r3pp1/3q1b1p/p1p5/2P2P2/1P1pR1PP/P2Q3K/2B2R2 b - - 3 27",
-    "move": "b7d7",
+    "move": "Rbd7",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -4728,7 +4728,7 @@
    },
    {
     "fen": "rn3rk1/1b2bppn/pq5p/1pp1P3/5B2/P1N2N2/1PP1B1PP/3RQR1K b - - 6 17",
-    "move": "h7g5",
+    "move": "Ng5",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -4756,7 +4756,7 @@
    },
    {
     "fen": "r2qkbnr/pp1n1pp1/2p1p1b1/3pP3/3P2Q1/7P/PPP2PBN/RNB2RK1 b kq - 0 10",
-    "move": "f8e7",
+    "move": "Be7",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -4776,7 +4776,7 @@
    },
    {
     "fen": "rnb1kb1r/pp3ppp/2p1p3/3pP3/5BQ1/2PB1N2/PP3qPP/1K1R3R b kq - 1 12",
-    "move": "g7g6",
+    "move": "g6",
     "verdict": "Mistake",
     "level": "beginner",
     "detail": "long",
@@ -4840,7 +4840,7 @@
    },
    {
     "fen": "1r1q4/2p1nQpk/R7/4P1p1/8/2p1PR2/1P4P1/6K1 b - - 2 26",
-    "move": "d8d1",
+    "move": "Qd1+",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -4868,7 +4868,7 @@
    },
    {
     "fen": "r2qkb1r/ppp2ppp/2n1pn2/3p1b2/3P1B2/N1P1PN2/PP2BPPP/R2QK2R w KQkq - 1 8",
-    "move": "b2b4",
+    "move": "b4",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -4888,7 +4888,7 @@
    },
    {
     "fen": "3r1rk1/pp3ppp/2n2q2/2bB4/5B2/2PP1Q1P/PP4P1/R4R1K w - - 1 17",
-    "move": "d5c6",
+    "move": "Bxc6",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -4908,7 +4908,7 @@
    },
    {
     "fen": "r4rk1/4qpp1/p3p2p/2pp4/3PnN2/5Q1P/PPP2PP1/R3R1K1 w - - 0 17",
-    "move": "c2c3",
+    "move": "c3",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -4951,7 +4951,7 @@
    },
    {
     "fen": "2r1qrk1/p4pp1/1n2p2p/3pP3/1PpP4/5N1P/1PQ2PP1/2R2RK1 b - - 0 20",
-    "move": "b6a4",
+    "move": "Na4",
     "verdict": "Mistake",
     "level": "beginner",
     "detail": "short",
@@ -4979,7 +4979,7 @@
    },
    {
     "fen": "2r2rk1/pp3p1p/2n3p1/2qp1N1P/6P1/P3P3/1P3P2/R2Q1K1R w - - 0 20",
-    "move": "h5g6",
+    "move": "hxg6",
     "verdict": "Mistake",
     "level": "club",
     "detail": "long",
@@ -5036,7 +5036,7 @@
    },
    {
     "fen": "1r3rk1/p1p2pbp/6p1/8/3Np3/2PnP2P/PP3PP1/1RB2RK1 b - - 1 17",
-    "move": "g7d4",
+    "move": "Bxd4",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -5056,7 +5056,7 @@
    },
    {
     "fen": "8/p4pkp/B5r1/1P6/P7/4R2P/2r3P1/R5K1 w - - 1 31",
-    "move": "e3e7",
+    "move": "Re7",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -5076,7 +5076,7 @@
    },
    {
     "fen": "1r1qk2r/2p1bppp/p7/1p1p4/1P1Bn3/P2Q3P/2P1NPP1/R4RK1 w k - 0 16",
-    "move": "a1d1",
+    "move": "Rad1",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -5112,7 +5112,7 @@
    },
    {
     "fen": "r2qk1nr/1ppbppb1/2np3p/8/p1PPP1pN/2N3B1/PPQ2PPP/3RKB1R w Kkq - 4 11",
-    "move": "c3e2",
+    "move": "Ne2",
     "verdict": "Mistake",
     "level": "beginner",
     "detail": "short",
@@ -5140,7 +5140,7 @@
    },
    {
     "fen": "r3k2r/ppBn1ppp/4qn2/1Pb1P3/5P2/2P5/P4PBP/RN1QK2R b KQkq - 0 14",
-    "move": "f6g4",
+    "move": "Ng4",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -5197,7 +5197,7 @@
    },
    {
     "fen": "r3r1k1/p4pp1/2p4p/1p1bP1q1/3P4/P1PB2P1/2Q2PP1/3RR1K1 w - - 2 26",
-    "move": "d3e4",
+    "move": "Be4",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "long",
@@ -5225,7 +5225,7 @@
    },
    {
     "fen": "r2q1rk1/pbpn2pp/1p1ppn2/5pB1/1bPP4/2N1PN2/PPQ1BPPP/R4RK1 w - - 2 10",
-    "move": "d4d5",
+    "move": "d5",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -5245,7 +5245,7 @@
    },
    {
     "fen": "r1q2rk1/pb1nbppp/1p3n2/2pp2B1/3P4/2N1P1P1/PPQ1NPBP/2R2RK1 w - - 0 13",
-    "move": "d4c5",
+    "move": "dxc5",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -5270,7 +5270,7 @@
    },
    {
     "fen": "1rbq1rk1/5pbp/2nnp1p1/p2p4/3P4/1pPQBNNP/1P3PP1/1BR2RK1 b - - 3 19",
-    "move": "d6c4",
+    "move": "Nc4",
     "verdict": "Good",
     "level": "beginner",
     "detail": "short",
@@ -5290,7 +5290,7 @@
    },
    {
     "fen": "r2qkb1r/pp1n1ppp/2p1pn2/3p4/3P4/1Q2PN2/PPPB1PPP/RN2K2R w KQkq - 0 8",
-    "move": "e1g1",
+    "move": "O-O",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -5310,7 +5310,7 @@
    },
    {
     "fen": "rnb2rk1/pp3ppp/2p2b2/q3p3/8/2NP1N1P/PPP1QPP1/R3KB1R w KQ - 2 10",
-    "move": "e1c1",
+    "move": "O-O-O",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -5346,7 +5346,7 @@
    },
    {
     "fen": "r4r2/1p3pkp/p3pnp1/2pp4/P3PP2/1PqP1R2/2PN2PP/3Q1RK1 b - - 0 18",
-    "move": "d5e4",
+    "move": "dxe4",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "long",
@@ -5374,7 +5374,7 @@
    },
    {
     "fen": "rn2kbnr/p2q1ppp/4p3/B7/1ppP4/4Pb2/1P3PPP/RN1QKB1R w KQkq - 0 11",
-    "move": "g2f3",
+    "move": "gxf3",
     "verdict": "Mistake",
     "level": "club",
     "detail": "short",
@@ -5402,7 +5402,7 @@
    },
    {
     "fen": "4rrk1/3R1npp/p1p5/1p2p3/1P2Pp2/P1q2N1P/2P1QPP1/3R2K1 w - - 1 22",
-    "move": "d1d3",
+    "move": "R1d3",
     "verdict": "Inaccuracy",
     "level": "beginner",
     "detail": "short",
@@ -5438,7 +5438,7 @@
    },
    {
     "fen": "r3r1k1/2b1qppp/p1p1bnn1/2Np4/1P1P4/P2BPN1P/1B3PP1/2RQ1RK1 b - - 2 17",
-    "move": "c7b8",
+    "move": "Bb8",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -5458,7 +5458,7 @@
    },
    {
     "fen": "rn2kbnr/ppp1pppp/6q1/8/2PP4/5N1P/PP2BPP1/RbBQ1RK1 w kq - 0 9",
-    "move": "f3e5",
+    "move": "Ne5",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -5501,7 +5501,7 @@
    },
    {
     "fen": "r1b1k2r/pppp1ppp/n7/2b5/3PP1n1/2P4N/PP3PPP/RNB1KB1R b KQkq - 0 8",
-    "move": "c5b6",
+    "move": "Bb6",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -5521,7 +5521,7 @@
    },
    {
     "fen": "r3k1r1/ppp2p1p/2n3qp/b2pPp2/3P3P/P1NQ2P1/1PP1NP2/2KR3R b q - 2 13",
-    "move": "f7f6",
+    "move": "f6",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -5554,7 +5554,7 @@
    },
    {
     "fen": "rn1q1rk1/pb1pppbp/1p3np1/8/2PP4/2N2NP1/PP3PBP/R1BQ1RK1 b - - 0 9",
-    "move": "d7d5",
+    "move": "d5",
     "verdict": "Inaccuracy",
     "level": "beginner",
     "detail": "long",
@@ -5587,7 +5587,7 @@
    },
    {
     "fen": "r1bq1rk1/1p1n1ppp/p1nbp3/3pN3/2pP1P2/2P1P3/PPBN2PP/R1BQ1RK1 w - - 4 11",
-    "move": "d1h5",
+    "move": "Qh5",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -5615,7 +5615,7 @@
    },
    {
     "fen": "rnbqk2r/1p1pbppn/p3p2p/2p5/4P3/2NP1N1P/PPP1BPP1/R1BQ1RK1 w kq - 1 8",
-    "move": "f3e5",
+    "move": "Ne5",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -5643,7 +5643,7 @@
    },
    {
     "fen": "rn1qkbnr/pp3ppp/4p3/2ppPb2/3P1P2/4BN2/PPP3PP/RN1QKB1R b KQkq - 1 6",
-    "move": "c5d4",
+    "move": "cxd4",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -5679,7 +5679,7 @@
    },
    {
     "fen": "r4rk1/2q3p1/p1p1p1pp/Pp1n4/1P1Pn3/1BPQ2P1/1B4PP/2R2RK1 b - - 1 20",
-    "move": "f8f1",
+    "move": "Rxf1+",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -5707,7 +5707,7 @@
    },
    {
     "fen": "2r5/2r3k1/4ppp1/2Np3p/pp1P4/4PN1n/PP3P1P/R1R2K2 w - - 0 28",
-    "move": "f1g2",
+    "move": "Kg2",
     "verdict": "Good",
     "level": "beginner",
     "detail": "short",
@@ -5727,7 +5727,7 @@
    },
    {
     "fen": "8/8/1K6/p1P5/P7/6k1/7p/8 w - - 0 50",
-    "move": "c5c6",
+    "move": "c6",
     "verdict": "Good",
     "level": "club",
     "detail": "long",
@@ -5809,7 +5809,7 @@
    },
    {
     "fen": "8/3R3p/6p1/Np6/pP6/P1b5/2k2PPP/6K1 b - - 7 40",
-    "move": "c2b2",
+    "move": "Kb2",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -5859,7 +5859,7 @@
    },
    {
     "fen": "7r/2p2Bpn/k3p2p/p1b1P3/8/2P3P1/P4P1P/1R2K2R b K - 0 25",
-    "move": "h8f8",
+    "move": "Rf8",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -5909,7 +5909,7 @@
    },
    {
     "fen": "2k4r/ppp2ppp/5n2/4P2q/2B5/2N2P1b/PPP1KR1P/R1Br4 w - - 0 17",
-    "move": "c3d1",
+    "move": "Nxd1",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -5945,7 +5945,7 @@
    },
    {
     "fen": "rnbqkb1r/pp3ppp/4pn2/2pp4/3P4/P3PN2/1PP2PPP/RNBQKB1R w KQkq - 1 5",
-    "move": "b2b3",
+    "move": "b3",
     "verdict": "Good",
     "level": "beginner",
     "detail": "short",
@@ -5973,7 +5973,7 @@
    },
    {
     "fen": "6k1/2p2rpp/bp1p4/pN1P4/2P2rP1/2R2P1P/P5K1/1R6 b - - 0 31",
-    "move": "f7e7",
+    "move": "Re7",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -6001,7 +6001,7 @@
    },
    {
     "fen": "r1b1kbnr/pp2pppp/2n5/q7/8/2N2N2/PP1P1PPP/R1BQKB1R w KQkq - 4 7",
-    "move": "f1c4",
+    "move": "Bc4",
     "verdict": "Good",
     "level": "club",
     "detail": "long",
@@ -6021,7 +6021,7 @@
    },
    {
     "fen": "8/B2k4/6p1/3K3p/5PnP/8/8/8 b - - 0 63",
-    "move": "g4f6",
+    "move": "Nf6+",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -6064,7 +6064,7 @@
    },
    {
     "fen": "1r4k1/p5pp/2b5/2r1pp2/2P5/1PN2P2/P4KPP/R3R3 b - - 3 24",
-    "move": "g8f7",
+    "move": "Kf7",
     "verdict": "Inaccuracy",
     "level": "club",
     "detail": "short",
@@ -6107,7 +6107,7 @@
    },
    {
     "fen": "8/pp2b2p/5k2/3ppp2/P2q4/5RP1/5PK1/8 w - - 2 37",
-    "move": "g2h3",
+    "move": "Kh3",
     "verdict": "Good",
     "level": "beginner",
     "detail": "short",
@@ -6142,7 +6142,7 @@
    },
    {
     "fen": "5r2/kp4qp/p1n2p1p/8/4P3/3Q2P1/PP5P/2RB1RK1 b - - 0 31",
-    "move": "c6e5",
+    "move": "Ne5",
     "verdict": "Good",
     "level": "club",
     "detail": "short",
@@ -6170,7 +6170,7 @@
    },
    {
     "fen": "1k1rR3/pppQ4/8/6q1/3P4/2P5/bP3PP1/3K4 b - - 6 27",
-    "move": "g5h5",
+    "move": "Qh5+",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6212,7 +6212,7 @@
    },
    {
     "fen": "r2k3r/pppb3p/5Qp1/2qPp3/2P3P1/3P4/PP5P/R4R1K b - - 2 21",
-    "move": "c5e7",
+    "move": "Qe7",
     "verdict": "Best",
     "level": "club",
     "detail": "long",
@@ -6290,7 +6290,7 @@
    },
    {
     "fen": "3Rrk2/1p3pp1/pQB5/4p2p/8/1P3P2/1PP3PP/6K1 b - - 0 23",
-    "move": "b7c6",
+    "move": "bxc6",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6340,7 +6340,7 @@
    },
    {
     "fen": "r1bqk2r/ppp2pbp/4pnp1/3p4/1nPP4/1Q1BPN2/PP1N1PPP/R1B2RK1 b kq - 7 8",
-    "move": "b4d3",
+    "move": "Nxd3",
     "verdict": "Best",
     "level": "beginner",
     "detail": "short",
@@ -6360,7 +6360,7 @@
    },
    {
     "fen": "r2q1rk1/p2n4/1p1B1n2/2pP2pb/2P1p3/P1P1PP2/6PP/R2Q1RK1 w - - 1 20",
-    "move": "g2g4",
+    "move": "g4",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6395,7 +6395,7 @@
    },
    {
     "fen": "r4rk1/p4pp1/7p/1p2pb2/3pR3/P1N5/1PP5/1K6 w - - 2 29",
-    "move": "e4e5",
+    "move": "Rxe5",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6438,7 +6438,7 @@
    },
    {
     "fen": "r4r1k/ppq3pp/3p1p2/3Qp3/4P1bn/4BN2/PPP2PPP/2KR1B1R w - - 1 16",
-    "move": "f3h4",
+    "move": "Nxh4",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6466,7 +6466,7 @@
    },
    {
     "fen": "rnb2r2/pppp1qkp/8/6p1/6N1/4P3/PPP1BPPP/RN1QK2R w KQ - 3 13",
-    "move": "d1d4",
+    "move": "Qd4+",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6486,7 +6486,7 @@
    },
    {
     "fen": "r2q1rk1/1pp5/p1n4R/4p3/3pp1b1/2PP1NP1/PPQ1B1P1/2K5 w - - 2 19",
-    "move": "h6g6",
+    "move": "Rg6+",
     "verdict": "Best",
     "level": "beginner",
     "detail": "long",
@@ -6536,7 +6536,7 @@
    },
    {
     "fen": "2kr3r/5pp1/1P6/nB1pN1P1/PK2b2P/2N5/5b1R/2R1q3 w - - 0 30",
-    "move": "c1e1",
+    "move": "Rxe1",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6579,7 +6579,7 @@
    },
    {
     "fen": "r4rk1/1p1q2pp/2nbbp2/p1pppP2/P7/2PP1N1P/1PQ1PPB1/R1B1K2R b KQ - 0 15",
-    "move": "e6f5",
+    "move": "Bxf5",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6607,7 +6607,7 @@
    },
    {
     "fen": "5rk1/pp4pp/2p5/3p4/P2P4/2Pb4/KPn5/6Q1 w - - 1 37",
-    "move": "g1g3",
+    "move": "Qg3",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6635,7 +6635,7 @@
    },
    {
     "fen": "3r3k/2R5/p5p1/1p3p2/3rp3/P5P1/1P4P1/4R1K1 b - - 1 34",
-    "move": "d8d7",
+    "move": "R8d7",
     "verdict": "Best",
     "level": "club",
     "detail": "short",
@@ -6671,7 +6671,7 @@
    },
    {
     "fen": "r1bq1b1r/pp2pk1p/2p2p2/3N4/1n1PnP2/8/PPP1P1PP/R2QKB1R w KQ - 0 10",
-    "move": "d5b4",
+    "move": "Nxb4",
     "verdict": "Best",
     "level": "beginner",
     "detail": "short",
@@ -6707,7 +6707,7 @@
    },
    {
     "fen": "4k1nr/p2rppbp/2Q3p1/8/8/2N5/PP2NPPP/R1Bq2K1 w k - 0 16",
-    "move": "c3d1",
+    "move": "Nxd1",
     "verdict": "Only move",
     "level": "club",
     "detail": "long",
@@ -6750,7 +6750,7 @@
    },
    {
     "fen": "r1b3nr/pp1k1ppp/3bp3/2p1n3/2P2B2/2P3P1/PP3PBP/3RK1NR w K - 4 11",
-    "move": "f4e5",
+    "move": "Bxe5",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -6786,7 +6786,7 @@
    },
    {
     "fen": "r1b5/p1p5/1pn3k1/3p4/3Pp3/P3P1r1/1PPB1K1q/R4R2 w - - 4 31",
-    "move": "f2e1",
+    "move": "Ke1",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -6836,7 +6836,7 @@
    },
    {
     "fen": "r3kn2/1p2nr2/p1ppb3/q5NQ/3bPP2/2N4P/1PP3P1/3R1RK1 w q - 1 22",
-    "move": "d1d4",
+    "move": "Rxd4",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -6856,7 +6856,7 @@
    },
    {
     "fen": "rnbqk2r/pppp2pp/4pn2/2b5/2P1P3/2N5/PP3PPP/R1BQKBNR w KQkq - 1 6",
-    "move": "e4e5",
+    "move": "e5",
     "verdict": "Only move",
     "level": "beginner",
     "detail": "short",
@@ -6876,7 +6876,7 @@
    },
    {
     "fen": "rn3rk1/pp3ppp/2p5/3p4/8/1B1P1q2/PPP3PP/RNB3K1 w - - 0 17",
-    "move": "g2f3",
+    "move": "gxf3",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -6904,7 +6904,7 @@
    },
    {
     "fen": "3qk2r/pQrbb3/2np1n1p/1Bp1p3/8/2PPBN2/PP1N1PP1/4RRK1 w k - 5 16",
-    "move": "b7a6",
+    "move": "Qa6",
     "verdict": "Only move",
     "level": "club",
     "detail": "long",
@@ -6954,7 +6954,7 @@
    },
    {
     "fen": "7k/2p4p/p3Q1p1/4n3/3bK3/4q1P1/PP6/R4R2 w - - 1 33",
-    "move": "e4d5",
+    "move": "Kd5",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -6982,7 +6982,7 @@
    },
    {
     "fen": "r4rk1/p1p1bppp/2pqp3/3p4/3PN1n1/1P2PNP1/PBP2P1P/R3QRK1 b - - 0 12",
-    "move": "d5e4",
+    "move": "dxe4",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -7010,7 +7010,7 @@
    },
    {
     "fen": "rn2kb1r/ppp2ppp/8/4p3/6b1/2NP1N2/PPP2P1P/R1B1K2R w KQkq - 1 9",
-    "move": "f3e5",
+    "move": "Nxe5",
     "verdict": "Only move",
     "level": "beginner",
     "detail": "short",
@@ -7053,7 +7053,7 @@
    },
    {
     "fen": "r3r2k/pQq3pp/3b1p2/8/6b1/2P2nP1/PP3PBP/R1B1RNK1 w - - 1 18",
-    "move": "g2f3",
+    "move": "Bxf3",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -7095,7 +7095,7 @@
    },
    {
     "fen": "rnbqk2r/ppp3p1/3pNp2/3N4/2B1P3/5Q2/PPP2KP1/R1B5 b kq - 0 16",
-    "move": "c8e6",
+    "move": "Bxe6",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",
@@ -7131,7 +7131,7 @@
    },
    {
     "fen": "2kr4/ppp3p1/7p/2b2p2/8/5K1P/PP1P4/1RB3R1 b - - 0 25",
-    "move": "c5g1",
+    "move": "Bxg1",
     "verdict": "Only move",
     "level": "club",
     "detail": "long",
@@ -7151,7 +7151,7 @@
    },
    {
     "fen": "r3kb1r/p4ppp/1ppQp3/3p4/2n5/2N5/PPPBBP1P/R3K1R1 b Qkq - 0 18",
-    "move": "c4d6",
+    "move": "Nxd6",
     "verdict": "Only move",
     "level": "club",
     "detail": "short",

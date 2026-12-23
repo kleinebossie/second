@@ -167,7 +167,8 @@ vi.mock('../src/core/promptBuilder.js', () => ({
   classifyVerdict: vi.fn(() => 'Blunder'),
 }));
 
-vi.mock('../src/core/moveResolution.js', () => ({
+vi.mock('../src/core/moveResolution.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/core/moveResolution.js')>()),
   resolveMoveContext: vi.fn((moves: string[], activePly?: number, selectedSan?: string) => ({
     fenBefore: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
     fenAfter: 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3',

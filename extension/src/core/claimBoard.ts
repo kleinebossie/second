@@ -1,8 +1,9 @@
 /** Chess board questions of the claim check: what stands where, what a line of moves leads to. */
 
 import { attacks as attacksOf } from 'chessops/attacks';
-import { Chess } from 'chessops/chess';
+import type { Chess } from 'chessops/chess';
 import { parseSan } from 'chessops/san';
+import type { SquareSet } from 'chessops/squareSet';
 import { type Color, isNormal, type NormalMove, type Role, type Square } from 'chessops/types';
 import { opposite, parseSquare, parseUci } from 'chessops/util';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
@@ -103,6 +104,15 @@ export function balance(pos: Chess, side: Color): number {
 export function isUndefended(pos: Chess, sq: Square): boolean {
   const piece = pos.board.get(sq);
   return Boolean(piece) && pos.kingAttackers(sq, piece!.color, pos.board.occupied).isEmpty();
+}
+
+/**
+ * The pieces of `side` that reach a square. A rook behind another rook counts, because it helps once
+ * the front one has moved.
+ */
+export function reaching(pos: Chess, side: Color, sq: Square): SquareSet {
+  const line = pos.board.rook.union(pos.board.queen).union(pos.board.bishop).intersect(pos.board[side]);
+  return pos.kingAttackers(sq, side, pos.board.occupied.diff(line)).without(sq);
 }
 
 const MINORS = ['knight', 'bishop'] as const;

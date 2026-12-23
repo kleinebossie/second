@@ -170,7 +170,7 @@ function resolveSanMove(chess: Chess, san: string): NormalMove | undefined {
   return undefined;
 }
 
-function formatMoveUci(chess: Chess, move: NormalMove): string {
+export function formatMoveUci(chess: Chess, move: NormalMove): string {
   const piece = chess.board.get(move.from);
   // Castling is "e1g1", but in Chess960 only king-takes-rook ("c1f1") names every castling move
   const isStandard = (move.from & 7) === 4 && ((move.to & 7) === 0 || (move.to & 7) === 7);

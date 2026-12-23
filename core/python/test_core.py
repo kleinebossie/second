@@ -11,6 +11,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import Any
 
 # Insert project root into sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -1106,6 +1107,28 @@ def test_chess960_castling() -> None:
     # The king keeps its castling right, so the facts still see the uncastled king
     fen = "2r1k1r1/4p3/pp4p1/2p5/2P1B1P1/4P1q1/PP1B3P/RN2K3 w Qk - 0 23"
     assert "Black has not castled." in _facts_after(fen, "e1d1", cp, [])
+
+
+def test_chess960_castling_and_king_steps_are_different_moves() -> None:
+    def line(fen: str, value: int, *moves: str) -> dict[str, Any]:
+        return {"fen": fen, "pvs": [{"score": {"type": "cp", "value": value}, "moves": list(moves)}]}
+
+    fen = "r4k1r/ppp2ppp/8/8/8/8/PPP2PPP/5K1R w H - 0 1"
+    assert classify_verdict(line(fen, 20, "f1h1"), line("", -300, "a8d8"), "f1g1") == "Blunder"
+    assert classify_verdict(line(fen, 20, "f1h1"), line("", 20, "a8d8"), "f1h1") == "Best"
+    # Only the rook on b1 stands on a Chess960 square, so the king's side has both spellings
+    fen = "1r2k2r/pppppppp/2n2n2/8/8/2N2N2/PPPPPPPP/1R2K2R w KQkq - 0 1"
+    before = line(fen, 20, "e1h1", "e8g8")
+    assert classify_verdict(before, line("", 20, "e8g8"), "e1g1") == "Best"
+    facts = extract_facts("explain_move", fen, before, line("", 20, "e8g8"), "e1g1")
+    assert "After O-O, Black's best reply is O-O." in facts
+
+
+def test_capture_that_allows_mate_is_no_threat() -> None:
+    fen = "r5k1/6pp/4pr2/2Bqbp1Q/NP6/P7/5PPP/5RK1 w - - 3 23"
+    assert compute_threat_fact(chess.Board(fen), chess.BLACK) != "Black threatens Rxa4."
+    guarded = fen.replace("6pp", "7p").replace("6k1", "5k2")
+    assert compute_threat_fact(chess.Board(guarded), chess.BLACK) == "Black threatens Rxa4."
 
 
 def test_trade_is_not_reported_as_a_lost_piece() -> None:

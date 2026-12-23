@@ -17,10 +17,11 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan, makeSanAndPlay, parseSan } from 'chessops/san';
 import type { Color, NormalMove, Role } from 'chessops/types';
 import { isNormal } from 'chessops/types';
-import { kingCastlesTo, parseUci, roleToChar, squareFile, squareRank } from 'chessops/util';
+import { kingCastlesTo, parseUci, squareFile, squareRank } from 'chessops/util';
 import { allowedMateVerdict } from '../../../core/ts/src/mateVerdict.js';
 import { lookupOpening } from '../../../core/ts/src/openings.js';
 import type { EngineEval, EngineScore } from '../types.js';
+import { formatMoveUci } from './moveResolution.js';
 
 export type VerdictTone = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'neutral';
 
@@ -221,7 +222,9 @@ function normalizeCastlingUci(uci: string, fenBefore?: string): string {
   const mapping = STANDARD_CASTLING_ROOK_TO_KING[lower];
   if (!mapping || !fenBefore) return lower;
   const castlingField = fenBefore.trim().split(/\s+/)[2] || '';
-  return castlingField.includes(mapping.right) ? mapping.standard : lower;
+  // Chess960 FENs can name the file of the rook instead: "H" for "K"
+  const rookFile = mapping.right < 'a' ? lower[2].toUpperCase() : lower[2];
+  return castlingField.includes(mapping.right) || castlingField.includes(rookFile) ? mapping.standard : lower;
 }
 
 function formatNormalizedMove(pos: Chess, move: NormalMove): { from: string; to: string; uci: string } {
@@ -230,10 +233,8 @@ function formatNormalizedMove(pos: Chess, move: NormalMove): { from: string; to:
     piece?.role === 'king' && pos.board[pos.turn].has(move.to)
       ? kingCastlesTo(pos.turn, move.to > move.from ? 'h' : 'a')
       : move.to;
-  const from = squareToString(move.from);
-  const to = squareToString(toSq);
-  const promo = move.promotion ? roleToChar(move.promotion) : '';
-  return { from, to, uci: `${from}${to}${promo}` };
+  // The king of the Chess960 move "f1h1" lands on g1, but "f1g1" is the move Kg1
+  return { from: squareToString(move.from), to: squareToString(toSq), uci: formatMoveUci(pos, move) };
 }
 
 function parseUciOnBoard(pos: Chess, rawUci: string): NormalMove | null {

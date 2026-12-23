@@ -802,7 +802,7 @@
     },
     {
      "id": "test_157",
-     "text": "The move Rd8 is a blunder because it allows White to capture the rook. White plays Qxd8+ to take the piece. This forces a quick checkmate for White in two moves. The best move is Ra8. This move saves the rook from the check. It keeps the game going instead of losing immediately. Playing Ra8 avoids the trap and keeps Black in the game.",
+     "text": "The move Rd8 is a blunder because it loses the game. White simply plays Qxd8+ to capture the rook. This forces a checkmate in two moves. The best move is Ra8. This move saves the rook from the queen attack. It keeps the position safe and avoids the immediate loss. Playing Ra8 allows Black to survive the attack instead of falling.",
      "failed": []
     },
     {
@@ -2424,7 +2424,7 @@
     },
     {
      "id": "test_157",
-     "text": "The move Rd8 is a blunder because it loses the rook. White simply plays Qxd8+ to capture the piece. This forces a quick checkmate in two moves. The best move is Ra8. This move saves the rook from being taken. After Ra8, White would be winning. Always check if a piece is safe before moving it.",
+     "text": "The move Rd8 is a blunder because it loses the rook. White simply plays Qxd8+ to capture the piece. This forces a quick checkmate in two moves. The best move is Ra8. This move saves the rook from the queen. It keeps the game going instead of ending immediately. Always check if a piece is safe before moving it.",
      "failed": []
     },
     {
@@ -2690,7 +2690,7 @@
     },
     {
      "id": "test_209",
-     "text": "The move Bd2 is a mistake because it lets Black take the b2 pawn. After Bd2, Black's best reply is Qxb2. This gives Black a clear advantage. The best move is Ne2. This develops the knight safely and keeps the material equal. Playing Ne2 avoids losing the pawn and helps White castle later. Always protect your pawns in the opening.",
+     "text": "The move Bd2 is a mistake because it lets Black take the b2 pawn. Black replies with Qxb2 and wins a piece. This gives Black a clear advantage. The best move is Ne2. This develops the knight safely and keeps the material equal. Playing Ne2 avoids losing the pawn and helps White castle later. Always protect your pawns in the opening.",
      "failed": []
     },
     {

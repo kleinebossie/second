@@ -948,3 +948,63 @@ describe('claims that one look at the lines settles', () => {
     expect(drops(ctx, 'Some words first. Rxd8+ wins a rook.')).toEqual([]);
   });
 });
+
+describe('wording that once cost a true sentence', () => {
+  const PIN = context('r1bqkb1r/pp2pppp/2np1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 2 6', 'c1g5', [40, 'c1g5 e7e6 d1d2'], [40, 'e7e6 d1d2 a7a6'], 'Best');
+  const CHECK = context('rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3', 'f1b5', [30, 'd2d4 c5d4'], [25, 'c8d7 b5d7 d8d7'], 'Good');
+  const FORK = context('r1b1kb1r/ppp2ppp/2np1q2/1N2p3/4P3/8/PPPP1PPP/R1BQKB1R w KQkq - 0 1', 'b5c7', [400, 'b5c7 e8d8 c7a8'], [400, 'e8d8 c7a8 f6g6'], 'Best');
+  const NAJDORF = context('rnbqkb1r/pp2pppp/3p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R b KQkq - 1 5', 'a7a6', [35, 'a7a6 c1e3 e7e5'], [35, 'c1e3 e7e5 d4b3'], 'Best');
+  const LONG = context('r4rk1/pppq1ppp/2npbn2/4p3/4P3/2NPBN2/PPPQ1PPP/R3KB1R w KQ - 0 8', 'e1c1', [30, 'e1c1 a7a5 d3d4'], [30, 'a7a5 d3d4 e5d4'], 'Best');
+  const QUEENS = context('3q1rk1/pp3ppp/8/8/8/1P6/P4PPP/3Q1RK1 b - - 0 20', 'd8f6', [0, 'd8d1 f1d1'], [0, 'd1d7 b7b6'], 'Good');
+
+  it.each<[string, ClaimContext, string[]]>([
+    ['a square after "on"', PIN, ['The bishop on g5 attacks the knight on f6.', 'The knight on d4 attacks the knight on c6.']],
+    ['a check by a piece on a square', CHECK, ['The bishop on b5 gives check.', 'Bb5+ gives check.']],
+    ['a rook that a fork wins later', FORK, ['Nxc7+ forks the king and the rook, winning the rook on a8.']],
+    ['half-open files', NAJDORF, ['The half-open c-file gives Black counterplay.', 'Black will use the half-open c-file for a rook.', 'The black king is exposed on the e-file.']],
+    ['the king of the other side', LONG, ['After O-O-O, White can storm the black king on the kingside with pawns.', 'After O-O-O, White faces a black king on the kingside.']],
+    ['queens that can be traded', QUEENS, ['Black declines the queen exchange.', 'White offers a queen trade.']],
+    ['defenders', NAJDORF, ['The pawn on b7 defends the pawn on a6.', 'The knight on c3 defends the pawn on e4.']],
+  ])('%s', (_name, ctx, sentences) => {
+    for (const sentence of sentences) expect([sentence, drops(ctx, `Some words first. ${sentence}`)]).toEqual([sentence, []]);
+  });
+
+  it.each<[string, ClaimContext]>([
+    ['The bishop on g5 defends the pawn on e4.', PIN],
+    ['The bishop on g5 attacks the pawn on d6.', PIN],
+    ['The knight on d4 is undefended.', PIN],
+    ['The knight on c6 is not defended.', PIN],
+    ['The pawn on e4 is hanging.', PIN],
+    ['Bb5+ defends the pawn on e4.', CHECK],
+    ['Bg5 attacks the pawn on d6.', PIN],
+    ['White has pressure on the half-open c-file.', NAJDORF],
+    ['O-O-O brings the king to safety on the kingside.', LONG],
+    ['O-O-O brings the white king to safety on the kingside.', LONG],
+  ])('still drops: %s', (claim, ctx) => {
+    expect(drops(ctx, `Some words first. ${claim}`)).toEqual([claim]);
+  });
+
+  it('knows more ways to say who stands better', () => {
+    expect(drops(QUIET, 'Nc6 is fine. White has more material.')).toEqual(['White has more material.']);
+    const wrong = [
+      'White has the better position.',
+      'White is in full control.',
+      'The position is roughly even.',
+      'The game remains level.',
+      'Neither side has an advantage.',
+    ];
+    for (const claim of wrong) expect([claim, drops(STILL_WON, `f6 is fine. ${claim}`)]).toEqual([claim, [claim]]);
+    const fine = ['Black has the better position.', 'The position is even better for Black.', 'White has better control of the light squares.'];
+    for (const claim of fine) expect([claim, drops(STILL_WON, `f6 is fine. ${claim}`)]).toEqual([claim, []]);
+  });
+
+  it('knows that a quiet move takes nothing', () => {
+    expect(drops(PIN, 'Bg5 is the best move. This move captures the pawn.')).toEqual(['This move captures the pawn.']);
+    expect(drops(PIN, 'Bg5 is the best move. This leads to a queen trade.')).toEqual(['This leads to a queen trade.']);
+  });
+
+  it('says nothing about a third move, wherever the sentence names it', () => {
+    const ctx = context('8/8/8/8/8/8/8/2R1K1nk w - - 0 1', 'e1f2', [9000, 'e1f2 g1h3'], [9000, 'g1h3 f2g3'], 'Best');
+    expect(drops(ctx, 'Some words first. White would be slightly better after the second-best move Rc2.')).toEqual([]);
+  });
+});

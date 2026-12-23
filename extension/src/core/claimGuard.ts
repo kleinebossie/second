@@ -7,7 +7,7 @@
  * claim that it cannot check. It changes or adds words in three cases:
  * - an engine fact replaces a dropped opening sentence, reply or evaluation, and names the best
  *   move at the end when no sentence is left that does;
- * - "White must play Nf3" becomes "White should play Nf3" when other moves are legal;
+ * - "White must play Nf3" becomes "White should play Nf3" for a best reply that is not the only legal move;
  * - "Nc6 plus" becomes "Nc6+".
  *
  * claimPatterns.ts holds the wording, claimWords.ts and claimBoard.ts the helpers, claimPosition.ts

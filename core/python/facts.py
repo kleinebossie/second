@@ -146,11 +146,21 @@ def _is_pawn_takes_pawn(board_before: chess.Board, move: chess.Move) -> bool:
     return target is not None and target.piece_type == chess.PAWN
 
 
+class _Chess960Board(chess.Board):
+    """A Chess960 board that also knows "e1g1" for a king on e1 with a rook on h1.
+
+    python-chess can play that move on a Chess960 board, but its legality check knows only "e1h1".
+    """
+
+    def is_pseudo_legal(self, move: chess.Move) -> bool:
+        return super().is_pseudo_legal(self._to_chess960(move))
+
+
 def board_from_fen(fen: str) -> chess.Board:
     """Read a FEN. Castling rights that only Chess960 allows switch the board to Chess960 rules."""
     board = chess.Board(fen)
     if board.castling_rights != board.clean_castling_rights():
-        return chess.Board(fen, chess960=True)
+        return _Chess960Board(fen, chess960=True)
     return board
 
 
@@ -174,16 +184,16 @@ def is_castling_alias(board: chess.Board, move: chess.Move) -> bool:
 
 
 def _canonical_move_uci(board: chess.Board, uci: str) -> str:
-    """Normalize Chess960 king-takes-friendly-rook UCI to standard castling UCI."""
+    """Write "e1h1" as "e1g1". Other Chess960 castling moves have no second spelling."""
     if not uci:
         return uci
     try:
         move = chess.Move.from_uci(uci)
     except ValueError:
         return uci
-    if move in board.legal_moves and _is_king_takes_friendly_rook(board, move):
-        return board.uci(move)
-    return uci
+    if not is_castling_alias(board, move):
+        return uci
+    return f"{uci[:2]}{'g' if move.to_square > move.from_square else 'c'}{uci[3]}"
 
 
 def score_to_white_cp(score: dict[str, Any]) -> float:
@@ -550,6 +560,35 @@ def _is_en_prise(board: chess.Board, sq: int) -> bool:
     return any(m.to_square == sq and _exchange_gain(temp, m) > 0 for m in temp.legal_moves)
 
 
+def _mates_with_check(board: chess.Board, depth: int) -> bool:
+    """Return true when the side to move mates in at most `depth` moves that all give check."""
+    for m in list(board.legal_moves):
+        if not board.gives_check(m):
+            continue
+        after = board.copy(stack=False)
+        after.push(m)
+        replies = list(after.legal_moves)
+        if not replies:
+            return True
+        if depth > 1 and all(_mates_after(after, reply, depth - 1) for reply in replies):
+            return True
+    return False
+
+
+def _mates_after(board: chess.Board, reply: chess.Move, depth: int) -> bool:
+    """Return true when the other side still mates with checks after this reply."""
+    after = board.copy(stack=False)
+    after.push(reply)
+    return _mates_with_check(after, depth)
+
+
+def _allows_mate(board: chess.Board, move: chess.Move) -> bool:
+    """Return true when a move lets the other side mate in one or two moves with checks."""
+    after = board.copy(stack=False)
+    after.push(move)
+    return _mates_with_check(after, 2)
+
+
 def _is_engine_candidate(
     board: chess.Board, move: chess.Move, engine_eval: dict[str, Any] | None
 ) -> bool:
@@ -778,6 +817,7 @@ def compute_threat_fact(
     A threat is a move that mates or wins a piece when the other side does nothing about it.
     When the engine gives a reply, the threat must also survive a look at that line: if the reply
     leaves the winning capture on the board and the engine still does not play it, it wins nothing.
+    A capture that lets the other side mate with checks is no threat either.
     """
     if board_state.is_check():
         return None
@@ -809,7 +849,9 @@ def compute_threat_fact(
         gain = _safe_gain(temp, m)
         if gain < (1 if temp.gives_check(m) else MIN_THREAT_GAIN):
             continue
-        if gain > best_gain and not _is_ignored_by_engine(board_state, color, m, engine_eval):
+        if gain <= best_gain or _is_ignored_by_engine(board_state, color, m, engine_eval):
+            continue
+        if not _allows_mate(temp, m):
             best_gain = gain
             best_move = m
     return f"{color_name} threatens {temp.san(best_move)}." if best_move else None
@@ -1596,7 +1638,7 @@ def compute_refutation_reason_fact(
     if not pvs or not pvs[0].get("moves"):
         return None
     best_uci = pvs[0]["moves"][0]
-    if best_uci == move.uci():
+    if _canonical_move_uci(board_before, best_uci) == move.uci():
         return None
 
     try:
@@ -1831,7 +1873,7 @@ def compute_line_comparison_fact(
         return None
 
     best_uci = pvs_before[0]["moves"][0]
-    if best_uci == move.uci():
+    if _canonical_move_uci(board_before, best_uci) == move.uci():
         return None
     try:
         best_move = chess.Move.from_uci(best_uci)

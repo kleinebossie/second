@@ -9,13 +9,13 @@ import { type Color, isNormal, type NormalMove, type Role } from 'chessops/types
 import { opposite, parseSquare, parseUci } from 'chessops/util';
 import { type EngineEval, PIECE_VALUES, winChance } from '../../../core/ts/src/facts.js';
 import {
-  type LineMove,
-  MAX_LINE_PLIES,
   balance,
   capturedRole,
   followLine,
   hasMateInOne,
   isUp,
+  type LineMove,
+  MAX_LINE_PLIES,
   movesInto,
   plain,
   readSan,
@@ -303,15 +303,15 @@ export function readPosition(ctx: ClaimContext) {
     return (own ? played.quiet : [...played.quiet, ...best.quiet]).some((p) => balance(p, side) < reference);
   };
 
-  /** Every known position right after a move: the one that "this" points at, or every move that the SAN can stand for. */
-  const positionsAfter = (san: string | undefined, topic: LineMove | undefined): Chess[] => {
-    if (!san) return topic ? [topic.to] : [];
+  /** Every known move that a claim can mean: the one that "this" points at, or every move that the SAN can stand for. */
+  const movesNamed = (san: string | undefined, topic: LineMove | undefined): LineMove[] => {
+    if (!san) return topic ? [topic] : [];
     return positions.flatMap((p) => {
       const m = readSan(p, plain(san));
       if (!m) return [];
       const next = p.clone();
       next.play(m);
-      return [next];
+      return [{ move: m, from: p, to: next }];
     });
   };
 
@@ -362,7 +362,7 @@ export function readPosition(ctx: ClaimContext) {
     sideOfClaim,
     mateIsNear,
     losesMaterial,
-    positionsAfter,
+    movesNamed,
     wasBad,
     replyFact,
     replySan,

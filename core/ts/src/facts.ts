@@ -116,11 +116,11 @@ export function isCastlingAlias(pos: Chess, move: NormalMove): boolean {
   return isKingTakesFriendlyRook(pos, move) && squareFile(move.from) === 4 && (rookFile === 0 || rookFile === 7);
 }
 
-/** Normalize king-takes-friendly-rook UCI to standard castling UCI when applicable. */
+/** Write "e1h1" as "e1g1". Other Chess960 castling moves have no second spelling. */
 function canonicalMoveUci(pos: Chess | undefined, uci: string): string {
   if (!pos || !uci) return uci;
   const move = parseUci(uci);
-  if (!move || !isNormal(move) || !isKingTakesFriendlyRook(pos, move)) return uci;
+  if (!move || !isNormal(move) || !isCastlingAlias(pos, move)) return uci;
   const kingDest = kingCastlesTo(pos.turn, move.to > move.from ? "h" : "a");
   return `${makeSquare(move.from)}${makeSquare(kingDest)}`;
 }
@@ -661,6 +661,34 @@ function safeGain(pos: Chess, move: NormalMove): number {
   return takenValue(pos, move) - answer;
 }
 
+/** Return true when the side to move mates in at most `depth` moves that all give check. */
+function matesWithCheck(pos: Chess, depth: number): boolean {
+  const enemyKingSq = pos.board.kingOf(opposite(pos.turn));
+  return getLegalMoves(pos).some((m) => {
+    if (!mightGiveCheck(pos, m.move, enemyKingSq)) return false;
+    const next = pos.clone();
+    next.play(m.move);
+    if (!next.isCheck()) return false;
+    const replies = getLegalMoves(next);
+    if (replies.length === 0) return true;
+    return (
+      depth > 1 &&
+      replies.every((reply) => {
+        const after = next.clone();
+        after.play(reply.move);
+        return matesWithCheck(after, depth - 1);
+      })
+    );
+  });
+}
+
+/** Return true when a move lets the other side mate in one or two moves with checks. */
+function allowsMate(pos: Chess, move: NormalMove): boolean {
+  const next = pos.clone();
+  next.play(move);
+  return matesWithCheck(next, 2);
+}
+
 /** Order legal moves deterministically with higher promotions first. */
 function compareLegalMoves(a: LegalMoveInfo, b: LegalMoveInfo): number {
   return a.from !== b.from
@@ -941,6 +969,7 @@ const MIN_THREAT_GAIN = 2;
  * A threat is a move that mates or wins a piece when the other side does nothing about it.
  * When the engine gives a reply, the threat must also survive a look at that line: if the reply
  * leaves the winning capture on the board and the engine still does not play it, it wins nothing.
+ * A capture that lets the other side mate with checks is no threat either.
  */
 export function computeThreatFact(
   pos: Chess,
@@ -979,7 +1008,8 @@ export function computeThreatFact(
     afterM.play(m.move);
     const gain = safeGain(temp, m.move);
     if (gain < (afterM.isCheck() ? 1 : MIN_THREAT_GAIN)) continue;
-    if (gain > bestGain && !isIgnoredByEngine(pos, color, m.move, engineEval)) {
+    if (gain <= bestGain || isIgnoredByEngine(pos, color, m.move, engineEval)) continue;
+    if (!allowsMate(temp, m.move)) {
       bestGain = gain;
       bestMove = m.move;
     }
@@ -1826,7 +1856,7 @@ export function computeRefutationReasonFact(
   const pvs = evalBefore.pvs ?? [];
   if (pvs.length === 0 || !pvs[0].moves || pvs[0].moves.length === 0) return null;
   const bestUci = pvs[0].moves[0];
-  if (bestUci === actualMoveUci) return null;
+  if (canonicalMoveUci(posBefore, bestUci) === actualMoveUci) return null;
 
   const bestMove = parseUci(bestUci);
   if (!bestMove || !isNormal(bestMove) || !posBefore.isLegal(bestMove)) return null;
@@ -2107,7 +2137,7 @@ export function computeLineComparisonFact(
   if (pvsAfter.length === 0 || !pvsAfter[0].moves || pvsAfter[0].moves.length === 0) return null;
 
   const bestUci = pvsBefore[0].moves[0];
-  if (bestUci === actualMoveUci) return null;
+  if (canonicalMoveUci(posBefore, bestUci) === actualMoveUci) return null;
 
   const bestMove = parseUci(bestUci);
   if (!bestMove || !isNormal(bestMove) || !posBefore.isLegal(bestMove)) return null;
