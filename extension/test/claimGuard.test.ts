@@ -798,14 +798,9 @@ describe('claim guard', () => {
     'This keeps the advantage.',
     'Black turns a winning position into a lost one.',
     'This drops the winning chances sharply.',
-    'White must respond with Bb5.',
     'White is better.',
   ])('compares the text with the win chances: %s', (claim) => {
-    const equal: ClaimContext = {
-      ...QUIET,
-      evalAfter: { fen: '', pvs: [...cp(30, 'f1b5 a7a6').pvs, ...cp(25, 'f1c4 f8c5').pvs] },
-    };
-    expect(drops(equal, `Nc6 develops the knight. ${claim}`)).toEqual([claim]);
+    expect(drops(QUIET, `Nc6 develops the knight. ${claim}`)).toEqual([claim]);
   });
 
   it('keeps the same claims when the win chances support them', () => {
@@ -834,5 +829,58 @@ describe('claim guard', () => {
     };
     expect(drops(trade, 'Bxc6 damages the pawns. Bxc6 wins material.')).toEqual(['Bxc6 wins material.']);
     expect(drops(trade, 'Bxc6 damages the pawns. Bxc6 trades a bishop for a knight.')).toEqual([]);
+  });
+
+  it('says "should" when the best reply is not the only legal one', () => {
+    const text = (ctx: ClaimContext, t: string) => createClaimGuard(ctx)!.check(t, true).text;
+    expect(text(QUIET, 'Nc6 develops the knight. White must respond with Bb5.')).toBe('Nc6 develops the knight. White should respond with Bb5.');
+    const free: ClaimContext = {
+      fen: '3qk3/8/8/8/8/8/3PPPPP/3QKB1R b - - 0 1',
+      moveUci: 'd8a5',
+      evalBefore: cp(0, 'd8a5 d2d4'),
+      evalAfter: cp(0, 'd2d4'),
+      facts: ["After Qa5, White's best reply is d4."],
+      verdict: 'Best',
+    };
+    expect(text(free, 'Qa5 is active. White must play d4.')).toBe('Qa5 is active. White should play d4.');
+    // Kxg1 is the only legal move
+    const corner: ClaimContext = {
+      fen: '6k1/8/8/8/8/8/r5PP/1r4RK b - - 0 1',
+      moveUci: 'b1g1',
+      evalBefore: cp(-900, 'b1g1 h1g1'),
+      evalAfter: cp(-900, 'h1g1'),
+      facts: ["After Rxg1+, White's best reply is Kxg1."],
+      verdict: 'Best',
+    };
+    expect(text(corner, 'Rxg1+ is a check. White must play Kxg1.')).toBe('Rxg1+ is a check. White must play Kxg1.');
+  });
+
+  it.each([
+    'White then plays the knight to c6.',
+    'Black will likely develop the bishop to b5.',
+    'The follow-up plan involves developing the bishop to b5.',
+    'This comes with a rook lift.',
+    'It connects the rooks.',
+    'White struggles to hold on.',
+    'Black takes over the open e-file.',
+  ])('drops a move of the wrong side and other claims the board contradicts: %s', (claim) => {
+    const ctx = claim.startsWith('White struggles') ? { ...QUIET, evalBefore: cp(300, 'b8c6 f1b5'), evalAfter: cp(300, 'f1b5 a7a6') } : QUIET;
+    expect(drops(ctx, `Nc6 develops the knight. ${claim}`)).toEqual([claim]);
+  });
+
+  it.each([
+    'White will likely develop the bishop to b5.',
+    'Black must watch out for Bb5.',
+    'The follow-up plan involves pushing a6.',
+    'If White plays anything else, Black gains a clear advantage.',
+  ])('keeps a move of the right side: %s', (claim) => {
+    expect(drops(QUIET, `Nc6 develops the knight. ${claim}`)).toEqual([]);
+  });
+
+  it('checks a change of the position against the win chances', () => {
+    const lost: ClaimContext = { ...QUIET, evalBefore: cp(0, 'b8c6 f1b5'), evalAfter: cp(500, 'f1b5 a7a6'), verdict: 'Blunder' };
+    const claim = 'The game goes from a win for Black to a drawn position.';
+    expect(drops(lost, `Nc6 is a blunder. ${claim}`)).toEqual([claim]);
+    expect(drops(lost, 'Nc6 is a blunder. The game goes from a drawn position to a lost one.')).toEqual([]);
   });
 });

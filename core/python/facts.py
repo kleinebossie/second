@@ -2188,14 +2188,56 @@ def _compute_standing_fact(
     score = pvs[0].get("score") if pvs else None
     if not score or score.get("type") == "mate":
         return None
+    leader, word = _describe_standing(score)
+    return f"After {board_before.san(move)}, {leader} is {word}."
+
+
+def _describe_standing(score: dict[str, Any]) -> tuple[str, str]:
+    """Say who is better, and by how much: ("Black", "clearly better") or ("the position", "about equal")."""
     white = win_chance_white(score)
-    leader = "White" if white >= 50 else "Black"
     chance = max(white, 100 - white)
-    san = board_before.san(move)
     if chance < 54:
-        return f"After {san}, the position is about equal."
+        return "the position", "about equal"
     word = "winning" if chance >= 80 else "clearly better" if chance >= 62 else "slightly better"
-    return f"After {san}, {leader} is {word}."
+    return ("White" if white >= 50 else "Black"), word
+
+
+def _compute_alternative_standing_fact(
+    board_before: chess.Board, move: chess.Move, eval_before: dict[str, Any]
+) -> str | None:
+    """Say who would stand better after the best move.
+
+    When the played move was the only good one, use the second-best move. The model compares the
+    two moves, and without this it guesses.
+    """
+    pvs = eval_before.get("pvs") or []
+
+    def legal_first_move(idx: int) -> chess.Move | None:
+        moves = (pvs[idx].get("moves") or []) if idx < len(pvs) else []
+        try:
+            first = chess.Move.from_uci(_canonical_move_uci(board_before, moves[0])) if moves else None
+        except ValueError:
+            return None
+        return first if first is not None and first in board_before.legal_moves else None
+
+    best = legal_first_move(0)
+    if best is None:
+        return None
+    is_best = best.uci() == _canonical_move_uci(board_before, move.uci())
+    score = (pvs[1].get("score") if len(pvs) > 1 else None) if is_best else pvs[0].get("score")
+    if not score or score.get("type") == "mate" or not pvs[0].get("score"):
+        return None
+    leader, word = _describe_standing(score)
+    if not is_best:
+        return f"After {board_before.san(best)}, {leader} would be {word}."
+
+    second = legal_first_move(1)
+    if second is None:
+        return None
+    is_white = board_before.turn == chess.WHITE
+    if win_chance_side(pvs[0]["score"], is_white) - win_chance_side(score, is_white) < 15.0:
+        return None
+    return f"After the second-best move {board_before.san(second)}, {leader} would be {word}."
 
 
 def _compute_reply_purpose_fact(
@@ -2320,6 +2362,10 @@ def extract_facts(
             stalemate = f"{board_before.san(move)} is stalemate. {opponent} has no legal move and the game is a draw."
             return [f for f in (_compute_capture_fact(board_before, move), stalemate) if f]
 
+        # 0. Who stands better. The model overlooks this lower down, and calls a lost position balanced
+        raw_facts.append(_compute_standing_fact(board_before, move, eval_after))
+        raw_facts.append(_compute_alternative_standing_fact(board_before, move, eval_before))
+
         # 1. What the move takes, then what the moved piece attacks
         raw_facts.append(_compute_capture_fact(board_before, move))
         raw_facts.append(compute_moved_piece_attack_fact(board_before, move, board_after))
@@ -2350,11 +2396,10 @@ def extract_facts(
         raw_facts.append(compute_refutation_reason_fact(board_before, move, board_after, eval_before, eval_after))
         raw_facts.append(compute_line_comparison_fact(board_before, move, board_after, eval_before, eval_after))
 
-        # 7. What a quiet move is for, and who stands better after it
+        # 7. What a quiet move is for
         if not board_before.is_capture(move):
             raw_facts.append(_compute_move_service_fact(board_before, move, board_after))
         raw_facts.append(compute_move_positional_fact(board_before, move, board_after))
-        raw_facts.append(_compute_standing_fact(board_before, move, eval_after))
 
         # 8. Shared position facts
         _append_position_facts(

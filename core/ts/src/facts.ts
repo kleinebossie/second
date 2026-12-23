@@ -15,6 +15,7 @@ import {
   makeSquare,
   opposite,
   parseSquare,
+  makeUci,
   parseUci,
   roleToChar,
   squareFile,
@@ -2483,13 +2484,39 @@ function computeMoveServiceFact(pos: Chess, move: NormalMove, next: Chess): stri
 function computeStandingFact(posBefore: Chess, move: NormalMove, evalAfter?: EngineEval | null): string | null {
   const score = evalAfter?.pvs?.[0]?.score;
   if (!score || score.type === "mate") return null;
+  const [leader, word] = describeStanding(score);
+  return `After ${makeSan(posBefore, move)}, ${leader} is ${word}.`;
+}
+
+/** Who is better, and by how much, in words: ["Black", "clearly better"] or ["the position", "about equal"]. */
+function describeStanding(score: EngineScore): [string, string] {
   const white = winChanceWhite(score);
-  const leader = white >= 50 ? "White" : "Black";
   const chance = Math.max(white, 100 - white);
-  const san = makeSan(posBefore, move);
-  if (chance < 54) return `After ${san}, the position is about equal.`;
+  if (chance < 54) return ["the position", "about equal"];
   const word = chance >= 80 ? "winning" : chance >= 62 ? "clearly better" : "slightly better";
-  return `After ${san}, ${leader} is ${word}.`;
+  return [white >= 50 ? "White" : "Black", word];
+}
+
+/**
+ * Say who would stand better after the best move, or after the second-best move when the played
+ * move was the only good one. The model compares the two moves, and without this it guesses.
+ */
+function computeAlternativeStandingFact(posBefore: Chess, move: NormalMove, evalBefore: EngineEval): string | null {
+  const pvs = evalBefore.pvs ?? [];
+  const uciOf = (idx: number) => (pvs[idx]?.moves?.[0] ? parseUci(pvs[idx].moves[0]) : undefined);
+  const isBest = canonicalMoveUci(posBefore, pvs[0]?.moves?.[0] ?? "") === canonicalMoveUci(posBefore, makeUci(move));
+  const best = uciOf(0);
+  if (!best || !isNormal(best) || !posBefore.isLegal(best)) return null;
+  const score = pvs[isBest ? 1 : 0]?.score;
+  if (!score || score.type === "mate" || !pvs[0].score) return null;
+  const [leader, word] = describeStanding(score);
+  if (!isBest) return `After ${makeSan(posBefore, best)}, ${leader} would be ${word}.`;
+
+  const second = uciOf(1);
+  if (!second || !isNormal(second) || !posBefore.isLegal(second)) return null;
+  const isWhite = posBefore.turn === "white";
+  if (winChanceSide(pvs[0].score, isWhite) - winChanceSide(score, isWhite) < 15.0) return null;
+  return `After the second-best move ${makeSan(posBefore, second)}, ${leader} would be ${word}.`;
 }
 
 /**
@@ -2630,6 +2657,10 @@ export function extractFacts(
       return [computeCaptureFact(posBefore, move), stalemate].filter((f): f is string => Boolean(f));
     }
 
+    // 0. Who stands better. The model overlooks this lower down, and calls a lost position balanced
+    rawFacts.push(computeStandingFact(posBefore, move, evalAfter));
+    rawFacts.push(computeAlternativeStandingFact(posBefore, move, evalBefore));
+
     // 1. What the move takes, then what the moved piece attacks
     rawFacts.push(computeCaptureFact(posBefore, move));
     rawFacts.push(computeMovedPieceAttackFact(posBefore, move, posAfter));
@@ -2661,10 +2692,9 @@ export function extractFacts(
     rawFacts.push(computeRefutationReasonFact(posBefore, move, posAfter, evalBefore, evalAfter, moveUci));
     rawFacts.push(computeLineComparisonFact(posBefore, move, posAfter, evalBefore, evalAfter, moveUci));
 
-    // 7. What a quiet move is for, and who stands better after it
+    // 7. What a quiet move is for
     if (!isCaptureMove(posBefore, move)) rawFacts.push(computeMoveServiceFact(posBefore, move, posAfter));
     rawFacts.push(computeMovePositionalFact(posBefore, move, posAfter));
-    rawFacts.push(computeStandingFact(posBefore, move, evalAfter));
 
     // 8. Shared position facts
     const settled = posAfterExchange(posBefore, move, posAfter, evalAfter);

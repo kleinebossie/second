@@ -379,6 +379,28 @@ def test_reply_purpose_and_standing_facts() -> None:
     assert "After a6, the position is about equal." in facts
 
 
+def test_alternative_standing_fact() -> None:
+    """The prompt says where the better move, or the next best move, would lead."""
+    fen = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"
+    board = chess.Board(fen)
+    pvs = [
+        {"score": {"type": "cp", "value": 10}, "moves": ["b8c6", "f1b5"]},
+        {"score": {"type": "cp", "value": 400}, "moves": ["f7f6", "f3e5"]},
+    ]
+    before = {"fen": fen, "pvs": pvs}
+    board.push_uci("f7f6")
+    facts = extract_facts("explain_move", fen, before, {"fen": board.fen(), "pvs": pvs[1:]}, "f7f6")
+    assert "After Nc6, the position would be about equal." in facts
+    board = chess.Board(fen)
+    board.push_uci("b8c6")
+    after = {"fen": board.fen(), "pvs": [{"score": {"type": "cp", "value": 10}, "moves": ["f1b5"]}]}
+    facts = extract_facts("explain_move", fen, before, after, "b8c6")
+    assert "After the second-best move f6, White would be winning." in facts
+    pvs[1]["score"] = {"type": "cp", "value": 20}
+    facts = extract_facts("explain_move", fen, before, after, "b8c6")
+    assert not any("second-best" in f for f in facts)
+
+
 def test_move_out_of_check_facts() -> None:
     """A move that answers a check says so."""
     facts = _move_facts("4k3/8/8/8/8/8/8/4RK2 b - - 0 1", "e8d7", ["e8d7"], ["f1f2"], 500)
@@ -1047,9 +1069,9 @@ def test_material_fact_does_not_hide_a_trade() -> None:
 def test_capture_fact_names_the_taken_piece() -> None:
     cp = {"type": "cp", "value": 0}
     fen = "rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4"
-    assert _facts_after(fen, "c4d5", cp, ["e6d5"])[0] == "cxd5 captures the pawn on d5."
+    assert "cxd5 captures the pawn on d5." in _facts_after(fen, "c4d5", cp, ["e6d5"])
     en_passant = "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3"
-    assert _facts_after(en_passant, "e5d6", cp, ["c7d6"])[0] == "exd6 captures the pawn on d5."
+    assert "exd6 captures the pawn on d5." in _facts_after(en_passant, "e5d6", cp, ["c7d6"])
 
 
 def test_trade_is_not_reported_as_a_lost_piece() -> None:

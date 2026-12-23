@@ -14,24 +14,28 @@ import { makeSan, parseSan } from 'chessops/san';
 import { SquareSet } from 'chessops/squareSet';
 import { type Color, isNormal, type NormalMove, type Role, type Square } from 'chessops/types';
 import { opposite, parseSquare, parseUci } from 'chessops/util';
-import { type EngineEval, PIECE_VALUES, scoreToWhiteCp, winChance } from '../../../core/ts/src/facts.js';
+import { type EngineEval, PIECE_VALUES, winChance } from '../../../core/ts/src/facts.js';
 import {
   ABSENT_AFTER_RE,
   ABSENT_BEFORE_RE,
   ADVANTAGE_RE,
   AFTER_LOSS_RE,
+  AGAINST_OWN_RE,
   AHEAD_RE,
   AMOUNT_UP_RE,
   ANY_SAN_RE,
   ATTACKS_ROLE_RE,
   BALANCED_RE,
+  BECOMES_RE,
   BIG_DROP_RE,
   BOTH_SIDES_RE,
+  BOTH_UNCASTLED_RE,
   CAN_CASTLE_RE,
   CAPTURE_SAN_RE,
   CLAIMED_VERDICT_RE,
   CLAIMS_BEST_RE,
   COLORED_PIECE_RE,
+  CONNECTS_ROOKS_RE,
   DELIVERS_MATE_RE,
   DENIED_RE,
   DEPENDENT_RE,
@@ -40,6 +44,7 @@ import {
   EQUALIZE_RE,
   EQUAL_MATERIAL_RE,
   EXTRA_RE,
+  FAVORS_RE,
   FIGHTS_RE,
   FILE_PLAN_RE,
   FILE_RE,
@@ -54,6 +59,7 @@ import {
   IN_CHECK_RE,
   KEEPS_ADVANTAGE_RE,
   KEEPS_RE,
+  KING_SAFE_RE,
   KING_WING_RE,
   LETS_EQUALIZE_RE,
   LOSER_RE,
@@ -62,33 +68,44 @@ import {
   MATE_RE,
   MATE_THREAT_RE,
   MOVE_THREAT_RE,
+  MUCH_BETTER_RE,
   MUST_PLAY_RE,
   NAMED_MOVE_RE,
   NEGATED_RE,
   NEGATION_END_RE,
   OTHER_ADVANTAGE_RE,
+  OWN_PLAN_RE,
   PAWN_MOVE_RE,
   PIECE_ON_RE,
   PINNED_PIECE_RE,
   PINNED_TO_RE,
   PIN_RE,
+  PLAN_MOVE_RE,
   PLAN_RE,
   PLAYS_RE,
   QUEEN_TRADE_RE,
+  ROOK_LIFT_RE,
   SAME_MOVE_RE,
   SENTENCE_RE,
+  SHIFT_RE,
   SHORT_LIVED_RE,
+  SIDE_MOVES_RE,
+  SLIGHTLY_RE,
   SPELLED_CHECK_RE,
   SQUARE_PIECE_RE,
   STANDS_RE,
+  STRONG_POSITION_RE,
+  STRUGGLES_RE,
   SUBJECT_MOVE_RE,
   SUPPORTS_RE,
   TAKES_AGAIN_RE,
+  TAKES_COLOR_RE,
   TAKES_OWN_RE,
   TAKES_RE,
   TAKING_IS_BEST_RE,
   THIS_VERDICT_RE,
   THREAT_SAN_RE,
+  TRADE_KIND_RE,
   UNDEFENDED_RE,
   UP_RE,
   WINNER_RE,
@@ -207,6 +224,11 @@ function followLine(start: Chess, uciMoves: string[]): Line {
   return { all, quiet };
 }
 
+/** A move without its check sign. */
+function plain(san: string): string {
+  return san.replace(/[+#]$/, '');
+}
+
 /** Material balance in pawns, positive when `side` has more. */
 function balance(pos: Chess, side: Color): number {
   let sum = 0;
@@ -250,9 +272,6 @@ function isUp(pos: Chess, side: Color, amount: string): boolean {
   return role ? net(role) >= count : true;
 }
 
-/** Two replies whose win chances differ by less than this are equally good. */
-const SAME_CHANCE = 6;
-const SAME_SCORE_CP = 80;
 /** Around +0.4 pawns: less than that is an equal game. */
 const BETTER_MIN_CHANCE = 54;
 /** Below this win chance a side has nothing left to "keep alive". */
@@ -331,11 +350,17 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
   const chanceAfter = pvAfter?.score ? chanceIn(after, pvAfter.score) : undefined;
   const chanceBest = pvBest?.score ? chanceIn(before, pvBest.score) : undefined;
   const chances = after.isStalemate() ? [50] : ([chanceAfter, chanceBest].filter((c) => c !== undefined) as number[]);
+  /** The line that "this move" in the current sentence belongs to. */
+  let topicLine: 'played' | 'best' | null = null;
   /** The win chances that a sentence talks about: after the best move, after the played one, or either. */
   function chancesFor(sentence: string): number[] {
     if (after.isStalemate()) return [50];
     if (GONE_RE.test(sentence)) return chances;
     const named = (san: string | null) => Boolean(san && sentence.includes(san.replace(/[+#]$/, '')));
+    if (topicLine && !named(moveSan) && !named(bestSan)) {
+      const own = topicLine === 'best' ? chanceBest : chanceAfter;
+      if (own !== undefined) return [own];
+    }
     const both = [chanceAfter, chanceBest].filter((c) => c !== undefined) as number[];
     if (!moveSan || !bestSan || bestSan === moveSan || named(moveSan) === named(bestSan)) return both;
     const one = named(bestSan) ? chanceBest : chanceAfter;
@@ -369,6 +394,19 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       if (/x/.test(san)) roles.add(p.board.get(m.to)?.role ?? 'pawn');
     }
     captured.set(san, roles);
+    return sides;
+  };
+
+  /** The sides that can play "Bd6" or "bishop to d6" somewhere in the known positions. */
+  const playersOf = (words: string): Set<Color> => {
+    const spelled = /^(\w+) to ([a-h][1-8])$/i.exec(words);
+    if (!spelled) return sidesOf(words);
+    const to = parseSquare(spelled[2].toLowerCase())!;
+    const role = spelled[1].toLowerCase() as Role;
+    const sides = new Set<Color>();
+    for (const p of positions) {
+      if ([...p.allDests()].some(([from, dests]) => dests.has(to) && p.board.get(from)?.role === role)) sides.add(p.turn);
+    }
     return sides;
   };
 
@@ -504,16 +542,6 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     return topic?.from.turn ?? (/^(?:playing|taking|capturing|unlike)\b/i.test(sentence) ? mover : null);
   };
 
-  /** The engine has a second reply that is about as good as the first. */
-  const hasOtherReply = (): boolean => {
-    const first = pvAfter?.score;
-    const second = ctx.evalAfter?.pvs?.[1]?.score;
-    if (!first || !second || chanceAfter === undefined) return false;
-    // In a decided game all win chances look alike, so the scores must be close too
-    if (Math.abs(scoreToWhiteCp(second) - scoreToWhiteCp(first)) > SAME_SCORE_CP) return false;
-    return Math.abs(chanceIn(after, second) - chanceAfter) < SAME_CHANCE;
-  };
-
   let nearMate: boolean | undefined;
   const mateIsNear = (): boolean => {
     nearMate ??= positions.some(hasMateInOne);
@@ -557,6 +585,16 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       const sides = sidesOf(m[2]);
       if (sides.size > 0 && !sides.has(m[1].toLowerCase() as Color)) return 'side';
     }
+    const isOnlyOther = (words: string, side: Color): boolean => {
+      const sides = playersOf(words);
+      return sides.size > 0 && !sides.has(side);
+    };
+    if ([...sentence.matchAll(SIDE_MOVES_RE)].some((m) => isOnlyOther(m[2], m[1].toLowerCase() as Color))) return 'side';
+    if (OWN_PLAN_RE.test(sentence) && !/\b(?:white|black)\b/i.test(sentence)) {
+      if ([...sentence.matchAll(PLAN_MOVE_RE)].some((m) => isOnlyOther(m[1], mover))) return 'side';
+    }
+    if ([...sentence.matchAll(AGAINST_OWN_RE)].some((m) => isOnlyOther(m[1], opposite(m[2].toLowerCase() as Color)))) return 'side';
+    if ([...sentence.matchAll(TAKES_COLOR_RE)].some((m) => isOnlyOther(m[2], opposite(m[1].toLowerCase() as Color)))) return 'side';
     // "Nxe4 wins a pawn" when it takes a knight
     const sans = [...sentence.matchAll(CAPTURE_SAN_RE)].map((m) => m[0].replace(/[+#]$/, ''));
     const taken = TAKES_RE.exec(sentence);
@@ -579,7 +617,10 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     }
     if (topic && PAWN_MOVE_RE.test(sentence) && topic.from.board.get(topic.move.from)?.role !== 'pawn') return 'piece';
     const supports = SUPPORTS_RE.exec(sentence);
-    if (supports && topic && !isNegated(sentence, supports.index) && SAME_MOVE_RE.test(sentence)) {
+    // "The move dxe4 allows White to play c3, which defends ...": that is about c3
+    const nearest = supports ? [...sentence.slice(0, supports.index).matchAll(NAMED_MOVE_RE)].pop()?.[0] : undefined;
+    const isAboutTopic = !nearest || nearest === topicSan;
+    if (supports && topic && isAboutTopic && !isNegated(sentence, supports.index) && SAME_MOVE_RE.test(sentence)) {
       const piece = topic.to.board.get(parseSquare((supports[1] ?? supports[4]).toLowerCase())!);
       if (piece?.role === (supports[2] ?? supports[3]).toLowerCase() && piece.color !== topic.from.turn) return 'side';
     }
@@ -611,16 +652,48 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     const winsPiece = WINS_PIECE_RE.exec(sentence);
     const takesNow = sans.length === 0 && SAME_MOVE_RE.test(sentence) && topicSan?.includes('x');
     const winner = sans.length === 1 ? sans[0] : takesNow ? topicSan : null;
+    const kind = TRADE_KIND_RE.exec(sentence)?.[1].toLowerCase();
+    const trader = kind && winner ? lineMoves.get(winner) : undefined;
+    if (trader && !isNegated(sentence, TRADE_KIND_RE.exec(sentence)!.index)) {
+      const roles = [trader.move.from, trader.move.to].map((sq) => trader.from.board.get(sq)?.role);
+      if (roles.some((role) => role !== kind)) return 'trade';
+    }
     if (free && winner && !isNegated(sentence, free.index) && isRetaken(winner)) return 'free';
     const wins = winsPiece ?? WINS_MATERIAL_RE.exec(sentence);
     if (wins && winner && !isNegated(sentence, wins.index) && isRetaken(winner, true) && !gainsMaterial(winner)) return 'even trade';
-    const must = MUST_PLAY_RE.exec(sentence);
-    if (must && !HYPOTHETICAL_RE.test(sentence) && must[1].toLowerCase() === after.turn && hasOtherReply()) return 'forced';
     return null;
   }
 
   /** Which pieces stand where, and what they attack or defend. */
-  function checkBoard(sentence: string): string | null {
+  function checkBoard(sentence: string, topic: LineMove | undefined): string | null {
+    if (ROOK_LIFT_RE.test(sentence) && !isDenied(sentence, ROOK_LIFT_RE) && !HYPOTHETICAL_RE.test(sentence)) {
+      const lifts = [...lineMoves.values()].some(({ move: m, from }) => {
+        const piece = from.board.get(m.from);
+        const rank = (sq: Square) => (piece?.color === 'white' ? sq >> 3 : 7 - (sq >> 3));
+        return piece?.role === 'rook' && (m.from & 7) === (m.to & 7) && rank(m.from) < 2 && rank(m.to) > 1 && rank(m.to) < 5;
+      });
+      if (!lifts) return 'rook lift';
+    }
+    if (CONNECTS_ROOKS_RE.test(sentence) && !HYPOTHETICAL_RE.test(sentence) && !isDenied(sentence, CONNECTS_ROOKS_RE)) {
+      const connected = positions.some((p) =>
+        [...p.board.rook].some((sq) => {
+          const rook = p.board.get(sq)!;
+          return attacksOf(rook, sq, p.board.occupied).intersect(p.board.pieces(rook.color, 'rook')).nonEmpty();
+        })
+      );
+      if (!connected) return 'rooks';
+    }
+    if (BOTH_UNCASTLED_RE.test(sentence) && !(before.board.kingOf('white') === 4 && before.board.kingOf('black') === 60)) return 'castling side';
+    if (KING_SAFE_RE.test(sentence) && topic && !HYPOTHETICAL_RE.test(sentence)) {
+      // The next move of the line is a check that costs the side of this king a piece
+      const side = topic.from.turn;
+      const line = [played, best].find((l) => l.all.includes(topic.to));
+      const next = line?.all[line.all.indexOf(topic.to) + 1];
+      const named = sideNear(sentence, 0);
+      const own = !new RegExp(`\\b${opposite(side)}(?:'s)? king\\b`, 'i').test(sentence) && named !== opposite(side);
+      const costs = line?.quiet.some((p) => line.all.indexOf(p) > line.all.indexOf(topic.to) && balance(topic.to, side) - balance(p, side) >= 3);
+      if (own && next?.isCheck() && (costs || line!.all[line!.all.length - 1].isCheckmate())) return 'king safety';
+    }
     if (WRONG_WING_RE.test(sentence)) return 'castling side';
     const wing = KING_WING_RE.exec(sentence);
     if (wing && !HYPOTHETICAL_RE.test(sentence)) {
@@ -713,6 +786,11 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     }
     if (DRAWN_RE.test(sentence) && chances.length > 0 && !chances.some((c) => c >= 40 && c <= 60)) return 'draw';
     const file = FILE_RE.exec(sentence);
+    const open = /(?<!\b(?:half|semi)[- ])\bopen ([a-h])-file\b/i.exec(sentence);
+    if (open && !HYPOTHETICAL_RE.test(sentence) && !isNegated(sentence, open.index)) {
+      const pawns = SquareSet.fromFile(open[1].toLowerCase().charCodeAt(0) - 97);
+      if (!positions.some((p) => p.board.pawn.intersect(pawns).isEmpty())) return 'file';
+    }
     if (file && !FILE_PLAN_RE.test(sentence.slice(0, file.index))) {
       const before = [...sentence.slice(0, file.index).matchAll(/\b(white|black)\b/gi)].pop();
       const color = (file[2] ?? before?.[1])?.toLowerCase();
@@ -838,8 +916,9 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     const drop = BIG_DROP_RE.exec(sentence);
     if (drop && chanceBest !== undefined && chanceAfter !== undefined && chanceBest - chanceAfter < BIG_DROP) return 'chances';
     const advantage = ADVANTAGE_RE.exec(sentence);
-    if (advantage && !isNegated(sentence, advantage.index) && chances.length > 0 && (advantage[1] || !OTHER_ADVANTAGE_RE.test(sentence))) {
-      const min = /winning|decisive/i.test(advantage[1] ?? '') ? ADVANTAGE_MIN_CHANCE.winning : ADVANTAGE_MIN_CHANCE.other;
+    const strength = advantage?.[1] ?? advantage?.[2];
+    if (advantage && !/^if\b/i.test(sentence) && !isNegated(sentence, advantage.index) && chances.length > 0 && (strength || !OTHER_ADVANTAGE_RE.test(sentence))) {
+      const min = /winning|decisive/i.test(strength ?? '') ? ADVANTAGE_MIN_CHANCE.winning : ADVANTAGE_MIN_CHANCE.other;
       if (!reaches(sentence, sideOfClaim(sentence, advantage.index, topic), min)) return 'advantage';
     }
     const wins = WINS_GAME_RE.exec(sentence);
@@ -854,6 +933,42 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     if (victor && !isNegated(sentence, victor.index) && !HYPOTHETICAL_RE.test(sentence)) {
       if (!reaches(sentence, (victor[1] ?? victor[2]).toLowerCase() as Color, ADVANTAGE_MIN_CHANCE.winning)) return 'win';
     }
+    return checkWording(sentence) ?? checkOutlook(sentence);
+  }
+
+  /** The win chance of a side after the best move and after the played one. */
+  const chanceOf = (side: Color, c: number | undefined): number | undefined => (c === undefined || side === mover ? c : 100 - c);
+
+  /** How the win chances change, and how strong the words for it are. */
+  function checkWording(sentence: string): string | null {
+    if (chanceBest === undefined || chanceAfter === undefined) return null;
+    const shift = SHIFT_RE.exec(sentence);
+    if (shift) {
+      const side = (/\bfor (white|black)\b/i.exec(sentence.slice(shift.index))?.[1].toLowerCase() as Color | undefined) ?? mover;
+      const fits = (word: string, c: number) =>
+        /^w/i.test(word) ? c >= BETTER_MIN_CHANCE : /^l/i.test(word) ? c <= 100 - BETTER_MIN_CHANCE : c >= 35 && c <= 65;
+      if (!fits(shift[1], chanceOf(side, chanceBest)!) || !fits(shift[2], chanceOf(side, chanceAfter)!)) return 'win';
+    }
+    const leader = Math.max(chanceBest, 100 - chanceBest);
+    if (BECOMES_RE.test(sentence) && !wasBad && leader >= 70 && Math.abs(chanceBest - chanceAfter) < BIG_DROP) return 'win';
+    if (MUCH_BETTER_RE.test(sentence) && chanceBest < 30 && chanceBest - chanceAfter < 10 && !/\bwas\b/i.test(sentence)) {
+      if (sideNear(sentence, 0) !== opposite(mover)) return 'chances';
+    }
+    const slightly = SLIGHTLY_RE.exec(sentence);
+    if (slightly && !isNegated(sentence, slightly.index) && chancesFor(sentence).every((c) => Math.max(c, 100 - c) > 75)) return 'who is better';
+    return null;
+  }
+
+  /** Whose position is good. */
+  function checkOutlook(sentence: string): string | null {
+    const sideIn = (m: RegExpExecArray) => (m[1] ?? m[2]).toLowerCase() as Color;
+    const strong = STRONG_POSITION_RE.exec(sentence);
+    if (strong && !isNegated(sentence, strong.index) && !reaches(sentence, sideIn(strong), 35)) return 'who is better';
+    const favors = FAVORS_RE.exec(sentence);
+    // "gives White better chances" compares two moves of the same side
+    if (favors && !isNegated(sentence, favors.index) && (favors[1] || sideIn(favors) !== mover) && !reaches(sentence, sideIn(favors), 48)) return 'who is better';
+    const struggles = STRUGGLES_RE.exec(sentence);
+    if (struggles && !HYPOTHETICAL_RE.test(sentence) && !reaches(sentence, opposite(sideIn(struggles)), 40)) return 'who is better';
     const good = GOOD_CHANCES_RE.exec(sentence);
     if (good && !isNegated(sentence, good.index) && !reaches(sentence, sideNear(sentence, good.index), 50)) return 'chances';
     if (BOTH_SIDES_RE.test(sentence) && chances.length > 0 && !chancesFor(sentence).some(inBand)) return 'balance';
@@ -865,10 +980,14 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     // After stalemate, only advice about the best move can still speak of winning
     if (after.isStalemate() && bestSan && sentence.includes(bestSan.replace(/[+#]$/, ''))) return null;
     const topic = topicSan ? lineMoves.get(topicSan) : undefined;
+    topicLine = null;
+    if (topic && moveSan && bestSan && bestSan !== moveSan && SAME_MOVE_RE.test(sentence)) {
+      topicLine = topic.from === before ? (topicSan === plain(bestSan) ? 'best' : 'played') : best.all.includes(topic.from) ? 'best' : 'played';
+    }
     return (
       checkMotifs(sentence, previous) ??
       checkMoves(sentence, topicSan, topic) ??
-      checkBoard(sentence) ??
+      checkBoard(sentence, topic) ??
       checkMaterial(sentence, topic) ??
       checkChances(sentence, previous, topic)
     );
@@ -884,10 +1003,26 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     });
   const fixCheckSigns = (sentence: string): string =>
     sentence.replace(SPELLED_CHECK_RE, (all, san: string) => (givesCheck(san) ? `${san}+` : all));
+  /** The best reply is a choice, unless it is the only legal move. */
+  const hasChoice = [...after.allDests().values()].reduce((total, dests) => total + dests.size(), 0) > 1;
+  const softenMust = (sentence: string): string =>
+    sentence.replace(MUST_PLAY_RE, (all, who: string, san: string) =>
+      hasChoice && replySan && plain(san).replace(/^K?(?=[a-h][1-8]$)/, /king/i.test(who) ? 'K' : '$&') === replySan ? `${who} should` : all
+    );
 
   const wasBad = ctx.verdict === 'Blunder' || ctx.verdict === 'Mistake' || ctx.verdict === 'Inaccuracy';
   const replyFact = ctx.facts.find((f) => /best reply is/.test(f))?.replace(/#\.$/, '#, which is checkmate.') ?? '';
   const replySan = /best reply is ([^\s,]+?)[+#]?[.,]/.exec(replyFact)?.[1] ?? null;
+
+  /** Reasons that mean the sentence was wrong about who is better. */
+  const OUTLOOK_REASONS = new Set(['who is better', 'balance', 'advantage', 'win', 'chances', 'draw']);
+  /** Who really stands better after the move that the false sentence was about. */
+  const standingFact = (sentence: string, topic: string | null): string => {
+    const isBest = Boolean(bestSan && bestSan !== moveSan && (sentence.includes(plain(bestSan)) || topic === plain(bestSan)));
+    if (isBest && moveSan && sentence.includes(plain(moveSan))) return '';
+    const san = isBest ? bestSan : moveSan;
+    return ctx.facts.find((f) => san && f.startsWith(`After ${san}, `) && /\b(?:is|would be) (?:winning|clearly better|slightly better|about equal)\.$/.test(f)) ?? '';
+  };
 
   /** Plain engine facts, used when the opening sentence of the model was false. */
   function engineLead(): string {
@@ -947,14 +1082,16 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
             const lead = isLead ? engineLead() : '';
             // Do not lose the refutation together with a false remark about it
             const isReplyLost = replySan && sentence.includes(replySan) && ![...paragraphs, ...kept].some((t) => t.includes(replySan));
-            const substitute = lead || (isReplyLost ? replyFact : '');
+            const standing = reason && OUTLOOK_REASONS.has(reason) ? standingFact(sentence, topic) : '';
+            const isStandingKnown = [...paragraphs, ...kept].some((t) => t.includes(standing));
+            const substitute = lead || (isReplyLost ? replyFact : isStandingKnown ? '' : standing);
             if (substitute) kept.push(substitute);
             // "This capture" still has a move to point at when the replacement ends with it
             const pointsAt = [...substitute.matchAll(NAMED_MOVE_RE)].pop()?.[0].replace(/[+#]$/, '');
             previousDropped = !(pointsAt && last === pointsAt);
           } else {
             previousDropped = false;
-            kept.push(fixCheckSigns(sentence));
+            kept.push(softenMust(fixCheckSigns(sentence)));
           }
           isLead = false;
         });

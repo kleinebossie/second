@@ -133,7 +133,7 @@ export const BALANCED_RE = pattern(
 
 export const ADVANTAGE_RE = pattern(
   'i',
-  String.raw`\b(?:(winning|decisive|clear|massive|huge|dominant) (?:advantage|position|edge|lead)|`,
+  String.raw`\b(?:(winning|decisive|clear|massive|huge|dominant) (?:advantage|position|edge|lead)|(winning) (?:line|endgame|ending|game)|`,
   String.raw`(?:strong|good|solid|big|serious|significant) (?:advantage|edge|lead)(?! in\b))\b`,
 );
 
@@ -295,7 +295,7 @@ export const WINNER_RE = pattern(
   'i',
   String.raw`\b(white|black) (?:then |now |simply |also |quickly |still |immediately )?`,
   String.raw`(?:(?:wins (?:the game|easily|quickly|by force)|checkmates|mates|delivers (?:check)?mate)\b|`,
-  String.raw`(?:has|gets|secures|gains) (?:a |an |the )?(?:forced |easy |quick |winning )*(?:win|victory|mate|`,
+  String.raw`(?:has|gets|secures|gains|holds|keeps) (?:a |an |the )?(?:forced |easy |quick |winning )*(?:win|victory|mate|`,
   String.raw`checkmate)\b)|\bgives (white|black) (?:a |an )?(?:forced |easy |quick )*(?:win|victory|mate|checkmate)\b`,
 );
 
@@ -333,7 +333,7 @@ export const PINNED_PIECE_RE = pattern(
 );
 
 /** "This move", "It also": the sentence goes on about the move named before it. */
-export const SAME_MOVE_RE = /^(?:this|it|that|the (?:move|capture))\b/i;
+export const SAME_MOVE_RE = /^(?:this|it|that|castling|the (?:move|capture))\b/i;
 
 /** The first move in such a sentence is its subject: "The best move is Qe2, which ...". */
 export const SUBJECT_MOVE_RE = pattern(
@@ -440,9 +440,71 @@ export const BIG_DROP_RE = pattern(
   String.raw`\b(significantly|drastically|sharply|dramatically|heavily) (?:reduc|lower|decreas|drop|cut|hurt|damag)\w* (?:[\w']+ ){0,3}(?:chances|advantage)\b`,
 );
 
-/** "White must respond with h4". */
+const SAN = String.raw`(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)`;
+
+/** "White must respond with h4": the best reply is seldom the only one, so "must" becomes "should". */
 export const MUST_PLAY_RE = pattern(
-  'i',
-  String.raw`\b(white|black) (?:must|has to|is forced to) (?:\w+ )?(?:(?:respond|reply|answer|continue) with|play) `,
-  String.raw`(?:the move )?(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|O-O)`,
+  'gi',
+  String.raw`\b(white|black|the (?:white|black) king) (?:must|has to|is forced to)(?= (?:\w+ )?`,
+  String.raw`(?:(?:respond|reply|answer|continue) with|play|move to|move the king to) (?:the move )?(${SAN}))`,
 );
+
+/** "White will likely develop the bishop to d6", "Black can fight back with checks like Rh6+". */
+export const SIDE_MOVES_RE = pattern(
+  'gi',
+  String.raw`\b(white|black)\b(?!')(?: (?:will|can|could|may|might|must|should|also|then|now|likely|simply|has to|later|still|next|to))* `,
+  String.raw`(?:plays?|continues?|follows?|push(?:es)?|develops?|moves?|brings?|puts?|places?|fights?|checks?|responds?|repl(?:y|ies))\b`,
+  String.raw`(?:(?!\b(?:white|black|against|stop\w*|prevent\w*|avoid\w*|allow\w*|let\w*|meet\w*|after|because|if|when|while|but|`,
+  String.raw`before|to|defend\w*|from|and)\b)[^,;.]){0,40}? (${SAN}|(?:pawn|knight|bishop|rook|queen|king) to [a-h][1-8])(?![\w-]*[ -]`,
+  String.raw`(?:pawn|knight|bishop|rook|queen|king|square|file)\b)`,
+);
+
+/** "The follow-up plan involves developing the bishop to c3": the plan of the side that plays the move. */
+export const OWN_PLAN_RE = /\b(?:follow-up plan|the plan|next step|follow-up) (?:\w+ )?(?:involves?|includes?|is|will be)\b/i;
+export const PLAN_MOVE_RE = pattern('g', String.raw`(${SAN}|(?:pawn|knight|bishop|rook|queen|king) to [a-h][1-8])\b`);
+
+/** "Ne6+ to disrupt the white king": a side does not do that to itself. */
+export const AGAINST_OWN_RE = pattern(
+  'gi',
+  String.raw`\b(${SAN})\+? (?:to|and|which) (?:\w+ )?(?:checks?|attacks?|disrupts?|threatens?|harass(?:es)?|chases?|pressures?) `,
+  String.raw`(?:the )?(white|black)\b`,
+);
+
+/** "captures the white knight with Nxc5". */
+export const TAKES_COLOR_RE = pattern(
+  'gi',
+  String.raw`\b(?:captur\w+|tak\w+|win\w*) (?:of )?(?:the )?(white|black) (?:pawn|knight|bishop|rook|queen)(?: on [a-h][1-8])? with (${SAN})`,
+);
+
+export const TRADE_KIND_RE = /\b(?:trad(?:es?|ing)|exchang(?:es?|ing)|swap(?:s|ping)?) (?:off )?(?:the |a pair of )?(knight|bishop|rook)s\b/i;
+export const ROOK_LIFT_RE = /\brook lift\b/i;
+export const CONNECTS_ROOKS_RE = /\bconnect(?:s|ed|ing)? (?:the |his |her |their |its |white's |black's )?rooks\b/i;
+export const BOTH_UNCASTLED_RE = /\bboth (?:sides|players|kings) (?:have not (?:yet )?|haven't (?:yet )?|have yet to |are (?:still |yet )?un)castled?\b/i;
+
+/** "keeps the king safe", "moves the king to safety". */
+export const KING_SAFE_RE = /\bking (?:safe|safer|secure|to safety)\b/i;
+
+/** "from a winning position to a drawn state". */
+export const SHIFT_RE = pattern(
+  'i',
+  String.raw`\bfrom (?:a |an )?(?:\w+ )?(win|winning|won|draw|drawn|equal|balanced|loss|lost|losing)\b(?:(?! to )[^.;]){0,40} to `,
+  String.raw`(?:a |an )?(?:\w+ )?(win|winning|won|draw|drawn|equal|balanced|loss|lost|losing)\b`,
+);
+
+/** "becomes winning after this capture": not when that side was winning already. */
+export const BECOMES_RE = /\bbecomes? (?:much |clearly |completely |even |now )?(?:winning|stronger|better)\b/i;
+export const MUCH_BETTER_RE = /\bmuch (?:better|safer|stronger|healthier)\b/i;
+export const SLIGHTLY_RE = /\bslightly (?:better|worse|ahead)\b(?! in\b)/i;
+
+/** What a side has, with the lowest win chance that supports the words. */
+export const STRONG_POSITION_RE = pattern(
+  'i',
+  String.raw`\b(white|black) (?:\w+ )?(?:holds?|keeps?|has|maintains?|retains?|enjoys?) (?:a |an )?(?:very )?`,
+  String.raw`(?:strong|solid|good|comfortable|excellent|playable) (?:position|game|endgame)\b`,
+);
+export const FAVORS_RE = pattern(
+  'i',
+  String.raw`\bfavou?rable (?:position|endgame|game|middlegame|line) for (white|black)\b|`,
+  String.raw`\b(?:gives?|giving|leaves?|leaving) (white|black) (?:with )?(?:the )?better (?:chances|position|game|endgame)\b`,
+);
+export const STRUGGLES_RE = /\b(white|black) (?:\w+ )?(?:struggles? to|is struggling)\b/i;
