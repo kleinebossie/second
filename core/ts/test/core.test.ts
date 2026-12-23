@@ -922,4 +922,12 @@ describe("Trades and Chess960 castling", () => {
     expect(facts).toContain("Best move Ne7# is checkmate.");
     expect(facts.join(" ")).not.toContain("forks");
   });
+
+  it("says that a move is checkmate, and nothing that no longer matters", () => {
+    const fen = "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1";
+    const after = { fen: "", pvs: [{ score: { type: "mate" as const, value: 0 }, moves: [] }] };
+    expect(extractFacts("explain_move", fen, cp(0, ["a1a8"]), after, "a1a8")).toEqual([
+      "Ra8# is checkmate. The black king on g8 is in check and Black has no legal move.",
+    ]);
+  });
 });

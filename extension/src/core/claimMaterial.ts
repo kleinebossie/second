@@ -42,17 +42,17 @@ export function materialFits(k: ClaimPosition, sentence: string, side: Color | n
  * A capture that is taken back can still win a piece a few moves later. With `san`, only the line
  * that plays it counts, from the position before it and for the side that plays it.
  */
-export function gainsMaterial(k: ClaimPosition, san?: string): boolean {
+export function gainsMaterial(k: ClaimPosition, san?: string, side?: Color | null, min = san ? 1 : 2): boolean {
   const { best, played } = k;
   return [played, best].some((l) => {
-    const start = san ? l.all.findIndex((p, i) => i + 1 < l.all.length && movesInto(p, l.all[i + 1], san)) : 0;
+    const start = san ? l.all.findIndex((p, i) => i + 1 < l.all.length && (!side || p.turn === side) && movesInto(p, l.all[i + 1], san)) : 0;
     if (start < 0) return false;
     const from = l.all[start];
     const later = l.all.slice(start + 1);
     if (later.length > 0 && later[later.length - 1].isCheckmate()) return true;
     return later.some((p) => {
       const gain = balance(p, from.turn) - balance(from, from.turn);
-      return l.quiet.includes(p) && (san ? gain : Math.abs(gain)) >= 2;
+      return l.quiet.includes(p) && (san ? gain : Math.abs(gain)) >= min;
     });
   });
 }

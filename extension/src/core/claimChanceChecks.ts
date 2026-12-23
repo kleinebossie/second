@@ -33,10 +33,12 @@ import {
   MUCH_BETTER_RE,
   NAMED_MOVE_RE,
   OTHER_ADVANTAGE_RE,
+  POSITION_FOR_RE,
   QUEEN_TRADE_RE,
   SHIFT_RE,
   SHIFT_SIDE_RE,
   SLIGHTLY_RE,
+  SMALL_EDGE_RE,
   STANDS_BETTER_RE,
   STANDS_RE,
   STRONG_POSITION_RE,
@@ -49,7 +51,7 @@ import {
   WINS_GAME_RE,
 } from './claimPatterns.js';
 import type { Claim, ClaimPosition, Reason } from './claimPosition.js';
-import { isNegated, isPlanned, namesMove, sideNear } from './claimWords.js';
+import { firstSide, isNegated, isPlanned, namesMove, sideNear } from './claimWords.js';
 
 /** Around +0.4 pawns: less than that is an equal game. */
 const BETTER_MIN_CHANCE = 54;
@@ -181,7 +183,7 @@ export function checkStanding(k: ClaimPosition, claim: Claim): Reason | null {
 
 /** Advantages, and wins that a move is said to secure. */
 export function checkAdvantage(k: ClaimPosition, claim: Claim): Reason | null {
-  const { sentence, topic } = claim;
+  const { sentence } = claim;
   const { chances } = k;
   const keeps = KEEPS_ADVANTAGE_RE.exec(sentence);
   if (keeps && !isNegated(sentence, keeps.index) && !OTHER_ADVANTAGE_RE.test(sentence)) {
@@ -199,7 +201,7 @@ export function checkAdvantage(k: ClaimPosition, claim: Claim): Reason | null {
     const named = /\bfor (white|black)\b/i.exec(sentence)?.[1].toLowerCase() as Color | undefined;
     const winnerSide = named && /\blos(?:t|ing)$/i.test(wins[0]) ? opposite(named) : named;
     const byMove = /^\w*(?:secure|force|guarantee|ensure)/i.test(wins[0]);
-    const side = winnerSide ?? (byMove ? (sideNear(sentence, wins.index) ?? topic?.from.turn) : undefined);
+    const side = winnerSide ?? (byMove ? sideOfClaim(k, claim, wins.index + wins[0].length) : undefined);
     if (!hasChance(k, claim, side ?? null, ADVANTAGE_MIN_CHANCE.winning)) return 'win';
   }
   const victor = WINNER_RE.exec(sentence);
@@ -250,7 +252,7 @@ export function checkChanges(k: ClaimPosition, claim: Claim): Reason | null {
   const leader = Math.max(chanceBest, 100 - chanceBest);
   if (BECOMES_RE.test(sentence) && !wasBad && leader >= 70 && Math.abs(chanceBest - chanceAfter) < BIG_DROP) return 'win';
   if (MUCH_BETTER_RE.test(sentence) && chanceBest < 30 && chanceBest - chanceAfter < 10 && !/\bwas\b/i.test(sentence)) {
-    if (sideNear(sentence, 0) !== opposite(mover)) return 'chances';
+    if (firstSide(sentence) !== opposite(mover)) return 'chances';
   }
   const slightly = SLIGHTLY_RE.exec(sentence);
   if (slightly && !/\bthan\b/i.test(sentence) && !isNegated(sentence, slightly.index)) {
@@ -263,7 +265,7 @@ export function checkChanges(k: ClaimPosition, claim: Claim): Reason | null {
 export function checkOutlook(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence } = claim;
   const { chances, mover } = k;
-  const sideIn = (m: RegExpExecArray) => (m[1] ?? m[2]).toLowerCase() as Color;
+  const sideIn = (m: RegExpExecArray) => m.slice(1).find(Boolean)!.toLowerCase() as Color;
   const strong = STRONG_POSITION_RE.exec(sentence);
   if (strong && !isNegated(sentence, strong.index) && !hasChance(k, claim, sideIn(strong), 35)) return 'who is better';
   const favors = FAVORS_RE.exec(sentence);
@@ -271,6 +273,14 @@ export function checkOutlook(k: ClaimPosition, claim: Claim): Reason | null {
   if (favors && !isNegated(sentence, favors.index) && (favors[1] || sideIn(favors) !== mover)) {
     if (!hasChance(k, claim, sideIn(favors), 48)) return 'who is better';
   }
+  const placed = POSITION_FOR_RE.exec(sentence);
+  if (placed && !isNegated(sentence, placed.index) && !HYPOTHETICAL_RE.test(sentence)) {
+    const [side, word] = [placed[2] ?? placed[3] ?? placed[5], placed[1] ?? placed[4] ?? placed[6]].map((x) => x.toLowerCase());
+    const min = /better|worse/.test(word) ? BETTER_MIN_CHANCE : ADVANTAGE_MIN_CHANCE.winning;
+    if (!hasChance(k, claim, /winning|better/.test(word) ? (side as Color) : opposite(side as Color), min)) return 'who is better';
+  }
+  const edge = SMALL_EDGE_RE.exec(sentence);
+  if (edge && !isNegated(sentence, edge.index) && !hasChance(k, claim, sideIn(edge), 50)) return 'who is better';
   const struggles = STRUGGLES_RE.exec(sentence);
   if (struggles && !HYPOTHETICAL_RE.test(sentence) && !hasChance(k, claim, opposite(sideIn(struggles)), 40)) return 'who is better';
   const good = GOOD_CHANCES_RE.exec(sentence);

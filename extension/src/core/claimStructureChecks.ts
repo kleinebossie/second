@@ -33,6 +33,7 @@ const positionsFor = (k: ClaimPosition, claim: Claim): Chess[] => [...k.position
 
 /** Return true when the king stands where castling puts it, with no rook left in the corner beside it. */
 function looksCastled(p: Chess, side: Color, wing?: string): boolean {
+  if (p.castles.castlingRights.intersect(p.board[side]).nonEmpty()) return false;
   const king = p.board.kingOf(side)!;
   const file = king & 7;
   if (king >> 3 !== (side === 'white' ? 0 : 7) || (file > 2 && file < 6)) return false;

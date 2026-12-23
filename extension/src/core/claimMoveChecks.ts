@@ -2,6 +2,7 @@
 
 import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
+import { SquareSet } from 'chessops/squareSet';
 import type { Color, Role, Square } from 'chessops/types';
 import { opposite, parseSquare } from 'chessops/util';
 import {
@@ -54,15 +55,16 @@ import {
   THREAT_SAN_RE,
   TRADE_KIND_RE,
   WINS_MATERIAL_RE,
+  WINS_PAWN_RE,
   WINS_PIECE_RE,
 } from './claimPatterns.js';
 import type { Claim, ClaimPosition, Reason } from './claimPosition.js';
-import { isNegated, isPlanned, sideNear } from './claimWords.js';
+import { firstSide, isNegated, isPlanned, sideNear } from './claimWords.js';
 
 interface Attack {
   /** Undefined for "this move". */
   san: string | undefined;
-  verb: 'attack' | 'defend' | 'protect';
+  verb: 'attack' | 'threaten' | 'defend' | 'protect';
   color: Color | undefined;
   role: Role;
   square: Square | undefined;
@@ -72,7 +74,7 @@ interface Attack {
 function readAttack(sentence: string): Attack | null {
   const read = (san: string | undefined, verb: string, color: string | undefined, role: string, square: string | undefined): Attack => ({
     san,
-    verb: verb.toLowerCase().replace(/(?:s|ing)$/, '') as Attack['verb'],
+    verb: verb.toLowerCase().replace(/(?:s|ing)$/, '').replace('hit', 'attack') as Attack['verb'],
     color: color?.toLowerCase() as Color | undefined,
     role: role.toLowerCase() as Role,
     square: square ? parseSquare(square.toLowerCase()) : undefined,
@@ -86,17 +88,22 @@ function readAttack(sentence: string): Attack | null {
   return read(later[1] ?? later[2], later[4] ?? later[5] ?? later[6], later[7], later[8] ?? later[10], later[9]);
 }
 
+/** A piece can threaten along a line that is still blocked. */
+const aims = (p: Chess, side: Color, sq: Square): boolean => p.kingAttackers(sq, side, SquareSet.empty()).nonEmpty();
+
 /** Return true when a move reaches such a piece, opens the line of one that does, or takes away an attacker of it. */
 function reachesPiece({ from, to }: LineMove, { verb, role, square }: Attack): boolean {
   const attackersOf = (p: Chess, sq: Square) => p.kingAttackers(sq, to.turn, p.board.occupied);
   // In Chess960 the king can castle to the square of its rook
   const isNew = (origin: Square, sq: Square) =>
     !reaching(from, from.turn, sq).has(origin) || from.board.getRole(origin) !== to.board.getRole(origin);
-  return [...to.board.pieces(verb === 'attack' ? to.turn : from.turn, role)].some(
+  const isHostile = verb === 'attack' || verb === 'threaten';
+  return [...to.board.pieces(isHostile ? to.turn : from.turn, role)].some(
     (sq) =>
       (square === undefined || sq === square) &&
       ([...reaching(to, from.turn, sq)].some((origin) => isNew(origin, sq)) ||
-        (verb !== 'attack' && attackersOf(from, sq).diff(attackersOf(to, sq)).nonEmpty()))
+        (verb === 'threaten' && aims(to, from.turn, sq)) ||
+        (!isHostile && attackersOf(from, sq).diff(attackersOf(to, sq)).nonEmpty()))
   );
 }
 
@@ -134,8 +141,8 @@ export function checkNamedMove(k: ClaimPosition, claim: Claim): Reason | null {
   const attack = readAttack(sentence);
   if (attack && !HYPOTHETICAL_RE.test(sentence)) {
     const { san, verb, color } = attack;
-    const later = movesNamed(k, san, claim).filter(({ to }) => !color || (verb === 'attack' ? to.turn : opposite(to.turn)) === color);
-    if (later.length > 0 && !later.some((m) => reachesPiece(m, attack))) return `${verb}s`;
+    const later = movesNamed(k, san, claim).filter(({ to }) => !color || (verb === 'attack' || verb === 'threaten' ? to.turn : opposite(to.turn)) === color);
+    if (later.length > 0 && !later.some((m) => reachesPiece(m, attack))) return verb === 'threaten' ? 'threat' : `${verb}s`;
   }
   const castled = HAS_CASTLED_RE.exec(sentence);
   if (castled && !HYPOTHETICAL_RE.test(sentence)) {
@@ -237,7 +244,7 @@ export function checkCaptures(k: ClaimPosition, claim: Claim): Reason | null {
   // "Nxe4 wins a pawn" when it takes a knight
   const sans = [...sentence.matchAll(CAPTURE_SAN_RE)].map((m) => plain(m[0]));
   const quiet = MOVE_CAPTURES_RE.exec(sentence);
-  if (quiet && !HYPOTHETICAL_RE.test(sentence) && sidesOf(k, quiet[1]).size > 0 && rolesTakenBy(k, quiet[1]).size === 0) {
+  if (quiet && !HYPOTHETICAL_RE.test(sentence) && sidesOf(k, quiet[1] ?? quiet[2]).size > 0 && rolesTakenBy(k, quiet[1] ?? quiet[2]).size === 0) {
     return 'captured piece';
   }
   const taken = TAKES_RE.exec(sentence);
@@ -249,7 +256,7 @@ export function checkCaptures(k: ClaimPosition, claim: Claim): Reason | null {
         ? [...roles].some((r) => r !== 'pawn')
         : roles.has(said as Role) || (/^win\w* a pawn/i.test(taken[0]) && /\b(?:wins|losing) a pawn\b/.test(factText));
     // "Nxc7+ forks the king and the rook, winning the rook": the second piece falls later
-    const winsLater = said === 'piece' ? gainsMaterial(k, sans[0]) : said !== 'pawn' && winsNext(k, claim, sans[0], said as Role);
+    const winsLater = said === 'piece' ? gainsMaterial(k, sans[0], null, 2) : said !== 'pawn' && winsNext(k, claim, sans[0], said as Role);
     if (roles.size > 0 && !fits && !(/^win/i.test(taken[0]) && winsLater)) return 'captured piece';
   }
   for (const m of HYPOTHETICAL_RE.test(sentence) ? [] : sentence.matchAll(SIDE_TAKES_RE)) {
@@ -266,6 +273,8 @@ export function checkCaptures(k: ClaimPosition, claim: Claim): Reason | null {
     if (/x/.test(taker) ? (target?.role ?? 'pawn') !== role : takesBest || /^(?:this|the move)\b/i.test(sentence)) return 'captured piece';
   }
   const free = FREE_RE.exec(sentence);
+  // Both sides can take on the same square with the same kind of piece
+  const side = firstSide(sentence);
   const winsPiece = WINS_PIECE_RE.exec(sentence);
   const takesNow = sans.length === 0 && SAME_MOVE_RE.test(sentence) && topicSan?.includes('x');
   const claimAt = (free ?? winsPiece ?? WINS_MATERIAL_RE.exec(sentence) ?? TRADE_KIND_RE.exec(sentence))?.index;
@@ -277,9 +286,9 @@ export function checkCaptures(k: ClaimPosition, claim: Claim): Reason | null {
     const roles = [trader.move.from, trader.move.to].map((sq) => trader.from.board.get(sq)?.role);
     if (roles.some((role) => role !== kind)) return 'trade';
   }
-  if (free && winner && !isNegated(sentence, free.index) && isRetaken(k, winner)) return 'free';
+  if (free && winner && !isNegated(sentence, free.index) && isRetaken(k, winner, side)) return 'free';
   const wins = winsPiece ?? WINS_MATERIAL_RE.exec(sentence);
-  if (wins && winner && !isKnownWin(k, winner) && !isNegated(sentence, wins.index) && isRetaken(k, winner, true) && !gainsMaterial(k, winner)) return 'even trade';
+  if (wins && winner && !isKnownWin(k, winner) && !isNegated(sentence, wins.index) && isRetaken(k, winner, side, true) && !gainsMaterial(k, winner, side, winsPiece ? 2 : 1)) return 'even trade';
   return null;
 }
 
@@ -317,16 +326,18 @@ export function checkWinnings(k: ClaimPosition, claim: Claim): Reason | null {
     if (isTraded || !falls(dropLine, k.mover, drops![2].toLowerCase())) return 'loss';
   }
   const wins = SIDE_WINS_RE.exec(sentence);
-  if (wins && !isNegated(sentence, wins.index) && !isPlanned(sentence, wins.index)) {
+  if (wins && !/\bpromot/i.test(sentence) && !isNegated(sentence, wins.index) && !isPlanned(sentence, wins.index)) {
     const loser = opposite(wins[1].toLowerCase() as Color);
     const lines = [k.played, k.best].filter((l) => l.moves.length > 0);
     const isLong = lines.every((l) => l.moves.length >= MIN_LINE_PLIES);
     if (isLong && !lines.some((l) => falls(l, loser, wins[2].toLowerCase()))) return 'captured piece';
   }
-  const gains = WINS_MATERIAL_RE.exec(sentence);
+  const gains = WINS_MATERIAL_RE.exec(sentence) ?? WINS_PAWN_RE.exec(sentence);
   const san = gains ? [...sentence.slice(0, gains.index).matchAll(NAMED_MOVE_RE)].map((m) => m[0]) : [];
   const line = san.length === 1 && sentence.startsWith(san[0]) ? lineOf(san[0]) : undefined;
   if (line && !isKnownWin(k, san[0]) && line.moves.length >= MIN_LINE_PLIES && !isNegated(sentence, gains!.index)) {
+    // "wins a pawn" after giving something for it
+    if (!/material/i.test(gains![0]) && falls(line, opposite(k.mover), 'pawn')) return null;
     if ([...line.quiet, ...line.all.slice(-1)].every((p) => balance(p, k.mover) <= balance(k.before, k.mover))) return 'material';
   }
   return null;

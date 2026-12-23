@@ -365,7 +365,7 @@
     },
     {
      "id": "test_070",
-     "text": "Black delivers immediate checkmate with Qh2. The white king sits trapped on h4 with no escape squares. This decisive blow ends the game instantly in Black's favor. White holds no defense against this forced mate. The position is a perfect endgame where material advantage ensures victory. This move secures a full point for Black with no resistance.",
+     "text": "Black delivers immediate checkmate with Qh2. The white king on h4 has no escape squares and cannot capture the queen. This decisive blow ends the game instantly. White offers no legal moves to survive the attack. The position offers a full point for Black. This move secures a complete victory in just one move.",
      "failed": []
     },
     {
@@ -552,7 +552,7 @@
     },
     {
      "id": "test_107",
-     "text": "Black holds a slight edge with better development in this opening phase. The move Nb4 is the best choice to challenge White immediately. This knight jump creates strong pressure on the queenside. Other options like Qc7 or e5 are playable but less active. By playing Nb4, Black forces White to react carefully to the new threat.",
+     "text": "Black holds a slight edge with better development in this opening phase. The move Nb4 is the best choice to challenge White immediately. This knight jump creates strong pressure on the queenside. Other options like Qc7 or e5 are playable but less active. By playing Nb4, Black forces White to react carefully to the new threat. This active approach keeps the advantage and limits White's counterplay effectively.",
      "failed": []
     },
     {
@@ -1441,7 +1441,7 @@
     },
     {
      "id": "test_284",
-     "text": "The move Ne4 is a mistake because it lets White play e3. This reply keeps the position equal. The best move is dxc4. After dxc4, Black gets an extra pawn and stays ahead. Playing Ne4 misses this chance to win a piece. Always take the free pawn when it is safe.",
+     "text": "The move Ne4 is a mistake because it lets White play e3. This reply keeps the position equal. The best move is dxc4. This captures the white pawn and wins material. After dxc4, Black gets an extra pawn and stays ahead. Playing Ne4 misses this chance to win a piece. Always take the free pawn when it is safe.",
      "failed": []
     },
     {
@@ -1981,7 +1981,7 @@
     },
     {
      "id": "test_070",
-     "text": "Black delivers immediate checkmate with Qh2. The white king on h4 has no escape squares. This move ends the game instantly in the endgame phase. Black holds a massive material advantage that guarantees victory. The position offers no resistance against this precise tactical blow. White cannot block or capture the queen. The game concludes here with a full point for Black.",
+     "text": "Black delivers immediate checkmate with Qh2. The white king on h4 has no escape squares. This move ends the game instantly. White cannot block or capture the queen. The position offers no defense against this final blow. Black wins the game completely with this decisive move.",
      "failed": []
     },
     {
@@ -2864,7 +2864,7 @@
     },
     {
      "id": "test_243",
-     "text": "Capturing the pawn with cxd4 is a mistake because it releases central tension too early. After cxd4, Black is winning. This trade allows Black to develop comfortably while White remains uncastled. The best move is Nd2.",
+     "text": "Capturing the pawn with cxd4 is a mistake because it releases central tension too early. After cxd4, Black is winning. This trade allows Black to develop comfortably while White remains uncastled. The best move is Nd2. This develops the knight safely and prepares for castling without giving Black an easy advantage.",
      "failed": []
     },
     {

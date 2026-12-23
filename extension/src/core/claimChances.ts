@@ -3,7 +3,7 @@
 import type { Color } from 'chessops/types';
 import { GONE_RE, HAD_WIN_RE, KEEPS_RE, OTHER_LINE_RE, STAYS_RE } from './claimPatterns.js';
 import type { Claim, ClaimPosition } from './claimPosition.js';
-import { namesMove, sideNear } from './claimWords.js';
+import { firstSide, namesMove, sideNear } from './claimWords.js';
 
 /** A side with a win chance outside this band does not have a balanced game. */
 const BALANCED_BAND: readonly [number, number] = [41, 59];
@@ -51,6 +51,7 @@ export function chanceOf(k: ClaimPosition, side: Color, chance: number | undefin
 export function sideOfClaim(k: ClaimPosition, { sentence, topic }: Claim, index: number): Color | null {
   const { mover } = k;
   const named = sideNear(sentence, index);
-  if (named || /\b(?:white|black)\b/i.test(sentence) || !KEEPS_RE.test(sentence.slice(0, index))) return named;
+  // "This keeps the winning position without allowing Black any chances": a side after the claim settles nothing
+  if (named || firstSide(sentence) || !KEEPS_RE.test(sentence.slice(0, index))) return named;
   return topic?.from.turn ?? (/^(?:playing|taking|capturing|unlike)\b/i.test(sentence) ? mover : null);
 }

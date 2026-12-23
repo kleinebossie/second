@@ -7,7 +7,7 @@ import type { Color, Role, Square } from 'chessops/types';
 import { opposite, parseSquare } from 'chessops/util';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { balance, isUncastled, isUndefended, plain, reaching, SAN_ROLES } from './claimBoard.js';
-import { leavesHome, mateIsNear, namesRealFork, opensFile, pinIsReal } from './claimMoves.js';
+import { forkIsReal, leavesHome, mateIsNear, opensFile, pinIsReal, skewerIsReal } from './claimMoves.js';
 import {
   BOTH_UNCASTLED_RE,
   CAN_CASTLE_RE,
@@ -36,16 +36,17 @@ import {
   PINNED_TO_RE,
   PLAN_RE,
   ROOK_LIFT_RE,
+  SKEWER_RE,
   SQUARE_PIECE_RE,
   UNDEFENDED_RE,
   WRONG_WING_RE,
 } from './claimPatterns.js';
 import type { Claim, ClaimPosition, Reason } from './claimPosition.js';
-import { isAbsent, isDenied, isNegated, isPlanned, sideNear } from './claimWords.js';
+import { firstSide, isAbsent, isDenied, isNegated, isPlanned, sideNear } from './claimWords.js';
 
 const MOTIFS: Array<[RegExp, Reason]> = [
   [FORK_RE, 'fork'],
-  [/\bskewer(?:s|ed|ing)?\b/i, 'skewer'],
+  [SKEWER_RE, 'skewer'],
   [/\bdiscovered (?:attack|check)\b/i, 'discovered'],
 ];
 
@@ -58,8 +59,8 @@ export function checkMotifs(k: ClaimPosition, claim: Claim): Reason | null {
   for (const [re, word] of MOTIFS) {
     if (!re.test(sentence) || isDenied(sentence, re) || factText.includes(word)) continue;
     if (word === 'discovered' && hasDiscoveredCheck) continue;
-    const named = /\bthis (?:fork|double attack)\b/i.test(sentence) ? previous : sentence;
-    if (word === 'fork' && namesRealFork(k, named, previous)) continue;
+    if (word === 'fork' && (forkIsReal(k, claim) || (/\bthis (?:fork|double attack)\b/i.test(sentence) && FORK_RE.test(previous)))) continue;
+    if (word === 'skewer' && (skewerIsReal(k, claim) || (/\bthis skewer\b/i.test(sentence) && SKEWER_RE.test(previous)))) continue;
     return word;
   }
   const laterPin = /\b(?:can|could|may|might|would|if|later) (?:\w+ )?pin\b/i.test(sentence);
@@ -96,7 +97,7 @@ export function checkKings(k: ClaimPosition, claim: Claim): Reason | null {
     const side = topic.from.turn;
     const line = [played, best].find((l) => l.all.includes(topic.to));
     const next = line?.all[line.all.indexOf(topic.to) + 1];
-    const named = sideNear(sentence, 0);
+    const named = firstSide(sentence);
     const own = !new RegExp(`\\b${opposite(side)}(?:'s)? king\\b`, 'i').test(sentence) && named !== opposite(side);
     const costs = line?.quiet.some((p) => line.all.indexOf(p) > line.all.indexOf(topic.to) && balance(topic.to, side) - balance(p, side) >= 3);
     if (own && next?.isCheck() && (costs || line!.all[line!.all.length - 1].isCheckmate())) return 'king safety';
@@ -243,7 +244,7 @@ export function checkPieces(k: ClaimPosition, claim: Claim): Reason | null {
   const delivers = DELIVERS_MATE_RE.exec(sentence);
   if (delivers) {
     const mates = positions.some((p) => {
-      const m = parseSan(p, plain(delivers[1] ?? delivers[2]));
+      const m = parseSan(p, plain(delivers[1] ?? delivers[2] ?? delivers[3]));
       if (!m) return false;
       const next = p.clone();
       next.play(m);

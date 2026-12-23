@@ -424,6 +424,16 @@ def test_safety_fact_needs_a_safe_square() -> None:
     assert not any("Qc8 moves" in f for f in _move_facts(fen, "b5b7", ["b5b7"], ["d7c8", "b7c8"]))
 
 
+def test_checkmate_fact() -> None:
+    """After mate nothing else matters."""
+    fen = "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"
+    before = {"fen": fen, "pvs": [{"score": {"type": "mate", "value": 1}, "moves": ["a1a8"]}]}
+    after = {"fen": "", "pvs": [{"score": {"type": "mate", "value": 0}, "moves": []}]}
+    assert extract_facts("explain_move", fen, before, after, "a1a8") == [
+        "Ra8# is checkmate. The black king on g8 is in check and Black has no legal move."
+    ]
+
+
 def test_mating_best_move_is_called_checkmate() -> None:
     """A best move that mates is checkmate, also when it attacks two pieces."""
     fen = "r1b2rk1/bpp2pp1/p2p2q1/3Np2Q/8/3P3P/PPP2PP1/R1B2RK1 w - - 5 19"

@@ -1101,4 +1101,42 @@ describe('wording that once cost a true sentence', () => {
     const guard = createClaimGuard({ ...QUIET, verdict: null })!;
     expect(guard.check('Nc6 forks the king and the queen.', true).text).toBe("After Nc6, White's best reply is Bb5.");
   });
+
+  // Positions and engine lines from the fifth review of v1.1.4
+  const ROOK_ENDING = context('8/pr3pkp/4p1p1/4P3/P2P4/1rP5/RP4PP/5RK1 w - - 0 23', 'f1f2', [250, 'f1f2 b3b6 b2b4 b6a6 a4a5 h7h5 h2h3'], [250, 'b3b6 b2b4 b6a6 a4a5 h7h5 h2h3'], 'Best');
+  const PAWN_ENDING = context('8/8/p5k1/1p4P1/1P4K1/3b4/8/8 b - - 5 57', 'a6a5', [-900, 'a6a5 b4a5 b5b4 a5a6 b4b3 a6a7 d3e4'], [-900, 'b4a5 b5b4 a5a6 b4b3 a6a7 d3e4'], 'Only move');
+  const BACK_RANK = context('6k1/5ppp/8/8/8/8/5PPP/3RQ1K1 w - - 0 1', 'e1e8', [9990, 'e1e8'], [10000, ''], 'Best');
+  const SAME_SQUARE = context('r3qrk1/pbp1n1bp/np4p1/3p2B1/8/P1N2NP1/1PP1QPBP/3R1RK1 w - - 0 15', 'c3d5', [30, 'd1e1 c7c5 g5e7 e8e7 e2e7'], [-200, 'e7d5 e2e8 a8e8 c2c4 d5f6 b2b4'], 'Blunder');
+  const UNCASTLED_960 = context('nrkbbrqn/pppppppp/8/8/8/8/PPPPPPPP/NRKBBRQN w KQkq - 0 1', 'e2e4', [20, 'e2e4 e7e5'], [20, 'e7e5 h1g3'], 'Best');
+  const KNIGHT_FORK = context('r3k3/2N2ppp/8/8/8/8/5PPP/6K1 b q - 0 1', 'e8d8', [300, 'e8d7 c7a8'], [300, 'c7a8 f7f6'], 'Good');
+  const LINED_UP = context('4r1k1/5ppp/8/4q3/8/8/5PPP/1R2R1K1 w - - 0 1', 'g1f1', [900, 'e1e5 e8e5'], [-300, 'e5e1 b1e1'], 'Blunder');
+
+  it.each<[string, ClaimContext, string[]]>([
+    ['who holds the advantage', ROOK_ENDING, ['This precise rook move maintains the winning position without allowing Black any real chances.', "Rf2 secures the win by limiting Black's counterplay.", 'Rf2 gives a clear advantage to White.']],
+    ['the side that plays the move', PAWN_ENDING, ["Playing a5 secures the win by limiting White's counterplay effectively."]],
+    ['a mate named by its square', BACK_RANK, ['The queen on e8 delivers checkmate.', 'The queen moves to e8 and delivers checkmate.', 'Qe8# is checkmate.']],
+    ['both sides taking on one square', SAME_SQUARE, ['Black replies with Nxd5, winning a knight for a pawn.']],
+    ['a Chess960 king that has not castled', UNCASTLED_960, ['White has not castled yet.', 'White can castle kingside.', 'White will castle kingside.']],
+    ['a fork on the board', KNIGHT_FORK, ['The knight on c7 forks the king and the rook.']],
+    ['a skewer on the board', LINED_UP, ['The rook on e1 skewers the queen and the rook.']],
+    ['a verdict for one side', SAME_SQUARE, ['Nxd5 is bad for White.', 'Nxd5 is best met by Nxd5.']],
+  ])('is right about %s', (_name, ctx, sentences) => {
+    for (const sentence of sentences) expect([sentence, drops(ctx, `Some words first. ${sentence}`)]).toEqual([sentence, []]);
+  });
+
+  it.each<[string, ClaimContext]>([
+    ['Black has a small edge.', ROOK_ENDING],
+    ['The position favors Black.', ROOK_ENDING],
+    ['This keeps Black on top.', ROOK_ENDING],
+    ['Rf2 gives a clear advantage to Black.', ROOK_ENDING],
+    ["Black's move gives a clear advantage to White.", PAWN_ENDING],
+    ['Rf2 threatens the rook on b7.', ROOK_ENDING],
+    ['Rf2 wins a pawn.', ROOK_ENDING],
+    ['b4 captures a pawn.', ROOK_ENDING],
+    ['Qe7 is checkmate.', BACK_RANK],
+    ['The knight on c7 forks the queen and the rook.', KNIGHT_FORK],
+    ['The rook on e1 skewers the queen and the bishop.', LINED_UP],
+  ])('is not fooled by: %s', (claim, ctx) => {
+    expect(drops(ctx, `Some words first. ${claim}`)).toEqual([claim]);
+  });
 });

@@ -2438,6 +2438,12 @@ def extract_facts(
             stalemate = f"{board_before.san(move)} is stalemate. {opponent} has no legal move and the game is a draw."
             return [f for f in (_compute_capture_fact(board_before, move), stalemate) if f]
 
+        if board_after.is_checkmate():
+            opponent = "White" if board_after.turn == chess.WHITE else "Black"
+            king = f"The {opponent.lower()} king on {chess.square_name(board_after.king(board_after.turn) or 0)} is in check"
+            checkmate = f"{board_before.san(move)} is checkmate. {king} and {opponent} has no legal move."
+            return [f for f in (checkmate, _compute_capture_fact(board_before, move)) if f]
+
         # 0. Who stands better. The model overlooks this lower down, and calls a lost position balanced
         raw_facts.append(_compute_standing_fact(board_before, move, eval_after))
         raw_facts.append(_compute_alternative_standing_fact(board_before, move, eval_before))

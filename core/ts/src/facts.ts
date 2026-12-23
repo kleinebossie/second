@@ -2716,6 +2716,13 @@ export function extractFacts(
       return [computeCaptureFact(posBefore, move), stalemate].filter((f): f is string => Boolean(f));
     }
 
+    if (posAfter.isCheckmate()) {
+      const opponent = posAfter.turn === "white" ? "White" : "Black";
+      const king = `The ${posAfter.turn} king on ${makeSquare(posAfter.board.kingOf(posAfter.turn)!)} is in check`;
+      const checkmate = `${makeSan(posBefore, move)} is checkmate. ${king} and ${opponent} has no legal move.`;
+      return [checkmate, computeCaptureFact(posBefore, move)].filter((f): f is string => Boolean(f));
+    }
+
     // 0. Who stands better. The model overlooks this lower down, and calls a lost position balanced
     rawFacts.push(computeStandingFact(posBefore, move, evalAfter));
     rawFacts.push(computeAlternativeStandingFact(posBefore, move, evalBefore));

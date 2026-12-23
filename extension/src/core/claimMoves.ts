@@ -4,17 +4,18 @@ import { attacks as attacksOf, ray } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import { makeSan, parseSan } from 'chessops/san';
 import { SquareSet } from 'chessops/squareSet';
-import { type Color, isNormal, type Role } from 'chessops/types';
+import { type Color, isNormal, type Role, type Square } from 'chessops/types';
 import { opposite, parseSquare } from 'chessops/util';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { capturedRole, hasMateInOne, type LineMove, plain, playSan, readSan } from './claimBoard.js';
 import {
-  ANY_SAN_RE,
   FORK_RE,
   IS_PINNED_RE,
   NAMED_MOVE_RE,
   PINNED_PIECE_RE,
   PINNED_TO_RE,
+  SAME_MOVE_RE,
+  SKEWER_RE,
 } from './claimPatterns.js';
 import type { Claim, ClaimPosition } from './claimPosition.js';
 
@@ -68,10 +69,10 @@ export function rolesTakenBy(k: ClaimPosition, san: string): Set<Role> {
   );
 }
 
-/** Return true when the engine line takes back right after this capture. */
-export function isRetaken(k: ClaimPosition, san: string, onlyEvenTrades = false): boolean {
+/** Return true when the engine line takes back right after this capture. With `side`, only its own move counts. */
+export function isRetaken(k: ClaimPosition, san: string, side: Color | null, onlyEvenTrades = false): boolean {
   return [k.played, k.best].some(({ all, moves }) => {
-    const i = moves.findIndex((move, n) => plain(makeSan(all[n], move)) === san);
+    const i = moves.findIndex((move, n) => plain(makeSan(all[n], move)) === san && (!side || all[n].turn === side));
     if (i < 0) return false;
     const taken = capturedRole(all[i], moves[i]);
     const taker = all[i].board.getRole(moves[i].from);
@@ -106,25 +107,59 @@ export function leavesHome(k: ClaimPosition, san: string): boolean {
   return from.length === 0 || from.some((rank) => rank === 0 || rank === 7);
 }
 
-/** Return true when a move in the sentence attacks every piece that the sentence says it forks. */
-export function namesRealFork(k: ClaimPosition, sentence: string, previous: string): boolean {
-  const { positions } = k;
-  const [claim] = sentence.slice(FORK_RE.exec(sentence)?.index ?? 0).split(/\b(?:while|and (?:wins?|winning|captur\w+|tak\w+))\b/i);
-  const said = [...claim.matchAll(/\b(king|queen|rook|bishop|knight|pawn)s?\b/gi)].map((m) => m[1].toLowerCase() as Role);
-  const named = [...sentence.matchAll(ANY_SAN_RE)];
+/** The positions right after the moves that a sentence names, also when a move is still a threat. */
+function afterNamedMoves(k: ClaimPosition, { sentence, previous, topic }: Claim): LineMove[] {
+  const named = [...sentence.matchAll(NAMED_MOVE_RE)].map((m) => m[0]);
+  if (named.length === 0 && topic) return SAME_MOVE_RE.test(sentence) ? [topic] : [];
   // "This capture forks ...": the last move of the sentence before it
-  const forks = named.length === 0 && /^this\b/i.test(sentence) ? [...previous.matchAll(ANY_SAN_RE)].slice(-1) : named;
-  return forks.some(([san]) =>
-    positions.some((p) => {
-      const m = readSan(p, san);
-      if (!m) return false;
-      const next = p.clone();
-      next.play(m);
-      const attacked = attacksOf(next.board.get(m.to)!, m.to, next.board.occupied).intersect(next.board[next.turn]);
-      const targets = said.includes('pawn') ? attacked : attacked.diff(next.board.pawn);
-      return targets.size() >= 2 && said.every((role) => targets.intersect(next.board[role]).nonEmpty());
-    })
+  const sans = named.length === 0 && /^this\b/i.test(sentence) ? [...previous.matchAll(NAMED_MOVE_RE)].slice(-1).map((m) => m[0]) : named;
+  const starts = [...k.positions, ...followNamed(k, sentence).map((m) => m.to)];
+  return sans.flatMap((san) => starts.flatMap((p) => playSan(p, san, true) ?? []));
+}
+
+/** The piece roles that a sentence names from its first `re` match on, up to the next claim. */
+function rolesSaid(sentence: string, re: RegExp): Role[] {
+  const [claim] = sentence.slice(re.exec(sentence)?.index ?? 0).split(/\b(?:while|and (?:wins?|winning|captur\w+|tak\w+))\b/i);
+  return [...claim.matchAll(/\b(king|queen|rook|bishop|knight|pawn)s?\b/gi)].map((m) => m[1].toLowerCase() as Role);
+}
+
+/** Return true when a move that the sentence is about, or else a piece on the board, attacks all that it is said to fork. */
+export function forkIsReal(k: ClaimPosition, claim: Claim): boolean {
+  const said = rolesSaid(claim.sentence, FORK_RE);
+  const forksFrom = (p: Chess, from: Square) => {
+    const piece = p.board.get(from)!;
+    const attacked = attacksOf(piece, from, p.board.occupied).intersect(p.board[opposite(piece.color)]);
+    const targets = said.includes('pawn') ? attacked : attacked.diff(p.board.pawn);
+    return targets.size() >= 2 && said.every((role) => targets.intersect(p.board[role]).nonEmpty());
+  };
+  const moves = afterNamedMoves(k, claim);
+  if (moves.length > 0) return moves.some(({ move, to }) => to.board.occupied.has(move.to) && forksFrom(to, move.to));
+  const forker = /\b(queen|rook|bishop|knight|pawn|king)\b/i.exec(claim.sentence.slice(0, claim.sentence.search(FORK_RE)))?.[1];
+  return forker !== undefined && k.positions.some((p) => [...p.board[forker.toLowerCase() as Role]].some((from) => forksFrom(p, from)));
+}
+
+/** Return true when a line piece attacks a piece with another one behind it that is worth no more. */
+export function skewerIsReal(k: ClaimPosition, claim: Claim): boolean {
+  const said = rolesSaid(claim.sentence, SKEWER_RE);
+  const worth = (role: Role) => (role === 'king' ? Infinity : PIECE_VALUES[role]);
+  return [...k.positions, ...afterNamedMoves(k, claim).map((m) => m.to)].some((p) =>
+    linedUp(p).some(({ front, behind }) => worth(front) >= worth(behind) && said.every((role) => role === front || role === behind))
   );
+}
+
+/** Every pair of pieces of one side that stand on one line of an enemy bishop, rook or queen. */
+function linedUp(p: Chess): Array<{ front: Role; behind: Role }> {
+  return [...p.board.bishop.union(p.board.rook).union(p.board.queen)].flatMap((from) => {
+    const slider = p.board.get(from)!;
+    const enemy = p.board[opposite(slider.color)];
+    const seen = attacksOf(slider, from, p.board.occupied);
+    return [...seen.intersect(enemy)].flatMap((sq) =>
+      [...attacksOf(slider, from, p.board.occupied.without(sq)).diff(seen).intersect(ray(from, sq)).intersect(enemy)].map((target) => ({
+        front: p.board.getRole(sq)!,
+        behind: p.board.getRole(target)!,
+      }))
+    );
+  });
 }
 
 /** Return true when a line piece holds a `front` piece on the way to a more valuable piece behind it. */
