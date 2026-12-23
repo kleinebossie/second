@@ -873,6 +873,8 @@ describe('claim guard', () => {
     'Black must watch out for Bb5.',
     'The follow-up plan involves pushing a6.',
     'If White plays anything else, Black gains a clear advantage.',
+    'If White plays h4 instead, Black wins easily.',
+    'It prepares to connect the rooks later.',
   ])('keeps a move of the right side: %s', (claim) => {
     expect(drops(QUIET, `Nc6 develops the knight. ${claim}`)).toEqual([]);
   });

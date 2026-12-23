@@ -674,7 +674,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
       });
       if (!lifts) return 'rook lift';
     }
-    if (CONNECTS_ROOKS_RE.test(sentence) && !HYPOTHETICAL_RE.test(sentence) && !isDenied(sentence, CONNECTS_ROOKS_RE)) {
+    if (CONNECTS_ROOKS_RE.test(sentence) && !PLAN_RE.test(sentence) && !isDenied(sentence, CONNECTS_ROOKS_RE)) {
       const connected = positions.some((p) =>
         [...p.board.rook].some((sq) => {
           const rook = p.board.get(sq)!;
@@ -917,7 +917,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     if (drop && chanceBest !== undefined && chanceAfter !== undefined && chanceBest - chanceAfter < BIG_DROP) return 'chances';
     const advantage = ADVANTAGE_RE.exec(sentence);
     const strength = advantage?.[1] ?? advantage?.[2];
-    if (advantage && !/^if\b/i.test(sentence) && !isNegated(sentence, advantage.index) && chances.length > 0 && (strength || !OTHER_ADVANTAGE_RE.test(sentence))) {
+    if (advantage && !isNegated(sentence, advantage.index) && chances.length > 0 && (strength || !OTHER_ADVANTAGE_RE.test(sentence))) {
       const min = /winning|decisive/i.test(strength ?? '') ? ADVANTAGE_MIN_CHANCE.winning : ADVANTAGE_MIN_CHANCE.other;
       if (!reaches(sentence, sideOfClaim(sentence, advantage.index, topic), min)) return 'advantage';
     }
@@ -984,12 +984,15 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     if (topic && moveSan && bestSan && bestSan !== moveSan && SAME_MOVE_RE.test(sentence)) {
       topicLine = topic.from === before ? (topicSan === plain(bestSan) ? 'best' : 'played') : best.all.includes(topic.from) ? 'best' : 'played';
     }
+    // "If White plays Ka5 instead, Black wins": the engine lines say nothing about a third move
+    const names = (san: string | null) => Boolean(san && sentence.includes(plain(san)));
+    const isOtherMove = /^if\b|\bany other move\b/i.test(sentence) && !names(moveSan) && !names(bestSan);
     return (
       checkMotifs(sentence, previous) ??
       checkMoves(sentence, topicSan, topic) ??
       checkBoard(sentence, topic) ??
       checkMaterial(sentence, topic) ??
-      checkChances(sentence, previous, topic)
+      (isOtherMove ? null : checkChances(sentence, previous, topic))
     );
   }
 

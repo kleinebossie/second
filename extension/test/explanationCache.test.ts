@@ -105,7 +105,7 @@ describe('Persistent Bounded LRU Explanation Cache', () => {
 
   it('does not reuse explanations from before the last change to the claim check', () => {
     const revision = Number(/\0r(\d+)$/.exec(makeExplanationCacheKey('fen', 'e2e4', 'club', 'short', '2B', true))?.[1]);
-    expect(revision).toBeGreaterThanOrEqual(3);
+    expect(revision).toBeGreaterThanOrEqual(4);
   });
 
   it('persists entries across simulated panel reopens and preserves votes, evals, and metrics', async () => {

@@ -30,7 +30,7 @@
     "applicationCategory": "EducationalApplication",
     "applicationSubCategory": "BrowserExtension",
     "operatingSystem": "Chrome, Microsoft Edge, Firefox 153+ (Windows, macOS, Linux)",
-    "softwareVersion": "1.1.3",
+    "softwareVersion": "1.1.4",
     "url": "https://kleinebossie.github.io/second/",
     "downloadUrl": "https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb",
     "installUrl": "https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb",
@@ -861,7 +861,7 @@
       <div class="container">
         <h2>Which model should I pick?</h2>
         <p class="section-intro">
-          Start with <code>0.8B</code>. In the December 3 test, it had the same hard-fail rate as <code>2B</code> (9 of 320) at less than half the download size; with the v1.1.2 facts, <code>0.8B</code> keeps that rate (<code>2B</code> and <code>4B</code> were not re-measured). Both <code>0.8B</code> and <code>2B</code> are available in Settings and can be deleted anytime; <code>4B</code> is on Hugging Face for desktop runners.
+          Start with <code>0.8B</code>. In the December 3 test, it had the same hard-fail rate as <code>2B</code> (9 of 320) at less than half the download size; with v1.1.4, <code>0.8B</code> fails 6 of 320 and <code>2B</code> fails 14 (<code>4B</code> was not re-measured). Both <code>0.8B</code> and <code>2B</code> are available in Settings and can be deleted anytime; <code>4B</code> is on Hugging Face for desktop runners.
         </p>
 
         <div class="table-wrap">
@@ -915,7 +915,7 @@
         </div>
 
         <p class="honest-note">
-          These numbers count only errors a script can prove. In a blind check by an AI reviewer on 100 fresh positions, almost half of the <code>0.8B</code> explanations still had at least one wrong detail. Trust Stockfish for the evaluation and best move. All eval reports and failure logs are in <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
+          These numbers count only errors a script can prove. In strict blind checks by AI reviewers with an engine on 100 new Lichess positions, more than half of the <code>0.8B</code> explanations still had at least one wrong detail (59 in the first v1.1.4 build vs. 74 in v1.1.3, and 56 in a later build on a second 100-position set). Trust Stockfish for the evaluation, verdict, and best move. All eval reports and failure logs are in <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
         </p>
       </div>
     </section>
