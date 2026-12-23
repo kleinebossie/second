@@ -23,7 +23,11 @@ export function isAbsent(sentence: string, piece: RegExpMatchArray): boolean {
 
 /** "hopes to place a knight on d5", "places a knight on d5 later": the board does not show it yet. */
 export function isPlanned(sentence: string, claimIndex: number): boolean {
-  return PLAN_RE.test(sentence.slice(0, claimIndex)) || SOON_RE.test(sentence.slice(claimIndex));
+  const before = sentence.slice(0, claimIndex);
+  const after = sentence.slice(claimIndex);
+  // "A knight on d5 would be strong" names no piece that is there
+  if (/(?:^|\s)(?:an?|another) $/i.test(before) && /\b(?:would|could|might)\b/i.test(after)) return true;
+  return PLAN_RE.test(before) || SOON_RE.test(after);
 }
 
 /** Return true when the words before a claim turn it around ("avoids losing a pawn"). */

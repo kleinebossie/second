@@ -4,7 +4,7 @@ Jak to działa
 Wybierasz konkretny ruch i prosisz o omówienie. Second analizuje po jednym ruchu naraz. Stockfish podaje ocenę pozycji, werdykt i najlepszy ruch, a mały model AI na Twoim komputerze dopisuje kilka zdań o tym, dlaczego dany ruch jest dobry albo zły. Przycisk Longer daje szerszy opis. Wyjaśnienie skopiujesz jako zwykły tekst, komentarz do studium Lichess albo kartę na Discorda.
 
 Ograniczenia modelu
-Model jest niewielki i popełnia błędy. Second usuwa zdania, które potrafi od razu zweryfikować jako błędne, ale w naszych testach niemal połowa wyjaśnień i tak miała przynajmniej jeden błędny szczegół. W kwestii oceny, werdyktu i najlepszego ruchu zawsze ufaj Stockfishowi.
+Model jest niewielki i popełnia błędy. Second usuwa zdania, które potrafi od razu zweryfikować jako błędne, ale w naszych testach ponad połowa wyjaśnień i tak miała przynajmniej jeden błędny szczegół. W kwestii oceny, werdyktu i najlepszego ruchu zawsze ufaj Stockfishowi.
 
 Pobieranie, praca offline i prywatność
 Second jest darmowy i otwartoźródłowy, bez konta, klucza API, subskrypcji ani telemetrii. Przy pierwszym uruchomieniu pobiera jednorazowo model: domyślny Second 0.8B (ok. 508 MB) albo większy Second 2B (ok. 1,2 GB). W Settings możesz go w każdej chwili usunąć. Po pobraniu silnik i model działają offline. Second łączy się z Lichess lub Chess.com tylko po to, żeby sprawdzić, czy partia już się skończyła, oraz z Lichess po Cloud Eval (możesz to wyłączyć). Na Chess.com poprosi o zgodę jeden raz.

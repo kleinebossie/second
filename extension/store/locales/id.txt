@@ -4,7 +4,7 @@ Cara kerja
 Anda memilih satu langkah lalu meminta penjelasan, satu langkah setiap kali. Stockfish menghitung evaluasi, penilaian langkah (seperti blunder atau kesalahan), dan langkah terbaik. Setelah itu, model AI kecil di komputer Anda sendiri menulis beberapa kalimat tentang alasannya. Ada tombol Longer jika ingin penjelasan lebih rinci. Hasilnya juga bisa disalin sebagai teks biasa, komentar studi Lichess, atau kartu Discord.
 
 Keterbatasan AI
-Modelnya kecil dan bisa salah. Second memang membuang kalimat yang terbukti keliru menurut posisi papan, tetapi dalam pengujian kami hampir separuh penjelasan masih memiliki setidaknya satu detail yang salah. Untuk evaluasi, penilaian langkah, dan langkah terbaik, selalu percayai Stockfish.
+Modelnya kecil dan bisa salah. Second memang membuang kalimat yang terbukti keliru menurut posisi papan, tetapi dalam pengujian kami lebih dari separuh penjelasan masih memiliki setidaknya satu detail yang salah. Untuk evaluasi, penilaian langkah, dan langkah terbaik, selalu percayai Stockfish.
 
 Unduhan, offline, dan privasi
 Second gratis dan open source, tanpa akun, kunci API, langganan, atau telemetri. Saat pertama dipakai, ada satu kali unduhan model: Second 0.8B sebagai bawaan (sekitar 508 MB) atau Second 2B (sekitar 1,2 GB). Model ini bisa dihapus kapan saja lewat Settings. Setelah terunduh, mesin catur dan model bekerja secara offline. Second hanya menghubungi Lichess atau Chess.com untuk memastikan permainan sudah selesai, serta Lichess untuk Cloud Eval yang bisa dimatikan. Di Chess.com, izin hanya diminta sekali.

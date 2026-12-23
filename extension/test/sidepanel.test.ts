@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -238,6 +238,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   let messageListeners: Array<(msg: any, sender?: any) => void> = [];
   let onActivatedListeners: Array<(info: any) => void> = [];
   let tabResponse: any = null;
+
+  // The panel loads this module with the first explanation. Load it now, so the short waits below measure only the panel.
+  beforeAll(async () => {
+    await import('../src/core/claimGuard.js');
+  });
 
   beforeEach(async () => {
     vi.clearAllMocks();

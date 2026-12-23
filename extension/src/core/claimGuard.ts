@@ -10,8 +10,10 @@
  * - "White must play Nf3" becomes "White should play Nf3" for a best reply that is not the only legal move;
  * - "Nc6 plus" becomes "Nc6+".
  *
- * claimPatterns.ts holds the wording, claimWords.ts and claimBoard.ts the helpers, claimPosition.ts
- * the known facts of one position, and claimChecks.ts the checks.
+ * claimPosition.ts reads the position and the engine lines. claimMoves.ts, claimMaterial.ts and
+ * claimChances.ts answer questions about them. claimMoveChecks.ts, claimBoardChecks.ts and
+ * claimChanceChecks.ts hold the checks, and claimChecks.ts runs them. claimPatterns.ts holds the
+ * wording, claimWords.ts and claimBoard.ts the small helpers.
  */
 
 import { parseSan } from 'chessops/san';
@@ -71,7 +73,8 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     const isBest = Boolean(bestSan && bestSan !== moveSan && (namesMove(sentence, bestSan) || topic === plain(bestSan)));
     if (isBest && namesMove(sentence, moveSan)) return '';
     const san = isBest ? bestSan : moveSan;
-    return ctx.facts.find((f) => san && f.startsWith(`After ${san}, `) && /\b(?:is|would be) (?:winning|clearly better|slightly better|about equal)\.$/.test(f)) ?? '';
+    const isStanding = /\b(?:is|would be) (?:winning|clearly better|slightly better|about equal)\.$/;
+    return ctx.facts.find((f) => san && f.startsWith(`After ${san}, `) && isStanding.test(f)) ?? '';
   };
 
   /** Plain engine facts, used when the opening sentence of the model was false. */

@@ -2231,15 +2231,18 @@ def _compute_move_service_fact(
             side = "White" if board.turn == chess.WHITE else "Black"
             return f"{san} is the only legal move, because {side} is in check."
         return f"{san} gets out of check."
+    to = move.to_square
+    if _is_king_takes_friendly_rook(board, move):
+        to = following.king(piece.color) or to
     if (
         piece.piece_type not in (chess.PAWN, chess.KING)
         and _is_en_prise(board, move.from_square)
-        and not _is_en_prise(following, move.to_square)
+        and not _is_en_prise(following, to)
     ):
         return f"{san} moves the attacked {PIECE_NAMES[piece.piece_type]} to safety."
 
     saved: tuple[int, int] | None = None
-    for sq in following.attacks(move.to_square):
+    for sq in following.attacks(to):
         own = following.piece_at(sq)
         if own is None or own.color != piece.color or own.piece_type == chess.KING:
             continue

@@ -1451,7 +1451,7 @@
     },
     {
      "id": "test_286",
-     "text": "The move d4 is a blunder because it lets Black equalize. Black replies with Bb7 to stop White's attack. This equalizes the game and ruins White's winning chances. The best move is Ba5. This move wins material immediately. After Ba5, Black must play e6, then Bxd8. White captures the rook and keeps a clear advantage. Do not play d4 here.",
+     "text": "The move d4 is a blunder because it lets Black equalize. Black replies with Bb7 to stop White's attack. This equalizes the game and ruins White's winning chances. The best move is Ba5. This move wins material immediately. After Ba5, Black must play e6, then Bxd8. Do not play d4 here.",
      "failed": []
     },
     {
@@ -1546,7 +1546,7 @@
     },
     {
      "id": "test_305",
-     "text": "The move b6 is an inaccuracy because it allows White to gain more central space. White can simply play e5 to challenge the knight on f6 and create immediate tension. After e5, the position would be about equal. The best move for Black is e5, which immediately attacks the white knight and secures strong control over the center. By playing e5, Black fights for central space and creates immediate threats against the white knight on d4. This active approach keeps the position balanced and prevents White from easily expanding their territory. The position shifts from equal to a slight White edge after b6, but e5 offers the best chances for Black to equalize or fight for a draw.",
+     "text": "The move b6 is an inaccuracy because it allows White to gain more central space. White can simply play e5 to challenge the knight on f6 and create immediate tension. This response gives White a clear advantage in the middlegame. The best move for Black is e5, which immediately attacks the white knight and secures strong control over the center. By playing e5, Black fights for central space and creates immediate threats against the white knight on d4. This active approach keeps the position balanced and prevents White from easily expanding their territory. The position shifts from equal to a slight White edge after b6, but e5 offers the best chances for Black to equalize or fight for a draw.",
      "failed": []
     },
     {
@@ -2310,7 +2310,7 @@
     },
     {
      "id": "test_135",
-     "text": "White should play Bxe4 to take the black knight. After Bxe4, Black must recapture with the d pawn. White then plays Qb3 to attack the queen.",
+     "text": "White should play Bxe4 to take the black knight. After Bxe4, Black must recapture with the d pawn.",
      "failed": []
     },
     {
@@ -2732,7 +2732,7 @@
     },
     {
      "id": "test_217",
-     "text": "The move dxc3 is a mistake because it lets White improve their position. Black should play O-O instead. This move castles the king to safety. It keeps Black's pieces active and strong. Castling is the best choice here.",
+     "text": "The move dxc3 is a mistake because it lets White improve their position. Black should play O-O instead. This move castles the king to safety. It keeps Black's pieces active and strong. Playing dxc3 allows White to take the knight back. This trade helps White control the center better. Castling is the best choice here.",
      "failed": []
     },
     {

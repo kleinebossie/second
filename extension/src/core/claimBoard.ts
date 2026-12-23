@@ -21,6 +21,8 @@ export const SAN_ROLES = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'kn
 export interface Line {
   /** Every position on the line, first the one before its first move. */
   all: Chess[];
+  /** The moves between them. */
+  moves: NormalMove[];
   /** Positions where no exchange is under way. */
   quiet: Chess[];
 }
@@ -55,6 +57,7 @@ export function readSan(pos: Chess, san: string): NormalMove | undefined {
 
 export function followLine(start: Chess, uciMoves: string[]): Line {
   const all = [start];
+  const moves: NormalMove[] = [];
   const quiet: Chess[] = [];
   let pos = start;
   let finished = true;
@@ -69,11 +72,12 @@ export function followLine(start: Chess, uciMoves: string[]): Line {
     finished = !captures;
     lastTo = move.to;
     all.push(next);
+    moves.push(move);
     pos = next;
   }
   // A line can stop on a capture that nobody can take back
   if (finished || (lastTo !== undefined && !canCaptureOn(pos, lastTo))) quiet.push(pos);
-  return { all, quiet };
+  return { all, moves, quiet };
 }
 
 /** A move without its check sign. */
@@ -81,8 +85,11 @@ export function plain(san: string): string {
   return san.replace(/[+#]$/, '');
 }
 
+const isOwnPiece = (pos: Chess, sq: Square): boolean => pos.board[pos.turn].has(sq);
+
 /** The role that a move captures. An en passant capture ends on an empty square. */
 export function capturedRole(pos: Chess, move: NormalMove): Role | undefined {
+  if (isOwnPiece(pos, move.to)) return undefined; // castling as "e1h1"
   const isPawnCapture = pos.board.get(move.from)?.role === 'pawn' && (move.from & 7) !== (move.to & 7);
   return pos.board.get(move.to)?.role ?? (isPawnCapture ? 'pawn' : undefined);
 }
@@ -118,22 +125,26 @@ export function reaching(pos: Chess, side: Color, sq: Square): SquareSet {
 const MINORS = ['knight', 'bishop'] as const;
 const PIECES = ['knight', 'bishop', 'rook', 'queen'] as const;
 
-/** Return true when "`side` is up <amount>" is a fair description of the position. */
-export function isUp(pos: Chess, side: Color, amount: string): boolean {
-  if (balance(pos, side) <= 0) return false;
+/**
+ * Return true when "`side` is up <amount>" is a fair description of the position. With `onlyCount`, as
+ * in "White is up a knight, but Black has two extra pawns", the rest of the material does not matter.
+ */
+export function isUp(pos: Chess, side: Color, amount: string, onlyCount = false): boolean {
+  if (!onlyCount && balance(pos, side) <= 0) return false;
   const a = amount.toLowerCase();
   const net = (role: Role) => pos.board.pieces(side, role).size() - pos.board.pieces(opposite(side), role).size();
   const sum = (roles: readonly Role[], value: (role: Role) => number) =>
     roles.reduce((total, role) => total + value(role) * net(role), 0);
   const count = /\bthree\b/.test(a) ? 3 : /\btwo\b/.test(a) ? 2 : 1;
   if (/pawn/.test(a)) {
-    return (count === 1 ? net('pawn') >= 1 : net('pawn') === count) && sum(PIECES, (r) => PIECE_VALUES[r]) >= 0;
+    const hasPawns = count === 1 ? net('pawn') >= 1 : net('pawn') === count;
+    return hasPawns && (onlyCount || sum(PIECES, (r) => PIECE_VALUES[r]) >= 0);
   }
   if (/exchange/.test(a)) return net('rook') >= 1 && sum(MINORS, () => 1) <= -1;
   if (/minor/.test(a)) return sum(MINORS, () => 1) >= count;
   if (/piece/.test(a)) return sum(PIECES, () => 1) >= count || sum(PIECES, (r) => PIECE_VALUES[r]) >= 3 * count;
   const role = PIECES.find((r) => a.includes(r));
-  return role ? net(role) >= count : true;
+  return role ? net(role) >= count : balance(pos, side) > 0;
 }
 
 /** Return true when the side that played `topic` has a piece that reaches the square of `san` after it. */

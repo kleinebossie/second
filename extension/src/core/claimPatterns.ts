@@ -79,6 +79,9 @@ export const UP_RE = pattern(
   String.raw`behind)(?: by)?(?: in)? ${AMOUNT}\b`,
 );
 
+/** "White is up a knight, but Black has two extra pawns": both can be true. */
+export const CONTRAST_RE = /\b(?:but|while|although|though|despite|compensat\w*)\b/i;
+
 /** "is up a pawn until Black recaptures": true in the middle of a trade, not after it. */
 export const SHORT_LIVED_RE = pattern(
   'i',
@@ -99,20 +102,21 @@ export const STANDS_RE = pattern(
   String.raw`\b(white|black) (?:is|stands|remains) (?:now |still |already |completely |clearly |much |slightly |`,
   String.raw`totally |simply )*(winning|better|losing|worse|lost)\b`,
   String.raw`(?! (?:at|the(?! game)|a|an|to|by|off|in (?:material|space|development|time)|placed|prepared|developed|`,
-  String.raw`material|space|time)\b)`,
+  String.raw`material|space|time|control|back|ground|tempo|contact|pawns?|pieces?|both|two|one|its|their|his|her|white's|black's|`,
+  String.raw`more|access|central|key|important)\b)`,
 );
 
 /** "White has the better position", "Black is in full control". */
 export const STANDS_BETTER_RE = pattern(
   'i',
-  String.raw`\b(white|black) (?:(?:has|holds|gets|keeps|enjoys) (?:a |the )?(?:slightly |clearly |much )?better (?:position|game|chances)|`,
+  String.raw`\b(white|black) (?:(?:has|holds|gets|keeps|enjoys) (?:a |the )?(?:slightly |clearly |much )?better (?:position|game|chances)|(?:has|holds|gets|keeps) the upper hand|`,
   String.raw`(?:is|stays|remains) in (?:full|complete|total) control(?! (?:of|over)\b))\b`,
 );
 
 export const CLAIMED_VERDICT_RE = pattern(
   'i',
   String.raw`^(?:the move |playing |capturing with |white's |black's )?`,
-  String.raw`((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?) (?:is|was) `,
+  String.raw`(${SAN}[+#]?) (?:is|was) `,
   String.raw`(?:(?:actually|really|clearly|still|simply|also|indeed|certainly|definitely) )?(?:an? |the )?(?:very |`,
   String.raw`only |truly |really )?(good|solid|sound|great|strong|excellent|best|correct|fine|blunder|mistake|`,
   String.raw`inaccuracy)\b`,
@@ -130,7 +134,7 @@ export const CLAIMS_BEST_RE = /\bthe (?:best|correct) (?:move|choice|option)\b/i
 
 export const EXTRA_RE = pattern(
   'gi',
-  String.raw`\b(?:an? |the |its |their |two |with )*extra (pawns?|(?:minor )?pieces?|knights?|bishops?|rooks?|`,
+  String.raw`\b(?:an? |the |its |their |two |three |with )*extra (pawns?|(?:minor )?pieces?|knights?|bishops?|rooks?|`,
   String.raw`queens?|material)\b`,
 );
 
@@ -139,6 +143,10 @@ export const EQUAL_MATERIAL_RE = pattern(
   String.raw`\b(?:equal material|material (?:\w+ )?(?:is |remains |stays |stay |remain )?(?:\w+ )?(?:equal|balanced|`,
   String.raw`even|level))\b`,
 );
+
+/** "The position remains equal": after the move of the sentence before. */
+export const STAYS_RE = /^(?:the (?:position|game)|(?:white|black)) (?:still )?(?:remains|stays|is still|keeps)\b/i;
+export const OTHER_LINE_RE = /\b(?:best|better|instead|correct|miss\w*|unlike|if|would|could|should|was|had)\b/i;
 
 export const BALANCED_RE = pattern(
   'i',
@@ -220,7 +228,7 @@ export const LOSES_RE = pattern(
 export const FILE_PLAN_RE = pattern(
   'i',
   String.raw`\b(?:prepar\w*|plans? to|wants?|hopes?|aims?|later|eventually|could|would|might|may|can|will|if|to open|`,
-  String.raw`use|future|potential|long-term)\b`,
+  String.raw`use|future|potential|long-term|los(?:es?|ing|t)|fight\w*|contest\w*|challeng\w*)\b`,
 );
 
 /** The side right before "loses": "Black loses", "Black then simply loses". */
@@ -238,10 +246,10 @@ export const FILE_RE = pattern(
 
 export const DELIVERS_MATE_RE = pattern(
   'i',
-  String.raw`((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?) (?:to deliver|delivers?|`,
+  String.raw`(${SAN}[+#]?) (?:to deliver|delivers?|`,
   String.raw`and delivers?|, delivering) (?:\w+ )?(?:check)?mate|`,
   String.raw`(?:deliver|delivers|delivering) (?:\w+ )?(?:check)?mate with `,
-  String.raw`((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?)[+#]?)`,
+  String.raw`(${SAN}[+#]?)`,
 );
 
 export const DRAWN_RE = pattern(
@@ -257,17 +265,24 @@ export const PLAYS_RE = pattern(
   String.raw`\b(white|black) (?:must |can |will |then |now |simply |likely |should )*`,
   String.raw`(?:(?:also )?has the option to [\w ]+ (?:by playing|with)|plays?|repl(?:y|ies) with|responds? with|`,
   String.raw`delivers? (?:immediate )?(?:checkmate|check|mate) with|checks? with|continues? with) `,
-  String.raw`((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=[QRBN])?|O-O(?:-O)?)[+#]?)`,
+  String.raw`(${SAN}[+#]?)`,
 );
 
 export const CAPTURE_SAN_RE = /\b(?:[KQRBN][a-h]?[1-8]?|[a-h])x[a-h][1-8](?:=[QRBN])?[+#]?/g;
 
+/** "Black can capture the queen", "allows White to take the knight back". */
+export const SIDE_TAKES_RE = pattern(
+  'gi',
+  String.raw`\b(white|black) (?:can |to |then |now |simply |also |will |just |immediately |easily )*(?:captures?|takes?) the `,
+  String.raw`(?:(?:white|black|undefended|loose|central|free|enemy|strong|dangerous|important|active) )*(pawn|knight|bishop|rook|queen)\b(?!')`,
+);
+
 /** "captures the knight", not "captures the knight's defender" or "attacks the knight". */
 export const TAKES_RE = pattern(
   'i',
-  String.raw`\b(?:captures?|capturing|takes?|taking|wins?|winning) (?:the |an? )`,
+  String.raw`\b(?:captures?|capturing|takes?|taking|wins?|winning|removes?|removing) (?:the |an? )`,
   String.raw`(?:(?:white|black|undefended|loose|central|full|free|enemy|strong|dangerous|important|active) )*(pawn|`,
-  String.raw`knight|bishop|rook|queen|piece)\b(?!')`,
+  String.raw`knight|bishop|rook|queen|piece)\b(?!'| from\b)`,
 );
 
 /** "creates a threat of Qb5+", "keeps the threat of Qh5 alive". */
@@ -298,9 +313,10 @@ export const WRONG_WING_RE = pattern(
   String.raw`(?:(?!\b(?:away|attack\w*|from|against|while|and)\b)[^.]){0,80} (?:to|on) the kingside\b`,
 );
 
-/** "The king is now safe behind the pawns on the queenside". */
 /** "storm the king on the kingside" is about the king of the other side. */
 export const HUNTS_KING_RE = /\b(?:storm|attack|enemy|opponent|opposing|target|hunt|expos)\w*/i;
+
+/** "The king is now safe behind the pawns on the queenside". */
 export const KING_WING_RE = pattern(
   'i',
   String.raw`\b(?:(white|black)(?:'s)? )?king is (?:now |already |still )?(?:very )?(?:safe|secure)\b[^.,]* on the `,
@@ -376,6 +392,9 @@ export const SUBJECT_MOVE_RE = pattern(
   String.raw`(?:by )?(?:playing|choosing)) (?:\w+ )?(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8]|O-O)`,
 );
 
+/** "White" as a player, not "the white queen". */
+export const SIDE_NAME_RE = /\b(white|black)\b(?!(?:'s)? (?:[\w-]+ )?(?:pawn|knight|bishop|rook|queen|king|piece)s?\b)/gi;
+
 /** After these words "e4" is a square and not the pawn move. */
 const SQUARE_WORDS = [
   String.raw`\b(?:on|to|from|for|over|via|at|around|(?:control|grip|weakness|occupation) (?:of|on)|controls?|controlling|covers?|`,
@@ -412,7 +431,7 @@ export const TAKING_IS_BEST_RE = pattern(
 export const MOVE_THREAT_RE = pattern(
   'i',
   String.raw`\b(?:(?:creat|keep|set|maintain|preserv|pos|mak|add)(?:s|es|ing|ting)?\b[^.]*\bthreats?(?: of| to play|`,
-  String.raw` like)?|threatens(?: to play)?) ((?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8]))\b`,
+  String.raw` like)?|threatens(?: to play)?) (${MOVE_SAN})(?![\w=])`,
 );
 
 /** "This aggressive pawn push" */
@@ -601,14 +620,26 @@ export const BEST_REPLY_RE = pattern(
 export const GIVES_CHECK_RE = pattern(
   'i',
   String.raw`(?:^this|^it|^the move|${SUBJECT_SAN}) (?:also |immediately |now )?(?:(?:gives|delivers) (?:a |an )?(?:immediate |discovered )?check|`,
-  String.raw`(?:puts|places) (?:the )?(?:\w+ )?king in check)\b(?!mate)`,
+  String.raw`(?:puts|places) (?:the )?(?:\w+ )?king in check|checks (?:the )?(?:\w+ )?king|`,
+  String.raw`(?:(?:attacks|hits|captures|takes|develops)(?: \w+){1,4},? )?with (?:a )?check)\b(?!mate)`,
 );
+
+/** "Nf3+": the move must be a check. */
+export const CHECK_SIGN_RE = pattern('g', String.raw`\b(${SAN})\+(?!\w)`);
 
 /** "Bc4 attacks the black queen on d8", "Nf3 defends the pawn on e5". */
 export const MOVE_ATTACKS_RE = pattern(
   'i',
   String.raw`(?:^this|^it|^the move|${SUBJECT_SAN})\+? (?:also |immediately |directly |now )?(attacks|defends|protects) (?:the |a |an )?`,
   String.raw`(?:(?:undefended|loose|enemy|strong|active) )*(?:(white|black) )?(pawn|knight|bishop|rook|queen)(?: on ([a-h][1-8]))?\b(?!')`,
+);
+
+/** "Nf3 develops the knight, attacking the pawn on e5", "White plays Nf3 to attack the pawn on e5". */
+export const MOVE_ATTACKS_LATER_RE = pattern(
+  'i',
+  String.raw`${SUBJECT_SAN}\+?((?: (?!\b(?:to|which|that)\b)[\w'-]+){0,8})(?:,? which (?:also )?(attacks|defends|protects)|`,
+  String.raw`(?:, (?:while |and )?| while )(attacking|defending|protecting)| to (attack|defend|protect)) (?:the |a |an )?`,
+  String.raw`(?:(?:undefended|loose|enemy|strong|active) )*(?:(white|black) )?(?:(pawn|knight|bishop|rook|queen) on ([a-h][1-8])|(knight|bishop|rook|queen)(?! (?:on|pawn)\b))\b(?!')`,
 );
 
 /** "Black castled queenside", "White has already castled". */

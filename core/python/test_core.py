@@ -1124,6 +1124,12 @@ def test_chess960_castling_and_king_steps_are_different_moves() -> None:
     assert "After O-O, Black's best reply is O-O." in facts
 
 
+def test_chess960_castling_defends_from_where_the_king_lands() -> None:
+    cp = {"type": "cp", "value": 0}
+    fen = "rnqbkr1n/ppp1pppb/7p/3p2Q1/3P4/P7/1PP1PPPP/RN1BKRBN b KQkq - 3 4"
+    assert "O-O defends the pawn on g7." in _facts_after(fen, "e8f8", cp, ["g5g3"])
+
+
 def test_capture_that_allows_mate_is_no_threat() -> None:
     fen = "r5k1/6pp/4pr2/2Bqbp1Q/NP6/P7/5PPP/5RK1 w - - 3 23"
     assert compute_threat_fact(chess.Board(fen), chess.BLACK) != "Black threatens Rxa4."

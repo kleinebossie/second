@@ -8,7 +8,7 @@ First setup downloads one model: Second 0.8B (about 508 MB, default) or Second 2
 Keyboard shortcuts: Ctrl+Shift+2 opens the panel and Ctrl+Shift+9 explains the selected move on Windows. On Linux and macOS, use Alt+Shift+S and Alt+Shift+E.
 
 Limits
-The AI model is small and makes mistakes. Even though Second removes sentences it can prove wrong, in our test almost half of the explanations still had at least one wrong detail. Trust Stockfish for the evaluation, verdict, and best move.
+The AI model is small and makes mistakes. Even though Second removes sentences it can prove wrong, in our test more than half of the explanations still had at least one wrong detail. Trust Stockfish for the evaluation, verdict, and best move.
 
 Fair play
 Second stays off during live games and puzzles, and on pages it cannot verify. It checks only the tab next to the panel and cannot see your other tabs or windows, so do not use it while you have a live game open elsewhere.
