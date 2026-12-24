@@ -35,9 +35,10 @@ import { refreshElements, ui } from './elements.js';
 import { panel, resetSession } from './state.js';
 import { clearBoardHighlight, followTab, listenToBoardHighlights, navigateBoardMove } from './board.js';
 import { listenToDownload } from './download.js';
-import { cancelLocalPreEval, stockfish } from './evaluation.js';
+import { cancelLocalPreEval, scheduleLocalPreEval, stockfish } from './evaluation.js';
 import {
   abortActiveGeneration,
+  abortModelLoad,
   cancelAutoExplainTimer,
   ensureAllowedRuntimeWarmup,
   maybeRunPendingExplainCommand,
@@ -172,7 +173,8 @@ async function init(): Promise<void> {
               typeof sender.tab.windowId === 'number' &&
               sender.tab.windowId !== panel.currentWindowId
             ) {
-              if (typeof sendResponse === 'function') sendResponse({ ack: false });
+              // Do not answer, as above: the first answer wins, and with `ack: false` the page would
+              // stop its updates while the panel of its own window still follows it.
               return false;
             }
             if (
@@ -180,8 +182,7 @@ async function init(): Promise<void> {
               sender.tab.id !== undefined &&
               sender.tab.id !== panel.activeTabId
             ) {
-              if (typeof sendResponse === 'function') sendResponse({ ack: false });
-              return false;
+              return false; // the panel of another window can still answer
             }
           } else {
             // Firefox leaves out the tab while it closes, also when it is in another window. Taking
@@ -442,7 +443,7 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
 
   if (e.key === 'Escape' && panel.isGenerating) {
     e.preventDefault();
-    panel.modelRunnerInstance?.abortLoad?.();
+    abortModelLoad();
     abortActiveGeneration({ userStopped: true });
     return;
   }
@@ -480,6 +481,11 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
   }
 }
 
+/** The evaluation stops while the window is hidden, so start it again when the user returns. */
+function resumePreEval(): void {
+  if (document.visibilityState === 'visible' && panel.currentMoveCtx) scheduleLocalPreEval(panel.currentMoveCtx);
+}
+
 function setupEventListeners(): void {
   // Settings modal accessibility
   ui.btnSettingsOpen.addEventListener('click', openSettingsModal);
@@ -489,6 +495,8 @@ function setupEventListeners(): void {
   });
   document.removeEventListener('keydown', handleDocumentKeydown);
   document.addEventListener('keydown', handleDocumentKeydown);
+  document.removeEventListener('visibilitychange', resumePreEval);
+  document.addEventListener('visibilitychange', resumePreEval);
 
   ui.btnAllowSites.addEventListener('click', () => {
     // The permission listeners below refresh the panel when the user accepts.
@@ -510,7 +518,7 @@ function setupEventListeners(): void {
   });
   ui.btnStopGeneration.addEventListener('click', (e) => {
     if (e.detail > 1) return;
-    panel.modelRunnerInstance?.abortLoad?.();
+    abortModelLoad();
     abortActiveGeneration({ userStopped: true });
   });
   ui.btnMoreDetail.addEventListener('click', () => {

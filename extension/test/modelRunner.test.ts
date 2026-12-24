@@ -1383,6 +1383,51 @@ describe('ModelRunner Inference Controller', () => {
       }
     });
   });
+
+  it('starts a new load after a cancelled one instead of inheriting its error', async () => {
+    const loadModelFromUrl = vi.fn(() => new Promise((r) => setTimeout(r, 50)));
+    const runner = new ModelRunner({ loadModelFromUrl } as any);
+    const first = runner.loadModel('0.8B');
+    const firstResult = expect(first).rejects.toThrow('Model loading aborted');
+    await new Promise((r) => setTimeout(r, 10));
+    runner.abortLoad();
+    await runner.loadModel('0.8B');
+    await firstResult;
+    expect(loadModelFromUrl).toHaveBeenCalledTimes(2);
+    expect(runner.isModelLoaded()).toBe(true);
+  });
+
+  it('continues the progress and the speed of a resumed download where it stopped', async () => {
+    const MB = 1024 * 1024;
+    const run = async (saved: { completeBytes: number; resumableBytes: number }, reports: number[], total: number) => {
+      const seen: { mb: number; percent: number; bytesPerSec?: number }[] = [];
+      const runner = new ModelRunner({
+        // wllama counts the saved start of an unfinished shard at once, and finished shards not at all
+        loadModelFromUrl: async (_url: string, params: any) => {
+          for (const loaded of reports) {
+            await new Promise((r) => setTimeout(r, 110));
+            params.progressCallback({ loaded: loaded * MB, total: total * MB });
+          }
+        },
+      } as any);
+      await runner.loadModel(
+        '2B',
+        (p) => {
+          if (p.phase === 'downloading' && p.loadedBytes > 0) {
+            seen.push({ mb: Math.round(p.loadedBytes / MB), percent: p.percent, bytesPerSec: p.bytesPerSec });
+          }
+        },
+        { forceReload: true, saved }
+      );
+      return seen;
+    };
+
+    const finishedShard = await run({ completeBytes: 500 * MB, resumableBytes: 500 * MB }, [5, 100, 200], 700);
+    expect(finishedShard.map((p) => p.mb)).toEqual([505, 600, 700]);
+    expect(finishedShard.at(-1)!.percent).toBe(95);
+
+    const unfinishedShard = await run({ completeBytes: 0, resumableBytes: 400 * MB }, [405, 410], 508);
+    expect(unfinishedShard.map((p) => p.mb)).toEqual([405, 410]);
+    for (const p of unfinishedShard) expect(p.bytesPerSec).toBeLessThan(100 * MB);
+  });
 });
-
-

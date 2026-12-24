@@ -72,6 +72,8 @@ export interface PartialDownloadInfo {
   hasPartial: boolean;
   /** Bytes wllama will actually keep on resume (completed shards + partial `contiguous` prefix). */
   resumableBytes: number;
+  /** The part of `resumableBytes` in finished shards. wllama leaves these out of its progress. */
+  completeBytes: number;
   /** Physical bytes currently occupied in OPFS for this model (including non-contiguous partial bytes). */
   physicalBytes: number;
   /** Backwards-compatible alias for `resumableBytes`. */
@@ -233,6 +235,7 @@ export async function probePartialDownloadBytes(
   const empty: PartialDownloadInfo = {
     hasPartial: false,
     resumableBytes: 0,
+    completeBytes: 0,
     physicalBytes: 0,
     cachedBytes: 0,
   };
@@ -258,6 +261,7 @@ export async function probePartialDownloadBytes(
     }
 
     let resumableBytes = 0;
+    let completeBytes = 0;
     let physicalBytes = 0;
     let completeShards = 0;
 
@@ -296,6 +300,7 @@ export async function probePartialDownloadBytes(
             shardComplete = true;
             completeShards++;
             resumableBytes += fileSize;
+            completeBytes += fileSize;
           }
         } catch {
           // shard not complete
@@ -342,6 +347,7 @@ export async function probePartialDownloadBytes(
     return {
       hasPartial,
       resumableBytes,
+      completeBytes,
       physicalBytes,
       cachedBytes: resumableBytes,
     };

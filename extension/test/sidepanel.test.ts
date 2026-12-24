@@ -2568,6 +2568,285 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       expect(text('output-text')).toContain('Moving the knight develops a piece.');
     });
 
+    it('keeps the last lines in view when the action bar appears', async () => {
+      const prose = el('prose-scroll-container');
+      const dockShown = () => !el('ratings-bar').classList.contains('is-idle');
+      let top = 0;
+      Object.defineProperties(prose, {
+        scrollHeight: { configurable: true, get: () => 815 },
+        clientHeight: { configurable: true, get: () => (dockShown() ? 484 : 546) },
+        scrollTop: { configurable: true, get: () => top, set: (v: number) => { top = Math.min(v, 815 - (dockShown() ? 484 : 546)); } },
+      });
+      top = 269;
+      click('btn-explain-move');
+      await settle(40);
+      expect(dockShown()).toBe(true);
+      expect(prose.scrollTop).toBe(815 - 484);
+    });
+
+    const FB = { fen: FEN, depth: 18, pvs: [{ moves: ['a2a3'], score: { type: 'cp', value: 40 } }] };
+    /** Runs `body` with only the local engine, which scores every position +1.5. */
+    const withEngine = async (body: (hold: () => () => void) => Promise<void>) => {
+      const usual = mockStockfishEvaluate.getMockImplementation()!;
+      const usualCloud = mockCloudGetEvaluation.getMockImplementation()!;
+      const quick = async (fen: string) => ({ ...FB, fen, pvs: [{ moves: ['b8c6'], score: { type: 'cp', value: 150 } }] });
+      mockCloudGetEvaluation.mockResolvedValue(null as any);
+      mockStockfishEvaluate.mockImplementation(quick as any);
+      /** Searches report one line and then run until they are stopped, up to the returned call. */
+      const hold = () => {
+        mockStockfishEvaluate.mockImplementation(((_fen: string, o: any) => {
+          setTimeout(() => o?.onProgress?.(FB), 5);
+          return new Promise((_r, reject) => o?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+        }) as any);
+        return () => void mockStockfishEvaluate.mockImplementation(quick as any);
+      };
+      try {
+        await body(hold);
+      } finally {
+        mockStockfishEvaluate.mockImplementation(usual);
+        mockCloudGetEvaluation.mockImplementation(usualCloud);
+      }
+    };
+    const abortSettlesLate = (load: { reject: (e: Error) => void }) =>
+      mockAbortLoad.mockImplementationOnce(() => {
+        setTimeout(() => load.reject(new Error('Model loading aborted')), 100);
+      });
+
+    it('explains after Stop, also while the stopped model load is still ending', async () => {
+      mockIsModelLoaded.mockReturnValue(false);
+      const load = holdModelLoad();
+      await reopen();
+      click('btn-explain-move');
+      await settle();
+      abortSettlesLate(load);
+      click('btn-stop-generation');
+      await settle();
+      click('btn-explain-move');
+      await settle(300);
+      expect(text('output-text')).toContain('Moving the knight develops a piece.');
+    });
+
+    it('loads the model again when the user leaves for a live game and returns', async () => {
+      mockIsModelLoaded.mockReturnValue(false);
+      const load = holdModelLoad();
+      await reopen();
+      mockLoadModel.mockClear();
+      const next = holdModelLoad();
+      abortSettlesLate(load);
+      push({ url: 'https://lichess.org/abcdefgh', pageType: 'game', isAllowed: false, lockReason: 'x', timestamp: 1 });
+      await settle();
+      push(nextMove());
+      await settle(200);
+      expect(mockLoadModel).toHaveBeenCalledTimes(1);
+      expect(text('status-indicator')).toBe('Loading model');
+      next.resolve();
+      await settle();
+      expect(text('status-indicator')).toBe('Ready');
+    });
+
+    it('does not stay on "Loading model" when the stopped load is not followed by a new one', async () => {
+      mockIsModelLoaded.mockReturnValue(false);
+      const load = holdModelLoad();
+      await reopen();
+      abortSettlesLate(load);
+      push({ url: 'https://lichess.org/abcdefgh', pageType: 'game', isAllowed: false, lockReason: 'x', timestamp: 1 });
+      // The next warm-up is still asking for the cached files when the stopped load ends, and finds none
+      mockIsModelCached.mockImplementation(async () => {
+        await settle(150);
+        return false;
+      });
+      push(nextMove());
+      await settle(400);
+      expect(text('status-indicator')).not.toBe('Loading model');
+    });
+
+    it('keeps "Loading model" when the load of the previous model size ends', async () => {
+      mockIsModelLoaded.mockReturnValue(false);
+      const load = holdModelLoad();
+      await reopen();
+      const next = holdModelLoad();
+      const model = el('setting-model') as HTMLSelectElement;
+      model.value = '0.8B';
+      model.dispatchEvent(new Event('change'));
+      await settle();
+      load.reject(new Error('Model loading aborted'));
+      await settle();
+      expect(text('status-indicator')).toBe('Loading model');
+      next.resolve();
+      await settle();
+      expect(text('status-indicator')).toBe('Ready');
+    });
+
+    it('tries a model that cannot load once, not on every move', async () => {
+      mockIsModelLoaded.mockReturnValue(false);
+      mockLoadModel.mockClear();
+      mockLoadModel.mockImplementation(async () => {
+        throw new Error('out of memory');
+      });
+      try {
+        await reopen();
+        for (let i = 0; i < 6; i++) {
+          push(i % 2 ? tabResponse : nextMove());
+          await settle(15);
+        }
+        expect(mockLoadModel).toHaveBeenCalledTimes(1);
+        // Explain still tries
+        click('btn-explain-move');
+        await settle(60);
+        expect(mockLoadModel).toHaveBeenCalledTimes(2);
+        expect(text('output-text')).toContain('out of memory');
+      } finally {
+        mockLoadModel.mockImplementation(async () => {});
+      }
+    });
+
+    it('does not attach an explanation to the next move when the move changes while it is saved', async () => {
+      const store: any = {};
+      (globalThis as any).chrome.storage = {
+        local: {
+          get: (_k: any, cb: any) => setTimeout(() => cb(structuredClone(store)), 1),
+          set: (o: any, cb: any) =>
+            setTimeout(() => {
+              Object.assign(store, structuredClone(o));
+              cb();
+            }, 30),
+          remove: (_k: any, cb: any) => setTimeout(cb, 1),
+        },
+      };
+      mockGenerate.mockResolvedValue({ text: 'The old move develops a piece.' });
+      click('btn-explain-move');
+      await vi.waitFor(() => expect(text('output-text')).toContain('The old move'), { interval: 1 });
+      push(nextMove());
+      await settle(200);
+      expect(text('selected-move-pill')).toBe('3. Bb5');
+      expect(el('ratings-bar').classList.contains('is-idle')).toBe(true);
+      expect((el('btn-copy-commentary') as HTMLButtonElement).disabled).toBe(true);
+      expect(text('sr-announcer')).not.toContain('The old move');
+    });
+
+    it('still shows the evaluation after Stop', () =>
+      withEngine(async (hold) => {
+        const release = hold();
+        click('btn-explain-move');
+        await settle(80);
+        expect(text('eval-score-badge')).toBe('\u2026');
+        release();
+        click('btn-stop-generation');
+        await settle(700);
+        expect(text('output-text')).toContain('Stopped.');
+        expect(text('eval-score-badge')).toBe('+1.5');
+      }));
+
+    it('still shows the evaluation, and the error, when the model fails to load', () =>
+      withEngine(async (hold) => {
+        mockIsModelLoaded.mockReturnValue(false);
+        mockLoadModel.mockImplementationOnce(async () => {
+          await settle(60);
+          throw new Error('out of memory');
+        });
+        const release = hold();
+        click('btn-explain-move');
+        await settle(40);
+        expect(text('eval-score-badge')).toBe('\u2026');
+        release();
+        await settle(760);
+        expect(text('output-text')).toContain('out of memory');
+        expect(text('status-indicator')).toBe('Error');
+        expect(text('eval-score-badge')).toBe('+1.5');
+      }));
+
+    it('evaluates the move when a hidden window is shown again', () =>
+      withEngine(async () => {
+        await settle(500);
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        try {
+          push(nextMove());
+          await settle();
+          visibility.mockReturnValue('hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+          await settle(600);
+          expect(text('eval-score-badge')).toBe('\u2026');
+          visibility.mockReturnValue('visible');
+          document.dispatchEvent(new Event('visibilitychange'));
+          await settle(600);
+          expect(text('eval-score-badge')).toBe('+1.5');
+        } finally {
+          visibility.mockRestore();
+        }
+      }));
+
+    it('shows a saved explanation while the model is loading', async () => {
+      click('btn-explain-move');
+      await settle(60);
+      mockIsModelLoaded.mockReturnValue(false);
+      const load = holdModelLoad();
+      push(nextMove());
+      await settle();
+      expect(text('status-indicator')).toBe('Loading model');
+      push(tabResponse);
+      await settle(60);
+      expect(text('output-text')).toContain('Moving the knight develops a piece.');
+      expect(text('status-indicator')).toBe('Loading model');
+      load.resolve();
+      await settle();
+      expect(text('output-text')).toContain('Moving the knight develops a piece.');
+    });
+
+    it('never draws the arrow of the previous move after a step', async () => {
+      await settle(500);
+      mockSfCache.set(FEN, { ...FB, pvs: [{ moves: ['f1b5'], score: { type: 'cp', value: 40 } }] });
+      mockSfCache.set(FEN_AFTER, { fen: FEN_AFTER, depth: 18, pvs: [{ moves: ['a7a6'], score: { type: 'cp', value: -40 } }] });
+      const send = vi.mocked(chrome.tabs.sendMessage as any);
+      send.mockClear();
+      push(nextMove());
+      await settle(50);
+      const drawn = send.mock.calls.filter((c: any) => c[1].type === 'HIGHLIGHT_BOARD').map((c: any) => JSON.stringify(c[1].payload.arrows));
+      expect(drawn.length).toBeGreaterThan(0);
+      for (const arrows of drawn) expect(arrows).not.toContain('b8');
+    });
+
+    it('redraws the streaming text only when it changes', async () => {
+      const full = 'The bishop leaves its first square and looks at the queenside right away. Black has several solid replies here.';
+      mockGenerate.mockImplementationOnce((async (_p: string, onToken: any) => {
+        for (const word of full.split(/(?= )/)) {
+          onToken(word);
+          await settle(20);
+        }
+        return { text: full };
+      }) as any);
+      tabResponse = nextMove();
+      push(tabResponse);
+      await settle();
+      const drawn: string[] = [];
+      const observer = new MutationObserver((records) => {
+        if (records.some((r) => (r.target as Element).classList?.contains('commentary-para'))) drawn.push(el('output-text').innerHTML);
+      });
+      observer.observe(el('output-text'), { childList: true, subtree: true });
+      click('btn-explain-move');
+      await settle(700);
+      observer.disconnect();
+      expect(text('output-text')).toContain('several solid replies');
+      expect(drawn.length).toBeGreaterThan(0);
+      expect(drawn.length).toBe(new Set(drawn).size);
+    });
+
+    it('lets the panel of the other window answer an update from its page', () => {
+      const answer = vi.fn();
+      for (const fn of messageListeners as any[]) {
+        fn({ type: 'PAGE_STATE_UPDATE', payload: nextMove() }, { tab: { id: 99, active: true } }, answer);
+      }
+      expect(answer).not.toHaveBeenCalled();
+      expect(text('selected-move-pill')).toBe('2... Nc6');
+    });
+
+    it('names the position in the Explain tooltip when no move is selected', () => {
+      expect(el('btn-explain-move').title).toBe('Explain the selected move on the board (E)');
+      vi.mocked(resolveMoveContext).mockImplementation(() => ({ fenBefore: FEN }) as any);
+      push({ url: 'https://lichess.org/analysis', pageType: 'analysis', isAllowed: true, fen: FEN, moves: [], activePly: 0, timestamp: 1 });
+      expect(text('btn-explain-move')).toBe('Explain position');
+      expect(el('btn-explain-move').title).toBe('Explain the position on the board (E)');
+    });
+
     it('starts at the top when a saved explanation is shown', async () => {
       click('btn-explain-move');
       await settle(40);

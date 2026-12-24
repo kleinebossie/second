@@ -20,6 +20,7 @@ import {
   removeObsoleteModelFiles,
 } from './modelMetadata.js';
 import { MODEL_SHARDS } from './modelShards.js';
+import type { PartialDownloadInfo } from './platform.js';
 import { isWindows32BitSync, isWindowsPlatform, withWindowsOpfsLock } from './platform.js';
 
 export type { HardwareSupport, ModelConfig, ModelKey };
@@ -198,6 +199,9 @@ export interface ModelDownloadProgress {
 }
 
 export type DownloadProgress = ModelDownloadProgress;
+
+/** Bytes that an earlier, unfinished download left on the disk. */
+export type SavedDownload = Pick<PartialDownloadInfo, 'completeBytes' | 'resumableBytes'>;
 
 export type ProgressCallback = (progress: ModelDownloadProgress) => void;
 export type TokenCallback = (token: string) => void;
@@ -799,11 +803,12 @@ export class ModelRunner {
     onProgress?: ProgressCallback,
     forceReload:
       | boolean
-      | { forceReload?: boolean; signal?: AbortSignal; knownCached?: boolean } = false
+      | { forceReload?: boolean; signal?: AbortSignal; knownCached?: boolean; saved?: SavedDownload } = false
   ): Promise<void> {
     const isForce = typeof forceReload === 'boolean' ? forceReload : Boolean(forceReload?.forceReload);
     const callerSignal = typeof forceReload === 'object' ? forceReload?.signal : undefined;
     const callerKnownCached = typeof forceReload === 'object' ? forceReload?.knownCached : undefined;
+    const saved = typeof forceReload === 'object' ? forceReload?.saved : undefined;
 
     if (callerSignal?.aborted) {
       throw new Error('Model loading aborted');
@@ -818,7 +823,8 @@ export class ModelRunner {
       if (callerSignal?.aborted) {
         throw new Error('Model loading aborted');
       }
-      if (!isForce && this.loadingModelKey === modelKey) {
+      // A cancelled load can take seconds to end. Joining it would only pass on its error.
+      if (!isForce && this.loadingModelKey === modelKey && !this.loadAbortController?.signal.aborted) {
         const activeLoad = this.loadPromise;
         if (onProgress) {
           this.loadProgressListeners.add(onProgress);
@@ -853,7 +859,7 @@ export class ModelRunner {
         }
         return;
       }
-      // A different model (or a forced reload) is being loaded. Abort & wait for it
+      // A different model, a forced reload, or a cancelled load is in the way. Abort & wait for it
       // to settle, then re-check the loop condition before starting our own load.
       const prevLoad = this.loadPromise;
       this.abortLoad();
@@ -879,7 +885,7 @@ export class ModelRunner {
       return;
     }
 
-    const promise = this.loadModelInternal(modelKey, onProgress, callerSignal, callerKnownCached);
+    const promise = this.loadModelInternal(modelKey, onProgress, callerSignal, callerKnownCached, saved);
     this.loadPromise = promise;
     this.loadingModelKey = modelKey;
     try {
@@ -906,7 +912,8 @@ export class ModelRunner {
     modelKey: ModelKey,
     onProgress?: ProgressCallback,
     callerSignal?: AbortSignal,
-    callerKnownCached?: boolean
+    callerKnownCached?: boolean,
+    saved?: SavedDownload
   ): Promise<void> {
     const config = MODEL_CONFIGS[modelKey];
     if (!config) throw new Error(`Unknown model key: ${modelKey}`);
@@ -989,7 +996,14 @@ export class ModelRunner {
       let lastSampleBytes = 0;
       let emaBytesPerSec = 0;
 
-      const progressCallback = ({ loaded, total }: { loaded: number; total: number }) => {
+      // wllama leaves out finished shards, and counts the saved start of an unfinished shard at once.
+      // Add the first to the progress, and keep the second out of the speed.
+      const savedShardBytes = saved?.completeBytes ?? 0;
+      const savedPartBytes = saved ? saved.resumableBytes - saved.completeBytes : 0;
+
+      const progressCallback = ({ loaded: reported, total }: { loaded: number; total: number }) => {
+        const loaded = total > 0 ? Math.min(total, reported + savedShardBytes) : reported;
+        const received = Math.max(0, reported - savedPartBytes);
         const rawPct = total > 0 ? Math.round((loaded / total) * 95) : 0;
         const pct = Math.min(95, Math.max(0, rawPct));
         const loadedMB = (loaded / (1024 * 1024)).toFixed(1);
@@ -998,17 +1012,17 @@ export class ModelRunner {
 
         const nowMs = Date.now();
         const dtSec = (nowMs - lastSampleTimeMs) / 1000;
-        const deltaBytes = loaded - lastSampleBytes;
+        const deltaBytes = received - lastSampleBytes;
         if (deltaBytes > 0 && dtSec >= 0.1) {
           const instantBps = deltaBytes / dtSec;
           emaBytesPerSec =
             emaBytesPerSec > 0 ? emaBytesPerSec * 0.65 + instantBps * 0.35 : instantBps;
           lastSampleTimeMs = nowMs;
-          lastSampleBytes = loaded;
-        } else if (loaded > 0 && emaBytesPerSec === 0) {
+          lastSampleBytes = received;
+        } else if (received > 0 && emaBytesPerSec === 0) {
           const totalElapsedSec = (nowMs - downloadStartMs) / 1000;
           if (totalElapsedSec >= 0.05) {
-            emaBytesPerSec = loaded / totalElapsedSec;
+            emaBytesPerSec = received / totalElapsedSec;
           }
         }
 

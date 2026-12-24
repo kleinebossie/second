@@ -155,6 +155,12 @@ async function tryAutoRestoreCachedExplanation(moveCtx: MoveContext): Promise<bo
   }
 }
 
+/** Stops a model load. A stopped load can take seconds to end, so the next one must not join it. */
+export function abortModelLoad(): void {
+  panel.modelRunnerInstance?.abortLoad?.();
+  panel.warmupPromise = null;
+}
+
 export function abortActiveGeneration(options: { userStopped?: boolean } = {}): void {
   panel.generationEpoch++;
   cancelLocalPreEval();
@@ -184,7 +190,14 @@ export function abortActiveGeneration(options: { userStopped?: boolean } = {}): 
     setDockMode(false);
     renderPlaceholder('Stopped.', 'notice');
     // After a stopped Longer or Regenerate, the explanation from before it is still saved.
-    if (panel.currentMoveCtx) void tryAutoRestoreCachedExplanation(panel.currentMoveCtx);
+    const stoppedCtx = panel.currentMoveCtx;
+    if (stoppedCtx) {
+      void tryAutoRestoreCachedExplanation(stoppedCtx).then((restored) => {
+        if (!restored && makePreEvalKey(panel.currentMoveCtx) === makePreEvalKey(stoppedCtx)) {
+          scheduleLocalPreEval(stoppedCtx);
+        }
+      });
+    }
     if (!ui.btnExplainMove.disabled) {
       ui.btnExplainMove.focus();
     }
@@ -260,6 +273,9 @@ export function ensureAllowedRuntimeWarmup(knownCached?: boolean): void {
   void warmUpModel(knownCached !== undefined ? { knownCached } : {});
 }
 
+/** The background load that `panel.isWarmingModel` belongs to. */
+let latestWarmupLoad: symbol | null = null;
+
 export function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
   if (!panel.settingsReady || panel.isDownloadingModel || panel.isReloadingRuntime) return Promise.resolve();
   if (
@@ -321,6 +337,8 @@ export function warmUpModel(options: { knownCached?: boolean } = {}): Promise<vo
       return;
     }
 
+    const thisLoad = Symbol('model load');
+    latestWarmupLoad = thisLoad;
     panel.isWarmingModel = true;
     setStatusIndicator('Loading model', 'busy');
     try {
@@ -330,7 +348,8 @@ export function warmUpModel(options: { knownCached?: boolean } = {}): Promise<vo
         isWindowsPlatform() ? { knownCached: true } : false
       );
     } finally {
-      panel.isWarmingModel = false;
+      // A stopped load can end after the next one has started
+      if (latestWarmupLoad === thisLoad) panel.isWarmingModel = false;
       if (!panel.isGenerating) setRestingStatus();
     }
     if (targetModel !== panel.currentSettings.modelSize || panel.isDownloadingModel) {
@@ -361,6 +380,10 @@ export function warmUpModel(options: { knownCached?: boolean } = {}): Promise<vo
   })()
     .catch((err) => {
       panel.lastWarmupError = err;
+      // Loading a model that does not fit again on every move only slows the device down. Explain still tries.
+      if (panel.warmupTargetModel === targetModel && !/abort/i.test(String(err?.message || err))) {
+        panel.warmupUnavailable = true;
+      }
       console.debug('Background model warm-up skipped:', err);
       // The evaluation waits for the model load, so it must also start when the load fails.
       if (panel.currentPageState?.isAllowed && !panel.isGenerating) {
@@ -434,7 +457,7 @@ export function updatePageState(
     clearEngineIntelligence();
     ui.variantBanner.style.display = 'none';
     if (!panel.isDownloadingModel) {
-      panel.modelRunnerInstance?.abortLoad?.();
+      abortModelLoad();
     }
     panel.hasMoveSelected = false;
     panel.canExplainPosition = false;
@@ -479,8 +502,6 @@ export function updatePageState(
     return;
   }
   ui.variantBanner.style.display = 'none';
-
-  ensureAllowedRuntimeWarmup();
 
   const moveCtx = resolveStateMoveContext(state);
   panel.currentMoveCtx = moveCtx;
@@ -544,15 +565,23 @@ export function updatePageState(
     if (document.hasFocus()) announce(ui.selectedMovePill.textContent || '');
   }
 
+  // This can draw arrows at once, so the move above must be the new one
+  ensureAllowedRuntimeWarmup();
   syncActionControls();
   maybeRunPendingExplainCommand();
 
-  if (!panel.isGenerating && !panel.isWarmingModel) {
+  if (!panel.isGenerating) {
     setRestingStatus();
     if (stateChanged && (panel.hasMoveSelected || panel.canExplainPosition)) {
       const expectedKey = makePreEvalKey(moveCtx);
       void tryAutoRestoreCachedExplanation(moveCtx).then((restored) => {
-        if (!restored && !panel.isGenerating && makePreEvalKey(panel.currentMoveCtx) === expectedKey) {
+        // During a model load, the end of the load starts both
+        if (
+          !restored &&
+          !panel.isGenerating &&
+          !panel.isWarmingModel &&
+          makePreEvalKey(panel.currentMoveCtx) === expectedKey
+        ) {
           scheduleLocalPreEval(moveCtx);
           scheduleAutoExplain();
         }
@@ -829,6 +858,7 @@ export async function runExplanation(
     ui.outputText.setAttribute('aria-busy', 'true');
     let streamedCommentary = '';
     let lastRenderedTrimmed = '';
+    let lastVisibleText = '';
     let commentaryDirty = false;
     let rafPending = false;
     let rafId: number | null = null;
@@ -952,13 +982,14 @@ export async function runExplanation(
       const hasCommentaryUpdate = commentaryDirty && streamedCommentary.trim().length > 0;
       if (!hasCommentaryUpdate) return;
 
-      const shouldStickCommentary = isNearBottom(ui.proseScrollContainer);
-
       commentaryDirty = false;
-      updateIncrementalCommentary(
-        claimGuard ? claimGuard.check(streamedCommentary, false).text : streamedCommentary,
-        true
-      );
+      const visibleText = claimGuard ? claimGuard.check(streamedCommentary, false).text : streamedCommentary;
+      // The claim check releases whole sentences, so most tokens change nothing on screen
+      if (visibleText === lastVisibleText) return;
+      lastVisibleText = visibleText;
+
+      const shouldStickCommentary = isNearBottom(ui.proseScrollContainer);
+      updateIncrementalCommentary(visibleText, true);
 
       if (shouldStickCommentary) {
         ui.proseScrollContainer.scrollTop = ui.proseScrollContainer.scrollHeight;
@@ -1067,6 +1098,7 @@ export async function runExplanation(
       timestamp: Date.now(),
     };
     await putCachedExplanation(cacheEntry).catch(() => {});
+    if (thisEpoch !== panel.generationEpoch) return;
 
     setStatusIndicator('Ready', 'ready');
 
@@ -1083,7 +1115,11 @@ export async function runExplanation(
     };
     panel.currentVote = null;
 
+    // The dock makes the reading area shorter. Keep the last lines in view for a reader who followed the text.
+    const prose = ui.proseScrollContainer;
+    const followsText = prose.scrollTop > 0 && isNearBottom(prose);
     setDockMode(true);
+    if (followsText) prose.scrollTop = prose.scrollHeight;
     setRatingVoteState(null, true);
     setLongerButtonState(detail === 'long' ? 'longer-complete' : 'ready');
     if (ui.downvotePrompt) ui.downvotePrompt.style.display = 'none';
@@ -1147,6 +1183,9 @@ export async function runExplanation(
         ui.btnDownloadModel.focus({ preventScroll: true });
         announce(getModelNextStepText());
         scheduleLocalPreEval(resolveStateMoveContext(panel.currentPageState));
+      } else if (!panel.lastExplanation && panel.currentMoveCtx) {
+        // The run failed, so its engine search was stopped too
+        scheduleLocalPreEval(panel.currentMoveCtx);
       }
       if (panel.currentPageState?.isAllowed && panel.lastExplanation) {
         setLongerButtonState(

@@ -416,7 +416,10 @@ describe('Windows Sidepanel Usability Integration', () => {
     // 900 MB free + 600 MB resumable + 40 MB reclaimable is enough for 2B -> download proceeds!
     btnDownload.click();
     await new Promise((r) => setTimeout(r, 30));
-    expect(mockLoadModel).toHaveBeenCalledWith('2B', expect.any(Function), { forceReload: true });
+    expect(mockLoadModel).toHaveBeenCalledWith('2B', expect.any(Function), {
+      forceReload: true,
+      saved: expect.objectContaining({ completeBytes: 420 * 1024 * 1024, resumableBytes: 600 * 1024 * 1024 }),
+    });
   });
 
   it('clears Low storage error state when retrying after freeing space or switching to 0.8B', async () => {
@@ -451,7 +454,11 @@ describe('Windows Sidepanel Usability Integration', () => {
     btnDownload.click();
     await new Promise((r) => setTimeout(r, 30));
     expect(deviceNote.classList.contains('is-error')).toBe(false);
-    expect(mockLoadModel).toHaveBeenCalledWith('0.8B', expect.any(Function), { forceReload: true });
+    expect(mockLoadModel).toHaveBeenCalledWith(
+      '0.8B',
+      expect.any(Function),
+      expect.objectContaining({ forceReload: true })
+    );
   });
 
   it.each([

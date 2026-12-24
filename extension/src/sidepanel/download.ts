@@ -142,13 +142,15 @@ async function downloadModel(): Promise<void> {
   }
 
   try {
-    const runner = await getModelRunner();
+    const [runner, saved] = await Promise.all([getModelRunner(), probePartialDownloadBytes(targetModel)]);
+    // Cancel was pressed before there was a load to stop
+    if (ui.btnCancelDownload.disabled) throw new Error('Download cancelled');
     await runner.loadModel(
       targetModel,
       (p) => {
         updateDownloadProgressUi(p);
       },
-      { forceReload: true }
+      { forceReload: true, saved }
     );
     if (isWindows) {
       void requestPersistentStorageBestEffort();

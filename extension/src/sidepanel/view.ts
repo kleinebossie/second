@@ -424,7 +424,11 @@ export function syncActionControls(): void {
     ui.btnExplainMove.style.display = '';
     const canRun = allowedAndSupported && !panel.isDownloadingModel && (panel.hasMoveSelected || panel.canExplainPosition);
     ui.btnExplainMove.disabled = !canRun;
-    setExplainButtonLabel(panel.hasMoveSelected ? 'Explain move' : panel.canExplainPosition ? 'Explain position' : 'Explain move');
+    const explainsPosition = !panel.hasMoveSelected && panel.canExplainPosition;
+    setExplainButtonLabel(explainsPosition ? 'Explain position' : 'Explain move');
+    ui.btnExplainMove.title = explainsPosition
+      ? 'Explain the position on the board (E)'
+      : 'Explain the selected move on the board (E)';
   }
 
   const lockModelSettings =
