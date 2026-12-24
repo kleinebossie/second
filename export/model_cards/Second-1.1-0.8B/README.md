@@ -48,7 +48,7 @@ See [docs/prompt_format.md](https://github.com/kleinebossie/second/blob/main/doc
 
 ## Frozen `testset-1.1` Benchmarks (320 Items, Reward v3)
 
-Hard-fail counts only errors a script can prove. In a blind review of 100 fresh positions (`v1.1.2`), an AI reviewer still found at least one wrong detail in 46 of the `0.8B` explanations ([data](https://github.com/kleinebossie/second/blob/main/eval/reports/claim-check-v1.1.2.json)).
+Hard-fail counts only errors a script can prove. In a blind review of 100 fresh positions (`v1.1.2`), an AI reviewer still found at least one wrong detail in 46 of the `0.8B` explanations ([data](https://github.com/kleinebossie/second/blob/main/eval/reports/claim-check-v1.1.2.json)). Stricter reviewers of `v1.1.4` found one in 56 of 100 ([data](https://github.com/kleinebossie/second/blob/main/eval/reports/claim-check-v1.1.4.json)), so more than half of the explanations can still contain a wrong detail.
 
 - **Hard-Fail Rate:** `2.81%` (`9 / 320`)
 - **Mean Reward:** `0.9519`

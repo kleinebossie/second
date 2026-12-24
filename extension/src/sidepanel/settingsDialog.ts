@@ -174,6 +174,7 @@ async function changeWebGpu(): Promise<void> {
     return;
   }
 
+  panel.warmupUnavailable = false;
   panel.modelRunnerInstance?.setWebGpuEnabled?.(nextEnabled);
   syncWebGpuSettingsRow();
   updateSettingsModelCard(panel.lastKnownModelCached);

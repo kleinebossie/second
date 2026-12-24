@@ -175,7 +175,8 @@ def test_rebuild_v1_1_prompts(tmp_path: Path) -> None:
     assert count == 1
     rebuilt = json.loads(out_p.read_text(encoding="utf-8").strip())
     assert "White has a check: Bxf7+." not in rebuilt["facts"]
-    assert "White can capture the knight on d4 with Nxd4." in rebuilt["facts"]
+    # Nxd4 exd4 only trades knights
+    assert not any("can capture" in f for f in rebuilt["facts"])
 
 
 def test_rft_best_move_fallback_mock_generate_and_grpo_config(tmp_path: Path) -> None:

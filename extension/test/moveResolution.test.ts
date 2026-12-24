@@ -172,4 +172,12 @@ describe('Move/ply consistency', () => {
     expect(step12.moveSan).toBe('b5');
     expect(step12.moveUci).toBe('b7b5');
   });
+
+  it('names Chess960 castling as king takes rook, which no king step can be', () => {
+    const castle = (initialFen: string) => resolveMoveContext(['O-O'], 1, 'O-O', undefined, initialFen);
+    expect(castle('1rk2r2/pppppppp/8/8/8/8/PPPPPPPP/1RK2R2 w FBfb - 0 1').moveUci).toBe('c1f1');
+    // "f1g1" would be Kg1
+    expect(castle('1rk2r2/pppppppp/8/8/8/8/PPPPPPPP/5K1R w H - 0 1').moveUci).toBe('f1h1');
+    expect(castle('r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1').moveUci).toBe('e1g1');
+  });
 });

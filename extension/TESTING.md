@@ -1,4 +1,4 @@
-# Second Extension Manual Browser QA (`v1.1.3`)
+# Second Extension Manual Browser QA (`v1.1.4`)
 
 URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move resolution, and UI state transitions are covered automatically by `cd extension && npm test`. Then run the browser checks (`node check.mjs` for Chrome and `node check-firefox.mjs` for Firefox in `media/tools/`; see [`media/tools/README.md`](../media/tools/README.md)). They load the built extension and check the lock and the engine result. Run this short checklist in real Chrome/Edge and Firefox before packaging a release to cover what jsdom cannot verify.
 
@@ -6,12 +6,13 @@ URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move re
 
 1. Run `cd extension && npm run build`.
 2. Open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked** → `extension/dist`.
-3. Confirm **AI Chess Coach: Game Review for Lichess & Chess.com - Second** loads as version `1.1.3` with zero console/CSP errors.
+3. Confirm **AI Chess Coach: Game Review for Lichess & Chess.com - Second** loads as version `1.1.4` with zero console/CSP errors.
 
 ## 2. Chrome / Edge Browser Checks
 
 - **Lichess Live Game Lock & Overlay Cleanup:** Open a live Lichess game → red lock banner appears immediately, controls stay disabled, and any board arrow overlays from a previous tab are removed. Once the game ends, verify unlocking via `/game/export/{id}`.
 - **Lichess DOM & Variation Tracking:** On `/analysis` and a public `/study/{id}`, step through mainline moves, ply `0`, and a side variation; confirm the move pill, board arrows, and explain shortcut (`Ctrl+Shift+9` on Windows, `Alt+Shift+E` on Linux and macOS) stay synced.
+- **Chess960 Castling:** Open a finished Chess960 game on Lichess where a king that does not start on the e-file castles. Step to that move and explain it: the panel shows `O-O` or `O-O-O`, not a king move, and the best-move chip and the arrow match Stockfish. Then explain a normal king move in the same game.
 - **Chess.com Permission Button (Chrome / Edge):** Open a Chess.com page before granting site access. Confirm Lichess works without it, the panel shows **Use Second on Chess.com**, clicking it opens the browser's permission prompt once, and taking access back in extension settings returns the prompt.
 - **Chess.com Finished Live Game:** Open a finished live game on Chess.com (both the game page and its game review page). Confirm Second verifies the game, unlocks, tracks moves, and draws arrows cleanly.
 - **Chess.com Finished Daily Game:** Open a finished daily game on Chess.com and confirm it unlocks and tracks moves as expected.
@@ -27,7 +28,7 @@ URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move re
 ## 3. Firefox Checks (Desktop Firefox 153+)
 
 1. Run `cd extension && npm run build:firefox`.
-2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and choose `extension/dist-firefox/manifest.json`. Confirm **AI Chess Coach: Lichess & Chess.com - Second** (the short name, because Mozilla allows 45 characters) loads as version `1.1.3` with zero console/CSP errors.
+2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and choose `extension/dist-firefox/manifest.json`. Confirm **AI Chess Coach: Lichess & Chess.com - Second** (the short name, because Mozilla allows 45 characters) loads as version `1.1.4` with zero console/CSP errors.
 3. Open and close the sidebar with the toolbar button, then open it with the shortcut (`Alt+Shift+J`) and verify the explain shortcut (`Alt+Shift+Q`). Both are the same on Windows, Linux, and macOS.
 4. On a supported Lichess or Chess.com board, download a model and explain a move. Confirm progress updates, the explanation streams cleanly, and board arrows match the move.
 5. Open a live game and confirm the sidebar locks immediately.

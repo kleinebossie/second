@@ -15,7 +15,7 @@ Buy me a ~~coffee~~ million tokens.
 
 I'm Joe, a 2nd-year mechanical engineering student at TU Delft. In my spare time I build free, open-source chess projects:
 
-- **[Second](https://github.com/kleinebossie/second)** is a browser side panel that explains chess moves in plain English after a game ends, and stays locked during live games. Stockfish gives the evaluation and best move, and a small AI model on your own computer writes the explanation. No account, subscription, ads, or telemetry. The model is small, so it still gets details wrong (almost half of the default model's explanations had at least one mistake in my last test). You can try it without installing in the [demo](https://huggingface.co/spaces/joebos/second-chess-demo).
+- **[Second](https://github.com/kleinebossie/second)** is a browser side panel that explains chess moves in plain English after a game ends, and stays locked during live games. Stockfish gives the evaluation and best move, and a small AI model on your own computer writes the explanation. No account, subscription, ads, or telemetry. The model is small, so it still gets details wrong (more than half of the default model's explanations still had at least one wrong detail in my latest strict blind test). You can try it without installing in the [demo](https://huggingface.co/spaces/joebos/second-chess-demo).
 - **[Mainline](https://github.com/kleinebossie/Mainline)** ([mainlinechess.app](https://mainlinechess.app)) is a chess training app in beta that makes a daily training session from your own Lichess and Chess.com games.
 
 Sponsorships go toward rented GPU time on Google Colab for training and testing models, and AI tokens for building. Everything stays free whether or not anyone sponsors.

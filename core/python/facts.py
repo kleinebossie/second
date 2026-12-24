@@ -7,7 +7,7 @@ It exports functions to evaluate winning chances, classify moves, and extract fa
 from __future__ import annotations
 
 import math
-from typing import Any, Final, Literal, TypedDict
+from typing import Any, Final, Literal, NamedTuple, TypedDict
 
 import chess
 
@@ -146,6 +146,24 @@ def _is_pawn_takes_pawn(board_before: chess.Board, move: chess.Move) -> bool:
     return target is not None and target.piece_type == chess.PAWN
 
 
+class _Chess960Board(chess.Board):
+    """A Chess960 board that also knows "e1g1" for a king on e1 with a rook on h1.
+
+    python-chess can play that move on a Chess960 board, but its legality check knows only "e1h1".
+    """
+
+    def is_pseudo_legal(self, move: chess.Move) -> bool:
+        return super().is_pseudo_legal(self._to_chess960(move))
+
+
+def board_from_fen(fen: str) -> chess.Board:
+    """Read a FEN. Castling rights that only Chess960 allows switch the board to Chess960 rules."""
+    board = chess.Board(fen)
+    if board.castling_rights != board.clean_castling_rights():
+        return _Chess960Board(fen, chess960=True)
+    return board
+
+
 def _is_king_takes_friendly_rook(board: chess.Board, move: chess.Move) -> bool:
     """Return True when move encodes castling as king onto a friendly piece square."""
     p = board.piece_at(move.from_square)
@@ -153,17 +171,29 @@ def _is_king_takes_friendly_rook(board: chess.Board, move: chess.Move) -> bool:
     return bool(p is not None and p.piece_type == chess.KING and t is not None and t.color == p.color)
 
 
+def is_castling_alias(board: chess.Board, move: chess.Move) -> bool:
+    """Return True for e1h1, which is a second spelling of e1g1.
+
+    A king or rook on another square, as in Chess960, has only the king-takes-rook spelling.
+    """
+    return (
+        _is_king_takes_friendly_rook(board, move)
+        and chess.square_file(move.from_square) == 4
+        and chess.square_file(move.to_square) in (0, 7)
+    )
+
+
 def _canonical_move_uci(board: chess.Board, uci: str) -> str:
-    """Normalize Chess960 king-takes-friendly-rook UCI to standard castling UCI."""
+    """Write "e1h1" as "e1g1". Other Chess960 castling moves have no second spelling."""
     if not uci:
         return uci
     try:
         move = chess.Move.from_uci(uci)
     except ValueError:
         return uci
-    if move in board.legal_moves and _is_king_takes_friendly_rook(board, move):
-        return board.uci(move)
-    return uci
+    if not is_castling_alias(board, move):
+        return uci
+    return f"{uci[:2]}{'g' if move.to_square > move.from_square else 'c'}{uci[3]}"
 
 
 def score_to_white_cp(score: dict[str, Any]) -> float:
@@ -258,7 +288,7 @@ def classify_verdict(
     If the move lets the opponent force mate, grade it by the score before the move.
     When the drop is small, return Best or Good.
     """
-    board = chess.Board(eval_before["fen"])
+    board = board_from_fen(eval_before["fen"])
     is_white = (board.turn == chess.WHITE)
     pvs = eval_before.get("pvs", [])
     best_move_uci = pvs[0]["moves"][0] if (pvs and pvs[0].get("moves")) else ""
@@ -301,7 +331,7 @@ def uci_line_to_san(fen: str, uci_moves: list[str], max_plies: int = 6) -> list[
     If a move is illegal on the board, stop processing.
     Return at most max_plies SAN strings.
     """
-    board = chess.Board(fen)
+    board = board_from_fen(fen)
     san_list: list[str] = []
     for uci in uci_moves[:max_plies]:
         try:
@@ -471,6 +501,122 @@ def compute_hanging_facts(board: chess.Board) -> list[str]:
     return facts[:2]
 
 
+def _move_order(move: chess.Move) -> tuple[int, int, int]:
+    """Order legal moves deterministically with higher promotions first."""
+    return (move.from_square, move.to_square, -(move.promotion or 0))
+
+
+def _taken_value(board: chess.Board, move: chess.Move) -> int:
+    """Value of what a move takes, including the piece that a promotion adds."""
+    if not board.is_capture(move):
+        return 0
+    target = board.piece_type_at(move.to_square)
+    promoted = PIECE_VALUES[move.promotion] - PIECE_VALUES[chess.PAWN] if move.promotion else 0
+    return PIECE_VALUES[target or chess.PAWN] + promoted
+
+
+def _exchange_gain(board: chess.Board, move: chess.Move) -> int:
+    """Points that a capture wins after all sensible recaptures on the same square."""
+    after = board.copy(stack=False)
+    after.push(move)
+    recapture: chess.Move | None = None
+    cheapest = math.inf
+    for m in sorted(after.legal_moves, key=_move_order):
+        if m.to_square != move.to_square or not after.is_capture(m):
+            continue
+        role = after.piece_type_at(m.from_square) or chess.PAWN
+        cost = 100 if role == chess.KING else PIECE_VALUES[role]
+        if cost < cheapest:
+            cheapest = cost
+            recapture = m
+    lost = max(0, _exchange_gain(after, recapture)) if recapture else 0
+    return _taken_value(board, move) - lost
+
+
+def _safe_gain(board: chess.Board, move: chess.Move) -> int:
+    """Points that a capture really wins.
+
+    The best capture that the other side then has, anywhere on the board, counts against it.
+    """
+    gain = _exchange_gain(board, move)
+    if gain <= 0:
+        return gain
+    after = board.copy(stack=False)
+    after.push(move)
+    answers = [_exchange_gain(after, m) for m in after.legal_moves if after.is_capture(m)]
+    return _taken_value(board, move) - max([0, *answers])
+
+
+def _is_en_prise(board: chess.Board, sq: int) -> bool:
+    """Return true when the other side could win the piece on sq if it were to move."""
+    piece = board.piece_at(sq)
+    if piece is None:
+        return False
+    temp = board.copy(stack=False)
+    temp.turn = not piece.color
+    temp.ep_square = None
+    if not temp.is_valid():
+        return False
+    return any(m.to_square == sq and _exchange_gain(temp, m) > 0 for m in temp.legal_moves)
+
+
+def _mates_with_check(board: chess.Board, depth: int) -> bool:
+    """Return true when the side to move mates in at most `depth` moves that all give check."""
+    for m in list(board.legal_moves):
+        if not board.gives_check(m):
+            continue
+        after = board.copy(stack=False)
+        after.push(m)
+        replies = list(after.legal_moves)
+        if not replies:
+            return True
+        if depth > 1 and all(_mates_after(after, reply, depth - 1) for reply in replies):
+            return True
+    return False
+
+
+def _mates_after(board: chess.Board, reply: chess.Move, depth: int) -> bool:
+    """Return true when the other side still mates with checks after this reply."""
+    after = board.copy(stack=False)
+    after.push(reply)
+    return _mates_with_check(after, depth)
+
+
+def _allows_mate(board: chess.Board, move: chess.Move) -> bool:
+    """Return true when a move lets the other side mate in one or two moves with checks."""
+    after = board.copy(stack=False)
+    after.push(move)
+    return _mates_with_check(after, 2)
+
+
+def _is_engine_candidate(
+    board: chess.Board, move: chess.Move, engine_eval: dict[str, Any] | None
+) -> bool:
+    """Return true when the engine lists the move close to the best one, or gives no lines."""
+    pvs = (engine_eval or {}).get("pvs") or []
+    if not pvs:
+        return True
+    is_white = board.turn == chess.WHITE
+    best = win_chance(pvs[0]["score"], is_white) if pvs[0].get("score") else 50.0
+    for pv in pvs:
+        first = _parse_line_move(pv.get("moves") or [], 0)
+        if first is None or (first.from_square, first.to_square) != (move.from_square, move.to_square):
+            continue
+        if not pv.get("score") or best - win_chance(pv["score"], is_white) < 10.0:
+            return True
+    return False
+
+
+def _parse_line_move(moves: list[str], idx: int) -> chess.Move | None:
+    """Parse one move of an engine line."""
+    if idx >= len(moves):
+        return None
+    try:
+        return chess.Move.from_uci(moves[idx])
+    except ValueError:
+        return None
+
+
 def _get_qualifying_pv_check(
     board: chess.Board,
     engine_eval: dict[str, Any] | None,
@@ -593,7 +739,8 @@ def compute_checks_and_captures_facts(
 
     If Stockfish top lines include a check within 100 centipawns, report that check.
     If no PV check qualifies, report a check only when it wins an advantage.
-    If a capture of a non-pawn piece is legal, record the top capture.
+    If a capture of a non-pawn piece wins material, record the top capture. A capture that only
+    trades pieces, or that loses the capturing piece, reads as a gain and misleads the model.
     """
     side_name = "White" if board.turn == chess.WHITE else "Black"
     facts: list[str] = []
@@ -644,6 +791,8 @@ def compute_checks_and_captures_facts(
         target = item[5]
         if check_move_from_to is not None and (m.from_square, m.to_square) == check_move_from_to:
             continue
+        if not _is_engine_candidate(board, m, engine_eval) or _safe_gain(board, m) <= 0:
+            continue
         san = board.san(m)
         if san != check_move_san:
             cap_name = PIECE_NAMES.get(target.piece_type, "piece")
@@ -654,12 +803,21 @@ def compute_checks_and_captures_facts(
     return facts
 
 
-def compute_threat_fact(board_state: chess.Board, color: chess.Color) -> str | None:
+# A threat wins at least the exchange, or a pawn with check. Other pawn wins are too small.
+MIN_THREAT_GAIN = 2
+
+
+def compute_threat_fact(
+    board_state: chess.Board,
+    color: chess.Color,
+    engine_eval: dict[str, Any] | None = None,
+) -> str | None:
     """Find the most dangerous threat for the specified color.
 
-    If the position has check, return None.
-    If the setup is invalid, return None.
-    Check for checkmate threats, winning captures, and safe checks.
+    A threat is a move that mates or wins a piece when the other side does nothing about it.
+    When the engine gives a reply, the threat must also survive a look at that line: if the reply
+    leaves the winning capture on the board and the engine still does not play it, it wins nothing.
+    A capture that lets the other side mate with checks is no threat either.
     """
     if board_state.is_check():
         return None
@@ -671,64 +829,53 @@ def compute_threat_fact(board_state: chess.Board, color: chess.Color) -> str | N
         return None
 
     color_name = "White" if color == chess.WHITE else "Black"
-    enemy_color = not color
+    legal_moves = sorted(temp.legal_moves, key=_move_order)
 
-    # Category A: Checkmate
-    mate_moves: list[chess.Move] = []
-    for m in temp.legal_moves:
+    for m in legal_moves:
+        if not temp.gives_check(m):
+            continue
         temp.push(m)
         is_mate = temp.is_checkmate()
         temp.pop()
         if is_mate:
-            mate_moves.append(m)
+            return f"{color_name} threatens {temp.san(m)}."
 
-    if mate_moves:
-        mate_moves.sort(key=lambda m: (m.from_square, m.to_square, -(m.promotion or 0)))
-        san = temp.san(mate_moves[0])
-        return f"{color_name} threatens {san}."
+    best_gain = 0
+    best_move: chess.Move | None = None
+    for m in legal_moves:
+        target = temp.piece_at(m.to_square)
+        if target is None or target.color == color:
+            continue
+        gain = _safe_gain(temp, m)
+        if gain < (1 if temp.gives_check(m) else MIN_THREAT_GAIN):
+            continue
+        if gain <= best_gain or _is_ignored_by_engine(board_state, color, m, engine_eval):
+            continue
+        if not _allows_mate(temp, m):
+            best_gain = gain
+            best_move = m
+    return f"{color_name} threatens {temp.san(best_move)}." if best_move else None
 
-    # Category B: Winning capture
-    winning_captures: list[tuple[int, int, int, int, int, chess.Move]] = []
-    for m in temp.legal_moves:
-        if temp.is_capture(m):
-            target = temp.piece_at(m.to_square)
-            attacker = temp.piece_at(m.from_square)
-            if target is not None and attacker is not None:
-                target_val = PIECE_VALUES.get(target.piece_type, 0)
-                attacker_val = PIECE_VALUES.get(attacker.piece_type, 0)
-                is_safe_capture = target_val >= 3 and not temp.is_attacked_by(enemy_color, m.to_square)
-                is_higher_value = target_val > attacker_val
-                if is_safe_capture or is_higher_value:
-                    winning_captures.append((
-                        -target_val,
-                        attacker_val,
-                        m.from_square,
-                        m.to_square,
-                        -(m.promotion or 0),
-                        m,
-                    ))
 
-    if winning_captures:
-        winning_captures.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]))
-        san = temp.san(winning_captures[0][5])
-        return f"{color_name} threatens {san}."
-
-    # Category C: Safe check
-    safe_checks: list[chess.Move] = []
-    for m in temp.legal_moves:
-        if temp.gives_check(m):
-            after_m = temp.copy(stack=False)
-            after_m.push(m)
-            is_safe = (not after_m.is_attacked_by(enemy_color, m.to_square)) or after_m.is_attacked_by(color, m.to_square)
-            if is_safe:
-                safe_checks.append(m)
-
-    if safe_checks:
-        safe_checks.sort(key=lambda m: (m.from_square, m.to_square, -(m.promotion or 0)))
-        san = temp.san(safe_checks[0])
-        return f"{color_name} threatens {san}."
-
-    return None
+def _is_ignored_by_engine(
+    board: chess.Board,
+    color: chess.Color,
+    capture: chess.Move,
+    engine_eval: dict[str, Any] | None,
+) -> bool:
+    """Return true when the reply leaves a capture possible and the engine plays something else."""
+    if board.turn == color:
+        return False
+    pvs = (engine_eval or {}).get("pvs") or []
+    line = pvs[0].get("moves") or [] if pvs else []
+    reply, following = _parse_line_move(line, 0), _parse_line_move(line, 1)
+    if reply is None or following is None or reply not in board.legal_moves:
+        return False
+    if (following.from_square, following.to_square) == (capture.from_square, capture.to_square):
+        return False
+    after = board.copy(stack=False)
+    after.push(reply)
+    return capture in after.legal_moves and after.is_capture(capture) and _safe_gain(after, capture) > 0
 
 
 def compute_moved_piece_attack_fact(
@@ -752,9 +899,13 @@ def compute_moved_piece_attack_fact(
     to_sq = move.to_square
     move_san = board_before.san(move)
     attacks = board_after.attacks(to_sq)
+    attacked_before = board_before.attacks(move.from_square)
 
     candidates: list[tuple[int, int, str]] = []
     for sq in attacks:
+        # The piece attacked this target before the move too
+        if sq in attacked_before:
+            continue
         target = board_after.piece_at(sq)
         if target is not None and target.color != mover_color and target.piece_type != chess.KING:
             target_val = PIECE_VALUES.get(target.piece_type, 0)
@@ -785,41 +936,36 @@ def compute_moved_piece_attack_fact(
     return candidates[0][2]
 
 
-def compute_reply_and_material_change_facts(
+class _ReplyFacts(NamedTuple):
+    """What the engine reply does to the material."""
+
+    fact: str
+    """After Nf6, White's best reply is e5."""
+    capture: str | None = None
+    """The reply itself takes a piece and keeps it."""
+    win: str | None = None
+    """The reply wins a piece on the next move."""
+
+
+def _describe_reply(
     board_before: chess.Board,
     move: chess.Move,
     board_after: chess.Board,
     eval_after: dict[str, Any] | None,
-) -> list[str]:
-    """Compute opponent reply and line material changes.
-
-    Identify the opponent best reply from engine variations.
-    Trace the variation to detect material gain.
-    """
-    if not eval_after or not eval_after.get("pvs"):
-        return []
-    pvs = eval_after["pvs"]
-    if not pvs or not pvs[0].get("moves"):
-        return []
-
-    pvs_moves: list[str] = pvs[0]["moves"]
-    reply_uci = pvs_moves[0]
-    try:
-        reply_move = chess.Move.from_uci(reply_uci)
-    except ValueError:
-        return []
-
-    if reply_move not in board_after.legal_moves:
-        return []
+) -> _ReplyFacts | None:
+    """Identify the opponent best reply, and trace the engine line to detect material gain."""
+    pvs = (eval_after or {}).get("pvs") or []
+    pvs_moves: list[str] = pvs[0].get("moves") or [] if pvs else []
+    reply_move = _parse_line_move(pvs_moves, 0)
+    if reply_move is None or reply_move not in board_after.legal_moves:
+        return None
 
     opp_color = board_after.turn
     opp_name = "White" if opp_color == chess.WHITE else "Black"
     move_san = board_before.san(move)
     reply_san = board_after.san(reply_move)
 
-    facts: list[str] = [
-        f"After {move_san}, {opp_name}'s best reply is {reply_san}."
-    ]
+    fact = f"After {move_san}, {opp_name}'s best reply is {reply_san}."
 
     def get_net_pts(b: chess.Board) -> int:
         opp_pts = sum(
@@ -861,8 +1007,8 @@ def compute_reply_and_material_change_facts(
         if net_gain >= cap_val:
             cap_name = PIECE_NAMES.get(cap.piece_type, "piece")
             cap_sq = chess.square_name(cap_sq_idx)
-            facts.append(f"After {move_san}, {opp_name} captures the {cap_name} on {cap_sq} with {reply_san}.")
-            return facts
+            capture = f"After {move_san}, {opp_name} captures the {cap_name} on {cap_sq} with {reply_san}."
+            return _ReplyFacts(fact, capture=capture)
 
     # Case 2: reply_move does not capture a non-pawn piece
     if (cap is None or cap.piece_type == chess.PAWN) and len(pvs_moves) >= 3:
@@ -902,14 +1048,23 @@ def compute_reply_and_material_change_facts(
                                     and p_after.color == cap3.color
                                 )
                             )
-                            if stood_on_sq:
-                                facts.append(f"After {reply_san}, {opp_name} wins the {cap_name} on {sq_name}.")
-                            else:
-                                facts.append(f"After {reply_san}, {opp_name} wins the {cap_name}.")
+                            where = f" on {sq_name}" if stood_on_sq else ""
+                            return _ReplyFacts(fact, win=f"After {reply_san}, {opp_name} wins the {cap_name}{where}.")
         except ValueError:
             pass
 
-    return facts
+    return _ReplyFacts(fact)
+
+
+def compute_reply_and_material_change_facts(
+    board_before: chess.Board,
+    move: chess.Move,
+    board_after: chess.Board,
+    eval_after: dict[str, Any] | None,
+) -> list[str]:
+    """Return the facts of _describe_reply() as a list."""
+    facts = _describe_reply(board_before, move, board_after, eval_after)
+    return [f for f in facts if f] if facts else []
 
 
 def is_between(sq_mid: int, sq1: int, sq2: int) -> bool:
@@ -1483,7 +1638,7 @@ def compute_refutation_reason_fact(
     if not pvs or not pvs[0].get("moves"):
         return None
     best_uci = pvs[0]["moves"][0]
-    if best_uci == move.uci():
+    if _canonical_move_uci(board_before, best_uci) == move.uci():
         return None
 
     try:
@@ -1501,7 +1656,11 @@ def compute_refutation_reason_fact(
     best_to = best_move.to_square
     best_piece = board_before.piece_at(best_move.from_square)
 
-    # 1. Best move captures a piece
+    # 1. Best move ends the game, or captures a piece
+    board_best = board_before.copy(stack=False)
+    board_best.push(best_move)
+    if board_best.is_checkmate():
+        return f"Best move {best_san} is checkmate."
     if board_before.is_capture(best_move):
         cap_sq = best_to
         target = board_before.piece_at(best_to)
@@ -1513,9 +1672,12 @@ def compute_refutation_reason_fact(
             sq_name = chess.square_name(cap_sq)
             return f"Best move {best_san} captures the {target_name} on {sq_name}."
 
+    forked = _check_fork_on_board(board_best, best_to, mover_color)
+    if forked is not None:
+        one, two = (f"{PIECE_NAMES[p.piece_type]} on {chess.square_name(sq)}" for p, sq in forked)
+        return f"Best move {best_san} forks the {one} and the {two}."
+
     # 2. Best move defends a hanging piece
-    board_best = board_before.copy(stack=False)
-    board_best.push(best_move)
     defended_candidates: list[tuple[int, int, chess.Piece]] = []
     for sq in board_best.attacks(best_to):
         if sq != best_to:
@@ -1596,8 +1758,10 @@ def compute_refutation_reason_fact(
         chess.QUEEN,
     ):
         piece_name = PIECE_NAMES.get(best_piece.piece_type, "piece")
-        if board_before.is_attacked_by(opp_color, best_move.from_square) and not board_best.is_attacked_by(
-            opp_color, best_to
+        if (
+            board_before.is_attacked_by(opp_color, best_move.from_square)
+            and not board_best.is_attacked_by(opp_color, best_to)
+            and _is_en_prise(board_before, best_move.from_square)
         ):
             return f"Best move {best_san} moves the attacked {piece_name} to safety."
 
@@ -1631,16 +1795,6 @@ def _mover_net_material(board: chess.Board, mover_color: chess.Color) -> int:
         val = PIECE_VALUES.get(p.piece_type, 0)
         net += val if p.color == mover_color else -val
     return net
-
-
-def _count_opp_central_pieces(board: chess.Board, opp_color: chess.Color) -> int:
-    """Count opponent non-pawn, non-king pieces on the four center squares."""
-    count = 0
-    for sq in CENTRAL_SQUARES:
-        p = board.piece_at(sq)
-        if p is not None and p.color == opp_color and p.piece_type not in (chess.PAWN, chess.KING):
-            count += 1
-    return count
 
 
 def _count_mover_central_pawns(board: chess.Board, mover_color: chess.Color) -> int:
@@ -1721,7 +1875,7 @@ def compute_line_comparison_fact(
         return None
 
     best_uci = pvs_before[0]["moves"][0]
-    if best_uci == move.uci():
+    if _canonical_move_uci(board_before, best_uci) == move.uci():
         return None
     try:
         best_move = chess.Move.from_uci(best_uci)
@@ -1733,7 +1887,6 @@ def compute_line_comparison_fact(
     mover_color = board_before.turn
     opp_color = not mover_color
     mover_name = "White" if mover_color == chess.WHITE else "Black"
-    opp_name = "Black" if mover_color == chess.WHITE else "White"
     move_san = board_before.san(move)
     best_san = board_before.san(best_move)
     if best_san == move_san:
@@ -1762,9 +1915,7 @@ def compute_line_comparison_fact(
 
     best_pv_moves = list(pvs_before[0]["moves"])
     best_sim = board_before.copy(stack=False)
-    mover_castled_best = False
     best_states_meta: list[tuple[chess.Board, bool, int]] = []
-    best_castled_at_ply: list[bool] = []
     for uci in best_pv_moves[:4]:
         try:
             m = chess.Move.from_uci(uci)
@@ -1772,12 +1923,9 @@ def compute_line_comparison_fact(
             break
         if m not in best_sim.legal_moves:
             break
-        if best_sim.turn == mover_color and best_sim.is_castling(m):
-            mover_castled_best = True
         was_cap = best_sim.is_capture(m)
         best_sim.push(m)
         best_states_meta.append((best_sim.copy(stack=False), was_cap, m.to_square))
-        best_castled_at_ply.append(mover_castled_best)
 
     if not best_states_meta:
         return None
@@ -1805,7 +1953,6 @@ def compute_line_comparison_fact(
     played_eq = played_states_meta[common_plies - 1][0]
     best_eq = best_states_meta[common_plies - 1][0]
     mover_castled_played = played_castled_at_ply[common_plies - 1]
-    mover_castled_best = best_castled_at_ply[common_plies - 1]
 
     # 1. Material difference (settle 1 immediate recapture ply when horizon ends in a capture)
     mat_before = _mover_net_material(board_before, mover_color)
@@ -1825,21 +1972,21 @@ def compute_line_comparison_fact(
             return f"Unlike {move_san}, the best line with {best_san} avoids losing a pawn."
         return f"Unlike {move_san}, the best line with {best_san} wins a pawn."
 
-    # 2. Opponent centralization
-    if _count_opp_central_pieces(played_eq, opp_color) > _count_opp_central_pieces(best_eq, opp_color):
-        return f"Unlike {move_san}, {best_san} prevents {opp_name} from centralizing pieces."
-
-    # 3. Mover central pawn control
-    if _count_mover_central_pawns(best_eq, mover_color) > _count_mover_central_pawns(played_eq, mover_color):
+    # 2. Mover central pawn control, when the best move itself is the central pawn move
+    if board_before.piece_type_at(best_move.from_square) == chess.PAWN and _count_mover_central_pawns(
+        best_eq, mover_color
+    ) > _count_mover_central_pawns(played_eq, mover_color):
         return f"Unlike {move_san}, {best_san} keeps stronger central pawn control."
 
-    # 4. King safety
+    # 3. King safety, when the best move itself castles or the played line ends in check
     played_in_check = played_eq.turn == mover_color and played_eq.is_check()
     best_in_check = best_eq.turn == mover_color and best_eq.is_check()
-    if (mover_castled_best and not mover_castled_played) or (played_in_check and not best_in_check):
+    if (board_before.is_castling(best_move) and not mover_castled_played) or (
+        played_in_check and not best_in_check
+    ):
         return f"Unlike {move_san}, {best_san} gives {mover_name} better king safety."
 
-    # 5. Piece activity
+    # 4. Piece activity
     if _net_piece_mobility(best_eq, mover_color) - _net_piece_mobility(played_eq, mover_color) >= 4:
         return f"Unlike {move_san}, {best_san} leaves {mover_name} with more active pieces."
 
@@ -1976,34 +2123,50 @@ def _compute_capture_fact(board_before: chess.Board, move: chess.Move) -> str | 
     return f"{board_before.san(move)} captures the {name} on {chess.square_name(square)}."
 
 
-def _describe_trade(
-    board_before: chess.Board,
-    move: chess.Move,
-    board_after: chess.Board,
-    eval_after: dict[str, Any] | None,
-    facts: list[str | None],
-) -> list[str | None]:
-    """Report a capture that is taken back as a trade, not as a lost piece."""
-    target = board_before.piece_type_at(move.to_square)
-    mover = board_after.piece_type_at(move.to_square)
-    pvs = (eval_after or {}).get("pvs") or []
-    moves = pvs[0].get("moves") or [] if pvs else []
-    if target is None or mover is None or not moves or not board_before.is_capture(move):
-        return facts
-    try:
-        reply = chess.Move.from_uci(moves[0])
-    except ValueError:
-        return facts
-    if reply.to_square != move.to_square or reply not in board_after.legal_moves:
-        return facts
-    gain = PIECE_VALUES[target] - PIECE_VALUES.get(mover, 0)
-    if mover == chess.KING or gain < 0:
-        return facts
+class _Recapture(NamedTuple):
+    """A capture that the engine line takes back: how much it wins at first, and the words for it."""
 
+    gain: int
+    """Value of the taken piece minus the value of the piece that takes."""
+    text: str
+    """Black recaptures with Qxd7"""
+
+
+def _find_recapture(board_before: chess.Board, capture: chess.Move, answer: chess.Move | None) -> _Recapture | None:
+    """Return the recapture when the engine line takes back on the square of a capture."""
+    if answer is None or answer.to_square != capture.to_square or not board_before.is_capture(capture):
+        return None
+    target = board_before.piece_type_at(capture.to_square) or chess.PAWN  # En passant ends on an empty square
+    board_after = board_before.copy(stack=False)
+    board_after.push(capture)
+    if answer not in board_after.legal_moves:
+        return None
+    mover = board_after.piece_type_at(capture.to_square) or chess.PAWN
+    name = "White" if board_after.turn == chess.WHITE else "Black"
+    return _Recapture(PIECE_VALUES[target] - PIECE_VALUES[mover], f"{name} recaptures with {board_after.san(answer)}")
+
+
+def _compute_even_trade_fact(
+    board_before: chess.Board, capture: chess.Move, recapture: _Recapture | None
+) -> str | None:
+    """Name an even trade.
+
+    Both pieces are worth the same, and the whole exchange on that square wins nothing. With two
+    rooks against one defender, Rxd8+ wins a rook although Black takes back.
+    """
+    if recapture is None or recapture.gain != 0 or _exchange_gain(board_before, capture) != 0:
+        return None
+    return f"{board_before.san(capture)} is an even trade, because {recapture.text}."
+
+
+def _drop_lost_piece_facts(
+    board_before: chess.Board, move: chess.Move, board_after: chess.Board, facts: list[str | None]
+) -> list[str | None]:
+    """Drop the facts that call the piece lost with which the played move started a trade."""
     opp_name = "White" if board_after.turn == chess.WHITE else "Black"
-    reply_san = board_after.san(reply)
+    mover = board_after.piece_type_at(move.to_square) or chess.PAWN
     lost = f"the {PIECE_NAMES[mover]} on {chess.square_name(move.to_square)}"
-    kept = [
+    return [
         f
         for f in facts
         if not (
@@ -2013,11 +2176,6 @@ def _describe_trade(
         )
         or f.startswith(board_before.san(move))
     ]
-    text = f"{opp_name} recaptures with {reply_san}."
-    if gain == 0:
-        text = f"{board_before.san(move)} is an even trade, because {opp_name} recaptures with {reply_san}."
-    kept.insert(1, text)
-    return kept
 
 
 def _is_forced_mate(eval_after: dict[str, Any] | None) -> bool:
@@ -2062,6 +2220,157 @@ def _board_after_exchange(
     return after_recapture
 
 
+def _compute_move_service_fact(
+    board: chess.Board, move: chess.Move, following: chess.Board, answer: chess.Move | None = None
+) -> str | None:
+    """Say that a move answers a check, saves an attacked piece, or defends one.
+
+    `answer` is the engine's next move: a piece that it captures was not brought to safety.
+    """
+    piece = board.piece_at(move.from_square)
+    if piece is None:
+        return None
+    san = board.san(move)
+    if board.is_check():
+        if board.legal_moves.count() == 1:
+            side = "White" if board.turn == chess.WHITE else "Black"
+            return f"{san} is the only legal move, because {side} is in check."
+        return f"{san} gets out of check."
+    to = move.to_square
+    if _is_king_takes_friendly_rook(board, move):
+        to = following.king(piece.color) or to
+    if answer is not None and answer.to_square == to and answer in following.legal_moves:
+        return None
+    if (
+        piece.piece_type not in (chess.PAWN, chess.KING)
+        and _is_en_prise(board, move.from_square)
+        and not _is_en_prise(following, to)
+    ):
+        return f"{san} moves the attacked {PIECE_NAMES[piece.piece_type]} to safety."
+
+    saved: tuple[int, int] | None = None
+    for sq in following.attacks(to):
+        own = following.piece_at(sq)
+        if own is None or own.color != piece.color or own.piece_type == chess.KING:
+            continue
+        if not _is_en_prise(board, sq) or _is_en_prise(following, sq):
+            continue
+        if saved is None or PIECE_VALUES[own.piece_type] > saved[0]:
+            saved = (PIECE_VALUES[own.piece_type], sq)
+    if saved is None:
+        return None
+    role = PIECE_NAMES[following.piece_type_at(saved[1]) or chess.PAWN]
+    return f"{san} defends the {role} on {chess.square_name(saved[1])}."
+
+
+def _compute_standing_fact(
+    board_before: chess.Board, move: chess.Move, eval_after: dict[str, Any] | None
+) -> str | None:
+    """Say in words who stands better after the move.
+
+    The prompt gives the win chances as numbers, but a small model repeats words and overlooks
+    numbers: at 4% it still wrote "the position is balanced".
+    """
+    pvs = (eval_after or {}).get("pvs") or []
+    score = pvs[0].get("score") if pvs else None
+    if not score or score.get("type") == "mate":
+        return None
+    leader, word = _describe_standing(score)
+    return f"After {board_before.san(move)}, {leader} is {word}."
+
+
+def _describe_standing(score: dict[str, Any]) -> tuple[str, str]:
+    """Say who is better, and by how much: ("Black", "clearly better") or ("the position", "about equal")."""
+    white = win_chance_white(score)
+    chance = max(white, 100 - white)
+    if chance < 54:
+        return "the position", "about equal"
+    word = "winning" if chance >= 80 else "clearly better" if chance >= 62 else "slightly better"
+    return ("White" if white >= 50 else "Black"), word
+
+
+def _compute_alternative_standing_fact(
+    board_before: chess.Board, move: chess.Move, eval_before: dict[str, Any]
+) -> str | None:
+    """Say who would stand better after the best move.
+
+    When the played move was the only good one, use the second-best move. The model compares the
+    two moves, and without this it guesses.
+    """
+    pvs = eval_before.get("pvs") or []
+
+    def legal_first_move(idx: int) -> chess.Move | None:
+        moves = (pvs[idx].get("moves") or []) if idx < len(pvs) else []
+        try:
+            first = chess.Move.from_uci(_canonical_move_uci(board_before, moves[0])) if moves else None
+        except ValueError:
+            return None
+        return first if first is not None and first in board_before.legal_moves else None
+
+    best = legal_first_move(0)
+    if best is None:
+        return None
+    is_best = best.uci() == _canonical_move_uci(board_before, move.uci())
+    score = (pvs[1].get("score") if len(pvs) > 1 else None) if is_best else pvs[0].get("score")
+    if not score or score.get("type") == "mate" or not pvs[0].get("score"):
+        return None
+    leader, word = _describe_standing(score)
+    if not is_best:
+        return f"After {board_before.san(best)}, {leader} would be {word}."
+
+    second = legal_first_move(1)
+    if second is None:
+        return None
+    is_white = board_before.turn == chess.WHITE
+    if win_chance_side(pvs[0]["score"], is_white) - win_chance_side(score, is_white) < 15.0:
+        return None
+    return f"After the second-best move {board_before.san(second)}, {leader} would be {word}."
+
+
+def _compute_reply_purpose_fact(
+    board_before: chess.Board,
+    move: chess.Move,
+    board_after: chess.Board,
+    eval_after: dict[str, Any] | None,
+) -> str | None:
+    """Say what the best reply does.
+
+    Without this the model has only the name of the reply, and it makes up a purpose for it.
+    """
+    pvs = (eval_after or {}).get("pvs") or []
+    line = pvs[0].get("moves") or [] if pvs else []
+    reply = _parse_line_move(line, 0)
+    if reply is None or _is_king_takes_friendly_rook(board_after, reply):
+        return None
+    if reply not in board_after.legal_moves:
+        return None
+    piece = board_after.piece_at(reply.from_square)
+    if piece is None:
+        return None
+    following = board_after.copy(stack=False)
+    following.push(reply)
+
+    if board_after.is_capture(reply):
+        # The trade fact of the played move already covers a recapture
+        if board_before.is_capture(move) and reply.to_square == move.to_square:
+            return None
+        return _compute_capture_fact(board_after, reply)
+    if following.is_check():
+        return None
+
+    # An attack is a purpose only when the attacked piece is really in danger
+    attack = compute_moved_piece_attack_fact(board_after, reply, following)
+    if attack is not None:
+        target_sq = chess.parse_square(attack.split(" on ", 1)[1][:2])
+        if _is_en_prise(following, target_sq):
+            return attack
+
+    service = _compute_move_service_fact(board_after, reply, following, _parse_line_move(line, 1))
+    if service is not None:
+        return service
+    return compute_move_positional_fact(board_after, reply, following)
+
+
 def _append_position_facts(
     board: chess.Board,
     fen: str,
@@ -2075,7 +2384,7 @@ def _append_position_facts(
     Extract hanging pieces, checks, captures, threats, and king safety.
     Extract position structure, material balance, phase, and opening facts.
     """
-    board_before = chess.Board(fen)
+    board_before = board_from_fen(fen)
 
     for f in compute_hanging_facts(board):
         raw_facts.append(f)
@@ -2083,7 +2392,7 @@ def _append_position_facts(
     for f in compute_checks_and_captures_facts(board, engine_eval=engine_eval):
         raw_facts.append(f)
 
-    raw_facts.append(compute_threat_fact(board, board_before.turn))
+    raw_facts.append(compute_threat_fact(board, board_before.turn, engine_eval))
 
     for f in compute_king_safety_facts(board):
         raw_facts.append(f)
@@ -2111,14 +2420,14 @@ def extract_facts(
     If the task is explain_position, extract candidate moves and position facts.
     Remove duplicate facts while preserving order.
     """
-    board_before = chess.Board(fen)
+    board_before = board_from_fen(fen)
     raw_facts: list[str | None] = []
 
     if task == "explain_move":
         if not move_uci:
             raise ValueError("move_uci is required for task explain_move")
         move = chess.Move.from_uci(move_uci)
-        if _is_king_takes_friendly_rook(board_before, move) or move not in board_before.legal_moves:
+        if is_castling_alias(board_before, move) or move not in board_before.legal_moves:
             raise ValueError(f"Illegal move_uci: {move_uci}")
         board_after = board_before.copy()
         board_after.push(move)
@@ -2129,13 +2438,41 @@ def extract_facts(
             stalemate = f"{board_before.san(move)} is stalemate. {opponent} has no legal move and the game is a draw."
             return [f for f in (_compute_capture_fact(board_before, move), stalemate) if f]
 
-        # 1. What the move takes, then what the moved piece attacks
+        if board_after.is_checkmate():
+            opponent = "White" if board_after.turn == chess.WHITE else "Black"
+            king = f"The {opponent.lower()} king on {chess.square_name(board_after.king(board_after.turn) or 0)} is in check"
+            checkmate = f"{board_before.san(move)} is checkmate. {king} and {opponent} has no legal move."
+            return [f for f in (checkmate, _compute_capture_fact(board_before, move)) if f]
+
+        # 0. Who stands better. The model overlooks this lower down, and calls a lost position balanced
+        raw_facts.append(_compute_standing_fact(board_before, move, eval_after))
+        raw_facts.append(_compute_alternative_standing_fact(board_before, move, eval_before))
+
+        # 1. What the move takes, whether that is a trade, then what the moved piece attacks
+        pvs = (eval_after or {}).get("pvs") or []
+        line = pvs[0].get("moves") or [] if pvs else []
+        recapture = _find_recapture(board_before, move, _parse_line_move(line, 0))
+        is_trade = recapture is not None and recapture.gain >= 0
         raw_facts.append(_compute_capture_fact(board_before, move))
+        if recapture is not None and is_trade:
+            raw_facts.append(_compute_even_trade_fact(board_before, move, recapture) or f"{recapture.text}.")
         raw_facts.append(compute_moved_piece_attack_fact(board_before, move, board_after))
 
-        # 2 & 3. Reply and material change in line
-        for f in compute_reply_and_material_change_facts(board_before, move, board_after, eval_after):
-            raw_facts.append(f)
+        # 2 & 3. Reply, its purpose, and the material change in the line
+        reply = _describe_reply(board_before, move, board_after, eval_after)
+        reply_move = _parse_line_move(line, 0)
+        if reply is not None and reply_move is not None:
+            # A capture that the other side takes back for the same value is a trade, not a won piece
+            reply_trade = None
+            if recapture is None:
+                answer = _find_recapture(board_after, reply_move, _parse_line_move(line, 1))
+                reply_trade = _compute_even_trade_fact(board_after, reply_move, answer)
+            raw_facts.append(reply.fact)
+            if reply.capture:
+                raw_facts.append(reply_trade or reply.capture)
+            else:
+                purpose = reply_trade or _compute_reply_purpose_fact(board_before, move, board_after, eval_after)
+                raw_facts.extend([purpose, reply.win])
 
         # 4. Opponent recapture centralization or activity gain
         raw_facts.append(compute_recapture_activity_fact(board_before, move, board_after, eval_after))
@@ -2152,7 +2489,10 @@ def extract_facts(
         raw_facts.append(compute_refutation_reason_fact(board_before, move, board_after, eval_before, eval_after))
         raw_facts.append(compute_line_comparison_fact(board_before, move, board_after, eval_before, eval_after))
 
-        # 7. Move positional fact
+        # 7. What a quiet move is for
+        if not board_before.is_capture(move):
+            next_move = _parse_line_move(((eval_after or {}).get("pvs") or [{}])[0].get("moves") or [], 0)
+            raw_facts.append(_compute_move_service_fact(board_before, move, board_after, next_move))
         raw_facts.append(compute_move_positional_fact(board_before, move, board_after))
 
         # 8. Shared position facts
@@ -2193,7 +2533,8 @@ def extract_facts(
         raise ValueError(f"Unknown task: {task}")
 
     if task == "explain_move":
-        raw_facts = _describe_trade(board_before, move, board_after, eval_after, raw_facts)
+        if is_trade:
+            raw_facts = _drop_lost_piece_facts(board_before, move, board_after, raw_facts)
 
     unique_facts: list[str] = []
     seen: set[str] = set()

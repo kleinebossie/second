@@ -2,8 +2,9 @@
 import fs from 'fs'; import {Chess} from 'chess.js';
 const cg=f=>fs.readFileSync(new URL('./node_modules/chessground/'+f,import.meta.url),'utf8');
 export const OPERA='e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#'.split(' ');
-export function html({moves=OPERA,ply=18,white='Paul Morphy',black='Duke Karl / Count Isouard',live=false,orientation='white',board=640,start,variant='standard'}={}){
-  const c=start?new Chess(start):new Chess(),pos=[{fen:c.fen()}]; for(const m of moves){const r=c.move(m);pos.push({fen:c.fen(),last:[r.from,r.to],check:c.inCheck()?(c.turn()==='w'?'white':'black'):false});}
+export function html({moves=OPERA,ply=18,white='Paul Morphy',black='Duke Karl / Count Isouard',live=false,orientation='white',board=640,start,variant='standard',positions}={}){
+  // chess.js does not know Chess960, so such a page brings its own positions
+  const c=start?new Chess(start):new Chess(),pos=positions||[{fen:c.fen()}]; for(const m of positions?[]:moves){const r=c.move(m);pos.push({fen:c.fen(),last:[r.from,r.to],check:c.inCheck()?(c.turn()==='w'?'white':'black'):false});}
   const mv=moves.map((m,i)=>(i%2?'':`<index>${i/2+1}</index>`)+`<move class="mainline" data-ply="${i+1}" p="${'ab'.repeat(i+1)}"><san>${m}</san></move>`).join('');
   return `<!doctype html><meta charset=utf8><title>Analysis board</title><style>${cg('assets/chessground.base.css')}${cg('assets/chessground.brown.css')}${cg('assets/chessground.cburnett.css')}
   *{box-sizing:border-box}body{margin:0;background:#161512;color:#bababa;font:15px 'Noto Sans',system-ui,sans-serif}

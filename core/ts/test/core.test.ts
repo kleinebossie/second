@@ -286,7 +286,8 @@ describe("Checks and captures facts", () => {
     const b = setupBoard("r1bqkb1r/pppp1ppp/8/4p3/2Bn4/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 5");
     const facts = computeChecksAndCapturesFacts(b);
     expect(facts).not.toContain("White has a check: Bxf7+.");
-    expect(facts).toContain("White can capture the knight on d4 with Nxd4.");
+    // Nxd4 exd4 only trades knights
+    expect(facts.some((f) => f.includes("can capture"))).toBe(false);
   });
 
   it("keeps Stockfish PV checks within 100 cp and drops weaker PV checks", () => {
@@ -618,7 +619,7 @@ describe("Positional and Phase 11 facts", () => {
       "Best move e4 gains space and attacks the knight on f3 instead of trading in the center."
     );
     expect(computeLineComparisonFact(b, m, ba, eb, ea)).toBe(
-      "Unlike exd4, e4 prevents White from centralizing pieces."
+      "Unlike exd4, e4 keeps stronger central pawn control."
     );
   });
 
@@ -853,6 +854,80 @@ describe("Positional and Phase 11 facts", () => {
     const after = { fen: "", pvs: [{ score: { type: "cp" as const, value: 0 }, moves: [] }] };
     expect(extractFacts("explain_move", fen, before, after, "g1g6")).toEqual([
       "Qg6 is stalemate. Black has no legal move and the game is a draw.",
+    ]);
+  });
+});
+
+describe("Trades and Chess960 castling", () => {
+  const cp = (value: number, moves: string[]) => ({ fen: "", pvs: [{ score: { type: "cp" as const, value }, moves }] });
+
+  it("does not call an exchange that wins a rook an even trade", () => {
+    const fen = "r2r2k1/5p1p/6p1/8/8/8/3R1PPP/3R2K1 w - - 0 1";
+    const line = ["a8d8", "d1d8", "g8g7"];
+    const facts = extractFacts("explain_move", fen, cp(600, ["d2d8", ...line]), cp(600, line), "d2d8");
+    expect(facts.slice(1, 3)).toEqual(["Rxd8+ captures the rook on d8.", "Black recaptures with Rxd8."]);
+  });
+
+  it("reads king-takes-rook as castling when the king does not stand on the e-file", () => {
+    const fen = "1rk2r2/pppppppp/8/8/8/8/PPPPPPPP/1RK2R2 w FBfb - 0 1";
+    const facts = extractFacts("explain_move", fen, cp(0, ["c1f1", "c8f8"]), cp(0, ["c8f8"]), "c1f1");
+    expect(facts).toContain("O-O castles to safeguard the king.");
+    expect(facts).toContain("After O-O, Black's best reply is O-O.");
+    expect(() => extractFacts("explain_move", fen, cp(0, []), null, "c1g1")).toThrow(/illegal move_uci/);
+  });
+
+  it("keeps Kg1 and Chess960 castling apart", () => {
+    const fen = "r4k1r/ppp2ppp/8/8/8/8/PPP2PPP/5K1R w H - 0 1";
+    const before = { fen, pvs: [{ score: { type: "cp" as const, value: 20 }, moves: ["f1h1"] }] };
+    expect(classifyVerdict(before, cp(-300, ["a8d8"]), "f1g1")).toBe("Blunder");
+    expect(classifyVerdict(before, cp(20, ["a8d8"]), "f1h1")).toBe("Best");
+  });
+
+  it("knows both spellings of castling when only the other rook stands on a Chess960 square", () => {
+    const fen = "1r2k2r/pppppppp/2n2n2/8/8/2N2N2/PPPPPPPP/1R2K2R w KQkq - 0 1";
+    const before = { fen, pvs: [{ score: { type: "cp" as const, value: 20 }, moves: ["e1h1", "e8g8"] }] };
+    expect(classifyVerdict(before, cp(20, ["e8g8"]), "e1g1")).toBe("Best");
+    expect(extractFacts("explain_move", fen, before, cp(20, ["e8g8"]), "e1g1")).toContain("After O-O, Black's best reply is O-O.");
+  });
+
+  it("calls no capture a threat when it lets the other side mate", () => {
+    const fen = "r5k1/6pp/4pr2/2Bqbp1Q/NP6/P7/5PPP/5RK1 w - - 3 23";
+    const pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+    expect(computeThreatFact(pos, "black")).not.toBe("Black threatens Rxa4.");
+    const guarded = Chess.fromSetup(parseFen(fen.replace("6pp", "7p").replace("6k1", "5k2")).unwrap()).unwrap();
+    expect(computeThreatFact(guarded, "black")).toBe("Black threatens Rxa4.");
+  });
+
+  it("does not call a piece safe when the engine takes it next", () => {
+    const cases = [
+      ["1r5k/1p4pp/3Q1b1q/p1p5/2Pp4/P2P1R2/1P4PP/4R1K1 b - - 0 28", "b8d8", "d6d8 f6d8 e1e8", "e1e2 d8g8"],
+      ["2r2rk1/p3p1bp/3pp1p1/1p3q2/B2nN3/P1P4P/1P1Q1PP1/R3R1K1 w - - 0 18", "a4c2", "d4c2 e4g3 f5f2", "a7a6 c2d1"],
+    ];
+    for (const [fen, uci, taken, quiet] of cases) {
+      const facts = (reply: string) => extractFacts("explain_move", fen, cp(0, [uci]), cp(0, reply.split(" ")), uci).join(" ");
+      expect(facts(taken)).not.toMatch(/ moves the attacked \w+ to safety/);
+      expect(facts(quiet)).toMatch(/ moves the attacked \w+ to safety/);
+    }
+    // The same for the best reply: Qb5 is taken on the next move
+    const fen = "r4rk1/3q1pbp/P3p1p1/1Q1pP3/2nP4/4PN2/1P2N1PP/R4RK1 w - - 1 22";
+    const reply = (line: string) => extractFacts("explain_move", fen, cp(0, ["b5b7"]), cp(0, line.split(" ")), "b5b7");
+    expect(reply("d7d8 b2b3")).toContain("Qd8 moves the attacked queen to safety.");
+    expect(reply("d7c8 b7c8").join(" ")).not.toContain("Qc8 moves");
+  });
+
+  it("calls a best move that mates checkmate, not a fork", () => {
+    const fen = "r1b2rk1/bpp2pp1/p2p2q1/3Np2Q/8/3P3P/PPP2PP1/R1B2RK1 w - - 5 19";
+    const before = { fen, pvs: [{ score: { type: "mate" as const, value: 1 }, moves: ["d5e7"] }] };
+    const facts = extractFacts("explain_move", fen, before, cp(105, ["g8h8", "d5e7"]), "h5f3");
+    expect(facts).toContain("Best move Ne7# is checkmate.");
+    expect(facts.join(" ")).not.toContain("forks");
+  });
+
+  it("says that a move is checkmate, and nothing that no longer matters", () => {
+    const fen = "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1";
+    const after = { fen: "", pvs: [{ score: { type: "mate" as const, value: 0 }, moves: [] }] };
+    expect(extractFacts("explain_move", fen, cp(0, ["a1a8"]), after, "a1a8")).toEqual([
+      "Ra8# is checkmate. The black king on g8 is in check and Black has no legal move.",
     ]);
   });
 });

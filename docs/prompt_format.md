@@ -13,19 +13,20 @@ Byte-for-byte cross-language parity, header schema order, round-trip parsing (`r
 ```text
 task: explain_move
 level: club
-detail: short
+detail: long
 
 FEN: r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4
 White to move, move 4.
-Move played: Ng5.
-Verdict: Good.
-White's winning chances: 54% → 53%.
+Move played: d3.
+Verdict: Best.
+White's winning chances: 51% → 51%.
 Best move: d3.
-Best line: d3 Bc5 c3 d6.
+Best line: d3 Bc5 O-O O-O Nc3 h6.
 Facts:
-- Ng5 attacks the pawn on f7 together with the bishop on c4.
-- After Ng5, Black's best reply is d5.
-- White threatens Bxf7+.
+- After d3, the position is about equal.
+- After d3, Black's best reply is Bc5.
+- Bc5 develops the bishop toward the center.
+- d3 defends the pawn on e4.
 - Material: equal.
 - Phase: opening.
 - Opening: Italian Game, Two Knights Defense.

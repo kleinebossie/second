@@ -416,7 +416,10 @@ describe('Windows Sidepanel Usability Integration', () => {
     // 900 MB free + 600 MB resumable + 40 MB reclaimable is enough for 2B -> download proceeds!
     btnDownload.click();
     await new Promise((r) => setTimeout(r, 30));
-    expect(mockLoadModel).toHaveBeenCalledWith('2B', expect.any(Function), { forceReload: true });
+    expect(mockLoadModel).toHaveBeenCalledWith('2B', expect.any(Function), {
+      forceReload: true,
+      saved: expect.objectContaining({ completeBytes: 420 * 1024 * 1024, resumableBytes: 600 * 1024 * 1024 }),
+    });
   });
 
   it('clears Low storage error state when retrying after freeing space or switching to 0.8B', async () => {
@@ -451,7 +454,11 @@ describe('Windows Sidepanel Usability Integration', () => {
     btnDownload.click();
     await new Promise((r) => setTimeout(r, 30));
     expect(deviceNote.classList.contains('is-error')).toBe(false);
-    expect(mockLoadModel).toHaveBeenCalledWith('0.8B', expect.any(Function), { forceReload: true });
+    expect(mockLoadModel).toHaveBeenCalledWith(
+      '0.8B',
+      expect.any(Function),
+      expect.objectContaining({ forceReload: true })
+    );
   });
 
   it.each([
@@ -674,9 +681,10 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Double-click while async quota probe is still in-flight
     btnDownload.click();
     btnDownload.click();
-    await new Promise((r) => setTimeout(r, 15));
+    await vi.waitFor(() => expect(firstEstimate).toBe(false));
     resolveEstimate({ quota: 5 * 1024 * 1024 * 1024, usage: 0 });
-    await new Promise((r) => setTimeout(r, 40));
+    await vi.waitFor(() => expect(mockLoadModel).toHaveBeenCalled());
+    await vi.waitFor(() => expect(btnDownload.textContent).toMatch(/Resume download/i));
 
     // Only ONE loadModel call triggered, and after cancel OPFS is re-probed so "Resume download" stays visible!
     expect(mockLoadModel).toHaveBeenCalledTimes(1);
@@ -691,7 +699,9 @@ describe('Windows Sidepanel Usability Integration', () => {
 
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
     btnExplain.click();
-    await new Promise((r) => setTimeout(r, 40));
+    await vi.waitFor(() =>
+      expect(document.getElementById('model-banner-title')!.textContent).toMatch(/0\.8B recommended/i)
+    );
 
     const banner = document.getElementById('model-banner') as HTMLElement;
     const btnSwitch08b = document.getElementById('btn-switch-08b') as HTMLElement;

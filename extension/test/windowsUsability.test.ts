@@ -231,6 +231,7 @@ describe('Windows Platform & Usability Utilities', () => {
     const mixedInfo = await probePartialDownloadBytes('2B', makeOpfsNav(mixedFiles));
     expect(mixedInfo.hasPartial).toBe(true);
     expect(mixedInfo.resumableBytes).toBe((420 + 256) * 1024 * 1024);
+    expect(mixedInfo.completeBytes).toBe(420 * 1024 * 1024);
     expect(mixedInfo.physicalBytes).toBe((420 + 300) * 1024 * 1024);
 
     // Case 3: Stale __metadata__ with missing/truncated shard file AND weak ETag (W/"...") must NOT count as resumable

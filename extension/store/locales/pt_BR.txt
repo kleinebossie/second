@@ -4,7 +4,7 @@ Como funciona
 Você escolhe um lance e pede uma explicação, um lance por vez. O Stockfish dá a avaliação, o veredito e o melhor lance. Em seguida, um pequeno modelo de IA no seu próprio computador escreve algumas frases explicando o porquê. O botão Longer mostra mais detalhes quando você quiser. Também dá para copiar a explicação como texto simples, comentário de estudo do Lichess ou card para o Discord.
 
 Os limites da IA
-O modelo é pequeno e erra. O Second descarta frases que consegue provar estarem erradas na posição, mas mesmo assim, nos nossos testes, quase metade das explicações ainda tinha pelo menos um detalhe errado. Confie sempre no Stockfish para a avaliação, o veredito e o melhor lance.
+O modelo é pequeno e erra. O Second descarta frases que consegue provar estarem erradas na posição, mas mesmo assim, nos nossos testes, mais da metade das explicações ainda tinha pelo menos um detalhe errado. Confie sempre no Stockfish para a avaliação, o veredito e o melhor lance.
 
 Download, modo offline e privacidade
 O Second é gratuito e open source, sem conta, chave de API, assinatura ou telemetria. Na primeira vez, você baixa um modelo uma única vez: o Second 0.8B por padrão (cerca de 508 MB) ou o Second 2B (cerca de 1,2 GB). Depois disso, motor e modelo rodam offline. Dá para apagar o modelo quando quiser em Settings. O Second só consulta o Lichess ou o Chess.com para confirmar se a partida terminou, e o Lichess para o Cloud Eval (que pode ser desativado). No Chess.com, a extensão pede permissão uma só vez.

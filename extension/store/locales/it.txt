@@ -4,7 +4,7 @@ Come funziona
 Scegli una mossa e chiedi una spiegazione, una mossa alla volta. Stockfish calcola la valutazione, il giudizio e la mossa migliore. Poi un piccolo modello di IA sul tuo computer scrive qualche frase per spiegare il perché. Con il pulsante Longer puoi ottenere più dettagli, e puoi copiare la spiegazione come testo semplice, commento per uno studio Lichess o scheda per Discord.
 
 Limiti del modello
-Il modello è piccolo e commette errori. Anche se Second elimina le frasi che riesce a dimostrare sbagliate rispetto alla posizione, nei nostri test quasi metà delle spiegazioni conteneva comunque almeno un dettaglio errato. Per valutazione, giudizio e mossa migliore, fai sempre affidamento su Stockfish.
+Il modello è piccolo e commette errori. Anche se Second elimina le frasi che riesce a dimostrare sbagliate rispetto alla posizione, nei nostri test più della metà delle spiegazioni conteneva comunque almeno un dettaglio errato. Per valutazione, giudizio e mossa migliore, fai sempre affidamento su Stockfish.
 
 Download, offline e privacy
 Second è gratis, open source e non richiede account, chiavi API o abbonamenti, né raccoglie telemetria. Al primo avvio scarica un modello una sola volta: Second 0.8B di default (circa 508 MB) oppure Second 2B (circa 1,2 GB). Puoi eliminarlo in qualsiasi momento da Settings. Dopo il download, motore e modello lavorano offline. Second contatta Lichess o Chess.com solo per verificare che la partita sia terminata, e Lichess per Cloud Eval, funzione che puoi disattivare. Su Chess.com ti chiede l'autorizzazione una volta sola.

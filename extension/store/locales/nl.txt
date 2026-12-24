@@ -7,7 +7,7 @@ Second is gratis en open source. Je hebt geen account, API-sleutel of abonnement
 Handige sneltoetsen: op Windows open je het zijpaneel met Ctrl+Shift+2 en vraag je uitleg met Ctrl+Shift+9. Op Linux en macOS gebruik je Alt+Shift+S en Alt+Shift+E.
 
 De AI maakt fouten
-Het model is klein en zit er soms naast. Second filtert zinnen weg waarvan het kan aantonen dat ze niet kloppen met de stelling, maar dat vangt niet alles af. In onze test zat er in bijna de helft van de uitleg toch minstens één fout detail. Vertrouw dus altijd op Stockfish voor de evaluatie, het oordeel en de beste zet.
+Het model is klein en zit er soms naast. Second filtert zinnen weg waarvan het kan aantonen dat ze niet kloppen met de stelling, maar dat vangt niet alles af. In onze test zat er in meer dan de helft van de uitleg toch minstens één fout detail. Vertrouw dus altijd op Stockfish voor de evaluatie, het oordeel en de beste zet.
 
 Fair play
 Tijdens lopende partijen en puzzels staat Second uit. Dat geldt ook voor pagina's die Second niet kan controleren. Het zijpaneel kijkt alleen naar het tabblad ernaast en ziet je andere tabbladen of vensters niet. Gebruik Second dus niet terwijl je ergens anders nog een partij speelt.

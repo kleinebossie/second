@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   squareToBoardCoords,
   normalizeSquare,
@@ -224,6 +224,43 @@ describe('Live SVG Board Overlay', () => {
     const path = document.querySelector(`#${OVERLAY_ELEMENT_ID} path`);
     expect(path?.getAttribute('data-tail-y')).toBe(tailY);
     expect(document.querySelectorAll(`#${OVERLAY_ELEMENT_ID}`)).toHaveLength(1);
+  });
+
+  it('gives the board to a newer copy of the script instead of fighting over it', async () => {
+    document.body.innerHTML = '<wc-chess-board class="board"></wc-chess-board>';
+    vi.resetModules();
+    const older = await import('../src/boardOverlay.js');
+    vi.resetModules();
+    const newer = await import('../src/boardOverlay.js');
+    const host = document.querySelector('wc-chess-board')!;
+    const append = host.appendChild.bind(host);
+    let redraws = 0;
+    host.appendChild = ((node: Node) => {
+      if (++redraws > 100) throw new Error('endless redraws');
+      return append(node);
+    }) as typeof host.appendChild;
+    older.renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] });
+    await new Promise((r) => setTimeout(r, 5));
+    newer.renderBoardHighlight({ arrows: [{ from: 'd2', to: 'd4' }] });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(redraws).toBe(2);
+    expect(document.querySelectorAll('.second-overlay-arrow')).toHaveLength(1);
+    newer.clearBoardHighlight();
+  });
+
+  it('keeps the arrows of the newer copy when Lichess rebuilds the board', async () => {
+    document.body.innerHTML = `<div class="main-board"><div class="cg-wrap orientation-white"><cg-container></cg-container></div></div>`;
+    vi.resetModules();
+    const older = await import('../src/boardOverlay.js');
+    vi.resetModules();
+    const newer = await import('../src/boardOverlay.js');
+    older.renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] });
+    newer.renderBoardHighlight({ arrows: [{ from: 'd2', to: 'd4' }] });
+    document.querySelector('.cg-wrap')!.replaceChildren(document.createElement('cg-container'));
+    await new Promise((r) => setTimeout(r, 20));
+    const arrows = [...document.querySelectorAll<SVGElement>('.second-overlay-arrow')];
+    expect(arrows.map((a) => `${a.dataset.from}${a.dataset.to}`)).toEqual(['d2d4']);
+    newer.clearBoardHighlight();
   });
 
   it('does not bring arrows back after they were cleared', async () => {

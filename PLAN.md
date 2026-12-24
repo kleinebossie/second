@@ -5,7 +5,7 @@
 ## Current Status (`v1.1` Shipped)
 
 - **Models:** `Second-1.1-27B` (teacher) distilled to `0.8B`, `2B`, and `4B` (`Q4_K_M` GGUF on Hugging Face). `v1.0` is frozen at `Second-1.0-2B`.
-- **Extension (`v1.1.3`):** Chrome, Edge and desktop Firefox side panel running local Stockfish WASM + `wllama` with a fail-closed live-game lock for Lichess and Chess.com.
+- **Extension (`v1.1.4`):** Chrome, Edge and desktop Firefox side panel running local Stockfish WASM + `wllama` with a fail-closed live-game lock for Lichess and Chess.com.
 - **Demo Space:** Static in-browser demo in [`demo_space/static/`](demo_space/static/).
 - **Active Launch:** Follow [`docs/LAUNCH_CALENDAR.md`](docs/LAUNCH_CALENDAR.md) and [`docs/RELEASE_PLAN.md`](docs/RELEASE_PLAN.md).
 

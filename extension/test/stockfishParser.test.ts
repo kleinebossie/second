@@ -178,6 +178,34 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     engine.terminate();
   });
 
+  it('finishes at once for a stalemate, where the single-thread engine sends no bestmove', async () => {
+    let activeWorker: any;
+    const { MockWorker, sentCommands } = createMockWorkerClass({
+      onCreate: (w) => {
+        activeWorker = w;
+      },
+    });
+    (globalThis as any).Worker = MockWorker;
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 500 });
+    const fen = '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1';
+    const result = engine.evaluate(fen);
+    await new Promise((r) => setTimeout(r, 15));
+    const started = Date.now();
+    activeWorker.emit('info depth 0 score cp 0');
+    expect((await result).pvs[0].score).toMatchObject({ type: 'cp' });
+    expect(Date.now() - started).toBeLessThan(200);
+    expect(activeWorker.terminated).toBe(false);
+
+    // The same worker is free for the next position
+    const next = engine.evaluate('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+    await new Promise((r) => setTimeout(r, 15));
+    expect(sentCommands.filter((c) => c.startsWith('go '))).toHaveLength(2);
+    activeWorker.emit('info depth 12 multipv 1 score cp 30 pv e2e4');
+    activeWorker.emit('bestmove e2e4');
+    expect((await next).pvs[0].moves).toEqual(['e2e4']);
+    engine.terminate();
+  });
+
   it('ignores bestmove (none) and keeps exact PVs from being overwritten by bound lines or empty PVs', async () => {
     let activeWorker: any;
     const { MockWorker } = createMockWorkerClass({
@@ -337,6 +365,32 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
       'setoption name MultiPV value 3',
     ]);
 
+    engine.terminate();
+  });
+
+  it('asks for Chess960 castling moves only when the position needs them', async () => {
+    let activeWorker: any;
+    const { MockWorker, sentCommands } = createMockWorkerClass({
+      onCreate: (w) => {
+        activeWorker = w;
+      },
+    });
+    (globalThis as any).Worker = MockWorker;
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 500 });
+    const standard = 'r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1';
+    const chess960 = '1rk2r2/pppppppp/8/8/8/8/PPPPPPPP/1RK2R2 w FBfb - 0 1';
+    const castled = '1rk2r2/pppppppp/8/8/8/8/PPPPPPPP/1R3RK1 b - - 1 1';
+    for (const [i, fen] of [standard, chess960, castled].entries()) {
+      const search = engine.evaluate(fen, { multiPv: 3 });
+      await vi.waitFor(() => expect(sentCommands.filter((c) => c.startsWith('go '))).toHaveLength(i + 1));
+      activeWorker.emit('info depth 18 multipv 1 score cp 0 pv c1f1');
+      activeWorker.emit('bestmove c1f1');
+      await search;
+    }
+    expect(sentCommands.filter((c) => c.includes('Chess960'))).toEqual([
+      'setoption name UCI_Chess960 value true',
+      'setoption name UCI_Chess960 value false',
+    ]);
     engine.terminate();
   });
 
