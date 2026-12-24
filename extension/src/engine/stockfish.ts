@@ -1091,7 +1091,9 @@ export class StockfishEngine {
               }
             }
           }
-        } else if (line.startsWith('bestmove')) {
+        }
+        // The single-thread engine sends no bestmove for a checkmate or stalemate, only this one line
+        if (line.startsWith('bestmove') || (!this.usingMultiThread && line.startsWith('info depth 0 '))) {
           if (!aborted && !callerSettled) {
             if (pvsMap.size > 0) this.setCachedEval(normFen, buildResult(), multiPv, depth, timeMs);
             settleFailedSearch();

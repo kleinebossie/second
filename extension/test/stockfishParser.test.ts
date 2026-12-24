@@ -178,6 +178,34 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     engine.terminate();
   });
 
+  it('finishes at once for a stalemate, where the single-thread engine sends no bestmove', async () => {
+    let activeWorker: any;
+    const { MockWorker, sentCommands } = createMockWorkerClass({
+      onCreate: (w) => {
+        activeWorker = w;
+      },
+    });
+    (globalThis as any).Worker = MockWorker;
+    const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 500 });
+    const fen = '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1';
+    const result = engine.evaluate(fen);
+    await new Promise((r) => setTimeout(r, 15));
+    const started = Date.now();
+    activeWorker.emit('info depth 0 score cp 0');
+    expect((await result).pvs[0].score).toMatchObject({ type: 'cp' });
+    expect(Date.now() - started).toBeLessThan(200);
+    expect(activeWorker.terminated).toBe(false);
+
+    // The same worker is free for the next position
+    const next = engine.evaluate('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+    await new Promise((r) => setTimeout(r, 15));
+    expect(sentCommands.filter((c) => c.startsWith('go '))).toHaveLength(2);
+    activeWorker.emit('info depth 12 multipv 1 score cp 30 pv e2e4');
+    activeWorker.emit('bestmove e2e4');
+    expect((await next).pvs[0].moves).toEqual(['e2e4']);
+    engine.terminate();
+  });
+
   it('ignores bestmove (none) and keeps exact PVs from being overwritten by bound lines or empty PVs', async () => {
     let activeWorker: any;
     const { MockWorker } = createMockWorkerClass({
