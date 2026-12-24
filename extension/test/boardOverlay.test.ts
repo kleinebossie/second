@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   squareToBoardCoords,
   normalizeSquare,
@@ -224,6 +224,28 @@ describe('Live SVG Board Overlay', () => {
     const path = document.querySelector(`#${OVERLAY_ELEMENT_ID} path`);
     expect(path?.getAttribute('data-tail-y')).toBe(tailY);
     expect(document.querySelectorAll(`#${OVERLAY_ELEMENT_ID}`)).toHaveLength(1);
+  });
+
+  it('gives the board to a newer copy of the script instead of fighting over it', async () => {
+    document.body.innerHTML = '<wc-chess-board class="board"></wc-chess-board>';
+    vi.resetModules();
+    const older = await import('../src/boardOverlay.js');
+    vi.resetModules();
+    const newer = await import('../src/boardOverlay.js');
+    const host = document.querySelector('wc-chess-board')!;
+    const append = host.appendChild.bind(host);
+    let redraws = 0;
+    host.appendChild = ((node: Node) => {
+      if (++redraws > 100) throw new Error('endless redraws');
+      return append(node);
+    }) as typeof host.appendChild;
+    older.renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] });
+    await new Promise((r) => setTimeout(r, 5));
+    newer.renderBoardHighlight({ arrows: [{ from: 'd2', to: 'd4' }] });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(redraws).toBe(2);
+    expect(document.querySelectorAll('.second-overlay-arrow')).toHaveLength(1);
+    newer.clearBoardHighlight();
   });
 
   it('does not bring arrows back after they were cleared', async () => {

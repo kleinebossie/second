@@ -404,6 +404,12 @@ class BoardOverlayController {
           const flipped = isBoardFlipped(host, this.wrapEl);
           // Chessground's redrawAll() replaces the container and takes the overlay with it
           const removed = !this.svgEl?.isConnected;
+          if (removed && document.getElementById(OVERLAY_ELEMENT_ID)) {
+            // A newer copy of this script (after an extension update) took over the board. Drawing
+            // again would remove its arrows, and the two copies would replace each other forever.
+            this.clear();
+            return;
+          }
           if (this.currentPayload && (removed || flipped !== this.lastFlipped)) {
             this.render(this.currentPayload);
           }
