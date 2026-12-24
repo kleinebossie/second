@@ -248,6 +248,21 @@ describe('Live SVG Board Overlay', () => {
     newer.clearBoardHighlight();
   });
 
+  it('keeps the arrows of the newer copy when Lichess rebuilds the board', async () => {
+    document.body.innerHTML = `<div class="main-board"><div class="cg-wrap orientation-white"><cg-container></cg-container></div></div>`;
+    vi.resetModules();
+    const older = await import('../src/boardOverlay.js');
+    vi.resetModules();
+    const newer = await import('../src/boardOverlay.js');
+    older.renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] });
+    newer.renderBoardHighlight({ arrows: [{ from: 'd2', to: 'd4' }] });
+    document.querySelector('.cg-wrap')!.replaceChildren(document.createElement('cg-container'));
+    await new Promise((r) => setTimeout(r, 20));
+    const arrows = [...document.querySelectorAll<SVGElement>('.second-overlay-arrow')];
+    expect(arrows.map((a) => `${a.dataset.from}${a.dataset.to}`)).toEqual(['d2d4']);
+    newer.clearBoardHighlight();
+  });
+
   it('does not bring arrows back after they were cleared', async () => {
     document.body.innerHTML = `<div class="main-board"><div class="cg-wrap orientation-white"><cg-container></cg-container></div></div>`;
     renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] });

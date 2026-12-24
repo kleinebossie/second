@@ -1397,6 +1397,38 @@ describe('ModelRunner Inference Controller', () => {
     expect(runner.isModelLoaded()).toBe(true);
   });
 
+  it('also cancels a load that waits for a cancelled one, so deleting the model never downloads it again', async () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const log: string[] = [];
+    let hasFiles = true;
+    const runner = new ModelRunner({
+      loadModelFromUrl: async () => {
+        await wait(5);
+        log.push(hasFiles ? 'load from disk' : 'download');
+        await wait(60);
+      },
+      unloadModel: async () => {},
+      modelManager: {
+        clear: async () => {
+          await wait(1);
+          hasFiles = false;
+          log.push('clear');
+        },
+      },
+    } as any);
+    const first = expect(runner.loadModel('2B')).rejects.toThrow('Model loading aborted');
+    await wait(10);
+    runner.abortLoad();
+    const second = expect(runner.loadModel('2B')).rejects.toThrow('Model loading aborted');
+    await wait(10);
+    runner.abortLoad();
+    await runner.deleteModelCache();
+    await Promise.all([first, second]);
+    await wait(80);
+    expect(log).toEqual(['load from disk', 'clear']);
+    expect(runner.isModelLoaded()).toBe(false);
+  });
+
   it('continues the progress and the speed of a resumed download where it stopped', async () => {
     const MB = 1024 * 1024;
     const run = async (saved: { completeBytes: number; resumableBytes: number }, reports: number[], total: number) => {

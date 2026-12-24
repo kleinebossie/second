@@ -783,6 +783,14 @@ export class ModelRunner {
    * Aborts an in-flight model download or initialization if one is running.
    */
   public abortLoad(): void {
+    this.loadCancelCount++;
+    this.abortActiveLoad();
+  }
+
+  /** Lets a load that waits for another one see that it was cancelled meanwhile. */
+  private loadCancelCount = 0;
+
+  private abortActiveLoad(): void {
     if (this.loadingModelKey) {
       delete this.cachedModelStatus[this.loadingModelKey];
     }
@@ -818,6 +826,7 @@ export class ModelRunner {
       delete this.cachedModelStatus[modelKey];
     }
 
+    const cancelCount = this.loadCancelCount;
     // Serialize all concurrent callers cleanly via a loop so 3-way model switches never race
     while (this.loadPromise) {
       if (callerSignal?.aborted) {
@@ -862,12 +871,13 @@ export class ModelRunner {
       // A different model, a forced reload, or a cancelled load is in the way. Abort & wait for it
       // to settle, then re-check the loop condition before starting our own load.
       const prevLoad = this.loadPromise;
-      this.abortLoad();
+      this.abortActiveLoad();
       try {
         await prevLoad;
       } catch {
         // Ignore the previous load's error; the caller asked for a new load.
       }
+      if (cancelCount !== this.loadCancelCount) throw new Error('Model loading aborted');
     }
 
     if (callerSignal?.aborted) {
