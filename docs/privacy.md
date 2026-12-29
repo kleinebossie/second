@@ -32,6 +32,10 @@ Second stores this data in your browser:
 - Your ratings, with the position, move, and explanation. You can export them in Settings, and from version 1.2 also delete them there.
 - Up to 120 recent explanations, so you can open them again without waiting.
 - The downloaded model. You can delete it in Settings.
+- The results of up to 30 game reviews, if your version has **Review game**, with the moves of those games. A review uses only Stockfish on your device.
+- Up to 200 mistakes that you did not solve on the first try in **Practice** (with the name of your opponent, if your version has it), so that they can come back a few days later. When you practice a mistake again, or when you practice on a page where you cannot move the pieces, Second opens the `lichess.org` analysis board with that position in the page address. Lichess receives the position, even when the game was on Chess.com. It gets no player names and no game link.
+
+You can delete the reviews and these mistakes in Settings.
 
 If you remove the extension, your browser deletes all of this data.
 
