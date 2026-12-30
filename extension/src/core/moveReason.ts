@@ -162,6 +162,8 @@ function findMateInOne(pos: Chess, side: Color): { san: string } | null {
 function findThreat(move: Pick<GamePly, 'fenAfter'>, start: Chess, best: Line, reply: Line): MoveReason | null {
   const [, afterReply] = reply.all;
   if (!afterReply) return null;
+  // In the middle of a trade the threat is gone after the next move
+  if (capturedRole(reply.all[0], reply.moves[0]) && reply.moves[1]?.to === reply.moves[0].to) return null;
   const opponent = opposite(start.turn);
   const mate = findMateInOne(afterReply, opponent);
   if (!mate || findMateInOne(start, opponent)) return null;
