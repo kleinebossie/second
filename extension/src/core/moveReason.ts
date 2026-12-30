@@ -13,6 +13,8 @@ export interface MoveReason {
   kind: 'allows mate' | 'misses mate' | 'draw' | 'loses' | 'misses' | 'threat' | 'ignores' | 'lets' | 'spoils' | 'better';
   /** Follows the name of the move: "loses a rook", "misses mate in 2". */
   text: string;
+  /** What the better move does instead: "Bd4 blocks the passed pawn on d5". */
+  instead?: string;
   /** True but small: a sentence should not call it the cause. */
   isMinor?: boolean;
   /** The moves that show it. After "misses" they start with the better move. */

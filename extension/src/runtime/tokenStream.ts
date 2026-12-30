@@ -8,7 +8,8 @@ export interface GenerationMetrics {
   backend: 'webgpu' | 'cpu';
 }
 
-export type TokenCallback = (token: string) => void;
+/** `logProb` tells how sure the model was of this token. */
+export type TokenCallback = (token: string, logProb?: number) => void;
 
 function nowHighResMs(): number {
   return typeof performance !== 'undefined' && typeof performance.now === 'function'
@@ -76,9 +77,9 @@ export class TokenStream {
     this.lastMetricsMs = 0;
   }
 
-  push(piece: string): void {
+  push(piece: string, logProb?: number): void {
     this.hasReceived = true;
-    this.flush(piece, false);
+    this.flush(piece, false, logProb);
   }
 
   /** Pass on what was held back because it could have been the start of a stop token. */
@@ -92,7 +93,7 @@ export class TokenStream {
     return { text: this.text.trim(), metrics };
   }
 
-  private flush(raw: string, all: boolean): void {
+  private flush(raw: string, all: boolean, logProb?: number): void {
     this.pending += raw;
     const mayHoldStop = this.stopRe !== null && this.stopFirstChars.some((c) => this.pending.includes(c));
     if (mayHoldStop) this.pending = this.pending.replace(this.stopRe!, '');
@@ -102,14 +103,14 @@ export class TokenStream {
     const token = this.pending.slice(0, safeLength);
     this.pending = this.pending.slice(safeLength);
     this.text += token;
-    this.emit(token);
+    this.emit(token, logProb);
   }
 
-  private emit(token: string): void {
+  private emit(token: string, logProb?: number): void {
     const nowMs = nowHighResMs();
     this.firstTokenAtMs ??= nowMs;
     this.tokenCount++;
-    this.options.onToken(token);
+    this.options.onToken(token, logProb);
     if (this.tokenCount === 1 || this.tokenCount % 4 === 0 || nowMs - this.lastMetricsMs >= 150) {
       this.lastMetricsMs = nowMs;
       this.report(this.metrics(nowMs));

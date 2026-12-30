@@ -7,9 +7,8 @@ import { formatParagraphInnerHtml } from './highlighter.js';
 import { getHighlightOptionsForMove, renderCommentary } from './view.js';
 
 export interface StreamView {
-  add(token: string): void;
-  /** Everything the model wrote so far, unchecked. */
-  received(): string;
+  /** There is new text. It is drawn with the next frame. */
+  update(): void;
   /** No more updates after this. */
   stop(): void;
   /** Shows the final text, without the caret. */
@@ -18,11 +17,10 @@ export interface StreamView {
 
 export function createStreamView(
   moveCtx: MoveContext,
-  options: { check: (text: string) => string; isCurrent: () => boolean }
+  options: { read: () => string; isCurrent: () => boolean }
 ): StreamView {
   const highlight = getHighlightOptionsForMove(moveCtx);
   const paragraphs: HTMLParagraphElement[] = [];
-  let received = '';
   /** The last checked text, and what of it is on screen. */
   let shown = '';
   let drawn = '';
@@ -97,25 +95,23 @@ export function createStreamView(
     if (shouldStick) ui.proseScrollContainer.scrollTop = ui.proseScrollContainer.scrollHeight;
   };
 
-  const update = () => {
+  const show = () => {
     isWaitingForFrame = false;
     frame = null;
-    if (hasStopped || !options.isCurrent() || !received.trim()) return;
-    const visible = options.check(received);
+    if (hasStopped || !options.isCurrent()) return;
+    const visible = options.read();
     if (visible === shown) return;
     shown = visible;
     keepAtBottom(() => draw(visible, true));
   };
 
   return {
-    add(token) {
-      received += token;
+    update() {
       if (isWaitingForFrame || hasStopped) return;
       isWaitingForFrame = true;
-      if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(update);
-      else update();
+      if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(show);
+      else show();
     },
-    received: () => received,
     stop() {
       hasStopped = true;
       isWaitingForFrame = false;

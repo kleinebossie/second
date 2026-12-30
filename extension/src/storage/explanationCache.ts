@@ -469,7 +469,7 @@ async function loadSingleChromeEntry(
 }
 
 /** Raise this when the models, prompt facts or text checks change, so that old explanations are not reused. */
-const EXPLANATION_REVISION = 6;
+const EXPLANATION_REVISION = 7;
 
 /**
  * Builds a deterministic cache key for a move or position explanation.

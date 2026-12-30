@@ -89,6 +89,8 @@ const {
   };
 });
 
+const usualSearch = mockStockfishEvaluate.getMockImplementation()!;
+
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
   probeModelCachedInOpfs: vi.fn(async () => null),
@@ -237,6 +239,16 @@ vi.mock('../src/core/claimGuard.js', async (load) => {
   };
 });
 
+// Most tests here are about the text of the model. The panel only asks for that when code has no text.
+const codeText = vi.hoisted(() => ({ isOn: false }));
+vi.mock('../src/core/openingSentence.js', async (load) => {
+  const real = await load<typeof import('../src/core/openingSentence.js')>();
+  return {
+    ...real,
+    writeCodeText: (...args: Parameters<typeof real.writeCodeText>) => (codeText.isOn ? real.writeCodeText(...args) : Promise.resolve(null)),
+  };
+});
+
 import { initSidepanel } from '../src/sidepanel/main.js';
 import { clearExplanationCache } from '../src/storage/explanationCache.js';
 import {
@@ -269,6 +281,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   beforeEach(async () => {
     await clearExplanationCache();
     vi.clearAllMocks();
+    mockStockfishEvaluate.mockImplementation(usualSearch);
     mockSfCache.clear();
     mockCheckHardware.mockResolvedValue({
       webAssemblySupported: true,
@@ -1632,6 +1645,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
   it('serves revisited move explanations instantaneously from session explanationCache without re-running inference', async () => {
     mockIsModelCached.mockResolvedValue(true);
+    // Cloud Eval is faster than Stockfish here
+    mockStockfishEvaluate.mockImplementation((_fen: string, opts?: any) => (opts?.multiPv === 1 ? Promise.resolve(null) : new Promise(() => {})) as any);
     mockIsModelLoaded.mockReturnValue(true);
     mockGetCurrentModel.mockReturnValue('2B');
     mockCloudGetEvaluation.mockResolvedValue({
@@ -2709,6 +2724,57 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       }
     });
 
+    describe('text from code', () => {
+      beforeEach(async () => {
+        codeText.isOn = true;
+        const line = ['f1b5', 'a7a6', 'b5a4', 'g8f6'];
+        mockStockfishEvaluate.mockImplementation((async (fen: string) => ({ fen, depth: 18, pvs: [{ moves: fen === FEN ? line : line.slice(1), score: { type: 'cp', value: 30 } }] })) as any);
+        tabResponse = nextMove();
+        push(tabResponse);
+        await settle();
+        return () => {
+          codeText.isOn = false;
+        };
+      });
+
+      it('explains a move without the model', async () => {
+        click('btn-explain-move', 1);
+        await settle(60);
+        expect(text('output-text')).toMatch(/^Bb5 .*\.$/);
+        expect(mockGenerate).not.toHaveBeenCalled();
+        expect(text('status-indicator')).toBe('Ready');
+      });
+
+      it('explains a move before a model is downloaded, and asks for the model only for Longer', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
+        mockIsModelCached.mockResolvedValue(false);
+        click('btn-explain-move', 1);
+        await settle(60);
+        const short = text('output-text');
+        expect(short).toMatch(/^Bb5 .*\.$/);
+        click('btn-more-detail', 1);
+        await settle(60);
+        expect(mockGenerate).not.toHaveBeenCalled();
+        expect(text('output-text')).toBe(short);
+        expect(el('model-banner').style.display).not.toBe('none');
+      });
+
+      it('keeps its sentences around those of the model in a longer text', async () => {
+        click('btn-explain-move', 1);
+        await settle(60);
+        const short = text('output-text');
+        mockGenerate.mockImplementationOnce(async (_p?: string, onTok?: (t: string) => void) => {
+          onTok?.(' Black defends the pawn with Nc6.');
+          return { text: 'Black defends the pawn with Nc6.' };
+        });
+        click('btn-more-detail', 1);
+        await settle(60);
+        const long = text('output-text');
+        expect(long).toContain('Black defends the pawn with Nc6.');
+        expect(long.replace(' Black defends the pawn with Nc6.', '')).toBe(short);
+      });
+    });
+
     it('shows no text that the claim check cannot read', async () => {
       unreadable.isShown = false;
       try {
@@ -2984,18 +3050,14 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       }));
 
     it('still shows the evaluation, and the error, when the model fails to load', () =>
-      withEngine(async (hold) => {
+      withEngine(async () => {
         mockIsModelLoaded.mockReturnValue(false);
         mockLoadModel.mockImplementationOnce(async () => {
           await settle(60);
           throw new Error('out of memory');
         });
-        const release = hold();
         click('btn-explain-move');
-        await vi.waitFor(() => expect(text('eval-score-badge')).toBe('\u2026'));
-        release();
-        await settle(760);
-        expect(text('output-text')).toContain('ran out of memory');
+        await vi.waitFor(() => expect(text('output-text')).toContain('ran out of memory'), { timeout: 4000 });
         expect(text('status-indicator')).toBe('Error');
         expect(text('eval-score-badge')).toBe('+1.5');
       }));

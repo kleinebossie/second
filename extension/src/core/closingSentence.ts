@@ -1,0 +1,136 @@
+/** The end of an explanation: who stands better now, and what the best move was. Code writes it from the checked facts. */
+
+import type { Chess } from 'chessops/chess';
+import { makeSan } from 'chessops/san';
+import type { EngineEval } from '../types.js';
+import { capturedRole } from './claimBoard.js';
+import type { GamePly } from './gameReview.js';
+import { type Purpose, purposesOf } from './movePurpose.js';
+import { readFen } from './moveReason.js';
+import { COMMON_REPLIES, ideaOf, readMove } from './purposeReason.js';
+
+type Side = 'White' | 'Black';
+interface Standing {
+  /** The move that leads to it. */
+  san: string;
+  who: Side | 'the position';
+  word: string;
+}
+
+const LEVELS: Record<string, number> = { 'about equal': 0, 'slightly better': 1, 'clearly better': 2, winning: 3 };
+/** A reply with a smaller purpose is only named. */
+const MIN_REPLY_WEIGHT = 1.5;
+/** The answer to a mistake is only worth a sentence when it does something. */
+const MIN_ANSWER_WEIGHT = 1.8;
+
+function readStanding(facts: string[], pattern: RegExp): Standing | null {
+  for (const fact of facts) {
+    const found = pattern.exec(fact);
+    if (found && found[3] in LEVELS) return { san: found[1], who: found[2] as Standing['who'], word: found[3] };
+  }
+  return null;
+}
+
+/** For a standing that is lower than the one before it. */
+const lessThan = ({ word }: Standing): string => (word === 'slightly better' ? 'only slightly better' : word === 'clearly better' ? 'better, but not winning' : word);
+
+const join = (sentences: (string | null)[]): string => sentences.filter(Boolean).join(' ');
+
+export interface ClosingInput {
+  move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>;
+  san: string;
+  verdict: string;
+  before: EngineEval;
+  after: EngineEval;
+  /** The facts of the prompt, one sentence each. */
+  facts: string[];
+  /** The sentences that come before it. */
+  opening: string;
+  /** What the better move does: "Bd4 blocks the passed pawn on d5". */
+  instead?: string;
+}
+
+function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string, me: Side, played: Standing | null, best: Standing | null): string {
+  const opponent: Side = me === 'White' ? 'Black' : 'White';
+  const rank = ({ who, word }: Standing): number => LEVELS[word] * (who === me ? 1 : -1);
+  const isSame = played !== null && best !== null && rank(played) === rank(best);
+  const better = isSame ? null : best;
+  const stillAhead = played !== null && rank(played) > 0;
+
+  let now: string | null = null;
+  if (played && !isSame && !opening.includes('allows mate')) {
+    if (played.who === 'the position') now = 'Now the position is about equal.';
+    else now = `${played.who} is now ${played.who === me ? lessThan(played) : played.word}.`;
+  }
+
+  if (opening.includes(` ${bestSan}`)) {
+    if (!better) return join([now]);
+    const { who, word } = better;
+    const then = who === 'the position' ? 'the position would be about equal' : who === me ? `${me} would ${stillAhead ? 'still ' : ''}be ${word}` : `${opponent} would be ${lessThan(better)}`;
+    return join([now, `With ${bestSan}, ${then}.`]);
+  }
+
+  const idea = instead?.slice(instead.indexOf(' ') + 1) ?? null;
+  const keeps = !better ? null : better.who === me ? `keeps ${me} ${better.word}` : better.who === 'the position' ? 'keeps the position about equal' : null;
+  if (idea?.startsWith('prepares ')) {
+    const result = keeps ? `It ${keeps}.` : better ? `${opponent} is then ${lessThan(better)}.` : null;
+    return join([now, `The best move is ${bestSan}, to follow with ${idea.slice('prepares '.length)}.`, result]);
+  }
+  const deeds = [idea, keeps].filter(Boolean).join(' and ');
+  if (deeds) return join([now, `The best move is ${bestSan}, which ${deeds}${better?.who === opponent ? `, although ${opponent} is still ${better.word}` : ''}.`]);
+  if (better) return join([now, `The best move is ${bestSan}, after which ${opponent} is ${lessThan(better)}.`]);
+  const avoids = facts.some((fact) => fact.startsWith('Unlike ') && fact.endsWith('avoids losing material.')) ? 'avoids losing material' : null;
+  return join([now, `The best move is ${bestSan}, which ${avoids ?? (stillAhead ? `keeps more of ${me}'s advantage` : 'gives better chances')}.`]);
+}
+
+function describeReply(start: Chess, next: Chess, { after, move, opening }: ClosingInput, isMistake: boolean): string | null {
+  const line = after.pvs[0]?.moves ?? [];
+  const reply = readMove(next, line[0]);
+  const played = readMove(start, move.uci);
+  if (!reply || !played) return null;
+  const san = makeSan(next, reply);
+  if (opening.includes(san)) return null;
+  const keyOf = ({ kind, square }: Purpose): string => `${kind} ${square ?? ''}`;
+  const own = new Set(purposesOf(start, played).map(keyOf));
+  const isTakingBack = reply.to === played.to && capturedRole(start, played) !== undefined;
+  if (isMistake && isTakingBack) return null;
+  const idea = ideaOf(next, line, (purpose) => own.has(keyOf(purpose)) || (isMistake && COMMON_REPLIES.includes(purpose.kind)));
+  if (isMistake && (!idea || idea.weight < MIN_ANSWER_WEIGHT)) return null;
+  const deed = !idea || idea.weight < MIN_REPLY_WEIGHT ? '' : idea.kind === 'plan' ? `, to follow with ${idea.text}` : `, which ${idea.text}`;
+  return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}${deed}.`;
+}
+
+function closeGoodMove({ facts, opening, san, verdict }: ClosingInput, bestSan: string, me: Side, played: Standing | null, best: Standing | null): string {
+  if (opening.includes('only legal move')) return '';
+  const rank = ({ who, word }: Standing): number => LEVELS[word] * (who === me ? 1 : -1);
+  if (verdict === 'Only move') {
+    const second = readStanding(facts, /^After the second-best move (\S+), (the position|White|Black) would be (.*)\.$/);
+    if (!second || !played || rank(second) >= rank(played)) return 'It is the only good move.';
+    return `It is the only good move: after ${second.san}, ${second.who} would be ${second.who === me ? lessThan(second) : second.word}.`;
+  }
+  if (verdict === 'Best' || bestSan === san) {
+    if (!played) return 'It is the best move.';
+    if (played.who === me) return `It is the best move and keeps ${me} ${played.word}.`;
+    return played.who === 'the position' ? 'It is the best move and keeps the position about equal.' : `It is the best move, but ${played.who} is still ${played.word}.`;
+  }
+  const now = !played ? null : played.who === 'the position' ? 'The position is about equal.' : `${played.who} is ${played.word}.`;
+  const isWorse = played !== null && best !== null && rank(best) > rank(played);
+  return join([now, `The best move is ${bestSan}, but ${san} is ${isWorse ? 'not much worse' : 'about as good'}.`]);
+}
+
+/** Null when the position cannot be read. */
+export function writeClosing(input: ClosingInput): string | null {
+  const { facts, move, verdict, before } = input;
+  const start = readFen(move.fenBefore);
+  const next = readFen(move.fenAfter);
+  const best = start && readMove(start, before.pvs[0]?.moves[0]);
+  if (!start || !next || !best) return null;
+  const me: Side = start.turn === 'white' ? 'White' : 'Black';
+  const bestSan = makeSan(start, best);
+  const playedStanding = readStanding(facts, /^After (\S+), (the position|White|Black) is (.*)\.$/);
+  const bestStanding = readStanding(facts, /^After (\S+), (the position|White|Black) would be (.*)\.$/);
+  if (['Inaccuracy', 'Mistake', 'Blunder'].includes(verdict)) {
+    return join([describeReply(start, next, input, true), closeMistake(input, bestSan, me, playedStanding, bestStanding)]);
+  }
+  return join([describeReply(start, next, input, false), closeGoodMove(input, bestSan, me, playedStanding, bestStanding)]);
+}

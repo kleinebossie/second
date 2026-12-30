@@ -34,7 +34,8 @@ export async function startCompletion(wllama: any, request: CompletionRequest): 
   const canComplete = typeof wllama.createCompletion === 'function';
   if ((isPrefilled && canComplete) || typeof wllama.createChatCompletion !== 'function') {
     // createCompletion calls llama-server directly, which reads n_predict and temp.
-    return wllama.createCompletion({ ...shared, prompt, temp: temperature, n_predict: maxTokens });
+    // n_probs 1 adds the probability of each token.
+    return wllama.createCompletion({ ...shared, prompt, temp: temperature, n_predict: maxTokens, n_probs: 1 });
   }
   const system = request.systemMessage || readChatMl(prompt, 'system');
   const user = request.userMessage || (readChatMl(prompt, 'user') ?? prompt);
@@ -43,4 +44,11 @@ export async function startCompletion(wllama: any, request: CompletionRequest): 
     messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: user }],
     chat_template_kwargs: { enable_thinking: false },
   });
+}
+
+/** How sure the model was of a chunk, or undefined when the runtime does not tell. */
+export function readLogProb(chunk: any): number | undefined {
+  const tokens = chunk?.completion_probabilities ?? chunk?.choices?.[0]?.logprobs?.content;
+  const logProb = Array.isArray(tokens) ? tokens[0]?.logprob : undefined;
+  return typeof logProb === 'number' ? logProb : undefined;
 }

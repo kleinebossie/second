@@ -102,7 +102,7 @@ function attackedByCaptured({ before, me, opponent, move }: Played): string {
     if (['king', 'queen'].includes(roleAt(before, square)) || square === move.from) return false;
     return attackersOf(before, square, opponent).length >= attackersOf(before, square, me).length;
   });
-  return target === undefined ? '' : `, which attacks the ${nameAt(before, target)}`;
+  return target === undefined ? '' : ` that attacks the ${nameAt(before, target)}`;
 }
 
 const captures: Rule = (played) => {
@@ -112,7 +112,8 @@ const captures: Rule = (played) => {
   if (isEnPrise(before, move.to)) return { kind: 'wins', weight: 1.9 + Math.min(3, worthOf(captured)) / 2, text: `takes the ${nameAt(before, move.to)}`, square: move.to };
   if (role === 'pawn' && captured === 'pawn') return { kind: 'trade', weight: 1.2, text: `trades pawns on ${makeSquare(move.to)}`, square: move.to };
   if (captured !== role && !(isMinor(captured) && isMinor(role))) return null;
-  return { kind: 'trade', weight: 1.7, text: `trades the ${role} for the ${nameAt(before, move.to)}${attackedByCaptured(played)}`, square: move.to };
+  const pieces = captured === role ? `${role}s on ${makeSquare(move.to)}` : `the ${role} for the ${nameAt(before, move.to)}${attackedByCaptured(played)}`;
+  return { kind: 'trade', weight: 1.7, text: `trades ${pieces}`, square: move.to };
 };
 
 const targets: Rule = ({ before, after, move, me, isSafe, isCastling, newTargets: [first, second] }) => {

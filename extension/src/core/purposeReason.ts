@@ -23,9 +23,11 @@ const MIN_THREAT = 5;
 /** Say these about the better move only when the played move does not do the same thing. */
 const GENERAL: PurposeKind[] = ['develops', 'castles', 'center', 'air', 'saves', 'storm', 'trade'];
 /** Every move does something like this, so it is no reason why a reply is strong. */
-const COMMON_REPLIES: PurposeKind[] = ['saves', 'air', 'develops', 'castles', 'defends'];
+export const COMMON_REPLIES: PurposeKind[] = ['saves', 'air', 'develops', 'castles', 'defends'];
 /** A plan with one of these purposes is worth following. */
 const NO_PLAN: PurposeKind[] = ['saves', 'defends', 'trade', 'air', 'castles', 'develops'];
+/** What a move does also when its piece is taken right away. */
+const LAST_DEEDS: PurposeKind[] = ['wins', 'trade', 'break', 'opens'];
 const PLAIN_PLANS: PurposeKind[] = ['wins', 'passed', 'file', 'seventh'];
 
 type Skip = (purpose: Purpose) => boolean;
@@ -50,8 +52,10 @@ const isOnBoard = (pos: Chess, text: string): boolean =>
 export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | null {
   const line = followLine(pos, uciMoves.slice(0, 3));
   if (!line.moves[0]) return null;
-  const top = purposesOf(pos, line.moves[0]).find((purpose) => !skip(purpose)) ?? null;
-  const [, reply, second] = line.moves;
+  const [first, reply, second] = line.moves;
+  // A piece that is taken right away does nothing more than that
+  const isTaken = reply?.to === first.to;
+  const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && (!isTaken || LAST_DEEDS.includes(purpose.kind))) ?? null;
   if ((top && top.weight >= 1.9) || !second || second.to === reply.to) return top;
   const plan = purposesOf(line.all[2], second).find((purpose) => !skip(purpose) && !NO_PLAN.includes(purpose.kind));
   if (!plan || plan.weight < 2) return top;
@@ -71,6 +75,12 @@ export function namedGain(start: Chess, uciMoves: string[]): string | null {
   const name = promotions > 0 ? 'a new queen' : nameLoss(negate(pieces));
   return name === 'material' ? null : name;
 }
+
+const LINE_PLIES = 3;
+const formatStart = (fen: string, pos: Chess, uciMoves: string[]): string => {
+  const line = followLine(pos, uciMoves);
+  return formatLine(fen, line.moves.slice(0, LINE_PLIES).map((move, i) => makeSan(line.all[i], move)));
+};
 
 /** Call it for a mistake without a mate, lost material or a big threat in the lines. */
 export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, before: EngineEval, afterEval: EngineEval, search: Search): Promise<MoveReason | null> {
@@ -98,7 +108,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   }
 
   // What if the side skipped its turn? Then the threats that were there already show up.
-  const [replySan, replyMoves] = [makeSan(next, reply), formatLine(move.fenAfter, [makeSan(next, reply)])];
+  const [replySan, replyMoves] = [makeSan(next, reply), formatStart(move.fenAfter, next, replyLine)];
   const passed = withTurn(start, opposite(mover));
   const skipped = start.isCheck() || passed.isCheck() ? null : await searchFrom(passed);
   const passChance = skipped?.pvs[0] ? chance(skipped) : null;
@@ -106,7 +116,8 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     // The threat can win something else once the move is played
     const promised = namedGain(passed, skipped!.pvs[0].moves);
     const gain = promised === namedGain(next, replyLine) ? promised : null;
-    return { kind: 'ignores', text: `does not stop ${mover === 'white' ? 'Black' : 'White'}'s threat of ${replySan}${gain ? `, which wins ${gain}` : ''}`, line: replyMoves };
+    // An even trade is no threat
+    if (promised || replySan.endsWith('+')) return { kind: 'ignores', text: `does not stop ${mover === 'white' ? 'Black' : 'White'}'s threat of ${replySan}${gain ? `, which wins ${gain}` : ''}`, line: replyMoves };
   }
 
   /** "Attacks the rook" has to hold: when the other side does nothing, the rook falls. */
@@ -149,14 +160,14 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
 
   const bestSan = makeSan(start, best);
   const better = betterIdea && betterIdea.weight >= MIN_WEIGHT ? betterIdea : null;
-  const instead = better ? `. Instead, ${bestSan} ${better.kind === 'plan' ? 'prepares ' : ''}${better.text}` : '';
+  const instead = better ? `${bestSan} ${better.kind === 'plan' ? 'prepares ' : ''}${better.text}` : undefined;
   const follow = replyIdea?.kind === 'plan' ? `, to follow with ${replyIdea.text}` : `, which ${replyIdea?.text}`;
-  const lets = (rest: string): MoveReason => ({ kind: 'lets', isMinor: replyIdea!.weight < 2, text: `lets ${mover === 'white' ? 'Black' : 'White'} play ${replySan}${follow}${rest}`, line: replyMoves });
-  if (replyIdea && replyWeight >= MIN_REPLY_WEIGHT && replyWeight >= damageWeight * 0.9 && replyWeight >= betterWeight * 0.75) return lets(instead);
-  if (damage && damageWeight >= MIN_REPLY_WEIGHT && damageWeight >= betterWeight * 0.75) return { kind: 'spoils', isMinor: !['leaves', 'own king'].includes(damage.kind), text: `${damage.text}${instead}`, line: replyMoves };
+  const lets = (): MoveReason => ({ kind: 'lets', instead, isMinor: replyIdea!.weight < 2, text: `lets ${mover === 'white' ? 'Black' : 'White'} play ${replySan}${follow}`, line: replyMoves });
+  if (replyIdea && replyWeight >= MIN_REPLY_WEIGHT && replyWeight >= damageWeight * 0.9 && replyWeight >= betterWeight * 0.75) return lets();
+  if (damage && damageWeight >= MIN_REPLY_WEIGHT && damageWeight >= betterWeight * 0.75) return { kind: 'spoils', isMinor: !['leaves', 'own king'].includes(damage.kind), text: damage.text, instead, line: replyMoves };
   if (better) {
     const idea = better.kind === 'plan' ? `, with the idea of ${better.text}` : `, which ${better.text}`;
-    return { kind: 'better', isMinor: better.weight < MIN_CAUSE_WEIGHT, text: `misses ${bestSan}${idea}`, line: formatLine(move.fenBefore, [bestSan]) };
+    return { kind: 'better', isMinor: better.weight < MIN_CAUSE_WEIGHT, text: `misses ${bestSan}${idea}`, line: formatStart(move.fenBefore, start, bestLine) };
   }
-  return replyIdea && replyIdea.weight >= MIN_WEIGHT ? lets('') : null;
+  return replyIdea && replyIdea.weight >= MIN_WEIGHT ? lets() : null;
 }

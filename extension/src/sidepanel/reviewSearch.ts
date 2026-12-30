@@ -3,7 +3,7 @@
 import { finishedEval, type GamePly, type ReviewedMove } from '../core/gameReview.js';
 import { completeLine } from '../core/lineCompletion.js';
 import { findMoveReason, type MoveReason } from '../core/moveReason.js';
-import { findThreatReason } from '../core/threatReason.js';
+import { findReason } from '../core/openingSentence.js';
 import type { EngineEval } from '../types.js';
 import { deriveEvalAfterFromPv, type MoveScores, stockfish } from './evaluation.js';
 import { panel } from './state.js';
@@ -78,10 +78,10 @@ export async function searchLonger(move: PlayedMove, first: MoveScores, signal: 
   return scores;
 }
 
-/** Looks for the threat behind a mistake that has no other reason. An inaccuracy is too small to tell. */
+/** Looks for the reason of a mistake that shows no mate or lost material. An inaccuracy is too small to tell. */
 export async function searchThreat(move: ReviewedMove, { before, after }: MoveScores, signal: AbortSignal): Promise<MoveReason | null> {
   if (!['mistake', 'blunder'].includes(move.tone) || findMoveReason(move, before, after)) return null;
-  return findThreatReason(move, before, after, (fen) => searchPosition(fen, THREAT, signal));
+  return findReason(move, before, after, (fen) => searchPosition(fen, THREAT, signal));
 }
 
 const remembered = new Map<string, MoveScores>();

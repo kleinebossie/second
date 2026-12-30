@@ -74,6 +74,12 @@ const {
   mockSetConstrainedMemory: vi.fn(),
 }));
 
+// These tests are about the language model, so code finds no text of its own.
+vi.mock('../src/core/openingSentence.js', async (load) => ({
+  ...(await load<typeof import('../src/core/openingSentence.js')>()),
+  writeCodeText: async () => null,
+}));
+
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
   probeModelCachedInOpfs: vi.fn(async () => null),

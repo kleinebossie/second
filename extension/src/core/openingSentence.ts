@@ -3,15 +3,18 @@
 import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
-import type { Color, Square } from 'chessops/types';
+import type { Color, NormalMove, Square } from 'chessops/types';
 import { makeSquare, opposite } from 'chessops/util';
 import type { EngineEval } from '../types.js';
 import { capturedRole, readSan } from './claimBoard.js';
+import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
-import { withTurn } from './movePurpose.js';
-import { chanceOf, mateFor, type MoveReason, readFen } from './moveReason.js';
-import { ideaOf, namedGain, readMove } from './purposeReason.js';
+import { purposesOf, withTurn } from './movePurpose.js';
+import { chanceOf, findMoveReason, mateFor, type MoveReason, readFen } from './moveReason.js';
+import { findPurposeReason, ideaOf, namedGain, readMove } from './purposeReason.js';
+import { findThreatReason } from './threatReason.js';
 
+type PlayedMove = Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>;
 type Search = (fen: string) => Promise<EngineEval | null>;
 
 const nameOf = (side: Color): string => (side === 'white' ? 'White' : 'Black');
@@ -25,12 +28,14 @@ interface Capture {
   target: string;
   /** The piece only gets to that square later in the line, so a reader does not see it there. */
   isLater: boolean;
+  /** Takes back on the same square. */
+  isBack: boolean;
 }
 
-/** The captures of one side in a line. Taking back on the same square only counts when there is nothing else. */
+/** The captures of one side in a line. */
 function capturesOf(start: Chess, sans: string[], side: Color, takenOn?: Square): Capture[] {
   const pos = start.clone();
-  const captures: (Capture & { isBack: boolean })[] = [];
+  const captures: Capture[] = [];
   let last = takenOn;
   for (const [index, san] of sans.entries()) {
     const move = readSan(pos, san);
@@ -40,16 +45,17 @@ function capturesOf(start: Chess, sans: string[], side: Color, takenOn?: Square)
     last = role ? move.to : undefined;
     pos.play(move);
   }
-  const fresh = captures.filter((capture) => !capture.isBack);
-  return fresh.length > 0 ? fresh : captures;
+  return captures;
 }
 
-/** The capture that takes the piece in "loses a rook". For "two pawns", the last one. */
+/** The capture that takes the piece in "loses a rook". For "two pawns", the last one. Taking back only counts when there is nothing else. */
 function mainCapture(captures: Capture[], text: string): Capture | undefined {
   const lost = text.replace(/ for .*/, '');
   const role = lost.includes('exchange') ? 'rook' : /queen|rook|bishop|knight|pawn/.exec(lost)?.[0];
-  const named = /\b(?:two|three|four)\b/.test(lost) ? undefined : captures.find(({ target }) => target.startsWith(`the ${role} `));
-  return named ?? captures.at(-1);
+  const fresh = captures.filter(({ isBack }) => !isBack);
+  const isOne = !/\b(?:two|three|four)\b/.test(lost);
+  const named = isOne ? [...fresh, ...captures].find(({ target }) => target.startsWith(`the ${role} `)) : undefined;
+  return named ?? fresh.at(-1) ?? captures.at(-1);
 }
 
 /** "loses a rook. After Nc7+, White can take the rook on a8 with Nxa8" */
@@ -62,7 +68,8 @@ function describeLoss(next: Chess, sans: string[], text: string, takenOn?: Squar
   const captures = capturesOf(next, sans, winner, takenOn);
   const main = mainCapture(captures, text);
   if (!main) return `${text} after ${sans[0]}`;
-  if (main.isLater) return `${text}. After ${sans[0]}, ${nameOf(winner)} wins ${main.target.split(' on ')[0]} with ${main.san}`;
+  // Often the other side gives it up on another square, so the capture itself proves nothing
+  if (main.isLater) return `${text} after ${sans[0]}`;
   if (main.index === 0) return `${text}. ${nameOf(winner)} takes ${main.target} with ${main.san}`;
   if (captures[0].index === 0) return `${text}. ${nameOf(winner)} plays ${sans[0]} first and then takes ${main.target} with ${main.san}`;
   return `${text}. After ${sans[0]}, ${nameOf(winner)} can take ${main.target} with ${main.san}`;
@@ -76,7 +83,7 @@ function describeMissedWin(start: Chess, sans: string[], text: string): string {
 }
 
 /** The reason as a part of a sentence that starts with the move, without a period at the end. */
-export function describeReason(reason: MoveReason, move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>): string | null {
+function describeReason(reason: MoveReason, move: PlayedMove): string | null {
   const start = readFen(move.fenBefore);
   const next = readFen(move.fenAfter);
   const played = start && readMove(start, move.uci);
@@ -95,7 +102,7 @@ export function describeReason(reason: MoveReason, move: Pick<GamePly, 'fenBefor
 }
 
 /** "The move Rd2 is a blunder because it loses a rook." */
-export function openMistake(san: string, verdict: string, reason: MoveReason, move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>): string | null {
+function openMistake(san: string, verdict: string, reason: MoveReason, move: PlayedMove): string | null {
   const said = describeReason(reason, move);
   if (!said) return null;
   const name = verdict.toLowerCase();
@@ -109,19 +116,38 @@ export function openMistake(san: string, verdict: string, reason: MoveReason, mo
 /** Win chance that a stopped or a new threat has to be worth. */
 const MIN_CHANCE = 12;
 const MAX_MATE = 3;
+const MIN_SIMPLE_WEIGHT = 1.2;
+
+/** What a normal move does: it takes something, gets out of check or develops. Null when there is nothing to tell. */
+function openSimpleMove(san: string, start: Chess, played: NormalMove, reply: NormalMove | null, next: Chess): string | null {
+  const mover = nameOf(start.turn);
+  const legal = [...start.allDests().values()].reduce((count, squares) => count + squares.size(), 0);
+  if (legal === 1) return start.isCheck() ? `${san} is the only legal move, because ${mover} is in check.` : `${san} is the only legal move.`;
+  const captured = capturedRole(start, played);
+  if (captured) {
+    const isTakenBack = reply?.to === played.to;
+    return `${san} takes the ${captured} on ${makeSquare(played.to)}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : ''}.`;
+  }
+  if (start.isCheck()) return `${san} gets out of check.`;
+  const [purpose] = purposesOf(start, played);
+  return purpose && purpose.weight >= MIN_SIMPLE_WEIGHT ? `${san} ${purpose.text}.` : null;
+}
 
 /** What a good move wins, stops, threatens or does, as a full sentence. Null when it only makes a normal move. */
-export async function openGoodMove(san: string, move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, after: EngineEval, search: Search): Promise<string | null> {
+async function findDeed(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);
   const next = readFen(move.fenAfter);
   const [pv] = after.pvs;
-  if (!start || !next || !pv || next.isEnd() || mateFor(after, start.turn) !== 0) return null;
+  if (!start || !next || !pv || next.isEnd() || mateFor(after, start.turn) < 0) return null;
   const mover = start.turn;
   const opponent = opposite(mover);
   const chance = chanceOf(pv.score, mover);
   const line = [move.uci, ...pv.moves];
   const played = readMove(start, move.uci);
   const searchFrom = async (pos: Chess): Promise<EngineEval | null> => (pos.isCheck() || pos.isEnd() ? null : search(makeFen(pos.toSetup())));
+
+  const mateIn = mateFor(after, mover);
+  if (mateIn > 0) return mateIn <= MAX_MATE ? `${san} forces checkmate in ${mateIn} more ${mateIn === 1 ? 'move' : 'moves'}.` : null;
 
   const gain = namedGain(start, line);
   // A piece that takes back wins nothing
@@ -155,4 +181,38 @@ export async function openGoodMove(san: string, move: Pick<GamePly, 'fenBefore' 
   }
   const idea = ideaOf(start, line, ({ kind }) => ['wins', 'air', 'develops', 'castles', 'plan'].includes(kind));
   return idea && idea.kind !== 'plan' && idea.weight >= 1.9 ? `${san} ${idea.text}.` : null;
+}
+
+/** The first sentence about a good move. */
+async function openGoodMove(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
+  const deed = await findDeed(san, move, after, search);
+  if (deed) return deed;
+  const start = readFen(move.fenBefore);
+  const next = readFen(move.fenAfter);
+  const played = start && readMove(start, move.uci);
+  return start && next && played ? openSimpleMove(san, start, played, readMove(next, after.pvs[0]?.moves[0]), next) : null;
+}
+
+/** Why a move is a mistake: what the lines of Stockfish show, then a threat, then what the moves are for. */
+export async function findReason(move: PlayedMove, before: EngineEval, after: EngineEval, search: Search): Promise<MoveReason | null> {
+  return findMoveReason(move, before, after) ?? (await findThreatReason(move, before, after, search)) ?? findPurposeReason(move, before, after, search);
+}
+
+export interface CodeText {
+  /** Why the move is good or bad. */
+  opening: string;
+  /** Who stands better, and the best move. */
+  closing: string;
+}
+
+/** An explanation without a language model, or null when code finds nothing concrete to say. It takes one or two short searches. */
+export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
+  const { after, before, move, san, verdict } = input;
+  if (!['Inaccuracy', 'Mistake', 'Blunder'].includes(verdict)) {
+    const opening = await openGoodMove(san, move, after, search);
+    return opening ? { opening, closing: writeClosing({ ...input, opening }) ?? '' } : null;
+  }
+  const reason = await findReason(move, before, after, search);
+  const opening = reason && openMistake(san, verdict, reason, move);
+  return opening ? { opening, closing: writeClosing({ ...input, opening, instead: reason.instead }) ?? '' } : null;
 }

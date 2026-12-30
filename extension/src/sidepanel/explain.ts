@@ -4,6 +4,7 @@ import { INITIAL_FEN } from 'chessops/fen';
 import { isLoadStopped, isModelBlocked, isWindowsPlatform } from '../runtime/platform.js';
 import { LOCK_OFF_MESSAGE, OTHER_TAB_GAME_MESSAGE } from '../lock.js';
 import { getCachedExplanation, makeExplanationCacheKey } from '../storage/explanationCache.js';
+import type { ModelRunner } from '../runtime/modelRunner.js';
 import type { MoveContext } from '../core/moveResolution.js';
 import type { BoardPageState } from '../types.js';
 import { ui } from './elements.js';
@@ -31,18 +32,21 @@ import {
 import { checkModelBanner, setModelMissing } from './modelBanner.js';
 import {
   applyCachedEntryToUi,
+  findCodeText,
   fitsReview,
   EXPLANATION_LEVEL,
   type ExplanationRun,
   isCurrentRun,
   loadModelForRun,
+  prepareText,
   resetExplanation,
   saveAndShowExplanation,
   scrollToModelBanner,
+  showCodeText,
   showExplanationError,
   showNoUsableText,
   showWasmBlocked,
-  writeExplanation,
+  writeWithModel,
 } from './explanationRun.js';
 import { isPlayingInOtherTab } from './otherTabs.js';
 import { applyAccessResult, revalidateFreshTabState } from './pageAccess.js';
@@ -717,6 +721,7 @@ async function prepareRun(
     ),
     abortController,
     temperature: bypassCache ? REGENERATE_TEMPERATURE : 0,
+    waitsForModel: false,
   };
   if (bypassCache) return run;
 
@@ -761,6 +766,18 @@ async function evaluateForRun(run: ExplanationRun): ReturnType<typeof evaluateMo
   return evals;
 }
 
+/** Loads the model next to the evaluation. The promise never rejects by itself, because the text from code needs no model. */
+function startModelLoad(run: ExplanationRun, runner: ModelRunner): Promise<unknown> {
+  return loadModelForRun(run, runner).then(
+    () => {
+      // A text from code can be finished before the model is
+      if (isCurrentRun(run) && !panel.isGenerating) setRestingStatus();
+      return null;
+    },
+    (err) => err ?? new Error('The model could not be loaded.')
+  );
+}
+
 /** Writes an explanation of the selected move, or shows the saved one. */
 export async function runExplanation(
   detail: 'short' | 'long',
@@ -785,39 +802,47 @@ export async function runExplanation(
   try {
     const run = await prepareRun(epoch, abortController, detail, options.bypassCache === true);
     if (!run) return;
-    if (panel.isDownloadingModel) {
-      if (!panel.lastExplanation) renderPlaceholder(`Downloading Second ${run.model}...`, 'notice');
-      scrollToModelBanner();
-      return;
-    }
 
     const runner = await runnerPromise;
     if (!isCurrentRun(run)) return;
     const isModelLoaded = runner.isModelLoaded() && runner.getCurrentModel() === run.model;
-    if (!isModelLoaded) {
-      const isDownloaded = await checkModelCachedDedup(run.model);
-      if (!isCurrentRun(run)) return;
-      if (!isDownloaded) {
-        // Never download without a click on the download button
+    const isDownloaded = !panel.isDownloadingModel && (isModelLoaded || (await checkModelCachedDedup(run.model)));
+    if (!isCurrentRun(run)) return;
+
+    /** Never download without a click on the download button. */
+    const askForModel = async (): Promise<void> => {
+      if (panel.isDownloadingModel) {
+        if (!panel.lastExplanation) renderPlaceholder(`Downloading Second ${run.model}...`, 'notice');
+      } else {
         panel.explainAfterDownloadKey = makePreEvalKey(run.moveCtx);
         await checkModelBanner();
         if (!isCurrentRun(run)) return;
-        needsDownload = true;
-        scrollToModelBanner();
-        return;
+        needsDownload = !panel.lastExplanation;
       }
-    }
+      scrollToModelBanner();
+    };
+    // Code writes a short text about a move, and only the other texts always need the model
+    const mayNeedNoModel = detail === 'short' && !run.isPositionMode && !options.bypassCache;
+    if (!isDownloaded && !mayNeedNoModel) return await askForModel();
 
-    showRunStarted(run, isModelLoaded);
-    const [, evals, promptBuilder, claimGuard] = await Promise.all([
-      isModelLoaded ? undefined : loadModelForRun(run, runner),
-      evaluateForRun(run),
-      promptBuilderPromise,
-      claimGuardPromise,
-    ]);
+    showRunStarted(run, isModelLoaded || mayNeedNoModel);
+    run.waitsForModel = !mayNeedNoModel;
+    const loading = isDownloaded && !isModelLoaded ? startModelLoad(run, runner) : null;
+    const [evals, promptBuilder] = await Promise.all([evaluateForRun(run), promptBuilderPromise]);
     if (!isCurrentRun(run)) return;
 
-    const written = await writeExplanation(run, runner, evals, promptBuilder, claimGuard);
+    const basis = prepareText(run, evals, promptBuilder);
+    const code = await findCodeText(run, evals, basis);
+    if (!isCurrentRun(run)) return;
+    const shown = code && showCodeText(run, code, basis);
+    if (shown && mayNeedNoModel) return await saveAndShowExplanation(run, shown, evals);
+    if (!isDownloaded) return await askForModel();
+
+    run.waitsForModel = !code;
+    const loadError = await loading;
+    if (loadError) throw loadError;
+    if (!isCurrentRun(run)) return;
+    const written = await writeWithModel(run, runner, evals, basis, code, await claimGuardPromise);
     if (!written) return;
     if (written.text) await saveAndShowExplanation(run, written, evals);
     else showNoUsableText();

@@ -155,7 +155,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
             previousDropped = !(pointsAt && last === pointsAt);
           } else {
             previousDropped = false;
-            kept.push(rewrite(sentence, previous, topic));
+            kept.push(ctx.facts.includes(sentence) ? sentence : rewrite(sentence, previous, topic));
           }
           isLead = false;
         });

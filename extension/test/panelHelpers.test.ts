@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { trimUnfinishedSentence } from '../src/sidepanel/helpers';
+import { trimUnfinishedSentence } from '../src/core/explanationDraft';
 describe('a text that hit the token limit', () => {
   it.each([
     ['Nf3 is good. It develops. The best', 'Nf3 is good. It develops.'],

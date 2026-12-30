@@ -1,7 +1,6 @@
 /** Small functions without state. */
 
 import type { MoveContext } from '../core/moveResolution.js';
-import { SENTENCE_RE } from '../core/claimPatterns.js';
 import type { EngineEval } from '../types.js';
 
 /**
@@ -106,10 +105,3 @@ export function openExternalUrl(url: string): void {
   }
 }
 
-/** The model stops at a token limit. Leave out a last sentence that it could not finish, when there is a finished one before it. */
-export function trimUnfinishedSentence(text: string): string {
-  if (/[.!?…+#]["'”’)\]*]*$/.test(text)) return text;
-  const sentences = text.match(SENTENCE_RE) ?? [];
-  if (sentences.length < 2) return text;
-  return text.slice(0, text.lastIndexOf(sentences[sentences.length - 1])).trim();
-}

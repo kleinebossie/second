@@ -2,35 +2,35 @@ import { isNormal, type NormalMove } from 'chessops/types';
 import { parseUci } from 'chessops/util';
 import { describe, expect, it } from 'vitest';
 import { damageOf, purposesOf } from '../src/core/movePurpose.js';
-import { findMoveReason, readFen } from '../src/core/moveReason.js';
-import { openGoodMove, openMistake } from '../src/core/openingSentence.js';
-import { findPurposeReason } from '../src/core/purposeReason.js';
-import { findThreatReason } from '../src/core/threatReason.js';
+import { readFen } from '../src/core/moveReason.js';
+import { writeCodeText } from '../src/core/openingSentence.js';
+import { buildPromptForInference } from '../src/core/promptBuilder.js';
 import type { EngineEval, EngineScore } from '../src/types.js';
-import positions from './helpers/openingSentences.json';
+import positions from './helpers/codeTexts.json';
 
 type Pvs = { score: EngineScore; moves: string[] }[];
+const scores = (fen: string, pvs: unknown): EngineEval => ({ fen, source: 'local', pvs: pvs as Pvs });
 
 /** Positions from real games, with the lines and the searches of Stockfish 19. */
-describe('the opening sentence', () => {
+describe('the text from code', () => {
   it.each(positions.map((position) => [position.san, position] as const))('is right for %s', async (san, position) => {
-    const scores = (fen: string, pvs: unknown): EngineEval => ({ fen, source: 'local', pvs: pvs as Pvs });
-    const before = scores(position.fenBefore, position.before);
-    const after = scores(position.fenAfter, position.after);
+    const { fenBefore, fenAfter, uci, verdict } = position;
+    const before = scores(fenBefore, position.before);
+    const after = scores(fenAfter, position.after);
     const searches = position.searches as unknown as Record<string, Pvs>;
     const search = async (fen: string) => (searches[fen] ? scores(fen, searches[fen]) : null);
-    const isMistake = ['Inaccuracy', 'Mistake', 'Blunder'].includes(position.verdict);
-    const findReason = async () => findMoveReason(position, before, after) ?? (await findThreatReason(position, before, after, search)) ?? (await findPurposeReason(position, before, after, search));
-    const reason = isMistake ? await findReason() : null;
-    const sentence = isMistake ? reason && openMistake(san, position.verdict, reason, position) : await openGoodMove(san, position, after, search);
-    expect(sentence).toBe(position.sentence);
+    const prompt = buildPromptForInference({ task: 'explain_move', fen: fenBefore, moveUci: uci, evalBefore: before, evalAfter: after, level: 'club', detail: 'short' });
+    const facts = prompt.userMessage.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2));
+    const code = await writeCodeText({ san, verdict, move: { fenBefore, fenAfter, uci }, before, after, facts }, search);
+    expect(code ? `${code.opening} ${code.closing}`.trim() : null).toBe(position.text);
   });
 
   it('says nothing without engine lines', async () => {
     const [{ fenBefore, fenAfter, uci }] = positions;
-    const nothing: EngineEval = { fen: fenBefore, source: 'local', pvs: [] };
-    expect(await findPurposeReason({ fenBefore, fenAfter, uci }, nothing, nothing, async () => null)).toBeNull();
-    expect(await openGoodMove('Rc5', { fenBefore, fenAfter, uci }, nothing, async () => null)).toBeNull();
+    const nothing = scores(fenBefore, []);
+    for (const verdict of ['Blunder', 'Good']) {
+      expect(await writeCodeText({ san: 'Rc5', verdict, move: { fenBefore, fenAfter, uci }, before: nothing, after: nothing, facts: [] }, async () => null)).toBeNull();
+    }
   });
 });
 
