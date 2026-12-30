@@ -148,7 +148,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const own = purposesOf(start, played);
   const ownKeys = new Set(own.map(keyOf));
   const ownKinds = new Set(own.map((purpose) => purpose.kind));
-  const betterIdea = await provenIdea(start, bestLine, bestChance, (purpose) => ownKeys.has(keyOf(purpose)) || (GENERAL.includes(purpose.kind) && ownKinds.has(purpose.kind)));
+  const betterIdea = await provenIdea(start, bestLine, bestChance, (purpose) => ownKeys.has(keyOf(purpose)) || (purpose.kind === 'defends' && purpose.square === played.from) || (GENERAL.includes(purpose.kind) && ownKinds.has(purpose.kind)));
   const takesBack = reply.to === played.to && capturedRole(start, played) !== undefined;
   const replyIdea = await provenIdea(next, replyLine, 100 - playedChance, (purpose) =>
     (!isOwnFault && (purpose.kind === 'plan' || samePurposes.has(keyOf(purpose)))) || COMMON_REPLIES.includes(purpose.kind) || (takesBack && ['wins', 'trade'].includes(purpose.kind)));

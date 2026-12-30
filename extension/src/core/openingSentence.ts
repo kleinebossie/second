@@ -6,7 +6,7 @@ import { makeSan } from 'chessops/san';
 import type { Color, NormalMove, Square } from 'chessops/types';
 import { makeSquare, opposite } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
-import { balance, capturedRole, followLine, hasMateInOne, readSan } from './claimBoard.js';
+import { balance, capturedRole, followLine, hasMateInOne, isEnPrise, readSan } from './claimBoard.js';
 import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
 import { type PurposeKind, purposesOf, withTurn } from './movePurpose.js';
@@ -212,6 +212,15 @@ function openSimpleMove(san: string, start: Chess, played: NormalMove, next: Che
   return deed && `${san} ${deed}.`;
 }
 
+/** What a threat wins. A capture of a protected piece is a trade, and after a long line only the first piece is sure. */
+function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null {
+  const gain = namedGain(pos, line);
+  const role = capturedRole(pos, move);
+  if (!gain || !role || role === 'pawn') return gain;
+  if (!isEnPrise(pos, move.to)) return null;
+  return gain.includes(' and ') && !gain.includes(' for ') ? `${role === 'queen' ? 'the' : 'a'} ${role}` : gain;
+}
+
 /** What a good move wins, stops, threatens or does, as a full sentence. Null when it only makes a normal move. */
 async function findDeed(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);
@@ -250,7 +259,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     const name = makeSan(withoutMove, threatMove);
     const mate = mateFor(threat, opponent);
     if (mate > 0 && mate <= MAX_MATE) return `${san} stops the threat of checkmate with ${name}.`;
-    const loss = namedGain(withoutMove, threatPv.moves);
+    const loss = threatGain(withoutMove, threatMove, threatPv.moves);
     if (loss) return `${san} stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.`;
   }
 
@@ -264,7 +273,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     const name = makeSan(again, planMove);
     const mate = mateFor(plan, mover);
     if (mate > 0 && mate <= MAX_MATE) return `${san} threatens checkmate, starting with ${name}.`;
-    const win = namedGain(again, planPv.moves);
+    const win = threatGain(again, planMove, planPv.moves);
     if (win && chanceOf(planPv.score, mover) - chance >= MIN_CHANCE) return `${san} threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
   }
   const idea = ideaOf(start, line, ({ kind }) => ['wins', 'air', 'develops', 'castles', 'plan'].includes(kind));
