@@ -26,6 +26,11 @@ describe('tactics on the board', () => {
     expect(doubleAttack(start, move('f4f7'), at('g8'))).toBeNull();
   });
 
+  it('follows the rook that castling puts on an empty square', () => {
+    const start = readFen('rnb4r/ppp1kBpp/2q5/4P3/8/2N2N2/PPP1Q1PP/R3K2n w Q - 1 13')!;
+    expect(() => doubleAttack(start, move('e1c1'), at('h1'))).not.toThrow();
+  });
+
   it('calls a piece trapped only when every square loses it', () => {
     const attacked = after('8/1pp3k1/pn2p1p1/3pP1Pp/3P1r1N/1PPK4/P5R1/8 b - - 1 33', 'b6d7');
     expect(isTrapped(attacked, at('h4'))).toBe(true);

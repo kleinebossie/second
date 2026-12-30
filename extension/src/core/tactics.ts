@@ -24,7 +24,8 @@ export function doubleAttack(pos: Chess, move: NormalMove, won: Square): string 
   const opponent = opposite(me);
   const isDirect = (square: Square): boolean => seenFrom(after, move.to).has(square);
   const isTarget = (square: Square): boolean => {
-    const attackers = attackersOf(after, square, me).filter((from) => from === move.to || !seenFrom(pos, from).has(square));
+    // After castling, the rook stands on a square that was empty
+    const attackers = attackersOf(after, square, me).filter((from) => from === move.to || !pos.board.has(from) || !seenFrom(pos, from).has(square));
     if (attackers.length === 0) return false;
     const role = roleAt(after, square);
     if (role === 'king') return true;
