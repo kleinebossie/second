@@ -178,6 +178,7 @@ function nextCapture(next: Chess, line: string[], square: Square): string | null
   const move = readMove(pos, line[1]);
   const role = move && capturedRole(pos, move);
   if (!role || role === 'pawn') return null;
+  if (line[2]?.slice(2, 4) === line[1].slice(2, 4) && role === pos.board.getRole(move.from)) return `Then ${makeSan(pos, move)} trades ${role}s.`;
   return `Then ${makeSan(pos, move)} takes ${move.to === square ? `the ${role} there` : `the ${role} on ${makeSquare(move.to)}`}.`;
 }
 
