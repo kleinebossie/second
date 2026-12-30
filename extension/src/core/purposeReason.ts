@@ -6,11 +6,11 @@ import { makeSan } from 'chessops/san';
 import { isNormal, type NormalMove } from 'chessops/types';
 import { makeSquare, opposite, parseSquare, parseUci } from 'chessops/util';
 import type { EngineEval } from '../types.js';
-import { capturedRole, balance, followLine } from './claimBoard.js';
+import { balance, capturedRole, followLine } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
 import { damageOf, type Purpose, type PurposeKind, purposesOf, withTurn } from './movePurpose.js';
+import { chanceOf, changes, isConvincing, type MoveReason, nameLoss, negate, outcomeOf, readFen } from './moveReason.js';
 import { departed, sharpenAttack, wasHanging } from './tactics.js';
-import { changes, chanceOf, isConvincing, type MoveReason, nameLoss, negate, outcomeOf, readFen } from './moveReason.js';
 
 type Search = (fen: string) => Promise<EngineEval | null>;
 
@@ -66,6 +66,9 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   const san = makeSan(line.all[2], second);
   return { kind: 'plan', weight, text: isPlain ? san : `${san}, which ${plan.text}` };
 }
+
+/** A gain that is too small to be the point of a move. */
+export const ONLY_PAWNS = /^\w+ pawns?$/;
 
 /** What a player gets from a line by force, in words: "a pawn", "the exchange". */
 export function namedGain(start: Chess, uciMoves: string[]): string | null {

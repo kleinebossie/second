@@ -6,8 +6,8 @@ import type { EngineEval } from '../types.js';
 import { capturedRole } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
 import { type Purpose, purposesOf } from './movePurpose.js';
-import { readFen } from './moveReason.js';
-import { COMMON_REPLIES, ideaOf, readMove } from './purposeReason.js';
+import { mateFor, readFen } from './moveReason.js';
+import { COMMON_REPLIES, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
 
 type Side = 'White' | 'Black';
 interface Standing {
@@ -100,12 +100,35 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
   return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}${deed}.`;
 }
 
-function closeGoodMove({ facts, opening, san, verdict }: ClosingInput, bestSan: string, me: Side, played: Standing | null, best: Standing | null): string {
+/** Why the second-best move fails: "Qxd6 would win the queen". */
+function refuteSecond(fen: string, before: EngineEval, san: string): string | null {
+  const start = readFen(fen);
+  const [best, second] = before.pvs;
+  const move = start && second && readMove(start, second.moves[0]);
+  if (!move || makeSan(start, move) !== san) return null;
+  const next = start.clone();
+  next.play(move);
+  const reply = next.isEnd() ? null : readMove(next, second.moves[1]);
+  if (!reply) return null;
+  const name = makeSan(next, reply);
+  const mate = mateFor({ ...before, pvs: [second] }, next.turn);
+  if (mate > 0) return mate === 1 ? `${name} would be checkmate` : `${next.turn === 'white' ? 'White' : 'Black'} would force checkmate, starting with ${name}`;
+  const gain = namedGain(next, second.moves.slice(1));
+  const played = readMove(start, best.moves[0]);
+  if (!gain || !played || ONLY_PAWNS.test(gain)) return null;
+  const after = start.clone();
+  after.play(played);
+  return after.isEnd() || namedGain(after, best.moves.slice(1)) === gain ? null : `${name} would win ${gain}`;
+}
+
+function closeGoodMove({ before, facts, instead, move, opening, san, verdict }: ClosingInput, bestSan: string, me: Side, played: Standing | null): string {
   if (opening.includes('only legal move')) return '';
   const rank = ({ who, word }: Standing): number => LEVELS[word] * (who === me ? 1 : -1);
   if (verdict === 'Only move') {
     const second = readStanding(facts, /^After the second-best move (\S+), (the position|White|Black) would be (.*)\.$/);
     if (!second || !played || rank(second) >= rank(played)) return 'It is the only good move.';
+    const refuted = refuteSecond(move.fenBefore, before, second.san);
+    if (refuted) return `It is the only good move: after ${second.san}, ${refuted}.`;
     return `It is the only good move: after ${second.san}, ${second.who} would be ${second.who === me ? lessThan(second) : second.word}.`;
   }
   if (verdict === 'Best' || bestSan === san) {
@@ -114,8 +137,8 @@ function closeGoodMove({ facts, opening, san, verdict }: ClosingInput, bestSan: 
     return played.who === 'the position' ? 'It is the best move and keeps the position about equal.' : `It is the best move, but ${played.who} is still ${played.word}.`;
   }
   const now = !played ? null : played.who === 'the position' ? 'The position is about equal.' : `${played.who} is ${played.word}.`;
-  const isWorse = played !== null && best !== null && rank(best) > rank(played);
-  return join([now, `The best move is ${bestSan}, but ${san} is ${isWorse ? 'not much worse' : 'about as good'}.`]);
+  if (opening.includes(` ${bestSan}`)) return join([now]);
+  return join([now, instead ? `A little stronger is ${instead.replace(' ', ', which ')}.` : `${bestSan} is a little stronger.`]);
 }
 
 /** Null when the position cannot be read. */
@@ -132,5 +155,5 @@ export function writeClosing(input: ClosingInput): string | null {
   if (['Inaccuracy', 'Mistake', 'Blunder'].includes(verdict)) {
     return join([describeReply(start, next, input, true), closeMistake(input, bestSan, me, playedStanding, bestStanding)]);
   }
-  return join([describeReply(start, next, input, false), closeGoodMove(input, bestSan, me, playedStanding, bestStanding)]);
+  return join([describeReply(start, next, input, false), closeGoodMove(input, bestSan, me, playedStanding)]);
 }

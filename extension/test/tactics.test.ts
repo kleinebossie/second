@@ -4,6 +4,8 @@ import { parseSquare, parseUci } from 'chessops/util';
 import { describe, expect, it } from 'vitest';
 import { readFen } from '../src/core/moveReason.js';
 import { writePositionText } from '../src/core/positionText.js';
+import { findRefutedCapture } from '../src/core/refutedCapture.js';
+import { smallPurpose } from '../src/core/smallPurpose.js';
 import { departed, doubleAttack, isTrapped, pinnedGuard, wasHanging } from '../src/core/tactics.js';
 import { writePositionWalkthrough, writeWalkthrough } from '../src/core/walkthrough.js';
 
@@ -91,5 +93,38 @@ describe('a position without a language model', () => {
 
   it('has no text without an engine line', async () => {
     expect(await writePositionText({ fen: '8/8/4k3/8/8/4K3/8/8 w - - 0 1', scores: { fen: '', depth: 1, source: 'local', pvs: [] }, facts: [] }, noSearch)).toBeNull();
+  });
+});
+
+describe('small purposes', () => {
+  const doing = (fen: string, uci: string) => smallPurpose(readFen(fen)!, move(uci));
+
+  it('says what a quiet move is for', () => {
+    expect(doing('8/8/4k3/8/3PK3/8/8/8 b - - 0 1', 'e6d6')).toBeNull();
+    expect(doing('8/8/3k4/8/3P4/4K3/8/8 w - - 0 1', 'e3e4')).toBeNull();
+    expect(doing('8/3k4/8/8/3PK3/8/8/8 w - - 0 1', 'e4d5')).toContain('takes the opposition');
+    expect(doing('r3qrk1/ppp2ppp/8/8/8/8/PPPQ1PPP/R4R1K w - - 0 1', 'a2a4')).toBe('gains space on the queenside');
+    expect(doing('rn1qkbnr/ppp1pppp/8/3p4/3P2b1/8/PPP1PPPP/RNBQKBNR w KQkq - 0 1', 'a2a3')).toBeNull();
+    expect(doing('rnbqkbnr/ppp2ppp/8/3pp3/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1', 'h2h3')).toBe('takes the square g4 away from the bishop on c8');
+  });
+
+  it('says nothing about a piece that can be taken', () => {
+    expect(doing('4k3/8/8/3p4/8/8/6B1/4K3 w - - 0 1', 'g2e4')).toBeNull();
+  });
+});
+
+describe('the natural capture that fails', () => {
+  const score = (value: number, moves = '') => ({ fen: '', depth: 12, source: 'local' as const, pvs: [{ moves: moves.split(' ').filter(Boolean), score: { type: 'cp' as const, value } }] });
+  // Taking on e5 loses the queen: the knight on f6 no longer blocks the bishop
+  const pinned = readFen('rnbqk2r/ppp2ppp/4pn2/6B1/2BPP3/2P5/P4PPP/R2QK1NR b KQkq - 0 7')!;
+
+  it('names the capture and what it loses', async () => {
+    const search = async () => score(700, 'g5d8 e8d8 d1h5');
+    expect(await findRefutedCapture(pinned, score(80, 'h7h6'), search)).toMatch(/^If Black takes the pawn on e4 with Nxe4, Bxd8 wins the queen/);
+  });
+
+  it('keeps silent when the capture is fine, or is the best move', async () => {
+    expect(await findRefutedCapture(pinned, score(80, 'h7h6'), async () => score(90, 'g5d8 e8d8'))).toBeNull();
+    expect(await findRefutedCapture(pinned, score(80, 'f6e4'), async () => score(700, 'g5d8 e8d8'))).toBeNull();
   });
 });

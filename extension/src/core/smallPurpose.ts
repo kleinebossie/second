@@ -1,0 +1,77 @@
+/** What a quiet move does when it has no bigger purpose. Too small to explain a mistake, but better than nothing. */
+
+import type { Chess } from 'chessops/chess';
+import type { NormalMove, Square } from 'chessops/types';
+import { makeSquare, opposite, squareFile, squareRank } from 'chessops/util';
+import { isEnPrise } from './claimBoard.js';
+import { attackersOf, nameAt, roleAt, seenFrom, withTurn } from './movePurpose.js';
+import { passedPawns, rowFor } from './pawnFeatures.js';
+
+const distance = (a: Square, b: Square): number => Math.max(Math.abs(squareFile(a) - squareFile(b)), Math.abs(squareRank(a) - squareRank(b)));
+const MIN_ROOM = 4;
+
+/** Two kings on one line with one square between them, and the other side has to move. */
+function hasOpposition(next: Chess): boolean {
+  const [a, b] = [next.board.kingOf('white')!, next.board.kingOf('black')!];
+  const isPawnEnding = next.board.occupied.equals(next.board.pawn.union(next.board.king));
+  return isPawnEnding && distance(a, b) === 2 && (squareFile(a) === squareFile(b) || squareRank(a) === squareRank(b));
+}
+
+function kingPurpose(start: Chess, next: Chess, { from, to }: NormalMove): string | null {
+  if (hasOpposition(next)) return 'takes the opposition, so the other king has to step aside';
+  const isEndgame = start.board.occupied.diff(start.board.pawn).diff(start.board.king).size() <= 4;
+  if (!isEndgame) return null;
+  const nearer = (pawns: Square[]): Square | undefined => pawns.filter((pawn) => distance(to, pawn) < distance(from, pawn)).sort((a, b) => distance(to, a) - distance(to, b))[0];
+  const theirs = nearer(passedPawns(next, opposite(start.turn)));
+  if (theirs !== undefined) return `brings the king closer to the passed pawn on ${makeSquare(theirs)}`;
+  const ours = nearer(passedPawns(next, start.turn));
+  return ours === undefined ? null : `brings the king closer to its own passed pawn on ${makeSquare(ours)}`;
+}
+
+/** "takes the square g4 away from the bishop on c8" */
+function takesSquare(start: Chess, next: Chess, { from, to }: NormalMove): string | null {
+  const opponent = opposite(start.turn);
+  const before = withTurn(start, opponent);
+  if (before.isCheck()) return null;
+  for (const square of seenFrom(next, to).diff(seenFrom(start, from))) {
+    if (rowFor(square, start.turn) > 3 || start.board.has(square)) continue;
+    const guest = attackersOf(before, square, opponent).find((piece) => ['knight', 'bishop'].includes(roleAt(before, piece)) && before.isLegal({ from: piece, to: square }));
+    if (guest !== undefined && attackersOf(start, square, start.turn).every((piece) => roleAt(start, piece) !== 'pawn')) return `takes the square ${makeSquare(square)} away from the ${nameAt(start, guest)}`;
+  }
+  return null;
+}
+
+function rooksPurpose(start: Chess, next: Chess, { to }: NormalMove): string | null {
+  const [a, b, ...others] = next.board.pieces(start.turn, 'rook');
+  if (b === undefined || others.length > 0) return null;
+  const isLinked = (pos: Chess): boolean => pos.board.pieces(start.turn, 'rook').has(a) && pos.board.pieces(start.turn, 'rook').has(b) && seenFrom(pos, a).has(b);
+  if (!isLinked(next)) return null;
+  if (squareFile(a) === squareFile(b)) return [a, b].includes(to) ? `doubles the rooks on the ${makeSquare(a)[0]}-file` : null;
+  return !isLinked(start) && ![a, b].includes(to) ? 'connects the rooks' : null;
+}
+
+/** Follows the name of the move, like a purpose. Null when the board shows nothing. */
+export function smallPurpose(start: Chess, move: NormalMove): string | null {
+  const role = roleAt(start, move.from);
+  const next = start.clone();
+  next.play(move);
+  if (next.isEnd() || isEnPrise(next, move.to)) return null;
+  if (role === 'king') return start.board[start.turn].has(move.to) ? null : kingPurpose(start, next, move);
+  const rooks = rooksPurpose(start, next, move);
+  if (rooks) return rooks;
+  if (role === 'pawn') {
+    const taken = takesSquare(start, next, move);
+    if (taken) return taken;
+    const file = squareFile(move.to);
+    const isSpace = rowFor(move.to, start.turn) >= 3 && (file <= 2 || file >= 5);
+    return isSpace && start.board.occupied.diff(start.board.pawn).size() > 6 ? `gains space on the ${file <= 2 ? 'queenside' : 'kingside'}` : null;
+  }
+  const opponent = opposite(start.turn);
+  const helped = [...seenFrom(next, move.to).diff(seenFrom(start, move.from)).intersect(next.board[start.turn])].find(
+    (square) => square !== move.from && roleAt(next, square) !== 'king' && attackersOf(next, square, opponent).length > 0,
+  );
+  if (helped !== undefined) return `adds protection to the ${nameAt(next, helped)}`;
+  const room = (pos: Chess, square: Square): number => seenFrom(pos, square).diff(pos.board[start.turn]).size();
+  if (next.isCheck()) return 'gives check';
+  return room(next, move.to) - room(start, move.from) >= MIN_ROOM ? `gives the ${role} more room` : null;
+}

@@ -5,13 +5,15 @@ import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { Color, NormalMove, Square } from 'chessops/types';
 import { makeSquare, opposite } from 'chessops/util';
-import type { EngineEval } from '../types.js';
-import { balance, capturedRole, readSan } from './claimBoard.js';
+import type { EngineEval, EngineScore } from '../types.js';
+import { balance, capturedRole, followLine, hasMateInOne, readSan } from './claimBoard.js';
 import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
 import { type PurposeKind, purposesOf, withTurn } from './movePurpose.js';
-import { chanceOf, findMoveReason, mateFor, type MoveReason, readFen } from './moveReason.js';
+import { chanceOf, findMoveReason, type MoveReason, mateFor, readFen } from './moveReason.js';
 import { findPurposeReason, ideaOf, namedGain, readMove } from './purposeReason.js';
+import { findRefutedCapture } from './refutedCapture.js';
+import { smallPurpose } from './smallPurpose.js';
 import { departed, doubleAttack, isTrapped, pinnedGuard, wasHanging } from './tactics.js';
 import { findThreatReason } from './threatReason.js';
 
@@ -80,6 +82,18 @@ function findDoubleAttack(start: Chess, sans: string[], main: Capture): { index:
 
 /** "loses a rook. After Nc7+, White can take the rook on a8 with Nxa8" */
 function describeLoss(start: Chess, played: NormalMove, next: Chess, sans: string[], text: string): string {
+  const said = nameLossOf(start, played, next, sans, text);
+  const reply = readSan(next, sans[0]);
+  if (!reply || said.includes('at once')) return said;
+  const after = next.clone();
+  after.play(reply);
+  if (after.isEnd()) return said;
+  const threat = said.endsWith(` after ${sans[0]}`) && !after.isCheck() && hasMateInOne(withTurn(after, next.turn)) ? ', which threatens checkmate' : '';
+  const guard = pinnedGuard(after, reply.to);
+  return `${said}${threat}${guard ? `. ${(capturedRole(next, reply) ? guard : guard.replace('take back', 'take it')).slice(0, -1)}` : ''}`;
+}
+
+function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[], text: string): string {
   const takenOn = capturedRole(start, played) ? played.to : undefined;
   const winner = next.turn;
   const promotion = sans.findIndex((san, i) => i % 2 === 0 && san.includes('='));
@@ -155,8 +169,31 @@ const MIN_SIMPLE_WEIGHT = 1.2;
 /** These need no search: they hold on the board right after the move. */
 const PROVEN: PurposeKind[] = ['wins', 'trade', 'saves', 'defends', 'develops', 'castles', 'pins', 'blocks', 'offers'];
 
+/** After a trade: "Then hxg4 takes the queen on g4." Null when the next move takes nothing more than a pawn. */
+function nextCapture(next: Chess, line: string[], square: Square): string | null {
+  const back = readMove(next, line[0]);
+  if (!back) return null;
+  const pos = next.clone();
+  pos.play(back);
+  const move = readMove(pos, line[1]);
+  const role = move && capturedRole(pos, move);
+  if (!role || role === 'pawn') return null;
+  return `Then ${makeSan(pos, move)} takes ${move.to === square ? `the ${role} there` : `the ${role} on ${makeSquare(move.to)}`}.`;
+}
+
+/** "Black can give check again and again, which is a draw." The lines of Stockfish stop just before the position repeats, so look at the king. */
+function findPerpetual(start: Chess, line: string[], score: EngineScore): string | null {
+  if (score.type !== 'cp' || score.value !== 0) return null;
+  const { all } = followLine(start, line);
+  const checked = all.filter((_, i) => i % 2 === 1);
+  const kings = all.filter((_, i) => i > 0 && i % 2 === 0).map((pos) => pos.board.kingOf(opposite(start.turn)));
+  const isRunning = checked.length >= 3 && checked.slice(-3).every((pos) => pos.isCheck());
+  return isRunning && kings.slice(0, -1).includes(kings.at(-1)) ? `${nameOf(start.turn)} can give check again and again.` : null;
+}
+
 /** What a normal move does: it takes something, gets out of check or develops. Null when there is nothing to tell. */
-function openSimpleMove(san: string, start: Chess, played: NormalMove, reply: NormalMove | null, next: Chess): string | null {
+function openSimpleMove(san: string, start: Chess, played: NormalMove, next: Chess, line: string[]): string | null {
+  const reply = readMove(next, line[0]);
   const mover = nameOf(start.turn);
   const legal = [...start.allDests().values()].reduce((count, squares) => count + squares.size(), 0);
   if (legal === 1) return start.isCheck() ? `${san} is the only legal move, because ${mover} is in check.` : `${san} is the only legal move.`;
@@ -166,11 +203,13 @@ function openSimpleMove(san: string, start: Chess, played: NormalMove, reply: No
     const isLevel = !isTakenBack && balance(start, start.turn) < 0 && balance(next, start.turn) === 0;
     const guard = isTakenBack ? null : pinnedGuard(next, played.to);
     const hit = isTakenBack || isLevel ? undefined : purposesOf(start, played).find(({ kind, weight }) => ['attacks', 'fork'].includes(kind) && weight >= 2.8);
-    return `${san} takes the ${captured} on ${makeSquare(played.to)}${hit ? ` and ${hit.text}` : ''}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : isLevel ? ', so material is even again' : ''}.${guard ? ` ${guard}` : ''}`;
+    const then = isTakenBack ? nextCapture(next, line, played.to) : null;
+    return `${san} takes the ${captured} on ${makeSquare(played.to)}${hit ? ` and ${hit.text}` : ''}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : isLevel ? ', so material is even again' : ''}.${guard ? ` ${guard}` : then ? ` ${then}` : ''}`;
   }
   if (start.isCheck()) return `${san} gets out of check.`;
   const [purpose] = purposesOf(start, played);
-  return purpose && purpose.weight >= MIN_SIMPLE_WEIGHT ? `${san} ${purpose.text}.` : null;
+  const deed = purpose && purpose.weight >= MIN_SIMPLE_WEIGHT ? purpose.text : smallPurpose(start, played);
+  return deed && `${san} ${deed}.`;
 }
 
 /** What a good move wins, stops, threatens or does, as a full sentence. Null when it only makes a normal move. */
@@ -188,6 +227,9 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
 
   const mateIn = mateFor(after, mover);
   if (mateIn > 0) return mateIn <= MAX_MATE ? `${san} forces checkmate in ${mateIn} more ${mateIn === 1 ? 'move' : 'moves'}.` : null;
+
+  const perpetual = findPerpetual(start, line, pv.score);
+  if (perpetual) return `${san} makes a draw, because ${perpetual}`;
 
   const gain = namedGain(start, line);
   // A piece that takes back wins nothing
@@ -230,7 +272,7 @@ export async function openGoodMove(san: string, move: PlayedMove, after: EngineE
   if (deed) return start?.isCheck() && !deed.includes('checkmate in') ? deed.replace(`${san} `, `${san} gets out of check and `) : deed;
   const next = readFen(move.fenAfter);
   const played = start && readMove(start, move.uci);
-  return start && next && played ? openSimpleMove(san, start, played, readMove(next, after.pvs[0]?.moves[0]), next) : null;
+  return start && next && played ? openSimpleMove(san, start, played, next, after.pvs[0]?.moves ?? []) : null;
 }
 
 /** Why a move is a mistake: what the lines of Stockfish show, then a threat, then what the moves are for. */
@@ -239,15 +281,19 @@ export async function findReason(move: PlayedMove, before: EngineEval, after: En
 }
 
 /** What the best move does, as far as the board alone proves it: "Nd6 moves the knight out of danger". */
-function describeBest(move: PlayedMove, before: EngineEval): string | undefined {
+function describeBest(move: PlayedMove, before: EngineEval, isGood = false): string | undefined {
   const start = readFen(move.fenBefore);
   const line = before.pvs[0]?.moves ?? [];
   const best = start && readMove(start, line[0]);
   const played = start && readMove(start, move.uci);
   if (!start || !best || !played) return undefined;
   const own = new Set(purposesOf(start, played).map(({ kind }) => kind));
-  const idea = ideaOf(start, line, ({ kind }) => own.has(kind) || !PROVEN.includes(kind));
-  return idea && idea.kind !== 'plan' ? `${makeSan(start, best)} ${idea.text}` : undefined;
+  const find = (isProven: boolean): string | null => {
+    const idea = ideaOf(start, line, ({ kind }) => own.has(kind) || (isProven && !PROVEN.includes(kind)));
+    return idea && idea.kind !== 'plan' ? idea.text : null;
+  };
+  const text = (isGood ? null : find(true)) ?? find(false) ?? smallPurpose(start, best);
+  return text && text !== 'gives check' ? `${makeSan(start, best)} ${text}` : undefined;
 }
 
 export interface CodeText {
@@ -267,7 +313,7 @@ function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>): CodeT
     const closing = writeClosing({ ...input, opening, instead: describeBest(move, before) });
     return closing ? { opening, closing } : null;
   }
-  const closing = writeClosing({ ...input, opening: '' });
+  const closing = writeClosing({ ...input, opening: '', instead: describeBest(move, before, true) });
   if (!closing) return null;
   if (verdict === 'Good') return { opening: `${san} is a reasonable move.`, closing };
   const name = verdict === 'Only move' ? 'the only good move' : 'the best move';
@@ -281,14 +327,29 @@ function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>): CodeT
 
 /** An explanation without a language model. It takes one or two short searches. Null when there is no engine line. */
 export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
-  return (await writeReasonedText(input, search)) ?? writePlainText(input);
+  const text = (await writeReasonedText(input, search)) ?? writePlainText(input);
+  const why = text && (await findWarning(input, text.opening, search));
+  return text && why && !text.opening.includes('checkmate') ? { opening: `${text.opening} ${why}`, closing: text.closing } : text;
+}
+
+/** For a good move, the opponent cannot take. After a mistake, the player cannot take after the best reply. */
+async function findWarning({ after, move, verdict }: Omit<ClosingInput, 'opening' | 'instead'>, opening: string, search: Search): Promise<string | null> {
+  const next = readFen(move.fenAfter);
+  const [pv] = after.pvs;
+  if (!next || !pv || next.isEnd() || pv.score.type === 'mate') return null;
+  if (!isMistake(verdict)) return findRefutedCapture(next, after, search);
+  const reply = readMove(next, pv.moves[0]);
+  // The text has to name the reply first, or the reader looks at another board
+  if (!reply || !opening.includes(makeSan(next, reply))) return null;
+  next.play(reply);
+  return next.isEnd() ? null : findRefutedCapture(next, { pvs: [{ ...pv, moves: pv.moves.slice(1) }] }, search);
 }
 
 async function writeReasonedText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
   const { after, before, move, san, verdict } = input;
   if (!isMistake(verdict)) {
     const opening = await openGoodMove(san, move, after, search);
-    return opening ? { opening, closing: writeClosing({ ...input, opening }) ?? '' } : null;
+    return opening ? { opening, closing: writeClosing({ ...input, opening, instead: describeBest(move, before, true) }) ?? '' } : null;
   }
   const reason = await findReason(move, before, after, search);
   const opening = reason && openMistake(san, verdict, reason, move);
