@@ -55,8 +55,16 @@ function rooksPurpose(start: Chess, next: Chess, { to }: NormalMove): string | n
   return !isLinked(start) && ![a, b].includes(to) ? 'connects the rooks' : null;
 }
 
+/** The played move makes the same room. */
+function isPossibleAfter(start: Chess, played: NormalMove, move: NormalMove): boolean {
+  const next = start.clone();
+  next.play(played);
+  const again = withTurn(next, start.turn);
+  return again.isLegal(move);
+}
+
 /** "makes room for Nh2": the piece stood in the way of a move that comes later in the line. Room for a rook or a queen says less. */
-export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false): string | null {
+export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false, played?: NormalMove): string | null {
   const { all, moves } = followLine(start, uciMoves.slice(0, 7));
   const [first] = moves;
   if (!first || capturedRole(start, first) || makeSan(start, first).startsWith('O-O')) return null;
@@ -69,7 +77,7 @@ export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false):
     // The king goes there because it has to, except when a pawn makes the room
     if (roleAt(all[i], move.from) === 'king' && !makeSan(all[i], move).startsWith('O-O') && roleAt(start, first.from) !== 'pawn') continue;
     const isInWay = move.to === first.from || between(move.from, move.to).has(first.from);
-    if (isInWay && !(i === 2 && all[1].isCheck())) return `makes room for ${makeSan(all[i], move)}`;
+    if (isInWay && !(i === 2 && all[1].isCheck()) && !(played && isPossibleAfter(start, played, move))) return `makes room for ${makeSan(all[i], move)}`;
   }
   return null;
 }

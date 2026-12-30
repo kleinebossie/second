@@ -34,6 +34,25 @@ const play = (pos: Chess, move: NormalMove): Chess => {
   return next;
 };
 
+/** "moves the queen away from e3, so that Bd4 does not attack it": the reply hits a piece that the better move has taken away. */
+async function findAway(start: Chess, next: Chess, better: Chess, best: NormalMove, reply: NormalMove, before: EngineEval, search: (fen: string) => Promise<EngineEval | null>): Promise<KeySquare | null> {
+  const me = start.turn;
+  if (!better.isLegal(reply) || capturedRole(next, reply) || capturedRole(start, best) || start.isCheck()) return null;
+  const hit = purposesOf(next, reply).find(({ kind, square }) => ['attacks', 'fork'].includes(kind) && square !== undefined && next.board[me].has(square) && !next.board.pawn.has(square))?.square;
+  if (hit === undefined || start.board.getRole(hit) !== next.board.getRole(hit) || better.board[me].has(hit)) return null;
+  const isCastling = makeSan(start, best).startsWith('O-O');
+  if (best.from !== hit && !isCastling) return null;
+  // The threat was there before, so the piece is saved and not only gone
+  if (isEnPrise(withTurn(start, better.turn), hit)) return null;
+  const both = play(better, reply);
+  const role = roleAt(next, hit);
+  const san = makeSan(better, reply);
+  if (both.isEnd() || purposesOf(better, reply).some(({ kind, square, text }) => ['attacks', 'fork'].includes(kind) && square !== undefined && text.includes(role))) return null;
+  const score = (await search(makeFen(both.toSetup())))?.pvs[0]?.score;
+  if (!score || chanceOf(score, me) < chanceOf(before.pvs[0]?.score, me) - MAX_COST) return null;
+  return { text: `moves the ${role} away from ${makeSquare(hit)}, so that ${san} does not attack it`, san, isReply: true };
+}
+
 /** Null when the better move guards nothing that the line after the played move uses. */
 export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, before: EngineEval, after: EngineEval, search: (fen: string) => Promise<EngineEval | null>): Promise<KeySquare | null> {
   const start = readFen(move.fenBefore);
@@ -49,6 +68,10 @@ export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter'
   if (isCastling && better.castles.castlingRights.intersects(better.board[better.turn]) && !better.isLegal(reply)) return { text: `stops ${me === 'white' ? 'Black' : 'White'} from castling`, san: makeSan(next, reply), isReply: true };
   // The better move stands in the way
   if (!better.isLegal(reply) && between(reply.from, reply.to).has(best.to) && better.board.getRole(reply.from) === next.board.getRole(reply.from) && !isEnPrise(better, best.to)) return { text: `keeps the ${roleAt(better, reply.from)} out of ${makeSquare(reply.to)}`, san: makeSan(next, reply), isReply: true, isWeak: true };
+  // Both sides want that square for a pawn
+  if (reply.to === best.to && !capturedRole(next, reply) && !capturedRole(start, best) && next.board.getRole(reply.from) === 'pawn' && !isEnPrise(better, best.to)) return { text: `stops ${me === 'white' ? 'Black' : 'White'} from playing ${makeSan(next, reply)}`, san: makeSan(next, reply), isReply: true, isWeak: true };
+  const away = await findAway(start, next, better, best, reply, before, search);
+  if (away) return away;
   // A guard that is taken right away watches nothing
   const isGuardTaken = before.pvs[0]?.moves[1]?.slice(2, 4) === makeSquare(best.to);
   // The piece watches it now, and it did not before

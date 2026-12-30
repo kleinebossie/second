@@ -303,11 +303,19 @@ function describeSacrifice(san: string, start: Chess, played: NormalMove, next: 
 }
 
 /** What a threat wins. A capture of a protected piece is a trade, and after a long line only the first piece is sure. */
+function isGivenUp(pos: Chess, line: string[]): boolean {
+  const { all, moves } = followLine(pos, line.slice(0, 6));
+  const taken = [2, 4].find((i) => moves[i] && !['pawn', undefined].includes(capturedRole(all[i], moves[i])));
+  return taken !== undefined && moves[taken - 1].to === moves[taken].to && capturedRole(all[taken - 1], moves[taken - 1]) === undefined && moves[taken - 1].from !== moves[0].to && !all[taken - 1].isCheck();
+}
+
 function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null {
   const gain = namedGain(pos, line);
   const role = capturedRole(pos, move);
   // A quiet move that wins a pawn later is no threat that a reader sees
   if (!role && gain && ONLY_PAWNS.test(gain) && !makeSan(pos, move).endsWith('+')) return null;
+  // Bd6+ wins a knight only because White gives it up to stop something worse
+  if (gain && !role && !ONLY_PAWNS.test(gain) && isGivenUp(pos, line)) return null;
   if (!gain || !role || role === 'pawn') return gain;
   if (!isEnPrise(pos, move.to)) return null;
   const isLong = (gain.includes(' and ') && !gain.includes(' for ')) || /^two (?!pawns)/.test(gain);
@@ -470,7 +478,7 @@ function describeBest(move: PlayedMove, before: EngineEval, reply: EngineEval, i
   const others = [reply.pvs[0]?.moves ?? [], ...before.pvs.slice(1).map(({ moves }) => moves.slice(1))].flatMap((moves) => moves.filter((_, i) => i % 2 === 0).slice(0, 3));
   const isUsed = (from: Square, to: Square): boolean => others.some((uci) => uci.slice(0, 4) === makeSquare(from) + makeSquare(to));
   const plain = (isGood ? null : find(true)) ?? find(false);
-  const found = (plain && plain !== 'gives the king room to move' ? plain : null) ?? makesRoom(start, line) ?? plain ?? smallPurpose(start, best, isUsed) ?? makesRoom(start, line, true);
+  const found = (plain && plain !== 'gives the king room to move' ? plain : null) ?? makesRoom(start, line, false, played) ?? plain ?? smallPurpose(start, best, isUsed) ?? makesRoom(start, line, true, played);
   const text = found && nameTrap(found, start, best);
   // More room is true, but it does not tell why the move is better
   return text && text !== 'gives check' && !text.endsWith('more room') ? `${makeSan(start, best)} ${text}` : undefined;
@@ -502,6 +510,7 @@ async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval
   }
   const free = capturedRole(start, best);
   if (free && free !== 'pawn' && isUndefended(start, best.to) && !(played.board.has(best.to) && parseUci(move.uci)?.to === best.to)) return `${san} takes the unprotected ${free} on ${makeSquare(best.to)}`;
+  if (known?.startsWith(`${san} takes the `) && parseUci(move.uci)?.to !== best.to && isEnPrise(start, best.to) && namedGain(start, pv.moves)) return known;
   const key = await findKeySquare(move, before, after, search);
   if (key?.isWeak && opening.includes('allows ')) return `${san} ${key.text}`;
   // The opening tells what the reply does already
@@ -519,7 +528,7 @@ async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval
   if (stopped) {
     const [, side, threat, gain] = stopped;
     const answer = readSan(played, threat);
-    if (!answer || !isStillThreat(played, answer)) return known;
+    if (!answer || !isStillThreat(played, answer) || pv.moves[1] === makeUci(answer)) return known;
     // The played move has to leave the threat alive, or this is not the difference
     const isReply = after.pvs[0]?.moves[0] === makeUci(answer);
     if (!isReply) {

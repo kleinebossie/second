@@ -108,6 +108,9 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
     const guard = after.isEnd() ? null : pinnedGuard(after, reply.to);
     return guard && `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}. ${guard.replace('take back.', 'take it.')}`;
   }
+  // Bxe6+ takes a pawn, but the point is that the queen falls next
+  const gain = idea && /^takes the pawn on \w\d$/.test(idea.text) ? namedGain(next, line) : null;
+  if (gain && !ONLY_PAWNS.test(gain) && !gain.includes(' and ')) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which ${idea!.text} and wins ${gain}.`;
   const deed = !idea || idea.weight < MIN_REPLY_WEIGHT ? '' : idea.kind === 'plan' ? `, to follow with ${idea.text}` : `, which ${idea.text}`;
   return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}${deed}.`;
 }
