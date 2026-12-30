@@ -4,7 +4,7 @@ import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { Color, NormalMove, Square } from 'chessops/types';
-import { makeSquare, opposite } from 'chessops/util';
+import { makeSquare, makeUci, opposite } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { balance, capturedRole, followLine, hasMateInOne, isEnPrise, readSan } from './claimBoard.js';
 import { type ClosingInput, writeClosing } from './closingSentence.js';
@@ -321,6 +321,49 @@ function describeBest(move: PlayedMove, before: EngineEval, isGood = false): str
   return text && text !== 'gives check' && !text.endsWith('more room') ? `${makeSan(start, best)} ${text}` : undefined;
 }
 
+/** Win chance that a stopped threat may cost after the played move, before the best reply counts as something else. */
+const SAME_THREAT = 6;
+
+/**
+ * What the better move wins, stops or threatens, proven by a short search. The board alone only shows the smaller things.
+ * `known` is what the board shows, and `opening` tells why the played move is bad.
+ */
+async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval, opening: string, known: string | undefined, search: Search): Promise<string | undefined> {
+  const start = readFen(move.fenBefore);
+  const played = readFen(move.fenAfter);
+  const [pv] = before.pvs;
+  const best = start && readMove(start, pv?.moves[0]);
+  if (!start || !played || !best || known?.endsWith('stops the threat of checkmate')) return known;
+  const san = makeSan(start, best);
+  if (opening.includes(` ${san}`)) return known;
+  const next = start.clone();
+  next.play(best);
+  const deed = await findDeed(san, { fenBefore: move.fenBefore, fenAfter: makeFen(next.toSetup()), uci: pv.moves[0] }, { ...before, pvs: [{ ...pv, moves: pv.moves.slice(1) }] }, search);
+  const stopped = /stops (White|Black)'s threat of ([^\s,]+?)(?:, which would win (.*))?\.$/.exec(deed ?? '');
+  if (stopped) {
+    const [, side, threat, gain] = stopped;
+    const answer = readSan(played, threat);
+    if (!answer) return known;
+    // The played move has to leave the threat alive, or this is not the difference
+    const isReply = after.pvs[0]?.moves[0] === makeUci(answer);
+    if (!isReply) {
+      const hit = played.clone();
+      hit.play(answer);
+      const scores = hit.isEnd() ? null : await search(makeFen(hit.toSetup()));
+      if (!scores?.pvs[0] || chanceOf(scores.pvs[0].score, start.turn) > chanceOf(after.pvs[0]?.score, start.turn) + SAME_THREAT) return known;
+    }
+    const name = makeSan(played, answer);
+    if (!opening.includes(name)) return `${san} stops ${side}'s threat ${gain ? `to win ${gain} with` : 'of'} ${name}`;
+    const small = known?.slice(san.length + 1);
+    // Protecting the piece already tells how the threat is stopped
+    if (small?.startsWith('protects ') && small.endsWith(` on ${makeSquare(answer.to)}`)) return known;
+    return `${san} ${small && !/^(?:prepares|stops) /.test(small) ? `${small}, ` : ''}stops the threat of ${name}`;
+  }
+  if (known?.startsWith(`${san} protects `)) return known;
+  const threatens = / (threatens (?:checkmate, starting with )?[^\s,]+(?:, which would win .*)?)\.$/.exec(deed ?? '')?.[1];
+  return threatens ? `${san} ${threatens.replace(/^threatens (\S+), which would win (.*)$/, 'threatens to win $2 with $1')}` : known;
+}
+
 export interface CodeText {
   /** Why the move is good or bad. */
   opening: string;
@@ -331,11 +374,17 @@ export interface CodeText {
 const isMistake = (verdict: string): boolean => ['Inaccuracy', 'Mistake', 'Blunder'].includes(verdict);
 
 /** Code finds no reason: tell only what Stockfish shows. In that case a language model makes up a reason. */
-function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>): CodeText | null {
-  const { before, move, san, verdict } = input;
+async function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
+  const { after, before, move, san, verdict } = input;
   if (isMistake(verdict)) {
-    const opening = `The move ${san} is ${verdict === 'Inaccuracy' ? 'an' : 'a'} ${verdict.toLowerCase()}.`;
-    const closing = writeClosing({ ...input, opening, instead: describeBest(move, before) });
+    const plain = `The move ${san} is ${verdict === 'Inaccuracy' ? 'an' : 'a'} ${verdict.toLowerCase()}`;
+    const known = describeBest(move, before);
+    const proven = await proveBest(move, before, after, plain, known, search);
+    // The threat that only the better move stops is the reason
+    const ignored = /^(\S+) stops (.*?'s threat) (?:to win (.*) with|of) (\S+)$/.exec(proven ?? '');
+    const opening = ignored ? `${plain} because it does not stop ${ignored[2]} of ${ignored[4]}${ignored[3] ? `, which wins ${ignored[3]}` : ''}.` : `${plain}.`;
+    const small = known && !/ (?:prepares|stops) /.test(known) ? `${known},` : ignored?.[1];
+    const closing = writeClosing({ ...input, opening, instead: ignored ? `${small} stops the threat of ${ignored[4]}` : proven });
     return closing ? { opening, closing } : null;
   }
   const closing = writeClosing({ ...input, opening: '', instead: describeBest(move, before, true) });
@@ -354,7 +403,7 @@ function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>): CodeT
 
 /** An explanation without a language model. It takes one or two short searches. Null when there is no engine line. */
 export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
-  const text = (await writeReasonedText(input, search)) ?? writePlainText(input);
+  const text = (await writeReasonedText(input, search)) ?? (await writePlainText(input, search));
   const why = text && (await findWarning(input, text.opening, search));
   return text && why && !text.opening.includes('checkmate') ? { opening: `${text.opening} ${why}`, closing: text.closing } : text;
 }
@@ -380,5 +429,7 @@ async function writeReasonedText(input: Omit<ClosingInput, 'opening' | 'instead'
   }
   const reason = await findReason(move, before, after, search);
   const opening = reason && openMistake(san, verdict, reason, move);
-  return opening ? { opening, closing: writeClosing({ ...input, opening, instead: reason.instead ?? describeBest(move, before) }) ?? '' } : null;
+  if (!opening) return null;
+  const instead = await proveBest(move, before, after, opening, reason.instead ?? describeBest(move, before), search);
+  return { opening, closing: writeClosing({ ...input, opening, instead }) ?? '' };
 }

@@ -78,7 +78,8 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
     const result = keeps ? `It ${keeps}.` : better ? `${opponent} is then ${lessThan(better)}.` : null;
     return join([now, `The best move is ${bestSan}, to follow with ${idea.slice('prepares '.length)}.`, result]);
   }
-  const deeds = [idea, keeps].filter(Boolean).join(' and ');
+  // "attacks the pawn on h4, stops the threat of Rxd5 and keeps the position about equal"
+  const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(' and ');
   if (deeds) return join([now, `The best move is ${bestSan}, which ${deeds}${better?.who === opponent ? `, although ${opponent} is still ${better.word}` : ''}.`]);
   if (better) return join([now, `The best move is ${bestSan}, after which ${opponent} is ${lessThan(better)}.`]);
   const avoids = facts.some((fact) => fact.startsWith('Unlike ') && fact.endsWith('avoids losing material.')) ? 'avoids losing material' : null;
