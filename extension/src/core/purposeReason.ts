@@ -3,14 +3,15 @@
 import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
-import { isNormal, type NormalMove } from 'chessops/types';
+import { type Color, isNormal, type NormalMove, type Role } from 'chessops/types';
 import { makeSquare, opposite, parseSquare, parseUci, squareFile } from 'chessops/util';
-import type { EngineEval } from '../types.js';
-import { balance, capturedRole, followLine, isEnPrise } from './claimBoard.js';
+import type { EngineEval, EngineScore } from '../types.js';
+import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
+import { balance, capturedRole, followLine, isEnPrise, type Line } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
 import { damageOf, type Purpose, type PurposeKind, purposesOf, withTurn } from './movePurpose.js';
 import { fileSquares } from './pawnFeatures.js';
-import { chanceOf, changes, isConvincing, type MoveReason, nameLoss, negate, outcomeOf, readFen } from './moveReason.js';
+import { AS_GOOD, chanceOf, changes, isConvincing, type MoveReason, nameLoss, negate, outcomeOf, readFen } from './moveReason.js';
 import { departed, isStillThreat, nameTrap, pinnedGuard, sharpenAttack, wasHanging } from './tactics.js';
 
 type Search = (fen: string) => Promise<EngineEval | null>;
@@ -25,13 +26,13 @@ const MIN_THREAT = 5;
 /** Say these about the better move only when the played move does not do the same thing. */
 const GENERAL: PurposeKind[] = ['develops', 'castles', 'center', 'air', 'saves', 'storm', 'trade'];
 /** Every move does something like this, so it is no reason why a reply is strong. */
-export const COMMON_REPLIES: PurposeKind[] = ['saves', 'air', 'develops', 'castles', 'defends'];
+export const COMMON_REPLIES: PurposeKind[] = ['answers', 'offers', 'saves', 'air', 'develops', 'castles', 'defends'];
 /** A plan with one of these purposes is worth following. */
-const NO_PLAN: PurposeKind[] = ['saves', 'defends', 'trade', 'air', 'castles', 'develops'];
+const NO_PLAN: PurposeKind[] = ['answers', 'saves', 'defends', 'trade', 'air', 'castles', 'develops'];
 /** After the opening, a piece that comes out is no gift any more. */
 const MAX_HELP_MOVE = 14;
 /** What a move does also when its piece is taken right away. */
-const LAST_DEEDS: PurposeKind[] = ['sacrifice', 'wins', 'trade', 'break', 'opens'];
+const LAST_DEEDS: PurposeKind[] = ['sacrifice', 'answers', 'wins', 'offers', 'trade', 'break', 'opens'];
 const PLAIN_PLANS: PurposeKind[] = ['passed', 'file', 'seventh'];
 
 type Skip = (purpose: Purpose) => boolean;
@@ -52,6 +53,19 @@ function after(pos: Chess, move: NormalMove): Chess {
 const isOnBoard = (pos: Chess, text: string): boolean =>
   [...text.matchAll(/(queen|rook|bishop|knight|pawn) on (\w\d)/g)].every(([, role, square]) => pos.board.getRole(parseSquare(square)!) === role);
 
+/** "the pawn on e4 with Nxe4": the second move of the side takes something, and the line shows that it keeps the profit. */
+function wonNext({ all, moves }: Line, uciMoves: string[]): string | null {
+  const [start, , pos] = all;
+  const role = capturedRole(pos, moves[2]);
+  if (!role || moves[2].to === moves[1].to) return null;
+  // The piece that was taken just before the line is taken back
+  if (start.halfmoves === 0 && start.board.getRole(moves[2].to) === role && start.isLegal(moves[2])) return null;
+  const whole = followLine(start, uciMoves.slice(0, 8));
+  const outcome = outcomeOf(whole, balance(start, start.turn), start.turn);
+  if (!outcome || outcome.gain < 1 || !isConvincing(outcome) || outcome.plies < 3) return null;
+  return `the ${role} on ${makeSquare(moves[2].to)} with ${makeSan(pos, moves[2])}`;
+}
+
 /** The main purpose of the first move of a line. When that is a small one, the next move of the same side can show the idea. */
 export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | null {
   const line = followLine(pos, uciMoves.slice(0, 3));
@@ -62,16 +76,19 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   // An open way is worth nothing to a bishop that falls
   const falls = ({ kind, square }: Purpose): boolean => kind === 'opens' && square !== undefined && ([uciMoves[1], uciMoves[3]].some((uci) => uci?.slice(2, 4) === makeSquare(square)) || (uciMoves.length > 4 && !uciMoves.some((uci) => uci.startsWith(makeSquare(square)))));
   const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && !falls(purpose) && (!isTaken || LAST_DEEDS.includes(purpose.kind))) ?? null;
+  const won = second && wonNext(line, uciMoves);
+  if (won && top?.kind === 'trade' && reply.to === first.to) return { ...top, weight: 2.9, text: `${top.text.replace(/ that attacks .*$/, '')} and then takes ${won}` };
+  if (won && line.all[1].isCheck() && !capturedRole(pos, first) && !isTaken && (top?.weight ?? 0) < 3.3) return { kind: 'fork', weight: 3.1, text: `gives check and then takes ${won}`, square: second.to };
   if (top?.kind === 'trade' && reply?.to === first.to && line.all[1].board.pawn.has(reply.from) && line.all[2]) {
     const file = fileSquares(squareFile(reply.to));
     const count = (at: Chess): number => at.board.pieces(line.all[1].turn, 'pawn').intersect(file).size();
     if (count(line.all[2]) > 1 && count(line.all[2]) > count(line.all[1])) top.text = `${top.text.replace(/ that attacks .*$/, '')} and leaves ${line.all[1].turn === 'white' ? 'White' : 'Black'} with doubled pawns`;
   }
-  // Out of check, the second move is forced and shows no plan
   if (top?.kind === 'trade' && second && reply?.to === first.to && second.to !== reply.to) {
     const fork = purposesOf(line.all[2], second).find(({ kind }) => kind === 'fork');
     if (fork) return { kind: 'plan', weight: 2.6, text: `${makeSan(line.all[2], second)}, which ${fork.text}` };
   }
+  // Out of check, the second move is forced and shows no plan
   if ((top && top.weight >= 1.9) || !second || second.to === reply.to || line.all[2].isCheck()) return top;
   const later = purposesOf(line.all[2], second);
   // A piece that has to run away follows no plan
@@ -83,6 +100,10 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   // The reply can make it possible, and then the reader does not see it on the board
   const alone = withTurn(line.all[1], pos.turn);
   const holds = line.all[1].isCheck() || (alone.isLegal(second) && purposesOf(alone, second).some(({ text }) => text === plan.text));
+  // 34. exd5 Rxe1 takes a rook, and so does the answer
+  const answer = readMove(after(line.all[2], second), uciMoves[3]);
+  const worth = (role: Role | undefined): number => (role && role !== 'king' ? PIECE_VALUES[role] : 0);
+  if (plan.kind === 'wins' && answer && worth(capturedRole(after(line.all[2], second), answer)) >= worth(capturedRole(line.all[2], second))) return top;
   const isPlain = PLAIN_PLANS.includes(plan.kind) || !holds || !isOnBoard(line.all[1], plan.text);
   const weight = plan.weight * (isPlain ? 0.55 : 0.8);
   if (weight <= (top?.weight ?? 0)) return top;
@@ -110,6 +131,14 @@ const formatStart = (fen: string, pos: Chess, uciMoves: string[]): string => {
   const line = followLine(pos, uciMoves);
   return formatLine(fen, line.moves.slice(0, LINE_PLIES).map((move, i) => makeSan(line.all[i], move)));
 };
+
+/** In a won or lost position, even a piece hardly changes the win chance. */
+const MIN_JUMP = 200;
+function isBigJump(score: EngineScore, usual: EngineEval, side: Color): boolean {
+  const base = usual.pvs[0]?.score;
+  if (score.type !== 'cp' || base?.type !== 'cp') return false;
+  return (score.value - base.value) * (side === 'white' ? 1 : -1) >= MIN_JUMP;
+}
 
 /** Call it for a mistake without a mate, lost material or a big threat in the lines. */
 export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, before: EngineEval, afterEval: EngineEval, search: Search): Promise<MoveReason | null> {
@@ -164,7 +193,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     if (quiet.isCheck() || again.isCheck() || again.isEnd()) return true;
     const pv = (await searchFrom(again))?.pvs[0];
     const own = pv?.moves.filter((_, i) => i % 2 === 0).slice(0, 2) ?? [];
-    return pv !== undefined && own.some((uci) => uci.slice(2, 4) === makeSquare(purpose.square!)) && chanceOf(pv.score, pos.turn) - base >= MIN_THREAT;
+    return pv !== undefined && own.some((uci) => uci.slice(2, 4) === makeSquare(purpose.square!)) && (chanceOf(pv.score, pos.turn) - base >= MIN_THREAT || isBigJump(pv.score, pos === start ? before : afterEval, pos.turn));
   };
   const provenIdea = async (pos: Chess, moves: string[], base: number, skip: Skip): Promise<Purpose | null> => {
     const failed = new Set<string>();
@@ -184,9 +213,10 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const replyIdea = await provenIdea(next, replyLine, 100 - playedChance, (purpose) =>
     (!isOwnFault && (purpose.kind === 'plan' || samePurposes.has(keyOf(purpose)))) || COMMON_REPLIES.includes(purpose.kind) || (takesBack && ['wins', 'trade'].includes(purpose.kind)));
   // What the best move spoils too is not the difference
-  const sameDamage = new Set(damageOf(start, best).map(({ kind }) => kind));
+  const damageKey = (purpose: Purpose): string => (purpose.kind === 'leaves' ? keyOf(purpose) : purpose.kind);
+  const sameDamage = new Set(damageOf(start, best).map(damageKey));
   const taken = [replyLine[0], replyLine[2], replyLine[4]].map((uci) => uci?.slice(2, 4));
-  const [damage] = damageOf(start, played).filter(({ kind, square }) => !sameDamage.has(kind) && (kind !== 'leaves' || taken.includes(makeSquare(square!))) && (kind !== 'own king' || played.from !== start.board.kingOf(mover) || bestLine.some((uci) => /^e([18])[acgh]\1$/.test(uci) && uci.startsWith(makeSquare(played.from)))));
+  const [damage] = damageOf(start, played).filter(({ kind, square, ...rest }) => !sameDamage.has(damageKey({ kind, square, ...rest })) && (kind !== 'leaves' || taken.includes(makeSquare(square!))) && (kind !== 'own king' || played.from !== start.board.kingOf(mover) || bestLine.some((uci) => /^e([18])[acgh]\1$/.test(uci) && uci.startsWith(makeSquare(played.from)))));
 
   // A move that is worse than skipping the turn does harm. Otherwise it misses something.
   const harm = passChance === null ? 0 : passChance - playedChance - (bestChance - passChance);
@@ -209,7 +239,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     }
     const deed = sharpenAttack(text, after(next, reply));
     const now = kind === 'plan' || deed !== text ? null : departed(start, played, reply, square);
-    const follow = kind === 'plan' ? `, to follow with ${text}` : `, which ${deed}${now ? ` ${now}` : ''}`;
+    const follow = kind === 'plan' ? `, to follow with ${text}` : `, which ${now ? deed.replace(/ that attacks .*$/, '') : deed}${now ? ` ${now}` : ''}`;
     const guard = pinnedGuard(after(next, reply), reply.to)?.replace('take back.', role ? 'take back' : 'take it');
     return { kind: 'lets', instead, isMinor: weight < 2 || takesBack, text: `lets ${opponent} play ${replySan}${follow}${guard ? `. ${guard}` : ''}`, line: replyMoves };
   };
@@ -229,7 +259,12 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   }
   if (better) {
     const idea = better.kind === 'plan' ? `, with the idea of ${better.text}` : `, which ${better.text}`;
-    return { kind: 'better', isMinor: better.weight < MIN_CAUSE_WEIGHT, text: `misses ${bestSan}${idea}`, line: formatStart(move.fenBefore, start, bestLine) };
+    // Another move without that idea is as good, so the idea is not the reason
+    const isOneOfMany = before.pvs.slice(1).some(({ score, moves }) => {
+      const other = moves[0] === move.uci ? null : readMove(start, moves[0]);
+      return other !== null && bestChance - chanceOf(score, mover) < AS_GOOD && !purposesOf(start, other).some((purpose) => keyOf(purpose) === keyOf(better));
+    });
+    return { kind: 'better', isMinor: better.weight < MIN_CAUSE_WEIGHT || isOneOfMany, text: `misses ${bestSan}${idea}`, line: formatStart(move.fenBefore, start, bestLine) };
   }
   if (replyIdea && replyIdea.weight >= MIN_WEIGHT) return lets();
   // 8. dxc6 Nxc6 only helps Black

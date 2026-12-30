@@ -13,8 +13,8 @@ import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
 import { findKeySquare } from './keySquare.js';
 import { type Purpose, type PurposeKind, attackersOf, nameAt, purposesOf, roleAt, withTurn } from './movePurpose.js';
-import { chanceOf, findMoveReason, type MoveReason, mateFor, readFen } from './moveReason.js';
-import { COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, readMove } from './purposeReason.js';
+import { chanceOf, findMoveReason, type MoveReason, mateFor, readFen, wasOnlyBestGood } from './moveReason.js';
+import { COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
 import { findRefutedCapture } from './refutedCapture.js';
 import { smallPurpose } from './smallPurpose.js';
 import { departed, doubleAttack, isStillThreat, isTrapped, nameTrap, pinnedGuard, wasHanging } from './tactics.js';
@@ -206,7 +206,7 @@ const pointsFor = (score: EngineScore, side: Color): number => (score.type === '
 const MAX_MATE = 3;
 const MIN_SIMPLE_WEIGHT = 1.2;
 /** These need no search: they hold on the board right after the move. */
-const PROVEN: PurposeKind[] = ['wins', 'trade', 'saves', 'defends', 'develops', 'castles', 'pins', 'blocks', 'offers'];
+const PROVEN: PurposeKind[] = ['wins', 'trade', 'saves', 'defends', 'develops', 'castles', 'pins', 'blocks', 'offers', 'answers'];
 
 /** After a trade: "Then hxg4 takes the queen on g4." Null when the next move takes nothing more than a pawn. */
 function nextCapture(next: Chess, line: string[], square: Square): string | null {
@@ -294,6 +294,8 @@ function describeSacrifice(san: string, start: Chess, played: NormalMove, next: 
 function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null {
   const gain = namedGain(pos, line);
   const role = capturedRole(pos, move);
+  // A quiet move that wins a pawn later is no threat that a reader sees
+  if (!role && gain && ONLY_PAWNS.test(gain) && !makeSan(pos, move).endsWith('+')) return null;
   if (!gain || !role || role === 'pawn') return gain;
   if (!isEnPrise(pos, move.to)) return null;
   const isLong = (gain.includes(' and ') && !gain.includes(' for ')) || /^two (?!pawns)/.test(gain);
@@ -362,7 +364,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     if (win && (chanceOf(planPv.score, mover) - chance >= MIN_CHANCE || jump >= MIN_JUMP)) return `${san} threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
   }
   const idea = ideaOf(start, line, ({ kind }) => ['wins', 'air', 'develops', 'castles', 'plan'].includes(kind));
-  return idea && idea.kind !== 'plan' && idea.weight >= 1.9 ? `${san} ${idea.text}.` : null;
+  return idea && idea.kind !== 'plan' && idea.weight >= 1.9 && !(played && capturedRole(start, played)) ? `${san} ${idea.text}.` : null;
 }
 
 /** The first sentence about a good move. */
@@ -528,6 +530,12 @@ async function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>, 
     const small = known && !/ (?:prepares|stops) /.test(known) ? `${known},` : ignored?.[1];
     const allowed = ignored ? null : describeAllowed(plain, move, after, proven);
     if (allowed) return { opening: allowed, closing: writeClosing({ ...input, opening: allowed, instead: proven }) ?? '' };
+    const missed = /^(\S+) (threatens (?:checkmate|to win (?!a pawn|\w+ pawns)).*)$/.exec(proven ?? '');
+    const start = readFen(move.fenBefore);
+    if (missed && start && wasOnlyBestGood(move.uci, before, after, start.turn)) {
+      const said = `${plain} because it misses ${missed[1]}, which ${missed[2]}.`;
+      return { opening: said, closing: writeClosing({ ...input, opening: said, instead: proven }) ?? '' };
+    }
     const closing = writeClosing({ ...input, opening, instead: ignored ? `${small} stops the threat of ${ignored[4]}` : proven });
     return closing ? { opening, closing } : null;
   }
@@ -589,8 +597,8 @@ async function writeReasonedText(input: Omit<ClosingInput, 'opening' | 'instead'
     const key = await findKeySquare(move, before, after, search);
     if (key && (reason.isMinor || key.text.startsWith('stops '))) return null;
     // So does a threat, unless the reason is an attack that everyone sees
-    const proven = / (?:attacks|pins|traps) the (?:queen|rook|bishop|knight)/.test(reason.text) ? undefined : await proveBest(move, before, after, '', undefined, search);
-    if (proven && / (?:threatens|stops) /.test(proven)) return null;
+    const proven = / (?:attacks|pins|traps) the (?:queen|rook|bishop|knight)/.test(reason.text) ? undefined : await proveBest(move, before, after, '', reason.instead ?? describeBest(move, before, after), search);
+    if (proven && proven !== reason.instead && / (?:threatens|stops) /.test(proven)) return null;
   }
   const opening = reason && openMistake(san, verdict, reason, move);
   if (!opening) return null;

@@ -13,7 +13,7 @@ import { backwardPawns, fileSquares, isolatedPawns, isStrongSquare, kingShield, 
 export type PurposeKind =
   | 'mate threat' | 'attacks' | 'fork' | 'hits pinned' | 'pins' | 'wins' | 'trade' | 'offers' | 'defends' | 'saves' | 'castles' | 'develops' | 'file' | 'seventh'
   | 'outpost' | 'center' | 'passed' | 'break' | 'blocks' | 'aims' | 'weak pawn' | 'opens' | 'storm' | 'king walk' | 'air' | 'plan'
-  | 'sacrifice' | 'leaves' | 'blocks own' | 'own king' | 'own pawns' | 'misplaces' | 'slow';
+  | 'sacrifice' | 'answers' | 'leaves' | 'blocks own' | 'own king' | 'own pawns' | 'misplaces' | 'slow';
 
 export interface Purpose {
   kind: PurposeKind;
@@ -119,7 +119,8 @@ const captures: Rule = (played) => {
 /** Bxh7+: a piece for a pawn next to the king. */
 const sacrifices: Rule = ({ after, captured, role, move, opponent, isSafe }) => {
   const king = after.board.kingOf(opponent)!;
-  if (captured !== 'pawn' || role === 'pawn' || role === 'king' || isSafe || rowFor(king, opponent) > 1 || !kingAttacks(king).has(move.to)) return null;
+  if (captured !== 'pawn' || role === 'pawn' || role === 'king' || isSafe || rowFor(king, opponent) > 1 || [3, 4].includes(squareFile(king))) return null;
+  if (Math.max(Math.abs(squareFile(king) - squareFile(move.to)), Math.abs(squareRank(king) - squareRank(move.to))) > 2) return null;
   return { kind: 'sacrifice', weight: 2.4, text: `gives up the ${role} to open up the king`, square: move.to };
 };
 
@@ -200,6 +201,12 @@ const develops: Rule = ({ before, move, me, role, isCastling }) => {
   if (isCastling) return { kind: 'castles', weight: 2.3, text: 'brings the king to safety' };
   const isFirstMove = isMinor(role) && rowFor(move.from, me) === 0 && rowFor(move.to, me) > 0;
   return isFirstMove && before.fullmoves <= LAST_OPENING_MOVE ? { kind: 'develops', weight: 1.9, text: `develops the ${role}` } : null;
+};
+
+const blocksCheck: Rule = ({ before, after, move, role, captured, opponent, isSafe }) => {
+  if (!before.isCheck() || role === 'king' || captured || !isSafe) return null;
+  const isTrade = role === 'queen' && seenFrom(after, move.to).intersects(after.board.pieces(opponent, 'queen'));
+  return { kind: 'answers', weight: 2.1, text: `blocks the check${isTrade ? ' and offers a queen trade' : ''}` };
 };
 
 const offersQueens: Rule = ({ after, move, role, captured, opponent, isSafe }) =>
@@ -289,7 +296,7 @@ const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, is
   return givesAir ? { kind: 'air', weight: 1.2, text: 'gives the king room to move' } : null;
 };
 
-const RULES = [captures, sacrifices, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, pawnSpace, opensBishop, blocksPawn, pressure, kingMoves];
+const RULES = [captures, sacrifices, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, blocksCheck, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, pawnSpace, opensBishop, blocksPawn, pressure, kingMoves];
 
 function apply(rules: Rule[], pos: Chess, move: NormalMove): Purpose[] {
   if (!pos.board.has(move.from)) return [];
@@ -301,9 +308,9 @@ function apply(rules: Rule[], pos: Chess, move: NormalMove): Purpose[] {
 /** What the move does, the most important purpose first. */
 export const purposesOf = (pos: Chess, move: NormalMove): Purpose[] => apply(RULES, pos, move);
 
-const leavesPiece: Rule = ({ before, after, move, me }) => {
+const leavesPiece: Rule = ({ before, after, captured, move, me, role }) => {
   const old = hanging(before, me);
-  const [left] = hanging(after, me).filter((square) => square !== move.to && !old.includes(square)).sort(byValue(after));
+  const [left] = hanging(after, me).filter((square) => (square !== move.to || (role === 'pawn' && !captured)) && !old.includes(square)).sort(byValue(after));
   return left === undefined ? null : { kind: 'leaves', weight: 2.8, text: `leaves the ${nameAt(after, left)} without enough protection`, square: left };
 };
 
@@ -319,7 +326,7 @@ const weakensKing: Rule = ({ before, after, move, me, opponent, role }) => {
   if (role === 'king') return canCastle && !before.isCheck() ? { kind: 'own king', weight: 2.4, text: 'gives up the right to castle' } : null;
   const king = before.board.kingOf(me)!;
   const file = squareFile(king);
-  const isShield = role === 'pawn' && rowFor(king, me) <= 1 && (file >= 5 || file <= 2) && Math.abs(squareFile(move.from) - file) <= 1;
+  const isShield = role === 'pawn' && rowFor(move.from, me) <= 2 && rowFor(king, me) <= 1 && (file >= 5 || file <= 2) && Math.abs(squareFile(move.from) - file) <= 1;
   const isWeaker = kingShield(after, me).length < kingShield(before, me).length || squareFile(move.from) === 5 || rowFor(move.to, me) >= 3;
   return isShield && isWeaker ? { kind: 'own king', weight: 2.1, text: 'weakens the pawns in front of its own king' } : null;
 };

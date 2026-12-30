@@ -3,7 +3,7 @@
 import { Chess } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
-import { type Color, isNormal, type Square } from 'chessops/types';
+import { type Color, isNormal, type NormalMove, type Square } from 'chessops/types';
 import { opposite, parseUci } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line } from './claimBoard.js';
@@ -76,7 +76,7 @@ export function outcomeOf(line: Line, had: number, side: Color): Outcome | null 
 }
 
 /** Two moves are about as good when they differ less than this in win chance. */
-const AS_GOOD = 3;
+export const AS_GOOD = 3;
 
 /** Little material at the end of a long line says little: the other side can have a better way by then. */
 export function isConvincing({ gain, plies, isUnsettled }: Outcome): boolean {
@@ -221,6 +221,23 @@ function settleLoss(next: Chess, uciMoves: string[], outcome: Outcome | null, ha
   return outcome;
 }
 
+/** 31. fxe3 only takes the knight because Black gave it up there. */
+function isGivenAway(line: Line, plies: number, winner: Color): boolean {
+  const isGift = (i: number): boolean => {
+    const [pos, last] = [line.all[i], line.moves[i - 1]];
+    const role = capturedRole(pos, line.moves[i]);
+    return i > 1 && role !== undefined && role !== 'pawn' && last.to === line.moves[i].to && capturedRole(line.all[i - 1], last) === undefined;
+  };
+  const captures = line.moves.slice(0, plies).flatMap((move, i) => (line.all[i].turn === winner && capturedRole(line.all[i], move) ? [i] : []));
+  return captures.length > 0 && captures.every((i) => isGift(i));
+}
+
+/** The better line takes the pawn that the played move takes too. */
+function takesTheSame(start: Chess, played: NormalMove, best: Line, gain: number): boolean {
+  const role = capturedRole(start, played);
+  return role === 'pawn' && gain < 2 && best.moves.some((move, i) => i % 2 === 0 && move.to === played.to);
+}
+
 /** Null when the move only makes the position worse, without a mate or lost material in the lines. */
 export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, before: EngineEval, after: EngineEval): MoveReason | null {
   const start = readFen(move.fenBefore);
@@ -288,8 +305,12 @@ export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'u
   const taken = isConvincing(afterReply) ? 0 : Math.min(took, ...early);
   const ownGain = Math.max(replyGain, taken);
   const isMuchBigger = ownGain <= 0 ? afterBest.gain - afterReply.gain >= 1 : bestGain - ownGain >= 3 || (ownGain <= 1 && bestGain >= 3);
-  if (isMissedWin && isMuchBigger) {
+  if (isMissedWin && isMuchBigger && !isGivenAway(best, afterBest.plies, mover) && !takesTheSame(start, played, best, bestGain)) {
     const { pieces, promotions } = changes(best, afterBest.plies, mover);
+    // The line stops, but the piece that took last can still be taken back
+    const end = best.moves[afterBest.plies - 1];
+    const taker = best.all[afterBest.plies - 1].board.getRole(end.from) as Piece;
+    if (afterBest.plies > 1 && best.moves.length === afterBest.plies && capturedRole(best.all[afterBest.plies - 1], end) && isEnPrise(best.all[afterBest.plies], end.to) && pieces.has(taker)) pieces.set(taker, pieces.get(taker)! - 1);
     // The move promoted too, only not in the best way
     if (promotions > 0 && played.promotion) return null;
     // Another move that is as good without the pawn shows that the pawn is not the point

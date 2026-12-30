@@ -66,13 +66,15 @@ export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter'
     const isUseful = index === 0 || !later || purposesOf(play(later, answer!), hit).some(({ weight }) => weight >= MIN_LATER_WEIGHT);
     const isCovered = isUseful && isGuarded(hit.to);
     if (isCovered && isGuardTaken && !capturedRole(better, hit)) continue;
+    const guard = better.board.getRole(best.to)!;
+    const isTrade = index === 0 && isCovered && !capturedRole(better, hit) && ['knight', 'bishop'].includes(from) && ['pawn', 'knight', 'bishop'].includes(guard);
     const isPush = index === 0 && from === 'pawn' && CENTER.includes(hit.to) && !capturedRole(better, hit) && isCovered && better.board.pawn.has(best.to);
     if (!isCovered && target === undefined) continue;
     const both = play(better, hit);
     if (both.isEnd()) continue;
     const taken = capturedRole(better, hit);
     // A square is only taken away from a piece that would fall there
-    if (isCovered && !taken && !isPush && !isEnPrise(both, hit.to)) continue;
+    if (isCovered && !taken && !isPush && !isTrade && !isEnPrise(both, hit.to)) continue;
     // Something else watched that square already
     if (isCovered && !taken && !isPush && !start.isCheck()) {
       const passed = withTurn(start, better.turn);
@@ -83,6 +85,7 @@ export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter'
     const isReply = index === 0;
     if (isPush && !isEnPrise(both, hit.to)) return { text: `makes it harder for ${me === 'white' ? 'Black' : 'White'} to play ${san}`, san, isReply };
     if (!isCovered) return { text: `protects the ${nameAt(better, target!)}, so that ${san} is less strong`, san, isReply };
+    if (!taken && isTrade && !isEnPrise(both, hit.to)) return { text: `covers ${makeSquare(hit.to)}, so that ${san} is less strong`, san, isReply };
     if (taken) return { text: `protects the ${nameAt(better, hit.to)}, so that ${san} does not work`, san, isReply };
     return { text: from === 'pawn' ? `covers ${makeSquare(hit.to)}, so that ${san} does not work` : `keeps the ${from} out of ${makeSquare(hit.to)}`, san, isReply };
   }
