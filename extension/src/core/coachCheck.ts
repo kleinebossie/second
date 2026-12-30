@@ -118,6 +118,16 @@ function findOwners(input: CoachInput, wanted: Set<string>): Owners {
   const told = /(White|Black)(?:'s best reply is|'s threat of| takes the \w+ on \S+ with| plays| takes back with| play| can take the \w+ on \S+ with) (\S+?)[,.]?(?= |$)/g;
   for (const [, side, san] of input.source.matchAll(told)) put(san, side as Side);
   for (const [, san] of input.source.matchAll(/only good move: after (\S+?),/g)) put(san, input.side);
+  // "After Bf5, Ba3 loses a bishop to Bxa3." "After Qd7, exf5 allows Qxf7#." "After h3, if Black plays Bd4, hxg4 wins a bishop."
+  const against = /After \S+, (?:if (?:White|Black) plays |the \w+ can answer )?(\S+?),? (?:loses .* to|allows(?: checkmate, starting with)?|with|(?=\S+ wins)) ?(\S+?)[,.]?(?= |$)/;
+  if (input.bestSan !== input.san) {
+    for (const sentence of sentencesOf(input.source).filter((text) => text.startsWith(`After ${input.bestSan}, `) && !text.includes(' takes '))) {
+      const found = against.exec(sentence);
+      if (!found) continue;
+      put(found[1], otherSide(input.side));
+      put(found[2], input.side);
+    }
+  }
   for (const sentence of sentencesOf(input.source)) {
     const side = /best reply is|lets (White|Black)/.test(sentence) ? otherSide(input.side) : input.side;
     for (const [, san] of sentence.matchAll(/ threatens (\S+?)[,.]?(?= |$)/g)) put(san, side);
@@ -184,6 +194,7 @@ function findWrongStandings(text: string, source: string): string[] {
     const word = size === 'clear' ? 'clearly better' : size === 'slight' || size === 'small' ? 'slightly better' : 'winning';
     if (!told.has(`${side} ${word}`)) problems.push(`side ${side} ${word}`);
   }
+  if (/\b(?:clearly|slightly) better,? and (?:is |now |still )*winning/.test(text)) problems.push('two standings');
   if (/(White|Black)'s position is[^.]* for (?!\1)(White|Black)/.test(text)) problems.push('muddled');
   return problems;
 }
@@ -210,13 +221,14 @@ function findWrongHanging(text: string, source: string): string[] {
 }
 
 /** The sides that win material in the notes. */
-function findWinners({ source, side }: CoachInput): Set<Side> {
+function findWinners({ bestSan, san, source, side }: CoachInput): Set<Side> {
   const winners = new Set<Side>();
   for (const sentence of sentencesOf(source)) {
     if (!/\b(?:wins?|loses?) (?:a|an|the|two)\b/.test(sentence)) continue;
     const taker = /\bIf (White|Black) takes/.exec(sentence)?.[1];
     const named = /\blets (White|Black)|\b(White|Black)'s (?:threat of|best reply is)/.exec(sentence);
-    if (taker) winners.add(otherSide(taker as Side));
+    if (bestSan !== san && sentence.startsWith(`After ${bestSan}, `) && / loses /.test(sentence)) winners.add(side);
+    else if (taker) winners.add(otherSide(taker as Side));
     else if (named) winners.add((named[1] ?? named[2]) as Side);
     else winners.add(/\bloses\b|only good move: after/.test(sentence) ? otherSide(side) : side);
   }
@@ -279,6 +291,13 @@ function findWrongOwners(text: string, input: CoachInput, owners: Owners): strin
 function findWrongPraise(text: string, source: string): string[] {
   const isFine = /(?:\b(?:is|was|looks|works)|'s) (?:a )?(?:fine|good|reasonable|okay|ok)\b(?! (?:way|too))/.test(text);
   return isFine && /checkmate follows/.test(source) ? ['fine before mate'] : [];
+}
+
+/** "Just as good" is not better. */
+function findWrongRank(text: string, { bestSan, source }: CoachInput): string[] {
+  if (!bestSan || !/just as good/i.test(source)) return [];
+  const best = escapeRe(bare(bestSan));
+  return new RegExp(`${best}[+#]?(?: (?!as |just )[\\w']+){0,4} (?:better|stronger|superior|best)\\b(?! than nothing)`).test(text) || new RegExp(`\\b(?:better|stronger|best) (?:\\w+ ){0,3}${best}`).test(text) ? ['only as good'] : [];
 }
 
 function findBadStyle(text: string): string[] {
@@ -350,6 +369,7 @@ export function checkCoachText(input: CoachInput, text: string): string[] {
     ...findWrongWinners(text, input),
     ...findWrongHanging(text, source),
     ...findWrongPraise(text, source),
+    ...findWrongRank(text, input),
     ...findBadStyle(text),
   ];
 }

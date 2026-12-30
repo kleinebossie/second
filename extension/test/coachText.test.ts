@@ -88,6 +88,20 @@ describe('check of what the model says', () => {
     expect(checkCoachText(clear, 'Bf4 loses the attacked pawn on e4 to Bxe4. Bd3 protects it, and White is slightly better.')).toEqual(['side White slightly better']);
   });
 
+  it('knows whose moves show why the better move works', () => {
+    const source = 'The move Bf6 is a mistake. It lets White play Ba3, which threatens to win the exchange with Bxf8. White is now clearly better. The best move is Bf5, which develops the bishop, although White is still slightly better. After Bf5, Ba3 loses a bishop to Bxa3.';
+    const input: CoachInput = { ...MOVE, fenBefore: 'r1bq1rk1/1pp1bppp/p1n5/8/2BP4/2P2N2/P4PPP/R1BQR1K1 b - - 1 11', uci: 'e7f6', san: 'Bf6', side: 'Black', bestSan: 'Bf5', source };
+    expect(formatNotes(input)).toContain('White is still slightly better. After Bf5, Ba3 loses');
+    expect(checkCoachText(input, 'Bf6 lets White play Ba3, which threatens to win the exchange with Bxf8. Bf5 develops the bishop, and then Black can play Bxa3 after Ba3.')).toEqual([]);
+    expect(checkCoachText(input, 'Bf6 lets White play Ba3, which threatens to win the exchange with Bxf8. Bf5 develops the bishop, and White plays Bxa3.')).toContain('side White Bxa3');
+  });
+
+  it('does not turn a move that is just as good into a better one', () => {
+    const input: CoachInput = { ...MOVE, verdict: 'Good', source: 'Bf4 develops the bishop. White is slightly better. Just as good is Bd3, which protects the pawn on e4.' };
+    expect(checkCoachText(input, 'Bf4 develops the bishop, but Bd3 is a better way to protect e4. White is slightly better.')).toEqual(['only as good']);
+    expect(checkCoachText(input, 'Bf4 develops the bishop. Bd3 is just as good and protects e4. White is slightly better.')).toEqual([]);
+  });
+
   it.each(texts.map(({ text, problem, input }) => [problem ?? 'fine', text, input] as const))('%s: %s', (problem, text, input) => {
     const problems = checkCoachText(input as CoachInput, text);
     if (problem === 'fine') expect(problems).toEqual([]);
