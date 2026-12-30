@@ -1,8 +1,11 @@
+import { makeFen } from 'chessops/fen';
 import type { NormalMove } from 'chessops/types';
 import { parseSquare, parseUci } from 'chessops/util';
 import { describe, expect, it } from 'vitest';
 import { readFen } from '../src/core/moveReason.js';
+import { writePositionText } from '../src/core/positionText.js';
 import { departed, doubleAttack, isTrapped, pinnedGuard, wasHanging } from '../src/core/tactics.js';
+import { writePositionWalkthrough, writeWalkthrough } from '../src/core/walkthrough.js';
 
 const move = (uci: string) => parseUci(uci) as NormalMove;
 const at = (name: string) => parseSquare(name)!;
@@ -43,5 +46,50 @@ describe('tactics on the board', () => {
     const next = after('r1b2rk1/ppp2ppp/3p4/2b1n1q1/2P5/1PN1P2P/P3BPP1/R1BQ1RK1 b - - 0 11', 'c8h3');
     expect(pinnedGuard(next, at('h3'))).toBe('The pawn on g2 is pinned and cannot take back.');
     expect(pinnedGuard(after('r1b3k1/ppp2ppp/3p4/2b1n3/2P5/1PN1P2P/P3BPP1/R1BQ1RK1 b - - 0 11', 'c8h3'), at('h3'))).toBeNull();
+  });
+});
+
+describe('longer texts', () => {
+  const line = (moves: string, value = 30) => ({ fen: '', depth: 18, source: 'local' as const, pvs: [{ moves: moves.split(' '), score: { type: 'cp' as const, value } }] });
+
+  it('walks through the line up to the last move that matters, and then through the better one', () => {
+    const fen = 'r2qkbnr/pp4pp/2n1p1b1/5p2/3PP3/2N2N2/PP3PPP/R1BQKB1R w KQkq - 0 8';
+    const start = readFen(fen)!;
+    start.play(move('d4d5'));
+    const text = writeWalkthrough({
+      move: { fenBefore: fen, fenAfter: makeFen(start.toSetup()), uci: 'd4d5' },
+      verdict: 'Inaccuracy',
+      before: line('f3g5 d8d4 d1b3 d4b4 b3e6', 507),
+      after: line('f5e4 d5c6 d8d1 e1d1 e4f3', 351),
+      shown: "Black's best reply is fxe4, which attacks the knight on f3.",
+    });
+    expect(text).toBe(
+      'After fxe4, White takes the knight on c6 with dxc6, and Black trades queens with Qxd1+. White takes back with Kxd1, and Black takes the knight on f3 with exf3. ' +
+        'With Ng5 instead, Black takes the pawn on d4 with Qxd4, and White attacks the pawn on b7 with Qb3. Black pins the knight on c3 to the king with Qb4.'
+    );
+  });
+
+  it('is empty when the next moves have no point', () => {
+    expect(writePositionWalkthrough('8/8/4k3/8/8/4K3/8/8 w - - 0 1', line('e3e4 e6d6 e4d4', 0), '')).toBe('');
+  });
+});
+
+describe('a position without a language model', () => {
+  const noSearch = async () => null;
+  const scores = (moves: string, score: { type: 'cp' | 'mate'; value: number }) => ({ fen: '', depth: 18, source: 'local' as const, pvs: [{ moves: moves.split(' '), score }] });
+
+  it('tells who stands better, the best move and the reply', async () => {
+    const fen = 'r3kb1r/ppp1pppp/2n5/3q4/3P4/5Q1P/PPP2PP1/R1B1KB1R b KQkq - 0 8';
+    const text = await writePositionText({ fen, scores: scores('d5f3 g2f3 c6d4', { type: 'cp', value: -170 }), facts: ['Black is up a knight.'] }, noSearch);
+    expect(text).toMatch(/^Black is up a knight and clearly better\. The best move is Qxf3, which /);
+  });
+
+  it('counts the moves until checkmate', async () => {
+    const fen = '6k1/5ppp/8/8/8/8/8/K3R3 w - - 0 1';
+    expect(await writePositionText({ fen, scores: scores('e1e8', { type: 'mate', value: 1 }), facts: [] }, noSearch)).toBe('White can give checkmate with Re8#.');
+  });
+
+  it('has no text without an engine line', async () => {
+    expect(await writePositionText({ fen: '8/8/4k3/8/8/4K3/8/8 w - - 0 1', scores: { fen: '', depth: 1, source: 'local', pvs: [] }, facts: [] }, noSearch)).toBeNull();
   });
 });

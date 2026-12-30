@@ -16,7 +16,7 @@ import { departed, doubleAttack, isTrapped, pinnedGuard, wasHanging } from './ta
 import { findThreatReason } from './threatReason.js';
 
 type PlayedMove = Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>;
-type Search = (fen: string) => Promise<EngineEval | null>;
+export type Search = (fen: string) => Promise<EngineEval | null>;
 
 const nameOf = (side: Color): string => (side === 'white' ? 'White' : 'Black');
 /** "12. Bxe7 Qxe7 13. Rd1" becomes ["Bxe7", "Qxe7", "Rd1"]. */
@@ -165,7 +165,8 @@ function openSimpleMove(san: string, start: Chess, played: NormalMove, reply: No
     const isTakenBack = reply?.to === played.to;
     const isLevel = !isTakenBack && balance(start, start.turn) < 0 && balance(next, start.turn) === 0;
     const guard = isTakenBack ? null : pinnedGuard(next, played.to);
-    return `${san} takes the ${captured} on ${makeSquare(played.to)}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : isLevel ? ', so material is even again' : ''}.${guard ? ` ${guard}` : ''}`;
+    const hit = isTakenBack || isLevel ? undefined : purposesOf(start, played).find(({ kind, weight }) => ['attacks', 'fork'].includes(kind) && weight >= 2.8);
+    return `${san} takes the ${captured} on ${makeSquare(played.to)}${hit ? ` and ${hit.text}` : ''}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : isLevel ? ', so material is even again' : ''}.${guard ? ` ${guard}` : ''}`;
   }
   if (start.isCheck()) return `${san} gets out of check.`;
   const [purpose] = purposesOf(start, played);
@@ -202,7 +203,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     const mate = mateFor(threat, opponent);
     if (mate > 0 && mate <= MAX_MATE) return `${san} stops the threat of checkmate with ${name}.`;
     const loss = namedGain(withoutMove, threatPv.moves);
-    if (loss) return `${san} stops ${nameOf(opponent)}'s threat of ${name}, which would win ${loss}.`;
+    if (loss) return `${san} stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.`;
   }
 
   const again = withTurn(next, mover);
@@ -216,17 +217,17 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     const mate = mateFor(plan, mover);
     if (mate > 0 && mate <= MAX_MATE) return `${san} threatens checkmate, starting with ${name}.`;
     const win = namedGain(again, planPv.moves);
-    if (win && chanceOf(planPv.score, mover) - chance >= MIN_CHANCE) return `${san} threatens ${name}, which would win ${win}.`;
+    if (win && chanceOf(planPv.score, mover) - chance >= MIN_CHANCE) return `${san} threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
   }
   const idea = ideaOf(start, line, ({ kind }) => ['wins', 'air', 'develops', 'castles', 'plan'].includes(kind));
   return idea && idea.kind !== 'plan' && idea.weight >= 1.9 ? `${san} ${idea.text}.` : null;
 }
 
 /** The first sentence about a good move. */
-async function openGoodMove(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
-  const deed = await findDeed(san, move, after, search);
-  if (deed) return deed;
+export async function openGoodMove(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);
+  const deed = await findDeed(san, move, after, search);
+  if (deed) return start?.isCheck() && !deed.includes('checkmate in') ? deed.replace(`${san} `, `${san} gets out of check and `) : deed;
   const next = readFen(move.fenAfter);
   const played = start && readMove(start, move.uci);
   return start && next && played ? openSimpleMove(san, start, played, readMove(next, after.pvs[0]?.moves[0]), next) : null;
@@ -256,10 +257,36 @@ export interface CodeText {
   closing: string;
 }
 
-/** An explanation without a language model, or null when code finds nothing concrete to say. It takes one or two short searches. */
+const isMistake = (verdict: string): boolean => ['Inaccuracy', 'Mistake', 'Blunder'].includes(verdict);
+
+/** Code finds no reason: tell only what Stockfish shows. In that case a language model makes up a reason. */
+function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>): CodeText | null {
+  const { before, move, san, verdict } = input;
+  if (isMistake(verdict)) {
+    const opening = `The move ${san} is ${verdict === 'Inaccuracy' ? 'an' : 'a'} ${verdict.toLowerCase()}.`;
+    const closing = writeClosing({ ...input, opening, instead: describeBest(move, before) });
+    return closing ? { opening, closing } : null;
+  }
+  const closing = writeClosing({ ...input, opening: '' });
+  if (!closing) return null;
+  if (verdict === 'Good') return { opening: `${san} is a reasonable move.`, closing };
+  const name = verdict === 'Only move' ? 'the only good move' : 'the best move';
+  const rest = closing
+    .replace(`It is ${name} and keeps`, 'The move keeps')
+    .replace(new RegExp(`It is ${name}(?:: a|, but )(\\w)`), (_all, letter: string) => (name === 'the best move' ? letter.toUpperCase() : `A${letter}`))
+    .replace(`It is ${name}.`, '')
+    .trim();
+  return { opening: `${san} is ${name}.`, closing: rest };
+}
+
+/** An explanation without a language model. It takes one or two short searches. Null when there is no engine line. */
 export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
+  return (await writeReasonedText(input, search)) ?? writePlainText(input);
+}
+
+async function writeReasonedText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
   const { after, before, move, san, verdict } = input;
-  if (!['Inaccuracy', 'Mistake', 'Blunder'].includes(verdict)) {
+  if (!isMistake(verdict)) {
     const opening = await openGoodMove(san, move, after, search);
     return opening ? { opening, closing: writeClosing({ ...input, opening }) ?? '' } : null;
   }

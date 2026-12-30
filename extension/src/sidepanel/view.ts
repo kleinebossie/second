@@ -106,6 +106,7 @@ export const withShortcut = (title: string, key: string): string =>
   panel.currentSettings.singleKeyShortcuts === false ? title : `${title} (${key})`;
 
 export function setLongerButtonState(mode: 'idle' | 'ready' | 'longer-complete'): void {
+  ui.btnMoreDetail.style.display = mode === 'ready' && !panel.hasLongerText ? 'none' : '';
   if (mode === 'idle') {
     ui.btnMoreDetail.disabled = true;
     ui.btnMoreDetail.textContent = 'Longer';

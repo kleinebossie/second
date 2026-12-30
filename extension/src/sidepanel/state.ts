@@ -36,6 +36,8 @@ interface SessionState {
   modelMissing: boolean;
   /** The user asked for a text that only the model can write. Until then the panel does not offer the download. */
   wantsModel: boolean;
+  /** Without more to tell, there is no button for a longer text. */
+  hasLongerText: boolean;
   /** A model of an older version is still on disk, so the card offers an update instead of a first download. */
   hasOldModel: boolean;
   /** Move key the user asked to explain before the model was downloaded. */
@@ -106,6 +108,7 @@ const freshSession = (): SessionState => ({
   lastKnownModelCached: false,
   modelMissing: false,
   wantsModel: false,
+  hasLongerText: true,
   hasOldModel: false,
   explainAfterDownloadKey: null,
   isStartingModel: false,

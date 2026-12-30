@@ -1,0 +1,107 @@
+/** The longer explanation: the moves that Stockfish expects, and what each of them does. */
+
+import type { Chess } from 'chessops/chess';
+import { makeSan } from 'chessops/san';
+import type { EngineEval } from '../types.js';
+import { capturedRole, followLine, type Line } from './claimBoard.js';
+import type { GamePly } from './gameReview.js';
+import { type Purpose, type PurposeKind, purposesOf } from './movePurpose.js';
+import { readFen } from './moveReason.js';
+
+const MIN_WEIGHT = 1.7;
+/** Moves after the ones that the short explanation tells already. */
+const MAX_PLIES = 4;
+/** A line does not end with one of these. */
+const DULL: PurposeKind[] = ['saves', 'defends', 'air', 'develops', 'storm'];
+const POINT = 2.6;
+const SMALL_POINT = 1.7;
+const IS_BAD = ['Inaccuracy', 'Mistake', 'Blunder'];
+
+const sideOf = (pos: Chess): string => (pos.turn === 'white' ? 'White' : 'Black');
+
+function describePly(line: Line, i: number, told: Set<string>): { san: string; deed: string | null; weight: number } {
+  const [pos, move, next, last] = [line.all[i], line.moves[i], line.moves[i + 1], line.moves[i - 1]];
+  const san = makeSan(pos, move);
+  const isTakingBack = last !== undefined && last.to === move.to && capturedRole(line.all[i - 1], last) !== undefined;
+  if (isTakingBack) return { san, deed: 'takes back', weight: 0 };
+  const isTaken = next?.to === move.to;
+  const purpose = purposesOf(pos, move).find(({ kind, weight, text }: Purpose) => weight >= MIN_WEIGHT && !told.has(text) && (!isTaken || ['wins', 'trade', 'break', 'opens'].includes(kind)));
+  if (purpose) told.add(purpose.text);
+  return { san, deed: purpose?.text.replace(/ that attacks .*$/, '') ?? null, weight: purpose && !DULL.includes(purpose.kind) ? purpose.weight : 0 };
+}
+
+const listMoves = (moves: string[]): string => (moves.length < 2 ? moves.join('') : `${moves.slice(0, -1).join(', ')} and ${moves.at(-1)}`);
+
+/** "After fxe4, White takes the knight on c6 with dxc6, and Black trades queens with Qxd1+." It ends with the last move that matters. */
+function walk(line: Line, from: number, begin: { after?: string; with?: string }, told: Set<string>, minPoint: number): string | null {
+  const plies = line.moves.slice(0, from + MAX_PLIES).map((_move, i) => (i < from ? null : { ...describePly(line, i, told), side: sideOf(line.all[i]) }));
+  const last = plies.findLastIndex((ply) => ply !== null && ply.weight >= minPoint);
+  if (last < 0) return null;
+  const sentences: string[] = [];
+  let named: string[] = [];
+  let isPair = true;
+  for (const ply of plies.slice(from, last + 1)) {
+    const { deed, san, side } = ply!;
+    if (!deed) {
+      named.push(san);
+      continue;
+    }
+    const step = `${side} ${deed} with ${san}`;
+    if (named.length === 0 && !isPair) {
+      sentences.push(`${sentences.pop()!.slice(0, -1)}, and ${step}.`);
+      isPair = true;
+      continue;
+    }
+    const isFirst = sentences.length === 0;
+    const after = isFirst && begin.after ? [begin.after, ...named] : named;
+    const start = [isFirst && begin.with ? `with ${begin.with} instead` : '', after.length > 0 ? `after ${listMoves(after)}` : ''].filter(Boolean).join(', ');
+    sentences.push(start ? `${start[0].toUpperCase()}${start.slice(1)}, ${step}.` : `${step}.`);
+    named = [];
+    isPair = false;
+  }
+  return sentences.join(' ');
+}
+
+export interface WalkInput {
+  move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>;
+  verdict: string;
+  before: EngineEval;
+  after: EngineEval;
+  /** The short explanation. It is not told again. */
+  shown: string;
+}
+
+const readTold = (shown: string): Set<string> => new Set([...shown.matchAll(/(?:which|and|it|to) ([a-z][^.,]*)/g)].map(([, text]) => text));
+
+/** The best line of a position, from the reply on. */
+export function writePositionWalkthrough(fen: string, scores: EngineEval, shown: string): string {
+  const start = readFen(fen);
+  const line = start && followLine(start, scores.pvs[0]?.moves ?? []);
+  if (!line || line.moves.length < 3) return '';
+  const [best, reply] = line.moves;
+  const replySan = makeSan(line.all[1], reply);
+  const isReplyTold = shown.includes(replySan);
+  const after = isReplyTold ? replySan : makeSan(line.all[0], best);
+  const write = (minPoint: number): string | null => walk(line, isReplyTold ? 2 : 1, { after }, readTold(shown), minPoint);
+  return write(POINT) ?? write(SMALL_POINT) ?? '';
+}
+
+/** The sentences that make a short explanation longer, or an empty text. */
+export function writeWalkthrough({ move, verdict, before, after, shown }: WalkInput): string {
+  const start = readFen(move.fenBefore);
+  const next = readFen(move.fenAfter);
+  if (!start || !next) return '';
+  const told = readTold(shown);
+  const reply = followLine(next, after.pvs[0]?.moves ?? []);
+  const best = followLine(start, before.pvs[0]?.moves ?? []);
+  const [first] = reply.moves;
+  const isReplyTold = first !== undefined && shown.includes(makeSan(next, first));
+  const write = (minPoint: number): string =>
+    [
+      walk(reply, isReplyTold ? 1 : 0, isReplyTold ? { after: makeSan(next, first) } : {}, new Set(told), minPoint),
+      IS_BAD.includes(verdict) && best.moves[0] ? walk(best, 1, { with: makeSan(start, best.moves[0]) }, new Set(told), minPoint) : null,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  return write(POINT) || write(SMALL_POINT);
+}

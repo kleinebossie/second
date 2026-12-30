@@ -75,6 +75,7 @@ const {
 }));
 
 // These tests are about the language model, so code finds no text of its own.
+vi.mock('../src/core/positionText.js', () => ({ writePositionText: async () => null }));
 vi.mock('../src/core/openingSentence.js', async (load) => ({
   ...(await load<typeof import('../src/core/openingSentence.js')>()),
   writeCodeText: async () => null,

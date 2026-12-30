@@ -16,12 +16,13 @@ const play = (pos: Chess, move: NormalMove): Chess => {
   return next;
 };
 
-/** "attacks the king and the knight on c5 at once", when one of the targets stands on `won`. */
+/** "attacks the king and the knight on c5 at once" or "gives check and uncovers an attack on the queen on d6", when one of the targets stands on `won`. */
 export function doubleAttack(pos: Chess, move: NormalMove, won: Square): string | null {
   const after = play(pos, move);
   const me = pos.turn;
   if (after.isEnd() || isEnPrise(after, move.to)) return null;
   const opponent = opposite(me);
+  const isDirect = (square: Square): boolean => seenFrom(after, move.to).has(square);
   const isTarget = (square: Square): boolean => {
     const attackers = attackersOf(after, square, me).filter((from) => from === move.to || !seenFrom(pos, from).has(square));
     if (attackers.length === 0) return false;
@@ -32,8 +33,14 @@ export function doubleAttack(pos: Chess, move: NormalMove, won: Square): string 
   const targets = [...after.board[opponent]].filter(isTarget).sort((a, b) => worthOf(roleAt(after, b)) - worthOf(roleAt(after, a)));
   if (targets.length < 2 || !targets.includes(won)) return null;
   const other = targets.find((square) => square !== won)!;
-  const names = targets.filter((square) => square === won || square === other).map((square) => (roleAt(after, square) === 'king' ? 'the king' : `the ${nameAt(after, square)}`));
-  return `attacks ${names.join(' and ')} at once`;
+  const nameOf = (square: Square): string => (roleAt(after, square) === 'king' ? 'the king' : `the ${nameAt(after, square)}`);
+  const pair = targets.filter((square) => square === won || square === other);
+  const direct = pair.filter(isDirect);
+  if (direct.length === 2) return `attacks ${pair.map(nameOf).join(' and ')} at once`;
+  const [uncovered] = pair.filter((square) => !isDirect(square));
+  if (direct.length === 0) return null;
+  const hits = roleAt(after, direct[0]) === 'king' ? 'gives check' : `attacks ${nameOf(direct[0])}`;
+  return `${hits} and uncovers ${roleAt(after, uncovered) === 'king' ? 'a check' : `an attack on ${nameOf(uncovered)}`}`;
 }
 
 /** The attacked piece is lost wherever it goes. `pos` is the position in which its owner moves. */

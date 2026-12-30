@@ -241,6 +241,10 @@ vi.mock('../src/core/claimGuard.js', async (load) => {
 
 // Most tests here are about the text of the model. The panel only asks for that when code has no text.
 const codeText = vi.hoisted(() => ({ isOn: false }));
+vi.mock('../src/core/positionText.js', async (load) => {
+  const real = await load<typeof import('../src/core/positionText.js')>();
+  return { writePositionText: (...args: Parameters<typeof real.writePositionText>) => (codeText.isOn ? real.writePositionText(...args) : Promise.resolve(null)) };
+});
 vi.mock('../src/core/openingSentence.js', async (load) => {
   const real = await load<typeof import('../src/core/openingSentence.js')>();
   return {
@@ -2762,7 +2766,19 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(el('model-banner').style.display).not.toBe('none');
       });
 
-      it('keeps its sentences around those of the model in a longer text', async () => {
+      it('adds the next moves in a longer text, also without the model', async () => {
+        click('btn-explain-move', 1);
+        await settle(60);
+        const short = text('output-text');
+        click('btn-more-detail', 1);
+        await settle(60);
+        expect(text('output-text').startsWith(short)).toBe(true);
+        expect(text('output-text').slice(short.length)).toMatch(/White .* with \S+\./);
+        expect(text('btn-more-detail')).toBe('Shorter');
+        expect(mockGenerate).not.toHaveBeenCalled();
+      });
+
+      it('lets the model add a sentence only after Regenerate', async () => {
         click('btn-explain-move', 1);
         await settle(60);
         const short = text('output-text');
@@ -2770,11 +2786,21 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           onTok?.(' Black defends the pawn with Nc6.');
           return { text: 'Black defends the pawn with Nc6.' };
         });
-        click('btn-more-detail', 1);
+        click('btn-regenerate', 1);
         await settle(60);
-        const long = text('output-text');
-        expect(long).toContain('Black defends the pawn with Nc6.');
-        expect(long.replace(' Black defends the pawn with Nc6.', '')).toBe(short);
+        const again = text('output-text');
+        expect(again).toContain('Black defends the pawn with Nc6.');
+        expect(again.replace(' Black defends the pawn with Nc6.', '')).toBe(short);
+      });
+
+      it('explains a position without the model', async () => {
+        tabResponse = { ...nextMove(), selectedMoveSan: undefined, activePly: 0 };
+        push(tabResponse);
+        await settle(30);
+        click('btn-explain-move', 1);
+        await settle(60);
+        expect(text('output-text')).toMatch(/The best move is \S+/);
+        expect(mockGenerate).not.toHaveBeenCalled();
       });
     });
 

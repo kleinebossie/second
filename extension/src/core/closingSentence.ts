@@ -83,7 +83,7 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
   return join([now, `The best move is ${bestSan}, which ${avoids ?? (stillAhead ? `keeps more of ${me}'s advantage` : 'gives better chances')}.`]);
 }
 
-function describeReply(start: Chess, next: Chess, { after, move, opening }: ClosingInput, isMistake: boolean): string | null {
+export function describeReply(start: Chess, next: Chess, { after, move, opening }: Pick<ClosingInput, 'after' | 'move' | 'opening'>, isMistake: boolean): string | null {
   const line = after.pvs[0]?.moves ?? [];
   const reply = readMove(next, line[0]);
   const played = readMove(start, move.uci);

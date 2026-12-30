@@ -255,7 +255,7 @@ const leavesPiece: Rule = ({ before, after, move, me }) => {
 
 const blocksOwnBishop: Rule = ({ before, after, move, me }) => {
   const room = (pos: Chess, square: Square) => seenFrom(pos, square).diff(pos.board[me]).size();
-  const blocked = [...after.board.pieces(me, 'bishop')].find((square) => square !== move.to && room(after, square) <= 2 && room(before, square) - room(after, square) >= 2);
+  const blocked = [...after.board.pieces(me, 'bishop')].find((square) => square !== move.to && rowFor(square, me) === 0 && room(after, square) <= 2 && room(before, square) - room(after, square) >= 2);
   return blocked === undefined ? null : { kind: 'blocks own', weight: 2, text: `blocks the ${nameAt(after, blocked)}`, square: blocked };
 };
 

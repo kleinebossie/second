@@ -46,6 +46,7 @@ import {
   showExplanationError,
   showNoUsableText,
   showWasmBlocked,
+  writeLongerText,
   writeWithModel,
 } from './explanationRun.js';
 import { isPlayingInOtherTab } from './otherTabs.js';
@@ -58,6 +59,7 @@ import {
   getDefaultPlaceholderText,
   getModelNextStepText,
   labelMove,
+  renderCommentary,
   renderEngineIntelligence,
   renderIdleContent,
   renderLoadingState,
@@ -822,8 +824,8 @@ export async function runExplanation(
       }
       scrollToModelBanner();
     };
-    // Code writes a short text about a move, and only the other texts always need the model
-    const mayNeedNoModel = detail === 'short' && !run.isPositionMode && !options.bypassCache;
+    // Code writes the short texts, and only the other ones always need the model
+    const mayNeedNoModel = detail === 'short' && !options.bypassCache;
     if (!isDownloaded && !mayNeedNoModel) return await askForModel();
 
     showRunStarted(run, isModelLoaded || mayNeedNoModel);
@@ -837,6 +839,11 @@ export async function runExplanation(
     if (!isCurrentRun(run)) return;
     const shown = code && showCodeText(run, code, basis);
     if (shown && mayNeedNoModel) return await saveAndShowExplanation(run, shown, evals);
+    const longer = shown && !options.bypassCache && writeLongerText(run.moveCtx, evals, shown.text, shown.verdict?.verdict);
+    if (longer) {
+      renderCommentary(longer, run.moveCtx);
+      return await saveAndShowExplanation(run, { ...shown, text: longer }, evals);
+    }
     if (!isDownloaded) return await askForModel();
 
     run.waitsForModel = !code;
