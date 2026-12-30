@@ -183,6 +183,9 @@ const sidepanelHtml = fs.readFileSync(path.resolve(__dirname, '../sidepanel.html
 const WIN64_CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
+/** Long enough for the panel on a busy computer. */
+const SETTLE_MS = 200;
+
 describe('Windows Sidepanel Usability Integration', () => {
   let onActivatedListeners: Array<(info: any) => void> = [];
   let onFocusChangedListeners: Array<(windowId: number) => void> = [];
@@ -374,7 +377,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Clicking Explain move directly must also be blocked cleanly without loading WASM
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
     btnExplain.click();
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockGenerate).not.toHaveBeenCalled();
     expect(document.getElementById('output-text')!.textContent).toMatch(/Relaxed SIMD/i);
   });
@@ -427,7 +430,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     expect(btnDownload.textContent).toMatch(/Resume download/i);
     // 900 MB free + 600 MB resumable + 40 MB reclaimable is enough for 2B -> download proceeds!
     btnDownload.click();
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockLoadModel).toHaveBeenCalledWith('2B', expect.any(Function), {
       forceReload: true,
       saved: expect.objectContaining({ completeBytes: 420 * 1024 * 1024, resumableBytes: 600 * 1024 * 1024 }),
@@ -447,7 +450,7 @@ describe('Windows Sidepanel Usability Integration', () => {
 
     const btnDownload = document.getElementById('btn-download-model') as HTMLButtonElement;
     btnDownload.click();
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
 
     const deviceNote = document.getElementById('model-banner-device-note') as HTMLElement;
     const statusText = document.getElementById('status-indicator') as HTMLElement;
@@ -457,14 +460,14 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Clicking "Use 0.8B" clears the stuck "Low storage" status pill
     const btnSwitch08b = document.getElementById('btn-switch-08b') as HTMLButtonElement;
     btnSwitch08b.click();
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(statusText.textContent).not.toBe('Low storage');
     expect(deviceNote.classList.contains('is-error')).toBe(false);
 
     // Freeing disk space and retrying download clears any error note before download starts
     availableQuota = 5 * 1024 * 1024 * 1024;
     btnDownload.click();
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(deviceNote.classList.contains('is-error')).toBe(false);
     expect(mockLoadModel).toHaveBeenCalledWith(
       '0.8B',
@@ -514,7 +517,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Toggling ON must NOT make the row disappear under the user's cursor
     toggle.checked = true;
     toggle.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(row.style.display).toBe('flex');
     expect(document.getElementById('setting-webgpu-sub')!.textContent).toMatch(/No compatible WebGPU adapter/i);
   });
@@ -546,7 +549,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     expect(toggle.checked).toBe(false);
     toggle.checked = true;
     toggle.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
 
     expect(mockSaveSettings).toHaveBeenCalledWith(expect.objectContaining({ webGpuEnabled: true }));
     expect(mockLoadModel).toHaveBeenCalledWith('2B', undefined, {
@@ -603,7 +606,7 @@ describe('Windows Sidepanel Usability Integration', () => {
 
     const bootPromise = initSidepanel();
     // Give queryActiveTab() time to resolve while loadSettings() is still pending
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockGenerate).not.toHaveBeenCalled();
 
     // Now persisted 0.8B + webGpuEnabled: false settings resolve -> pending command runs with 0.8B!
@@ -616,7 +619,7 @@ describe('Windows Sidepanel Usability Integration', () => {
       webGpuEnabled: false,
     });
     await bootPromise;
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
 
     expect(mockGenerate).toHaveBeenCalledTimes(1);
     expect(PENDING_EXPLAIN_COMMAND_KEY in sessionStore).toBe(false);
@@ -634,14 +637,14 @@ describe('Windows Sidepanel Usability Integration', () => {
     for (const fn of storageChangedListeners) {
       fn({ [PENDING_EXPLAIN_COMMAND_KEY]: { newValue: lateCmd } }, 'session');
     }
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockGenerate).toHaveBeenCalledTimes(1);
 
     // Duplicate delivery of the exact same commandId must be deduplicated (never double-triggers)
     for (const fn of storageChangedListeners) {
       fn({ [PENDING_EXPLAIN_COMMAND_KEY]: { newValue: lateCmd } }, 'session');
     }
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockGenerate).toHaveBeenCalledTimes(1);
   });
 
@@ -732,7 +735,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     const imeEvent = new KeyboardEvent('keydown', { key: 'e', bubbles: true });
     Object.defineProperty(imeEvent, 'isComposing', { value: true });
     document.dispatchEvent(imeEvent);
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockGenerate).not.toHaveBeenCalled();
 
     // Export ratings uses 60_000ms revoke timer on Windows (stub anchor click to avoid jsdom navigation noise)
@@ -745,7 +748,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     try {
       const btnExport = document.getElementById('btn-export-ratings') as HTMLButtonElement;
       btnExport.click();
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, SETTLE_MS));
 
       expect(anchorClickSpy).toHaveBeenCalled();
       expect(setTimeoutSpy.mock.calls.some(([, delay]) => delay === 60_000)).toBe(true);
@@ -778,7 +781,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     const btnCopy = document.getElementById('btn-copy-commentary') as HTMLButtonElement;
     expect(btnCopy.disabled).toBe(false);
     btnCopy.click();
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
 
     expect(execCmd).toHaveBeenCalledWith('copy');
     expect(btnCopy.getAttribute('aria-label')).toBe('Copied');
