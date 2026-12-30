@@ -117,12 +117,15 @@ function refuteSecond(fen: string, before: EngineEval, san: string): string | nu
   if (mate > 0) return mate === 1 ? `${name} would be checkmate` : `${next.turn === 'white' ? 'White' : 'Black'} would force checkmate, starting with ${name}`;
   // A trade that starts with a protected piece is hard to call a win
   if (capturedRole(next, reply) && !isEnPrise(next, reply.to)) return null;
+  const taken = capturedRole(next, reply);
   const gain = namedGain(next, second.moves.slice(1));
   const played = readMove(start, best.moves[0]);
   if (!gain || !played || ONLY_PAWNS.test(gain)) return null;
   const after = start.clone();
   after.play(played);
-  return after.isEnd() || namedGain(after, best.moves.slice(1)) === gain ? null : `${name} would win ${gain}`;
+  if (after.isEnd() || namedGain(after, best.moves.slice(1)) === gain) return null;
+  // The piece that falls now is what a reader sees, not what is left after a long line
+  return taken && taken !== 'pawn' && !gain.includes('exchange') ? `${name} would take the ${taken}` : `${name} would win ${gain}`;
 }
 
 function closeGoodMove({ after, before, facts, instead, move, opening, san, verdict }: ClosingInput, bestSan: string, me: Side, played: Standing | null): string {

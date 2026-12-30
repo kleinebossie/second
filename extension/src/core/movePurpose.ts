@@ -186,6 +186,8 @@ const placesKnight: Rule = ({ after, move, me, role, captured, isSafe }) => {
 
 const passedPawn: Rule = ({ after, move, me, role }) => {
   if (role !== 'pawn' || !passedPawns(after, me).includes(move.to)) return null;
+  // Taken en passant
+  if (after.epSquare !== undefined && [...after.allDests().entries()].some(([from, dests]) => after.board.pawn.has(from) && dests.has(after.epSquare!))) return null;
   const text = squareFile(move.from) === squareFile(move.to) ? 'pushes the passed pawn' : `creates a passed pawn on ${makeSquare(move.to)}`;
   return { kind: 'passed', weight: 1.6 + rowFor(move.to, me) * 0.2, text, square: move.to };
 };

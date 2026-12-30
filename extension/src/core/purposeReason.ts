@@ -57,7 +57,8 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   // A piece that is taken right away does nothing more than that
   const isTaken = reply?.to === first.to;
   const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && (!isTaken || LAST_DEEDS.includes(purpose.kind))) ?? null;
-  if ((top && top.weight >= 1.9) || !second || second.to === reply.to) return top;
+  // Out of check, the second move is forced and shows no plan
+  if ((top && top.weight >= 1.9) || !second || second.to === reply.to || line.all[2].isCheck()) return top;
   const plan = purposesOf(line.all[2], second).find((purpose) => !skip(purpose) && !NO_PLAN.includes(purpose.kind));
   if (!plan || plan.weight < 2) return top;
   const isPlain = PLAIN_PLANS.includes(plan.kind) || !isOnBoard(line.all[1], plan.text);
