@@ -9,7 +9,7 @@ import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
-import { damageOf, type Purpose, type PurposeKind, purposesOf, withTurn } from './movePurpose.js';
+import { damageOf, type Purpose, type PurposeKind, purposesOf, seenFrom, withTurn } from './movePurpose.js';
 import { fileSquares } from './pawnFeatures.js';
 import { AS_GOOD, chanceOf, changes, isConvincing, type MoveReason, nameLoss, negate, outcomeOf, readFen } from './moveReason.js';
 import { departed, isStillThreat, nameTrap, pinnedGuard, sharpenAttack, wasHanging } from './tactics.js';
@@ -66,6 +66,16 @@ function wonNext({ all, moves }: Line, uciMoves: string[]): string | null {
   return `the ${role} on ${makeSquare(moves[2].to)} with ${makeSan(pos, moves[2])}`;
 }
 
+/** "e6, which attacks the knight on d5": the first move protects the square of a later pawn move or piece that hits something. */
+function thirdMove(pos: Chess, uciMoves: string[], skip: Skip): Purpose | null {
+  const { all, moves } = followLine(pos, uciMoves.slice(0, 5));
+  const [first, , , , third] = moves;
+  if (!third || third.from === first.to || moves[3].to === third.to || all.slice(1, 5).some((at) => at.isCheck()) || capturedRole(all[4], third)) return null;
+  if (!all[4].board.has(first.to) || !seenFrom(all[4], first.to).has(third.to) || seenFrom(pos, first.from).has(third.to)) return null;
+  const hit = purposesOf(all[4], third).find((purpose) => !skip(purpose) && ['attacks', 'fork', 'break', 'hits pinned'].includes(purpose.kind) && purpose.weight >= 2.2);
+  return hit && isOnBoard(pos, hit.text) ? { kind: 'plan', weight: 2, text: `${makeSan(all[4], third)}, which ${hit.text}` } : null;
+}
+
 /** The main purpose of the first move of a line. When that is a small one, the next move of the same side can show the idea. */
 export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | null {
   const line = followLine(pos, uciMoves.slice(0, 3));
@@ -94,7 +104,7 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   // A piece that has to run away follows no plan
   if (later.some(({ kind }) => kind === 'saves') && !(line.all[1].isCheck() && later[0].kind === 'fork')) return top;
   const plan = later.find((purpose) => !skip(purpose) && !NO_PLAN.includes(purpose.kind));
-  if (!plan || plan.weight < 2) return top;
+  if (!plan || plan.weight < 2) return thirdMove(pos, uciMoves, skip) ?? top;
   // Nothing has to prepare a move that is there already
   if (pos.isLegal(second) && purposesOf(pos, second).some(({ text }) => text === plan.text)) return top;
   // The reply can make it possible, and then the reader does not see it on the board

@@ -94,6 +94,9 @@ describe('check of what the model says', () => {
     expect(formatNotes(input)).toContain('White is still slightly better. After Bf5, Ba3 loses');
     expect(checkCoachText(input, 'Bf6 lets White play Ba3, which threatens to win the exchange with Bxf8. Bf5 develops the bishop, and then Black can play Bxa3 after Ba3.')).toEqual([]);
     expect(checkCoachText(input, 'Bf6 lets White play Ba3, which threatens to win the exchange with Bxf8. Bf5 develops the bishop, and White plays Bxa3.')).toContain('side White Bxa3');
+    // Here the opponent loses the bishop, so the player's own move is no danger
+    expect(checkCoachText(input, 'Bf6 lets White play Ba3, which threatens to win the exchange with Bxf8. Bf5 develops the bishop, and after Bf5, Ba3 loses a bishop to Bxa3.')).toEqual([]);
+    expect(checkCoachText(input, 'Bf6 lets White play Ba3, which threatens to win the exchange with Bxf8. Bf5 develops the bishop, and if White plays Ba3, Bxa3 wins it.')).toEqual([]);
   });
 
   it('does not turn a move that is just as good into a better one', () => {

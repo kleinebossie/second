@@ -72,7 +72,7 @@ describe('longer texts', () => {
     }));
     expect(text).toBe(
       'After fxe4, White takes the knight on c6 with dxc6, and Black trades queens with Qxd1+. White takes back with Kxd1, and Black takes the knight on f3 with exf3. ' +
-        'With Ng5 instead, Black takes the pawn on d4 with Qxd4, and White attacks the pawn on b7 with Qb3. Black pins the knight on c3 to the king with Qb4.'
+        'With Ng5 instead, Black takes the pawn on d4 with Qxd4, and White attacks the pawn on b7 with Qb3. Black pins the knight on c3 to the king with Qb4, and White takes the pawn on e6 with Qxe6+.'
     );
   });
 

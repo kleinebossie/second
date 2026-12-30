@@ -2827,7 +2827,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         await settle(60);
         expect(mockGenerate.mock.calls[0][0]).toContain('MAIN POINT: Bb5 develops the bishop.');
         expect(text('output-text')).toBe(words);
-        const next = 'Black then hits the bishop on b5 with a6.';
+        const next = 'Black then hits the bishop on b5 with a6, and White moves it out of danger with Ba4.';
         mockGenerate.mockImplementation(say(next));
         click('btn-more-detail', 1);
         await settle(60);

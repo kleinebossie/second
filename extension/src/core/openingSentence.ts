@@ -17,7 +17,7 @@ import { type Purpose, type PurposeKind, attackersOf, nameAt, purposesOf, roleAt
 import { chanceOf, findMoveReason, type MoveReason, mateFor, readFen, wasOnlyBestGood } from './moveReason.js';
 import { COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
 import { findRefutedCapture } from './refutedCapture.js';
-import { smallPurpose } from './smallPurpose.js';
+import { makesRoom, smallPurpose } from './smallPurpose.js';
 import { departed, doubleAttack, isStillThreat, isTrapped, nameTrap, pinnedGuard, wasHanging } from './tactics.js';
 import { findThreatReason } from './threatReason.js';
 
@@ -213,6 +213,8 @@ const MIN_JUMP = 200;
 const pointsFor = (score: EngineScore, side: Color): number => (score.type === 'mate' ? 0 : side === 'white' ? score.value : -score.value);
 const MAX_MATE = 3;
 const MIN_SIMPLE_WEIGHT = 1.2;
+/** A smaller purpose says less than what the move makes possible. */
+const MIN_PLAIN_WEIGHT = 1.6;
 /** These need no search: they hold on the board right after the move. */
 const PROVEN: PurposeKind[] = ['wins', 'trade', 'saves', 'defends', 'develops', 'castles', 'pins', 'blocks', 'offers', 'answers'];
 
@@ -261,12 +263,14 @@ function openSimpleMove(san: string, start: Chess, played: NormalMove, next: Che
   if (start.isCheck()) return `${san} gets out of check.`;
   const falls = fallenIn(next, line);
   const [purpose] = purposesOf(start, played).filter(({ kind, square }) => !(kind === 'defends' && falls.includes(square!)));
-  const small = purpose && purpose.weight >= MIN_SIMPLE_WEIGHT ? purpose.text : smallPurpose(start, played);
+  const plan = ideaOf(start, [makeUci(played), ...line], () => false);
+  const isPlain = !purpose || purpose.weight < MIN_PLAIN_WEIGHT;
+  if (isPlain && plan?.kind === 'plan' && !plan.text.startsWith('K') && plan.text.includes('which ') && !next.isCheck()) return `${san} prepares ${plan.text}.`;
+  const small = (isPlain ? makesRoom(start, [makeUci(played), ...line]) : null) ?? (purpose && purpose.weight >= MIN_SIMPLE_WEIGHT ? purpose.text : smallPurpose(start, played)) ?? (isPlain ? makesRoom(start, [makeUci(played), ...line], true) : null);
   // A pawn that falls anyway is no goal
   const own = /^(?:brings the king closer to its own|supports|adds protection to) .* on (\w\d)$/.exec(small ?? '')?.[1];
   const deed = own && falls.some((square) => makeSquare(square) === own) ? null : small;
   if (deed && deed !== 'gives check') return `${san} ${deed}.`;
-  const plan = ideaOf(start, [makeUci(played), ...line], () => false);
   if (plan?.kind === 'plan') return deed ? `${san} gives check and prepares ${plan.text}.` : `${san} prepares ${plan.text}.`;
   return deed && `${san} ${deed}.${losesCastling(next, reply)}`;
 }
@@ -313,6 +317,37 @@ function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null
 /** A knight and a bishop can be traded later in the line. The reader sees the one that falls first. */
 const nameTaken = (gain: string, role: string | undefined): string => (role === 'knight' || role === 'bishop' ? gain.replace(/^a (knight|bishop)\b/, `a ${role}`) : gain);
 
+/** Rab8 does not win the pawn that dxe5 takes, when that pawn was already lost before. */
+function wasWonAlready(start: Chess, line: string[], gain: string): boolean {
+  const [first, , second] = followLine(start, line).moves;
+  return ONLY_PAWNS.test(gain) && second !== undefined && capturedRole(start, first) === undefined && start.isLegal(second) && capturedRole(start, second) !== undefined && isEnPrise(start, second.to);
+}
+
+/** "attacks the queen on f6 and the bishop on b6 at once": how a quiet move wins something. */
+function winningAttack(start: Chess, line: string[]): string | null {
+  const { all, moves } = followLine(start, line);
+  if (!moves[0] || capturedRole(start, moves[0])) return null;
+  const [, reply, second] = moves;
+  const taken = second && capturedRole(all[2], second) ? (reply.to === second.to ? reply.from : second.to) : undefined;
+  return taken === undefined ? null : doubleAttack(start, moves[0], taken);
+}
+
+/** A quiet move is only a threat when it attacks something itself. */
+function isRealThreat(pos: Chess, move: NormalMove): boolean {
+  if (capturedRole(pos, move) || move.promotion || makeSan(pos, move).endsWith('+')) return true;
+  return purposesOf(pos, move).some(({ kind }) => ['fork', 'attacks', 'hits pinned', 'pins', 'mate threat'].includes(kind));
+}
+
+/** After 28. Rxa8 Nxa8, the threat of Nd2 is still there. */
+async function isThreatLeft(start: Chess, line: string[], threat: NormalMove, loss: string, search: Search): Promise<boolean> {
+  const { all, moves } = followLine(start, line.slice(0, 2));
+  if (!moves[1] || !capturedRole(start, moves[0]) || moves[1].to !== moves[0].to || !all[2] || all[2].isCheck()) return false;
+  const again = withTurn(all[2], opposite(start.turn));
+  if (again.isCheck() || again.isEnd() || !again.isLegal(threat)) return false;
+  const pv = (await search(makeFen(again.toSetup())))?.pvs[0];
+  return pv !== undefined && pv.moves[0] === makeUci(threat) && threatGain(again, threat, pv.moves) === loss;
+}
+
 /** What a good move wins, stops, threatens or does, as a full sentence. Null when it only makes a normal move. */
 async function findDeed(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);
@@ -343,7 +378,11 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const gain = namedGain(start, line);
   // A piece that takes back wins nothing
   const isTakingBack = start.halfmoves === 0 && played !== null && capturedRole(start, played) !== undefined;
-  if (gain) return isTakingBack ? null : gain === 'a new queen' ? null : `${san} wins ${nameTaken(gain, played ? capturedRole(start, played) : undefined)}.`;
+  if (gain && !wasWonAlready(start, line, gain)) {
+    if (isTakingBack || gain === 'a new queen') return null;
+    const double = played && winningAttack(start, line);
+    return `${san} ${double ? `${double} and ` : ''}wins ${nameTaken(gain, played ? capturedRole(start, played) : undefined)}.`;
+  }
 
   const withoutMove = withTurn(start, opponent);
   const threat = start.isCheck() ? null : await searchFrom(withoutMove);
@@ -354,9 +393,13 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     const mate = mateFor(threat, opponent);
     if (mate > 0 && mate <= MAX_MATE) return `${san} stops the threat of checkmate with ${name}.`;
     const loss = threatGain(withoutMove, threatMove, threatPv.moves);
-    if (loss) return `${san} stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.`;
+    if (loss && isRealThreat(withoutMove, threatMove) && !(await isThreatLeft(start, line, threatMove, loss, search))) return `${san} stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.`;
   }
 
+  // The other side would take the piece, so the move saves it too
+  const role = played && start.board.getRole(played.from);
+  const isSaving = played !== null && !capturedRole(start, played) && purposesOf(start, played).some(({ kind }) => kind === 'saves') && (threatPv?.moves.slice(0, 5).some((uci, i) => i % 2 === 0 && uci.slice(2, 4) === makeSquare(played.from)) ?? false);
+  const saves = isSaving ? `moves the ${role} out of danger and ` : '';
   const again = withTurn(next, mover);
   // A piece that is taken right away threatens nothing
   const isTaken = pv.moves[0]?.slice(2, 4) === move.uci.slice(2, 4);
@@ -366,13 +409,13 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   if (plan && planMove && planPv) {
     const name = makeSan(again, planMove);
     const mate = mateFor(plan, mover);
-    if (mate > 0 && mate <= MAX_MATE) return `${san} threatens checkmate${mate === 1 ? ' with' : ', starting with'} ${name}.`;
+    if (mate > 0 && mate <= MAX_MATE) return `${san} ${saves}threatens checkmate${mate === 1 ? ' with' : ', starting with'} ${name}.`;
     const win = threatGain(again, planMove, planPv.moves);
     const jump = pointsFor(planPv.score, mover) - pointsFor(pv.score, mover);
-    if (win && (chanceOf(planPv.score, mover) - chance >= MIN_CHANCE || jump >= MIN_JUMP)) return `${san} threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
+    if (win && (chanceOf(planPv.score, mover) - chance >= MIN_CHANCE || jump >= MIN_JUMP)) return `${san} ${saves}threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
   }
   const idea = ideaOf(start, line, ({ kind }) => ['wins', 'air', 'develops', 'castles', 'plan'].includes(kind));
-  return idea && idea.kind !== 'plan' && idea.weight >= 1.9 && !(played && capturedRole(start, played)) ? `${san} ${idea.text}.` : null;
+  return idea && idea.kind !== 'plan' && idea.weight >= 1.9 && !(played && capturedRole(start, played)) ? `${san} ${idea.kind === 'saves' ? '' : saves}${idea.text}.` : null;
 }
 
 /** The first sentence about a good move. */
@@ -426,7 +469,8 @@ function describeBest(move: PlayedMove, before: EngineEval, reply: EngineEval, i
   // Moves of the other side in the lines without the best move
   const others = [reply.pvs[0]?.moves ?? [], ...before.pvs.slice(1).map(({ moves }) => moves.slice(1))].flatMap((moves) => moves.filter((_, i) => i % 2 === 0).slice(0, 3));
   const isUsed = (from: Square, to: Square): boolean => others.some((uci) => uci.slice(0, 4) === makeSquare(from) + makeSquare(to));
-  const found = (isGood ? null : find(true)) ?? find(false) ?? smallPurpose(start, best, isUsed);
+  const plain = (isGood ? null : find(true)) ?? find(false);
+  const found = (plain && plain !== 'gives the king room to move' ? plain : null) ?? makesRoom(start, line) ?? plain ?? smallPurpose(start, best, isUsed) ?? makesRoom(start, line, true);
   const text = found && nameTrap(found, start, best);
   // More room is true, but it does not tell why the move is better
   return text && text !== 'gives check' && !text.endsWith('more room') ? `${makeSan(start, best)} ${text}` : undefined;
@@ -569,7 +613,10 @@ export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'inste
   if (text && why && !text.opening.includes('checkmate')) return { opening: `${text.opening} ${why}`, closing: text.closing };
   if (!text || !isMistake(input.verdict)) return text;
   const answer = await describeAnswer(input, `${text.opening} ${text.closing}`, search);
-  return answer ? { opening: text.opening, closing: join([text.closing, answer]) } : text;
+  if (!answer) return text;
+  // "makes room for Nc6 ... with Nc6, because c6 is free" would tell it twice
+  const room = / makes room for (\S+?)[, .]/.exec(text.closing)?.[1];
+  return { opening: text.opening, closing: join([text.closing, room && answer.includes(` with ${room}, `) ? answer.replace(/, because \S+ is free/, '') : answer]) };
 }
 
 const join = (sentences: string[]): string => sentences.filter(Boolean).join(' ');

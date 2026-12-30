@@ -1,9 +1,11 @@
 /** What a quiet move does when it has no bigger purpose. Too small to explain a mistake, but better than nothing. */
 
+import { between } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
+import { makeSan } from 'chessops/san';
 import type { NormalMove, Square } from 'chessops/types';
 import { makeSquare, opposite, squareFile, squareRank } from 'chessops/util';
-import { isEnPrise } from './claimBoard.js';
+import { capturedRole, followLine, isEnPrise } from './claimBoard.js';
 import { attackersOf, CENTER, nameAt, roleAt, seenFrom, withTurn } from './movePurpose.js';
 import { passedPawns, rowFor } from './pawnFeatures.js';
 
@@ -51,6 +53,25 @@ function rooksPurpose(start: Chess, next: Chess, { to }: NormalMove): string | n
   if (!isLinked(next)) return null;
   if (squareFile(a) === squareFile(b)) return [a, b].includes(to) ? `doubles the rooks on the ${makeSquare(a)[0]}-file` : null;
   return !isLinked(start) && ![a, b].includes(to) ? 'connects the rooks' : null;
+}
+
+/** "makes room for Nh2": the piece stood in the way of a move that comes later in the line. Room for a rook or a queen says less. */
+export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false): string | null {
+  const { all, moves } = followLine(start, uciMoves.slice(0, 7));
+  const [first] = moves;
+  if (!first || capturedRole(start, first) || makeSan(start, first).startsWith('O-O')) return null;
+  for (const i of [2, 4, 6]) {
+    const move = moves[i];
+    // Only a piece that still stands on its first square was kept in by the other one
+    if (!move || move.from === first.to || !all[i].board.has(move.from) || start.board.getRole(move.from) !== all[i].board.getRole(move.from) || !start.board[start.turn].has(move.from)) continue;
+    if (moves.slice(0, i).some(({ from, to }) => from === move.from || to === move.from)) continue;
+    if (!isForRooks && ['rook', 'queen'].includes(roleAt(all[i], move.from))) continue;
+    // The king goes there because it has to, except when a pawn makes the room
+    if (roleAt(all[i], move.from) === 'king' && !makeSan(all[i], move).startsWith('O-O') && roleAt(start, first.from) !== 'pawn') continue;
+    const isInWay = move.to === first.from || between(move.from, move.to).has(first.from);
+    if (isInWay && !(i === 2 && all[1].isCheck())) return `makes room for ${makeSan(all[i], move)}`;
+  }
+  return null;
 }
 
 /** Follows the name of the move, like a purpose. Null when the board shows nothing. */

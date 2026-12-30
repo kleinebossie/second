@@ -181,7 +181,7 @@ function findLosses(text: string, input: CoachInput, source: string): string[] {
 /** Who stands better has to match the notes. */
 function findWrongStandings(text: string, source: string): string[] {
   const told = new Set<string>();
-  const forms = [`(White|Black)(?: is| would be| would still be| would only be| has)?(?: now| still| only)*(?: be)? (${STANDING})`, `keeps (White|Black) (${STANDING})`];
+  const forms = [`(White|Black)(?: is| would be| would still be| would only be| has)?(?: now| still| only| then)*(?: be)? (${STANDING})`, `keeps (White|Black) (${STANDING})`];
   for (const form of forms) for (const [, side, word] of source.matchAll(new RegExp(form, 'g'))) told.add(`${side} ${word}`);
   const isAhead = (side: string): boolean => [...told].some((entry) => entry.startsWith(side));
   const problems: string[] = [];
@@ -204,7 +204,7 @@ const ACTS =
 const DANGER = '(?:\\bavoid(?:ing)?|\\blos(?:e|es|ing)(?: \\w+){0,2} to|\\bthreat of|\\ballows?|\\blets)';
 const LET_PLAY = '\\b(White|Black)(?: to)?(?: just| then| simply)? (?:play|take with|recapture with|respond with|reply with|answer with)';
 const IF_RE = /\b(?:[Ii]f|[Hh]ad|when|once|unless)\b[^.]*$/;
-const CLAUSE_RE = /(?<=[.!?;])\s+|, (?:but|though|although|so|while|because|which|since|and Black|and White|if)\b/;
+const CLAUSE_RE = /(?<=[.!?;])\s+|, (?:but|though|although|so|while|because|which|since|and Black|and White)\b|, (?=if\b)/;
 const SUBJECT_RE = /\b(White|Black)(?:'ll| will| can| could| should| should've| plays| has to| wanted to| was looking to| wants| wants to| gets to| needs to)\b/;
 const NOT_SUBJECT_RE = /\b(after|against|to stop|stops?|prevents?|facing|threat|because|into|for|from|by)\b/;
 
@@ -258,14 +258,20 @@ function findWrongOwners(text: string, input: CoachInput, owners: Owners): strin
   for (const clause of text.split(CLAUSE_RE)) {
     const subject = SUBJECT_RE.exec(clause);
     if (!subject || new Set(clause.match(/\b(?:White|Black)\b/g)).size > 1) continue;
-    const rest = clause.slice(subject.index + subject[0].length);
-    for (const { 0: san } of rest.matchAll(new RegExp(SAN, 'g'))) {
+    const full = clause.slice(subject.index + subject[0].length);
+    // "If Black plays Nc6, hxg4 wins a bishop": what comes after the comma is the answer
+    const rest = /\b[Ii]f\b/.test(clause.slice(0, subject.index)) ? full.split(', ')[0] : full;
+    for (const { 0: san } of rest.matchAll(new RegExp(`(?<! on )(?:${SAN})`, 'g'))) {
       if (isWrong(subject[1], san) && !NOT_SUBJECT_RE.test(rest.slice(0, rest.indexOf(san)))) problems.push(`subject ${subject[1]} ${san}`);
     }
   }
-  for (const [, san] of text.matchAll(new RegExp(`${DANGER} (${SAN})`, 'g'))) {
+  for (const found of text.matchAll(new RegExp(`${DANGER} (${SAN})`, 'g'))) {
+    const san = found[1];
     const own = owners.get(bare(san));
-    if (own?.size === 1 && own.has(input.side)) problems.push(`own move as a danger ${san}`);
+    // "After Bxe7, Qc5+ loses the queen to Bxc5": here the opponent loses it
+    const last = sentencesOf(text.slice(0, found.index)).at(-1)?.match(new RegExp(SAN, 'g'))?.at(-1);
+    const isTheirs = last !== undefined && owners.get(bare(last))?.has(otherSide(input.side)) === true;
+    if (own?.size === 1 && own.has(input.side) && !isTheirs) problems.push(`own move as a danger ${san}`);
   }
   for (const [, side, san] of text.matchAll(new RegExp(`${LET_PLAY} (${SAN})`, 'g'))) if (isWrong(side, san)) problems.push(`side ${side} play ${san}`);
   const best = bare(input.bestSan ?? '');
