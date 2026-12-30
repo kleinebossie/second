@@ -814,7 +814,8 @@ export async function runExplanation(
       if (panel.isDownloadingModel) {
         if (!panel.lastExplanation) renderPlaceholder(`Downloading Second ${run.model}...`, 'notice');
       } else {
-        panel.explainAfterDownloadKey = makePreEvalKey(run.moveCtx);
+        panel.explainAfterDownloadKey = options.bypassCache ? null : makePreEvalKey(run.moveCtx);
+        panel.wantsModel = true;
         await checkModelBanner();
         if (!isCurrentRun(run)) return;
         needsDownload = !panel.lastExplanation;

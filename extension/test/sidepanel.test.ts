@@ -294,6 +294,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockIsModelCached.mockResolvedValue(false);
     messageListeners = [];
     onActivatedListeners = [];
+    Object.assign(panel, { wantsModel: false, hasOldModel: false, explainAfterDownloadKey: null });
+    vi.mocked((await import('../src/runtime/modelMetadata.js')).hasObsoleteModelFiles).mockResolvedValue(false);
     tabResponse = {
       url: 'https://lichess.org/analysis',
       pageType: 'analysis',
@@ -712,7 +714,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(mockDeleteModelCache).toHaveBeenCalledTimes(1);
     expect(modal.classList.contains('open')).toBe(false);
-    expect(document.getElementById('model-banner')!.style.display).toBe('flex');
+    // Moves can still be explained, so the panel does not ask for the model again
+    expect(document.getElementById('model-banner')!.style.display).toBe('none');
   });
 
   it('falls back across currentWindow when lastFocusedWindow returns no tabs during revalidation', async () => {
@@ -976,7 +979,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(document.getElementById('selected-move-pill')!.textContent).toBe('Position, White to move');
     expect(btnExplain.disabled).toBe(false);
     expect(btnExplain.textContent).toContain('Explain position');
-    expect(document.getElementById('status-indicator')!.textContent).toBe('No model');
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Ready');
     expect(document.getElementById('output-text')!.textContent).toContain('Explain position');
 
     // Selecting a move switches back to Explain Move
@@ -1960,8 +1963,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
 
-    // Tailored welcome copy mentions the currently selected move when idle, and is honest without a model
-    expect(document.getElementById('output-text')!.textContent).toMatch(/Download the model to explain 2\.\.\. \S+\./);
+    // Tailored welcome copy mentions the currently selected move when idle
+    expect(document.getElementById('output-text')!.textContent).toMatch(/Explain 2\.\.\. \S+ with E/);
 
     const sentMessages: any[] = [];
     (globalThis as any).chrome.tabs.sendMessage = vi.fn(
@@ -3319,17 +3322,21 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       return ctl;
     };
 
-    it('shows the engine result before and during the download, without calling the model', async () => {
+    it('offers the model only when a text needs it, and shows the engine result while it downloads', async () => {
       await settle(600);
-      expect(text('output-text')).toContain('From Stockfish');
-      expect(text('output-text')).toContain('Download the model to explain why.');
+      const banner = document.getElementById('model-banner')!;
+      expect(banner.style.display).toBe('none');
+      expect(text('output-text')).toMatch(/Explain .* with E/);
+      expect(text('output-text')).toContain('Lichess Cloud Eval');
       const verdict = text('selected-move-verdict');
       expect(verdict).not.toBe('');
 
       click('btn-explain-move');
       await settle(30);
+      expect(banner.style.display).toBe('flex');
       expect(text('selected-move-verdict')).toBe(verdict);
       expect(text('output-text')).toContain('From Stockfish');
+      expect(text('output-text')).toContain('Download the model above, and Second will explain this move.');
 
       startDownload();
       await settle(10);
@@ -3341,8 +3348,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       push({ ...tabResponse, moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'], selectedMoveSan: 'Bb5', activePly: 5 });
       await settle(600);
       expect(mockStockfishEvaluate).toHaveBeenCalled();
-      expect(text('output-text')).toContain('3. Bb5');
-      expect(text('output-text')).toContain('You can explain this move when the download finishes.');
+      expect(text('output-text')).toContain('Explain 3. Bb5 with E');
       expect(mockGenerate).not.toHaveBeenCalled();
     });
 

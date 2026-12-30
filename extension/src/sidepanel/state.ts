@@ -34,6 +34,8 @@ interface SessionState {
   lastKnownModelCached: boolean;
   /** True only after a cache check confirmed that the selected model is not on this device. */
   modelMissing: boolean;
+  /** The user asked for a text that only the model can write. Until then the panel does not offer the download. */
+  wantsModel: boolean;
   /** A model of an older version is still on disk, so the card offers an update instead of a first download. */
   hasOldModel: boolean;
   /** Move key the user asked to explain before the model was downloaded. */
@@ -103,6 +105,7 @@ const freshSession = (): SessionState => ({
   inFlightCacheModel: null,
   lastKnownModelCached: false,
   modelMissing: false,
+  wantsModel: false,
   hasOldModel: false,
   explainAfterDownloadKey: null,
   isStartingModel: false,

@@ -499,7 +499,8 @@ describe('Model download and settings', () => {
     select.dispatchEvent(new Event('change'));
     await new Promise((r) => setTimeout(r, 60));
 
-    expect(document.getElementById('status-indicator')!.textContent).toBe('No model');
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Ready');
+    expect(document.getElementById('model-banner')!.style.display).toBe('flex');
   });
 
   it('does not promise to replace a model that is gone', async () => {

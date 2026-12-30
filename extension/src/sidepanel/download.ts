@@ -225,9 +225,10 @@ async function downloadModel(): Promise<void> {
         requestedKey !== null &&
         requestedKey === makePreEvalKey(panel.currentMoveCtx) &&
         !ui.btnExplainMove.disabled &&
-        !panel.lastExplanation
+        panel.lastExplanation?.detail !== 'long'
       ) {
-        void runExplanation('short');
+        // With a text on screen, the user asked for a longer one
+        void runExplanation(panel.lastExplanation ? 'long' : 'short');
       }
     }
     if (targetModel !== panel.currentSettings.modelSize) {

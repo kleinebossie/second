@@ -43,10 +43,10 @@ const LAST_OPENING_MOVE = 18;
 const CENTER = [27, 28, 35, 36];
 const worthOf = (role: Role): number => (role === 'king' ? 100 : PIECE_VALUES[role]);
 const isMinor = (role: Role | undefined): boolean => role === 'knight' || role === 'bishop';
-const roleAt = (pos: Chess, square: Square): Role => pos.board.getRole(square)!;
-const nameAt = (pos: Chess, square: Square): string => `${roleAt(pos, square)} on ${makeSquare(square)}`;
-const seenFrom = (pos: Chess, square: Square): SquareSet => attacks(pos.board.get(square)!, square, pos.board.occupied);
-const attackersOf = (pos: Chess, square: Square, side: Color): Square[] => [...pos.board[side]].filter((from) => seenFrom(pos, from).has(square));
+export const roleAt = (pos: Chess, square: Square): Role => pos.board.getRole(square)!;
+export const nameAt = (pos: Chess, square: Square): string => `${roleAt(pos, square)} on ${makeSquare(square)}`;
+export const seenFrom = (pos: Chess, square: Square): SquareSet => attacks(pos.board.get(square)!, square, pos.board.occupied);
+export const attackersOf = (pos: Chess, square: Square, side: Color): Square[] => [...pos.board[side]].filter((from) => seenFrom(pos, from).has(square));
 const byValue = (pos: Chess) => (a: Square, b: Square) => worthOf(roleAt(pos, b)) - worthOf(roleAt(pos, a));
 
 export function withTurn(pos: Chess, side: Color): Chess {

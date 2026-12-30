@@ -245,11 +245,11 @@ describe('a jump to a move', () => {
     expect(mocks.navigateBoardMove).not.toHaveBeenCalled();
   });
 
-  it('does not ask for an explanation without a model', () => {
+  it('explains without a model too', () => {
     panel.modelMissing = true;
-    moments()[0].click();
     visit(page(), 6);
-    expect(mocks.runExplanation).not.toHaveBeenCalled();
+    moments()[0].click();
+    expect(mocks.runExplanation).toHaveBeenCalledOnce();
   });
 
   it('does not explain when the page locks before the board gets there', () => {

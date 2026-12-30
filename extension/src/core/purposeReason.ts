@@ -9,6 +9,7 @@ import type { EngineEval } from '../types.js';
 import { capturedRole, balance, followLine } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
 import { damageOf, type Purpose, type PurposeKind, purposesOf, withTurn } from './movePurpose.js';
+import { departed, sharpenAttack, wasHanging } from './tactics.js';
 import { changes, chanceOf, isConvincing, type MoveReason, nameLoss, negate, outcomeOf, readFen } from './moveReason.js';
 
 type Search = (fen: string) => Promise<EngineEval | null>;
@@ -161,8 +162,15 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const bestSan = makeSan(start, best);
   const better = betterIdea && betterIdea.weight >= MIN_WEIGHT ? betterIdea : null;
   const instead = better ? `${bestSan} ${better.kind === 'plan' ? 'prepares ' : ''}${better.text}` : undefined;
-  const follow = replyIdea?.kind === 'plan' ? `, to follow with ${replyIdea.text}` : `, which ${replyIdea?.text}`;
-  const lets = (): MoveReason => ({ kind: 'lets', instead, isMinor: replyIdea!.weight < 2, text: `lets ${mover === 'white' ? 'Black' : 'White'} play ${replySan}${follow}`, line: replyMoves });
+  const lets = (): MoveReason => {
+    const { kind, text, weight, square } = replyIdea!;
+    const opponent = mover === 'white' ? 'Black' : 'White';
+    if (kind === 'wins' && wasHanging(start, played, reply)) return { kind: 'lets', instead, text: `leaves ${text.replace('takes ', '')} under attack, and ${opponent} takes it with ${replySan}`, line: replyMoves };
+    const deed = sharpenAttack(text, after(next, reply));
+    const now = kind === 'plan' || deed !== text ? null : departed(start, played, reply, square);
+    const follow = kind === 'plan' ? `, to follow with ${text}` : `, which ${deed}${now ? ` ${now}` : ''}`;
+    return { kind: 'lets', instead, isMinor: weight < 2, text: `lets ${opponent} play ${replySan}${follow}`, line: replyMoves };
+  };
   if (replyIdea && replyWeight >= MIN_REPLY_WEIGHT && replyWeight >= damageWeight * 0.9 && replyWeight >= betterWeight * 0.75) return lets();
   if (damage && damageWeight >= MIN_REPLY_WEIGHT && damageWeight >= betterWeight * 0.75) return { kind: 'spoils', isMinor: !['leaves', 'own king'].includes(damage.kind), text: damage.text, instead, line: replyMoves };
   if (better) {

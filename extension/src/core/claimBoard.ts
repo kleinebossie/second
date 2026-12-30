@@ -28,7 +28,7 @@ export interface Line {
 }
 
 /** Points that the side to move wins by taking on a square, when both sides take back with their cheapest piece. */
-function takingGain(pos: Chess, square: Square): number {
+export function takingGain(pos: Chess, square: Square): number {
   const target = pos.board.get(square);
   if (!target) return 0;
   const cost = (sq: Square) => PIECE_VALUES[pos.board.getRole(sq)!] || Infinity;

@@ -222,12 +222,15 @@ export function setRestingStatus(): void {
     setStatusIndicator('Unsupported', 'idle');
   } else if (!panel.hasMoveSelected && !panel.canExplainPosition) {
     setStatusIndicator('Select a move', 'idle');
-  } else if (panel.modelMissing) {
+  } else if (isWaitingForDownload()) {
     setStatusIndicator('No model', 'idle');
   } else {
     setStatusIndicator('Ready', 'ready');
   }
 }
+
+/** For people who are new here. The download card repeats it. */
+export const CLOUD_NOTE = 'Second also looks up position scores in Lichess Cloud Eval. A switch in Settings turns that off.';
 
 function formatPlaceholderHtml(message: string): string {
   const match = message.match(/^Explain (.+) \(E\)\.$/);
@@ -249,21 +252,24 @@ export function renderPlaceholder(
   ui.outputText.innerHTML = `<div class="welcome-card">
     <div class="welcome-emblem" aria-hidden="true">${BRAND_EMBLEM_SVG}</div>
     <p class="commentary-placeholder">${formatPlaceholderHtml(message)}</p>
+    ${panel.modelMissing && !panel.wantsModel ? `<p class="welcome-note">${CLOUD_NOTE}</p>` : ''}
   </div>`;
 }
 
-/**
- * Fills the reading area when there is no explanation. Without the model it shows the
- * Stockfish result, so the panel is useful before and during the download.
- */
+/** The user asked for this text, but only the model can write it, and it is not here yet. */
+const isWaitingForDownload = (): boolean =>
+  (panel.modelMissing || panel.isDownloadingModel) &&
+  panel.explainAfterDownloadKey !== null &&
+  panel.explainAfterDownloadKey === makePreEvalKey(panel.currentMoveCtx);
+
+/** Fills the reading area when there is no explanation. A text that waits for the download shows the Stockfish result. */
 export function renderIdleContent(): void {
   if (panel.lastExplanation || panel.isGenerating) return;
   if (!panel.currentPageState?.isAllowed) {
     renderPlaceholder(getDefaultPlaceholderText(), panel.currentPageState ? 'notice' : 'welcome');
     return;
   }
-  const needsModel = panel.modelMissing || panel.isDownloadingModel;
-  if (!needsModel || !panel.currentEngineBrief) {
+  if (!isWaitingForDownload() || !panel.currentEngineBrief) {
     renderPlaceholder(getDefaultPlaceholderText(), 'welcome');
     return;
   }
@@ -286,16 +292,9 @@ export function renderIdleContent(): void {
 
 export function getModelNextStepText(): string {
   const subject = panel.hasMoveSelected ? 'move' : 'position';
-  const requested =
-    panel.explainAfterDownloadKey !== null && panel.explainAfterDownloadKey === makePreEvalKey(panel.currentMoveCtx);
-  if (panel.isDownloadingModel) {
-    return requested
-      ? `Second will explain this ${subject} when the download finishes.`
-      : `You can explain this ${subject} when the download finishes.`;
-  }
-  return requested
-    ? `Download the model above, and Second will explain this ${subject}.`
-    : 'Download the model to explain why.';
+  return panel.isDownloadingModel
+    ? `Second will explain this ${subject} when the download finishes.`
+    : `Download the model above, and Second will explain this ${subject}.`;
 }
 
 export function renderLoadingState(stageText: string): void {
@@ -491,7 +490,7 @@ export function renderEngineIntelligence(
         evalAfter,
         verdict: panel.currentVerdictResult,
       });
-      if (panel.modelMissing || panel.isDownloadingModel) renderIdleContent();
+      if (isWaitingForDownload()) renderIdleContent();
     }
   } catch (err) {
     console.debug('Failed to render engine intelligence:', err);
@@ -562,8 +561,6 @@ export function getDefaultPlaceholderText(): string {
   }
   if (panel.currentPageState?.isAllowed && panel.hasMoveSelected && panel.lastResolvedSan) {
     const move = labelMove(panel.lastResolvedSan, panel.lastResolvedPly, panel.currentMoveCtx);
-    if (panel.isDownloadingModel) return `You can explain ${move} when the download finishes.`;
-    if (panel.modelMissing) return `Download the model to explain ${move}.`;
     return `Explain ${move} (E).`;
   }
   return FIRST_STEP;
