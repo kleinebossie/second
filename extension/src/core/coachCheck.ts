@@ -47,7 +47,7 @@ const THEMES: Record<string, RegExp> = {
   equal: /\bequal|\beven\b(?= (again|position|material))|\blevel\b|\bbalanced?\b/i,
   clear: /\bclearly|\bmuch better|\bfar better/i,
   slight: /\bslight|\ba little better|\ba bit better|\btiny|\bsmall edge/i,
-  evenPosition: /(stay|keep|keeps|remain|stays|things?|game|position)\b.{0,24}\b(equal|balanced?|even(?! if)|level)\b(?! again)|\bequality\b(?! in)/i,
+  evenPosition: /(stay|keep|keeps|remain|stays|things?|game|position)\b(?:(?!material).){0,24}\b(equal|balanced?|even(?! if)|level)\b(?! again)|\bequality\b(?! in)/i,
   material: /\bmaterial/i,
   plan: /\bplan\b|\bprepar|\bsets? up|to follow with|with the idea|followed by|\baims? for/i,
   draw: /\bdraw(s|n)?\b|\bstalemate|\bhalf a point/i,
