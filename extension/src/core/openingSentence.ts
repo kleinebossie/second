@@ -4,7 +4,7 @@ import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { Color, NormalMove, Square } from 'chessops/types';
-import { makeSquare, makeUci, opposite, parseSquare } from 'chessops/util';
+import { makeSquare, makeUci, opposite, parseSquare, parseUci } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { balance, capturedRole, followLine, hasMateInOne, isEnPrise, isUndefended, readSan } from './claimBoard.js';
@@ -16,7 +16,7 @@ import { chanceOf, findMoveReason, type MoveReason, mateFor, readFen } from './m
 import { COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, readMove } from './purposeReason.js';
 import { findRefutedCapture } from './refutedCapture.js';
 import { smallPurpose } from './smallPurpose.js';
-import { departed, doubleAttack, isTrapped, pinnedGuard, wasHanging } from './tactics.js';
+import { departed, doubleAttack, isTrapped, nameTrap, pinnedGuard, wasHanging } from './tactics.js';
 import { findThreatReason } from './threatReason.js';
 
 type PlayedMove = Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>;
@@ -103,6 +103,12 @@ function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[
     return `${text}. ${promotion > 0 ? `After ${sans[0]}, ` : ''}${nameOf(winner)} gets a new queen with ${sans[promotion]}`;
   }
   const captures = capturesOf(next, sans, winner, takenOn);
+  // 13. Bxf6 Bxf6 is a trade. The knight that falls next is the loss.
+  const minor = /^loses a (bishop|knight)$/.exec(text)?.[1];
+  const other = minor && captures.find(({ isBack, target }) => !isBack && /^the (?:bishop|knight) /.test(target))?.target.split(' ')[1];
+  if (minor && other && other !== minor && captures[0]?.isBack && !captures.some(({ isBack, target }) => !isBack && target.startsWith(`the ${minor} `))) {
+    return nameLossOf(start, played, next, sans, `loses a ${other}`);
+  }
   const main = mainCapture(captures, text);
   if (!main) return `${text} after ${sans[0]}`;
   const double = findDoubleAttack(next, sans, main);
@@ -172,6 +178,9 @@ function openMistake(san: string, verdict: string, reason: MoveReason, move: Pla
 
 /** Win chance that a stopped or a new threat has to be worth. */
 const MIN_CHANCE = 12;
+/** Hundredths of a pawn. In a won or lost position, even a piece hardly changes the win chance. */
+const MIN_JUMP = 200;
+const pointsFor = (score: EngineScore, side: Color): number => (score.type === 'mate' ? 0 : side === 'white' ? score.value : -score.value);
 const MAX_MATE = 3;
 const MIN_SIMPLE_WEIGHT = 1.2;
 /** These need no search: they hold on the board right after the move. */
@@ -320,12 +329,13 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const plan = next.isCheck() || isTaken ? null : await searchFrom(again);
   const [planPv] = plan?.pvs ?? [];
   const planMove = planPv && readMove(again, planPv.moves[0]);
-  if (plan && planMove) {
+  if (plan && planMove && planPv) {
     const name = makeSan(again, planMove);
     const mate = mateFor(plan, mover);
-    if (mate > 0 && mate <= MAX_MATE) return `${san} threatens checkmate, starting with ${name}.`;
+    if (mate > 0 && mate <= MAX_MATE) return `${san} threatens checkmate${mate === 1 ? ' with' : ', starting with'} ${name}.`;
     const win = threatGain(again, planMove, planPv.moves);
-    if (win && chanceOf(planPv.score, mover) - chance >= MIN_CHANCE) return `${san} threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
+    const jump = pointsFor(planPv.score, mover) - pointsFor(pv.score, mover);
+    if (win && (chanceOf(planPv.score, mover) - chance >= MIN_CHANCE || jump >= MIN_JUMP)) return `${san} threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
   }
   const idea = ideaOf(start, line, ({ kind }) => ['wins', 'air', 'develops', 'castles', 'plan'].includes(kind));
   return idea && idea.kind !== 'plan' && idea.weight >= 1.9 ? `${san} ${idea.text}.` : null;
@@ -334,7 +344,8 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
 /** The first sentence about a good move. */
 export async function openGoodMove(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);
-  const deed = await findDeed(san, move, after, search);
+  const legal = start ? [...start.allDests().values()].reduce((count, squares) => count + squares.size(), 0) : 0;
+  const deed = legal === 1 ? null : await findDeed(san, move, after, search);
   if (deed) return start?.isCheck() && !deed.includes('checkmate in') ? deed.replace(`${san} `, `${san} gets out of check and `) : deed;
   const next = readFen(move.fenAfter);
   const played = start && readMove(start, move.uci);
@@ -350,7 +361,7 @@ export async function findReason(move: PlayedMove, before: EngineEval, after: En
 const MIN_PLAN_WEIGHT = 2;
 
 /** What the best move does, as far as the board alone proves it: "Nd6 moves the knight out of danger". */
-function describeBest(move: PlayedMove, before: EngineEval, isGood = false): string | undefined {
+function describeBest(move: PlayedMove, before: EngineEval, reply: EngineEval, isGood = false): string | undefined {
   const start = readFen(move.fenBefore);
   const line = before.pvs[0]?.moves ?? [];
   const best = start && readMove(start, line[0]);
@@ -365,7 +376,11 @@ function describeBest(move: PlayedMove, before: EngineEval, isGood = false): str
   const after = start.clone();
   after.play(best);
   if (!start.isCheck() && !passed.isCheck() && hasMateInOne(passed) && !after.isEnd() && !hasMateInOne(after)) return `${makeSan(start, best)} stops the threat of checkmate`;
-  const text = (isGood ? null : find(true)) ?? find(false) ?? smallPurpose(start, best);
+  // Moves of the other side in the lines without the best move
+  const others = [reply.pvs[0]?.moves ?? [], ...before.pvs.slice(1).map(({ moves }) => moves.slice(1))].flatMap((moves) => moves.filter((_, i) => i % 2 === 0).slice(0, 3));
+  const isUsed = (square: Square): boolean => others.some((uci) => uci.slice(2, 4) === makeSquare(square));
+  const found = (isGood ? null : find(true)) ?? find(false) ?? smallPurpose(start, best, isUsed);
+  const text = found && nameTrap(found, start, best);
   // More room is true, but it does not tell why the move is better
   return text && text !== 'gives check' && !text.endsWith('more room') ? `${makeSan(start, best)} ${text}` : undefined;
 }
@@ -388,6 +403,14 @@ async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval
   if (!start || !played || !best || known?.endsWith('stops the threat of checkmate')) return known;
   const san = makeSan(start, best);
   if (opening.includes(` ${san}`)) return known;
+  if (known?.endsWith('out of danger') && !opening.includes(` on ${makeSquare(best.from)}`)) {
+    // The board shows an attack, but Stockfish may never take the piece
+    const passed = withTurn(start, opposite(start.turn));
+    const line = passed.isCheck() ? null : (await search(makeFen(passed.toSetup())))?.pvs[0]?.moves;
+    if (line && !line.slice(0, 5).some((uci, i) => i % 2 === 0 && uci.slice(2, 4) === makeSquare(best.from))) return proveBest(move, before, after, opening, undefined, search);
+  }
+  const free = capturedRole(start, best);
+  if (free && free !== 'pawn' && isUndefended(start, best.to) && !(played.board.has(best.to) && parseUci(move.uci)?.to === best.to)) return `${san} takes the unprotected ${free} on ${makeSquare(best.to)}`;
   const key = await findKeySquare(move, before, after, search);
   // The opening tells what the reply does already
   const tail = / so that (\S+) does not work$/.exec(key?.text ?? '')?.[1];
@@ -422,7 +445,15 @@ async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval
   }
   if (key && (!known || IS_GENERAL.test(known)) && !opening.includes('now that')) return `${san} ${key.text}`;
   if (known?.startsWith(`${san} protects `)) return known;
-  const threatens = / (threatens (?:checkmate, starting with )?[^\s,]+(?:, which would win .*)?)\.$/.exec(deed ?? '')?.[1];
+  const threatens = / (threatens (?:checkmate(?: with |, starting with ))?[^\s,]+(?:, which would win .*)?)\.$/.exec(deed ?? '')?.[1];
+  if (threatens && !played.isCheck()) {
+    // The same threat after the played move makes no difference
+    const again = withTurn(played, start.turn);
+    const name = /(?:with |starting with |threatens )(\S+?)(?:,|$)/.exec(threatens)?.[1] ?? '';
+    const same = again.isCheck() || again.isEnd() ? null : readSan(again, name);
+    const scores = same ? await search(makeFen(again.toSetup())) : null;
+    if (same && scores?.pvs[0]?.moves[0] === makeUci(same) && (!threatens.includes('checkmate') || mateFor(scores, start.turn) > 0)) return known;
+  }
   return threatens ? `${san} ${threatens.replace(/^threatens (\S+), which would win (.*)$/, 'threatens to win $2 with $1')}` : known;
 }
 
@@ -452,7 +483,7 @@ async function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>, 
   const { after, before, move, san, verdict } = input;
   if (isMistake(verdict)) {
     const plain = `The move ${san} is ${verdict === 'Inaccuracy' ? 'an' : 'a'} ${verdict.toLowerCase()}`;
-    const known = describeBest(move, before);
+    const known = describeBest(move, before, after);
     const proven = await proveBest(move, before, after, plain, known, search);
     // The threat that only the better move stops is the reason
     const ignored = /^(\S+) stops (.*?'s threat) (?:to win (.*) with|of) (\S+)$/.exec(proven ?? '');
@@ -463,7 +494,7 @@ async function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>, 
     const closing = writeClosing({ ...input, opening, instead: ignored ? `${small} stops the threat of ${ignored[4]}` : proven });
     return closing ? { opening, closing } : null;
   }
-  const closing = writeClosing({ ...input, opening: '', instead: describeBest(move, before, true) });
+  const closing = writeClosing({ ...input, opening: '', instead: describeBest(move, before, after, true) });
   if (!closing) return null;
   const mate = mateFor(input.after, readFen(move.fenAfter)?.turn ?? 'white');
   if (mate > 0) return { opening: `After ${san}, checkmate follows in ${mate} more ${mate === 1 ? 'move' : 'moves'}.`, closing };
@@ -508,13 +539,18 @@ async function writeReasonedText(input: Omit<ClosingInput, 'opening' | 'instead'
   const { after, before, move, san, verdict } = input;
   if (!isMistake(verdict)) {
     const opening = await openGoodMove(san, move, after, search);
-    return opening ? { opening, closing: writeClosing({ ...input, opening, instead: describeBest(move, before, true) }) ?? '' } : null;
+    return opening ? { opening, closing: writeClosing({ ...input, opening, instead: describeBest(move, before, after, true) }) ?? '' } : null;
   }
   const reason = await findReason(move, before, after, search);
   // What the better move guards says more than a small thing that it does
-  if (reason?.kind === 'better' && reason.isMinor && (await findKeySquare(move, before, after, search))) return null;
+  if (reason?.kind === 'better') {
+    if (reason.isMinor && (await findKeySquare(move, before, after, search))) return null;
+    // So does a threat, unless the reason is an attack that everyone sees
+    const proven = / (?:attacks|pins|traps) the (?:queen|rook|bishop|knight)/.test(reason.text) ? undefined : await proveBest(move, before, after, '', undefined, search);
+    if (proven && / (?:threatens|stops) /.test(proven)) return null;
+  }
   const opening = reason && openMistake(san, verdict, reason, move);
   if (!opening) return null;
-  const instead = await proveBest(move, before, after, opening, reason.instead ?? describeBest(move, before), search);
+  const instead = await proveBest(move, before, after, opening, reason.instead ?? describeBest(move, before, after), search);
   return { opening, closing: writeClosing({ ...input, opening, instead }) ?? '' };
 }

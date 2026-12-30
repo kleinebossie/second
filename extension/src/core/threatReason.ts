@@ -59,7 +59,11 @@ async function threatOf(pos: Chess, side: Color, search: Search): Promise<Threat
   const { pieces, promotions } = changes(line, outcome.plies, side);
   // Next to a piece, the pawns only make the sentence longer
   if ([...pieces].some(([role, n]) => role !== 'pawn' && n !== 0)) pieces.set('pawn', 0);
-  return { gain: outcome.gain, name: promotions > 0 ? 'to promote' : `to win ${nameLoss(negate(pieces))}`, moves: movesOf(outcome.plies), isClear: outcome.plies <= MAX_THREAT_PLIES };
+  // After "the queen and a bishop", only the first piece is sure
+  const name = nameLoss(negate(pieces)).replace(/^(the queen|the exchange|a (?:rook|bishop|knight)) and .*/, '$1');
+  // A quiet move is no threat that a reader sees
+  const isClear = outcome.plies <= MAX_THREAT_PLIES && /[x+=]/.test(movesOf(1));
+  return { gain: outcome.gain, name: promotions > 0 ? 'to promote' : `to win ${name}`, moves: movesOf(outcome.plies), isClear };
 }
 
 /** The same capture is there in this position too, so a reader does not see what the better move changes. */

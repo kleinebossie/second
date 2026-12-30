@@ -28,13 +28,16 @@ function kingPurpose(start: Chess, next: Chess, { from, to }: NormalMove): strin
   return ours === undefined ? null : `brings the king closer to its own passed pawn on ${makeSquare(ours)}`;
 }
 
+/** Whether the other side goes to that square in a line of Stockfish. */
+type IsUsed = (square: Square) => boolean;
+
 /** "takes the square g4 away from the bishop on c8" */
-function takesSquare(start: Chess, next: Chess, { from, to }: NormalMove): string | null {
+function takesSquare(start: Chess, next: Chess, { from, to }: NormalMove, isUsed: IsUsed): string | null {
   const opponent = opposite(start.turn);
   const before = withTurn(start, opponent);
   if (before.isCheck()) return null;
   for (const square of seenFrom(next, to).diff(seenFrom(start, from))) {
-    if (rowFor(square, start.turn) > 3 || start.board.has(square)) continue;
+    if (rowFor(square, start.turn) > 3 || start.board.has(square) || !isUsed(square)) continue;
     const guest = attackersOf(before, square, opponent).find((piece) => ['knight', 'bishop'].includes(roleAt(before, piece)) && before.isLegal({ from: piece, to: square }));
     if (guest !== undefined && attackersOf(start, square, start.turn).every((piece) => roleAt(start, piece) !== 'pawn')) return `takes the square ${makeSquare(square)} away from the ${nameAt(start, guest)}`;
   }
@@ -51,7 +54,7 @@ function rooksPurpose(start: Chess, next: Chess, { to }: NormalMove): string | n
 }
 
 /** Follows the name of the move, like a purpose. Null when the board shows nothing. */
-export function smallPurpose(start: Chess, move: NormalMove): string | null {
+export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = () => true): string | null {
   const role = roleAt(start, move.from);
   const next = start.clone();
   next.play(move);
@@ -62,7 +65,7 @@ export function smallPurpose(start: Chess, move: NormalMove): string | null {
   if (role === 'pawn') {
     const supported = [...seenFrom(next, move.to).intersect(next.board.pieces(start.turn, 'pawn'))].find((square) => CENTER.includes(square));
     if (supported !== undefined) return `supports the pawn on ${makeSquare(supported)}`;
-    const taken = takesSquare(start, next, move);
+    const taken = takesSquare(start, next, move, isUsed);
     if (taken) return taken;
     const file = squareFile(move.to);
     const isSpace = attackersOf(next, move.to, next.turn).length === 0 && rowFor(move.to, start.turn) >= 3 && (file <= 2 || file >= 5);

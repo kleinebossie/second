@@ -75,6 +75,9 @@ export function outcomeOf(line: Line, had: number, side: Color): Outcome | null 
   return { gain, plies, isUnsettled: size < 2 && canTakeBack(line, plies, gain > 0 ? side : opposite(side)) };
 }
 
+/** Two moves are about as good when they differ less than this in win chance. */
+const AS_GOOD = 3;
+
 /** Little material at the end of a long line says little: the other side can have a better way by then. */
 export function isConvincing({ gain, plies, isUnsettled }: Outcome): boolean {
   const size = Math.abs(gain);
@@ -289,6 +292,12 @@ export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'u
     const { pieces, promotions } = changes(best, afterBest.plies, mover);
     // The move promoted too, only not in the best way
     if (promotions > 0 && played.promotion) return null;
+    // Another move that is as good without the pawn shows that the pawn is not the point
+    const isAsGood = ({ score, moves }: EngineEval['pvs'][number]): boolean => {
+      const gain = outcomeOf(followLine(start, moves), had, mover);
+      return moves[0] !== move.uci && gain !== null && settledGain(gain) < 1 && chanceOf(before.pvs[0].score, mover) - chanceOf(score, mover) < AS_GOOD;
+    };
+    if (promotions <= 0 && bestGain < 2 && before.pvs.slice(1).some(isAsGood)) return findThreat(move, start, best, reply);
     const text = promotions > 0 ? 'misses a promotion' : `misses a chance to win ${nameLoss(negate(pieces))}`;
     return { kind: 'misses', text, line: formatPlies(move.fenBefore, best, afterBest.plies) };
   }

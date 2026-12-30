@@ -64,7 +64,7 @@ function hanging(pos: Chess, side: Color): Square[] {
 }
 
 /** The bigger piece behind the target, when the attacker pins the target to it. */
-function pinnedTo(pos: Chess, attacker: Square, target: Square): Square | undefined {
+export function pinnedTo(pos: Chess, attacker: Square, target: Square): Square | undefined {
   const piece = pos.board.get(attacker)!;
   if (!['bishop', 'rook', 'queen'].includes(piece.role) || !attacks(piece, attacker, SquareSet.empty()).has(target)) return undefined;
   const behind = ray(attacker, target).intersect(pos.board[opposite(piece.color)]);
@@ -202,6 +202,8 @@ const takesFile: Rule = ({ before, after, move, me, role, isSafe, isCastling }) 
   if (pawns.intersects(after.board[me])) return null;
   // The rook already had an open file
   if (before.board.pawn.intersect(fileSquares(squareFile(move.from))).isEmpty()) return null;
+  const isDouble = [...after.board.pieces(me, 'rook')].some((square) => square !== move.to && squareFile(square) === squareFile(move.to) && seenFrom(after, square).has(move.to));
+  if (isDouble) return { kind: 'file', weight: 2.1, text: `doubles the rooks on the ${makeSquare(move.to)[0]}-file` };
   return { kind: 'file', weight: pawns.isEmpty() ? 2.1 : 1.7, text: `takes the ${pawns.isEmpty() ? 'open' : 'half-open'} ${makeSquare(move.to)[0]}-file` };
 };
 
@@ -225,10 +227,10 @@ const passedPawn: Rule = ({ after, move, me, role, isSafe }) => {
   return { kind: 'passed', weight: 1.6 + rowFor(move.to, me) * 0.2, text, square: move.to };
 };
 
-const pawnBreak: Rule = ({ after, move, me, opponent, role, captured, newTargets }) => {
+const pawnBreak: Rule = ({ after, move, me, opponent, role, captured }) => {
   if (role !== 'pawn' || captured) return null;
   const [hit] = pawnAttacks(me, move.to).intersect(after.board.pieces(opponent, 'pawn'));
-  return hit === undefined || newTargets.includes(hit) ? null : { kind: 'break', weight: 1.8, text: `challenges the pawn on ${makeSquare(hit)}`, square: hit };
+  return hit === undefined ? null : { kind: 'break', weight: 1.8, text: `challenges the pawn on ${makeSquare(hit)}`, square: hit };
 };
 
 const pawnSpace: Rule = ({ before, after, move, me, opponent, role, captured, isSafe }) => {
@@ -257,7 +259,7 @@ const pressure: Rule = ({ before, after, move, me, opponent, role, isSafe, isCas
   const nearKing = kingAttacks(after.board.kingOf(opponent)!);
   const aimed = fresh.find((square) => nearKing.has(square) && attackersOf(after, square, me).length >= 2);
   if (aimed !== undefined) return { kind: 'aims', weight: 2, text: `adds pressure on ${makeSquare(aimed)}, next to the king`, square: aimed };
-  const weak = [...isolatedPawns(after, opponent), ...backwardPawns(after, opponent)].find((square) => fresh.includes(square));
+  const weak = [...isolatedPawns(after, opponent), ...backwardPawns(after, opponent)].find((square) => fresh.includes(square) && attackersOf(after, square, me).length >= attackersOf(after, square, opponent).length);
   return weak === undefined ? null : { kind: 'weak pawn', weight: 1.6, text: `puts pressure on the weak pawn on ${makeSquare(weak)}`, square: weak };
 };
 
@@ -313,6 +315,14 @@ const weakensPawns: Rule = ({ before, after, me }) => {
   return backward === undefined ? null : { kind: 'own pawns', weight: 1.7, text: `leaves a weak pawn on ${makeSquare(backward)}`, square: backward };
 };
 
+/** 6... c4 passes the pawn on d4, and White's centre is safe. */
+const releasesCentre: Rule = ({ before, after, move, me, opponent, role, captured }) => {
+  if (role !== 'pawn' || captured) return null;
+  const hits = (pos: Chess, from: Square): SquareSet => pawnAttacks(me, from).intersect(pos.board.pieces(opponent, 'pawn'));
+  const [left] = [...hits(before, move.from)].filter((square) => CENTER.includes(square));
+  return left === undefined || hits(after, move.to).nonEmpty() ? null : { kind: 'own pawns', weight: 2.1, text: `takes the pressure off the pawn on ${makeSquare(left)}`, square: left };
+};
+
 const misplaces: Rule = ({ move, me, role, captured }) => {
   if (role === 'knight' && !captured && [0, 7].includes(squareFile(move.to))) return { kind: 'misplaces', weight: 1.8, text: 'puts the knight on the edge of the board' };
   return isMinor(role) && rowFor(move.to, me) === 0 && rowFor(move.from, me) > 0 ? { kind: 'misplaces', weight: 1.7, text: `moves the ${role} back to the first row` } : null;
@@ -328,4 +338,4 @@ const isSlow: Rule = ({ before, move, me, role, captured }) => {
 
 /** What the move spoils for its own side, the most important first. */
 export const damageOf = (pos: Chess, move: NormalMove): Purpose[] =>
-  makeSan(pos, move).startsWith('O-O') ? [] : apply([leavesPiece, blocksOwnBishop, weakensKing, weakensPawns, misplaces, isSlow], pos, move);
+  makeSan(pos, move).startsWith('O-O') ? [] : apply([leavesPiece, blocksOwnBishop, weakensKing, releasesCentre, weakensPawns, misplaces, isSlow], pos, move);

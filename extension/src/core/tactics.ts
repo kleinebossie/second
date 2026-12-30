@@ -6,7 +6,7 @@ import type { NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, opposite, parseSquare } from 'chessops/util';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { capturedRole, isEnPrise, isUndefended, takingGain } from './claimBoard.js';
-import { attackersOf, nameAt, roleAt, seenFrom, withTurn } from './movePurpose.js';
+import { attackersOf, nameAt, pinnedTo, roleAt, seenFrom, withTurn } from './movePurpose.js';
 
 const worthOf = (role: Role): number => (role === 'king' ? 100 : PIECE_VALUES[role]);
 
@@ -57,6 +57,12 @@ export function isTrapped(pos: Chess, square: Square): boolean {
   });
 }
 
+/** "traps the knight on g5" when that is what an attack comes down to. */
+export function nameTrap(text: string, start: Chess, move: NormalMove): string {
+  const square = parseSquare(/^attacks the (?:queen|rook|bishop|knight) on (\w\d)$/.exec(text)?.[1] ?? '');
+  return square !== undefined && isTrapped(play(start, move), square) ? text.replace('attacks', 'traps') : text;
+}
+
 /** "attacks the knight on g5, which has no safe square" */
 export function sharpenAttack(text: string, after: Chess): string {
   const square = parseSquare(/^attacks the (?:queen|rook|bishop|knight) on (\w\d)$/.exec(text)?.[1] ?? '');
@@ -74,6 +80,10 @@ export function departed(start: Chess, played: NormalMove, reply: NormalMove, ta
   const next = play(start, played);
   const passed = withTurn(start, next.turn);
   if (passed.isCheck()) return null;
+  const pinned = pinnedTo(start, played.from, reply.from);
+  if (pinned !== undefined && next.board[start.turn].has(played.to) && pinnedTo(next, played.to, reply.from) === undefined) {
+    return `now that the ${roleAt(start, played.from)} no longer pins the ${nameAt(start, reply.from)}`;
+  }
   const isLineOpened = between(reply.from, reply.to).has(played.from) || (target !== undefined && target !== reply.to && between(reply.to, target).has(played.from));
   if (isLineOpened && !between(reply.from, reply.to).has(played.to)) return phrase;
   const blocked = [...start.board[start.turn]].find((from) => from !== played.from && between(from, reply.to).has(played.to) && seenFrom(start, from).has(reply.to));

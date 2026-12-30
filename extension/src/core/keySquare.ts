@@ -14,6 +14,7 @@ import { readMove } from './purposeReason.js';
 
 /** Win chance that the same reply may still cost after the better move. */
 const MAX_COST = 6;
+const MIN_LATER_WEIGHT = 1.8;
 
 export interface KeySquare {
   /** Follows the name of the better move: "covers c4, so that Bc4+ does not work". */
@@ -50,13 +51,16 @@ export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter'
   const answer = readMove(later, line[1]);
   const third = answer && readMove(play(later, answer), line[2]);
   for (const [index, hit] of [reply, third].entries()) {
-    if (!hit || !better.isLegal(hit) || (playedTo !== undefined && isGuardedByPlayed(next, hit.to, playedTo))) continue;
+    // The piece that would be taken there has gone away
+    if (!hit || hit.to === best.from || !better.isLegal(hit) || (playedTo !== undefined && isGuardedByPlayed(next, hit.to, playedTo))) continue;
     const from = roleAt(better, hit.from);
     // Later in the line another piece can stand there
     if (index > 0 && next.board.getRole(hit.from) !== from) continue;
     const san = makeSan(better, hit);
-    const target = index > 0 ? undefined : purposesOf(next, hit).find(({ kind, square }) => ['attacks', 'fork', 'hits pinned'].includes(kind) && square !== undefined && next.board[me].has(square) && better.board[me].has(square) && isGuarded(square))?.square;
-    const isCovered = isGuarded(hit.to);
+    const target = index > 0 ? undefined : purposesOf(next, hit).find(({ kind, square }) => ['attacks', 'fork', 'hits pinned'].includes(kind) && square !== undefined && next.board[me].has(square) && better.board[me].has(square) && isGuarded(square) && !(playedTo !== undefined && isGuardedByPlayed(next, square, playedTo)))?.square;
+    // Later in the line, only a move that does something is worth stopping
+    const isUseful = index === 0 || !later || purposesOf(play(later, answer!), hit).some(({ weight }) => weight >= MIN_LATER_WEIGHT);
+    const isCovered = isUseful && isGuarded(hit.to);
     if (!isCovered && target === undefined) continue;
     const both = play(better, hit);
     if (both.isEnd()) continue;
