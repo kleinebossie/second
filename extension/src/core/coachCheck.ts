@@ -256,13 +256,18 @@ function findWrongOwners(text: string, input: CoachInput, owners: Owners): strin
   for (const [, side, san] of text.matchAll(withMove)) if (isWrong(side, san)) problems.push(`side ${side} with ${san}`);
   // The subject of a clause also owns the moves after "or" and "and then"
   for (const clause of text.split(CLAUSE_RE)) {
-    const subject = SUBJECT_RE.exec(clause);
-    if (!subject || new Set(clause.match(/\b(?:White|Black)\b/g)).size > 1) continue;
-    const full = clause.slice(subject.index + subject[0].length);
-    // "If Black plays Nc6, hxg4 wins a bishop": what comes after the comma is the answer
-    const rest = /\b[Ii]f\b/.test(clause.slice(0, subject.index)) ? full.split(', ')[0] : full;
-    for (const { 0: san } of rest.matchAll(new RegExp(`(?<! on )(?:${SAN})`, 'g'))) {
-      if (isWrong(subject[1], san) && !NOT_SUBJECT_RE.test(rest.slice(0, rest.indexOf(san)))) problems.push(`subject ${subject[1]} ${san}`);
+    // "White plays Kg3 and Rh5, then Black blocks with Kf6": each side up to the name of the other one
+    const parts = clause.split(/(?=\b(?:White|Black)\b)/);
+    const isIf = /\b[Ii]f\b/.test(parts[0]);
+    for (const [i, part] of parts.entries()) {
+      const subject = SUBJECT_RE.exec(part);
+      if (!subject || subject.index > 0 || (parts.length > 2 && !subject[0].endsWith(' plays'))) continue;
+      const full = part.slice(subject[0].length);
+      // "If Black plays Nc6, hxg4 wins a bishop": what comes after the comma is the answer
+      const rest = isIf && i > 0 ? full.split(', ')[0] : full;
+      for (const { 0: san, index } of rest.matchAll(new RegExp(`(?<! on )(?:${SAN})`, 'g'))) {
+        if (isWrong(subject[1], san) && !NOT_SUBJECT_RE.test(rest.slice(0, index))) problems.push(`subject ${subject[1]} ${san}`);
+      }
     }
   }
   for (const found of text.matchAll(new RegExp(`${DANGER} (${SAN})`, 'g'))) {
