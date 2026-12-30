@@ -1,7 +1,7 @@
 /** Who stands better, in the positions that a sentence can mean. */
 
 import type { Color } from 'chessops/types';
-import { GONE_RE, HAD_WIN_RE, KEEPS_RE, OTHER_LINE_RE, STAYS_RE } from './claimPatterns.js';
+import { CLAUSE_RE, GONE_RE, HAD_WIN_RE, KEEPS_RE, OTHER_LINE_RE, STAYS_RE } from './claimPatterns.js';
 import type { Claim, ClaimPosition } from './claimPosition.js';
 import { firstSide, namesMove, sideNear } from './claimWords.js';
 
@@ -30,11 +30,26 @@ export function chancesFor(k: ClaimPosition, { sentence, previous, line }: Claim
   return one === undefined ? both : [one];
 }
 
-/** The best win chance that a side has in the positions the text is about. */
-export function hasChance(k: ClaimPosition, claim: Claim, side: Color | null, min: number): boolean {
+/** The win chances for the clause at `index`. "Taking keeps it equal, whereas Qb6 loses": only the second half is about Qb6. */
+export function chancesAt(k: ClaimPosition, claim: Claim, index: number): number[] {
+  let start = 0;
+  for (const clause of claim.sentence.split(CLAUSE_RE)) {
+    const at = claim.sentence.indexOf(clause, start);
+    start = at + clause.length;
+    if (index > start) continue;
+    const isOther = clause.length < claim.sentence.length && !namesMove(clause, k.moveSan) && !namesMove(clause, k.bestSan);
+    const isNamed = namesMove(claim.sentence, k.moveSan) || namesMove(claim.sentence, k.bestSan);
+    return isOther && isNamed ? k.chances : chancesFor(k, claim);
+  }
+  return chancesFor(k, claim);
+}
+
+/** The best win chance that a side has in the positions the text is about, or its clause at `at`. */
+export function hasChance(k: ClaimPosition, claim: Claim, side: Color | null, min: number, at?: number): boolean {
   const { chances, mover } = k;
   if (chances.length === 0) return true;
-  return chancesFor(k, claim).some((c) => (side === null ? Math.max(c, 100 - c) : side === mover ? c : 100 - c) >= min);
+  const own = at === undefined ? chancesFor(k, claim) : chancesAt(k, claim, at);
+  return own.some((c) => (side === null ? Math.max(c, 100 - c) : side === mover ? c : 100 - c) >= min);
 }
 
 /** Return true when this win chance is that of a balanced game. */

@@ -254,7 +254,7 @@ describe('Content script fair-play lock', () => {
       // The slow fallback check still runs, so an unrecognised end screen can unlock.
       vi.setSystemTime(Date.now() + 30_000);
       document.querySelector('.round__app')!.appendChild(document.createElement('p'));
-      await wait(70);
+      for (let i = 0; i < 20 && fetchMock.mock.calls.length < 2; i++) await wait(70);
       expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
     } finally {
       vi.useRealTimers();

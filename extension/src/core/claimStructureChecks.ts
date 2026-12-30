@@ -10,7 +10,7 @@ import {
   CASTLES_RE,
   FILE_IS_RE,
   HYPOTHETICAL_RE,
-  IS_ENDGAME_RE,
+  IS_PHASE_RE,
   NOT_CASTLED_RE,
   OPPOSITE_BISHOPS_RE,
   OWNS_PAWNS_RE,
@@ -171,8 +171,10 @@ export function checkPawns(k: ClaimPosition, claim: Claim): Reason | null {
 
 /** An endgame with both queens and this many other pieces is none. */
 const ENDGAME_MAX_PIECES = 8;
+/** A middlegame without queens and with at most this many other pieces is none. */
+const MIDDLEGAME_MIN_PIECES = 2;
 
-/** "Black still has both knights", "White has the bishop pair", "This is an endgame". */
+/** "Black still has both knights", "White has the bishop pair", "This is an endgame", "This is a middlegame". */
 export function checkArmies(k: ClaimPosition, claim: Claim): Reason | null {
   const { sentence } = claim;
   if (isOpen(sentence)) return null;
@@ -190,10 +192,14 @@ export function checkArmies(k: ClaimPosition, claim: Claim): Reason | null {
     };
     if (!positions.some(isOpposite)) return 'piece';
   }
-  if (IS_ENDGAME_RE.test(sentence)) {
-    const isFull = (p: Chess) =>
-      p.board.queen.size() > 1 && p.board.occupied.diff(p.board.pawn).diff(p.board.king).diff(p.board.queen).size() >= ENDGAME_MAX_PIECES;
-    if (positions.every(isFull)) return 'phase';
+  const phase = IS_PHASE_RE.exec(sentence)?.[1].toLowerCase();
+  if (phase) {
+    const countPieces = (p: Chess) => p.board.occupied.diff(p.board.pawn).diff(p.board.king).diff(p.board.queen).size();
+    const isOther = (p: Chess) =>
+      phase === 'endgame'
+        ? p.board.queen.size() > 1 && countPieces(p) >= ENDGAME_MAX_PIECES
+        : p.board.queen.isEmpty() && countPieces(p) <= MIDDLEGAME_MIN_PIECES;
+    if (positions.every(isOther)) return 'phase';
   }
   return null;
 }

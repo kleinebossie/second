@@ -608,7 +608,7 @@ describe('Content Script: Lichess move-list extraction', () => {
     `;
     document.querySelector('button[data-act="prev"]')!.addEventListener('click', prevClick);
     document.querySelector('button[data-act="next"]')!.addEventListener('click', nextClick);
-    document.querySelectorAll('move')[1].addEventListener('click', ply2Click);
+    document.querySelectorAll('move')[1].addEventListener('pointerup', ply2Click);
 
     const msgListeners: Array<(msg: any, sender: any, sendResponse: (r: any) => void) => boolean> = [];
     const sendMessage = vi.fn().mockResolvedValue({ ack: true });
@@ -660,6 +660,24 @@ describe('Content Script: Lichess move-list extraction', () => {
       destroyBoardOverlay();
       delete (globalThis as any).chrome;
       delete (window as any).__secondContentScriptInitialized;
+    }
+  });
+
+  it('jumps to a move on the page of a finished game with the arrow keys of Lichess', async () => {
+    window.history.replaceState(null, '', '/EndedGm1');
+    document.body.innerHTML = '<div class="round__app"><DV2X><aux8>e4</aux8><aux8 class="bfCf">e5</aux8></DV2X></div>';
+    const keys: string[] = [];
+    const onKey = (e: KeyboardEvent) => keys.push(e.key);
+    window.addEventListener('keydown', onKey);
+    try {
+      expect(navigateLichessMove('ply', 1)).toBe(false);
+      const game = { id: 'EndedGm1', status: 'mate', winner: 'white', variant: 'standard', moves: 'e4 e5 Nf3 Nc6' };
+      await getPageState(vi.fn(async () => new Response(JSON.stringify(game), { status: 200 })) as any);
+      expect(navigateLichessMove('ply', 2)).toBe(true);
+      expect(keys).toEqual(['ArrowDown', 'ArrowLeft', 'ArrowLeft']);
+      expect(navigateLichessMove('ply', 5)).toBe(false);
+    } finally {
+      window.removeEventListener('keydown', onKey);
     }
   });
 

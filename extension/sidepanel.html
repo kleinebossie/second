@@ -76,6 +76,64 @@
         </span>
       </div>
 
+      <!-- Game review: win chance graph and the moves that cost the most -->
+      <section id="review-panel" class="review-panel" style="display: none;" aria-label="Game review">
+        <button id="btn-review-start" type="button" class="btn-secondary review-start">
+          <svg class="review-start-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 17 9 9 13 14 21 5"></polyline>
+          </svg>
+          <span class="review-start-label">Review game</span>
+          <span id="review-start-note" class="review-start-note"></span>
+        </button>
+        <div id="review-progress" class="review-progress" style="display: none;">
+          <span>Reviewing...</span>
+          <div id="review-progress-track" class="progress-track" role="progressbar" aria-label="Review progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="review-progress-fill" class="progress-fill"></div>
+          </div>
+          <button id="btn-review-stop" type="button" class="btn-ghost btn-compact">Stop</button>
+        </div>
+        <div id="review-body" class="review-body" style="display: none;">
+          <div class="review-sides" role="group" aria-label="Show the moves of">
+            <button id="btn-review-white" type="button" class="review-side" aria-pressed="true"></button>
+            <button id="btn-review-black" type="button" class="review-side" aria-pressed="false"></button>
+          </div>
+          <div id="review-graph" class="review-graph" role="slider" tabindex="0" aria-label="Move in the game" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+            <svg id="review-graph-svg" preserveAspectRatio="none" aria-hidden="true"><path id="review-graph-area"></path></svg>
+            <span class="review-graph-middle"></span>
+            <span id="review-graph-cursor" class="review-graph-cursor"></span>
+            <span id="review-graph-dots"></span>
+          </div>
+          <p id="review-note" class="review-note" role="status"></p>
+          <div class="review-row">
+            <div id="review-moments" class="review-moments" role="group" aria-label="Moves worth another look"></div>
+            <button id="btn-review-all" type="button" class="review-more" aria-expanded="false"></button>
+            <button id="btn-review-practice" type="button" class="btn-secondary btn-compact">Practice</button>
+          </div>
+        </div>
+        <div id="review-practice" class="review-practice" style="display: none;">
+          <div class="practice-head">
+            <span id="practice-step" class="practice-step"></span>
+            <button id="btn-practice-end" type="button" class="inline-dismiss-btn" title="End practice" aria-label="End practice">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </div>
+          <p id="practice-question" class="practice-question"></p>
+          <p id="practice-message" class="practice-message" role="status"></p>
+          <div id="practice-lines" class="practice-lines" tabindex="0" role="group" aria-label="Moves. Use the left and right arrow keys to show them on a small board."></div>
+          <div class="practice-actions">
+            <button id="btn-practice-retry" type="button" class="btn-secondary btn-compact">Try again</button>
+            <button id="btn-practice-next" type="button" class="btn-secondary btn-compact"></button>
+            <button id="btn-practice-explain" type="button" class="btn-secondary btn-compact">Explain</button>
+            <button id="btn-practice-hint" type="button" class="btn-secondary btn-compact">Hint</button>
+            <button id="btn-practice-answer" type="button" class="btn-secondary btn-compact">Show answer</button>
+          </div>
+        </div>
+        <button id="btn-old-mistakes" type="button" class="btn-secondary review-start" title="Opens each position on lichess.org" style="display: none;"></button>
+      </section>
+
       <!-- First-Time Model Download Banner (Explicit User Consent Gate) -->
       <div id="model-banner" class="model-banner" style="display: none;" role="region" aria-label="Model download" tabindex="-1">
         <div class="model-banner-header">
@@ -85,11 +143,11 @@
               <rect x="9" y="9" width="6" height="6"></rect>
               <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path>
             </svg>
-            <span id="model-banner-title" class="model-banner-title">Download the local model</span>
+            <span id="model-banner-title" class="model-banner-title">Download the AI model</span>
           </span>
         </div>
         <div id="model-banner-desc" class="model-banner-desc">
-          One-time download of the 0.8B model (~508 MB) from Hugging Face. After that it runs on your computer. No account needed, and you can delete it anytime in Settings.
+          One-time ~510 MB download from Hugging Face. Runs on your computer. Second also looks up position scores in Lichess Cloud Eval. A switch in Settings turns that off.
         </div>
         <div id="model-banner-device-note" class="model-banner-device-note" style="display: none;" role="status">
           <span id="model-banner-device-text" class="model-banner-device-text"></span>
@@ -126,10 +184,9 @@
         <!-- Clean Variation 6A Move Header -->
         <div class="panel-header-clean">
           <h2 class="panel-move-title">
-            <span id="selected-move-pill" class="move-display is-empty">No move selected</span>
+            <span id="selected-move-pill" class="move-display is-empty"></span>
             <span id="selected-move-verdict" class="verdict-label" style="display: none;"></span>
           </h2>
-          <span id="model-badge" class="panel-model-label">Second 0.8B</span>
         </div>
 
         <!-- Single Razor-Thin Zero-Wait Eval Line -->
@@ -147,6 +204,8 @@
 
         <div class="prose-viewport">
           <div id="prose-scroll-container" class="prose-scroll-container" tabindex="0" role="region" aria-label="Commentary reading area">
+            <!-- The mate or the material that a mistake costs, from Stockfish -->
+            <p id="move-reason" class="move-reason" tabindex="0" role="group" aria-label="Reason. Use the left and right arrow keys to show the moves on a small board." hidden></p>
             <!-- Coach Commentary Stream -->
             <div id="output-text" class="commentary-body" aria-busy="false">
               <div class="welcome-card">
@@ -158,7 +217,7 @@
                     <rect x="16.7" y="18.8" width="2.2" height="2.2" rx="0.7" fill="#34d399"/>
                   </svg>
                 </div>
-                <p class="commentary-placeholder">Select a move, then click Explain move.</p>
+                <p class="commentary-placeholder">Select a move, then click Explain move to understand it in plain English.</p>
               </div>
             </div>
           </div>
@@ -201,20 +260,6 @@
               >
                 Longer
               </button>
-              <span class="dock-sep" aria-hidden="true"></span>
-              <button
-                id="btn-regenerate"
-                type="button"
-                class="dock-icon-btn"
-                title="Regenerate explanation"
-                aria-label="Regenerate explanation"
-                disabled
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="23 4 23 10 17 10"></polyline>
-                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-                </svg>
-              </button>
               <div class="copy-menu-wrap">
                 <button
                   id="btn-copy-commentary"
@@ -234,8 +279,8 @@
                   id="btn-copy-menu"
                   type="button"
                   class="dock-icon-btn copy-menu-trigger"
-                  title="Copy format options"
-                  aria-label="Copy format options"
+                  title="More options"
+                  aria-label="More options"
                   aria-haspopup="dialog"
                   aria-expanded="false"
                   aria-controls="copy-format-menu"
@@ -245,7 +290,7 @@
                     <polyline points="18 15 12 9 6 15"></polyline>
                   </svg>
                 </button>
-                <div id="copy-format-menu" class="copy-format-menu" role="dialog" aria-label="Copy format options" style="display: none;">
+                <div id="copy-format-menu" class="copy-format-menu" role="dialog" aria-label="More options" style="display: none;">
                   <div class="copy-menu-list">
                     <button id="btn-copy-plain" type="button" class="copy-menu-item">
                       <svg class="copy-menu-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="17" y1="10" x2="3" y2="10"></line><line x1="21" y1="6" x2="3" y2="6"></line><line x1="21" y1="14" x2="3" y2="14"></line><line x1="17" y1="18" x2="3" y2="18"></line></svg>
@@ -270,6 +315,11 @@
                       </span>
                     </label>
                   </div>
+                  <div class="copy-menu-divider" role="separator"></div>
+                  <button id="btn-regenerate" type="button" class="copy-menu-item" disabled>
+                    <svg class="copy-menu-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                    <span>Regenerate</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -303,6 +353,7 @@
             </div>
           </div>
         </div>
+        <p id="accuracy-note" class="accuracy-note">AI text can be wrong. Scores and lines are from Stockfish.</p>
       </div>
     </main>
   </div>
@@ -323,14 +374,11 @@
       <!-- Model Card -->
       <div class="model-status-card" role="group" aria-label="Model">
         <div class="model-status-top">
-          <span id="settings-model-name" class="model-status-name">Second 0.8B</span>
+          <span id="settings-model-name" class="model-status-name">Second</span>
           <span id="settings-model-backend" class="model-status-pill">Checking...</span>
         </div>
-        <div id="settings-model-cache-status" class="model-status-sub">
-          ~508 MB
-        </div>
         <select id="setting-model" aria-label="Model">
-          <option value="0.8B">0.8B (Default, ~508 MB)</option>
+          <option value="0.8B">0.8B (Default, ~510 MB)</option>
           <option value="2B">2B (Larger, ~1.2 GB)</option>
         </select>
       </div>
@@ -357,6 +405,14 @@
           </span>
         </label>
 
+        <label class="checkbox-row">
+          <input type="checkbox" id="setting-shortcuts" role="switch" checked />
+          <span class="checkbox-label-stack">
+            <span>Single-key shortcuts</span>
+            <span class="checkbox-sub">E explains, L switches longer or shorter, C copies.</span>
+          </span>
+        </label>
+
         <label id="setting-webgpu-row" class="checkbox-row" style="display: none;">
           <input type="checkbox" id="setting-webgpu" role="switch" checked />
           <span class="checkbox-label-stack">
@@ -368,6 +424,8 @@
 
       <div class="modal-actions">
         <button id="btn-export-ratings" type="button" class="btn-secondary"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg><span>Export ratings</span></button>
+        <button id="btn-delete-ratings" type="button" class="btn-secondary" style="display: none;"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg><span>Delete ratings</span></button>
+        <button id="btn-delete-reviews" type="button" class="btn-secondary" style="display: none;"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg><span>Delete reviews and past mistakes</span></button>
         <button id="btn-delete-model" type="button" class="btn-danger" aria-expanded="false" aria-controls="delete-confirm-row"><svg class="btn-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg><span>Delete model</span></button>
         <div id="delete-confirm-row" class="confirm-row" style="display: none;" role="region" aria-label="Confirm model deletion">
           <span class="confirm-prompt">Delete model?</span>
@@ -378,13 +436,9 @@
         </div>
         <div id="settings-feedback" class="settings-feedback" role="status" aria-live="polite"></div>
       </div>
-
-      <div id="hw-status-info" class="hw-status-info">
-        Checking...
-      </div>
     </div>
   </div>
 
-  <script type="module" src="./src/sidepanel/main.ts"></script>
+  <script type="module" src="./src/entries/sidepanel.ts"></script>
 </body>
 </html>

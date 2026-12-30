@@ -1,7 +1,7 @@
 /** Small functions without state. */
 
-import type { VerdictTone } from '../core/analysisInsights.js';
 import type { MoveContext } from '../core/moveResolution.js';
+import { SENTENCE_RE } from '../core/claimPatterns.js';
 import type { EngineEval } from '../types.js';
 
 /**
@@ -58,6 +58,10 @@ export function isUnsupportedVariant(variant?: string): boolean {
   return norm !== '' && norm !== 'standard' && norm !== 'fromposition' && norm !== 'chess960';
 }
 
+/** Compares pieces, turn and castling. A site can write the rest of a FEN in another way. */
+export const samePosition = (a: string | undefined, b: string): boolean =>
+  a !== undefined && a.split(' ').slice(0, 3).join(' ') === b.split(' ').slice(0, 3).join(' ');
+
 export function formatVariantLabel(variant: string): string {
   const clean = variant.trim().replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   if (!clean) return 'Non-standard';
@@ -75,25 +79,6 @@ export function parseUciToEndpoints(uci?: string): { from: string; to: string } 
 
 export function isFairPlayLock(pageType?: string): boolean {
   return pageType === 'game' || pageType === 'puzzle';
-}
-
-export function verdictToTone(verdict?: string | null): VerdictTone {
-  switch ((verdict || '').toLowerCase()) {
-    case 'best':
-    case 'only move':
-    case 'checkmate':
-      return 'best';
-    case 'good':
-      return 'good';
-    case 'inaccuracy':
-      return 'inaccuracy';
-    case 'mistake':
-      return 'mistake';
-    case 'blunder':
-      return 'blunder';
-    default:
-      return 'neutral';
-  }
 }
 
 export function isNearBottom(el: HTMLElement, thresholdPx = 42): boolean {
@@ -119,4 +104,12 @@ export function openExternalUrl(url: string): void {
   } else if (typeof window !== 'undefined') {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
+}
+
+/** The model stops at a token limit. Leave out a last sentence that it could not finish, when there is a finished one before it. */
+export function trimUnfinishedSentence(text: string): string {
+  if (/[.!?…+#]["'”’)\]*]*$/.test(text)) return text;
+  const sentences = text.match(SENTENCE_RE) ?? [];
+  if (sentences.length < 2) return text;
+  return text.slice(0, text.lastIndexOf(sentences[sentences.length - 1])).trim();
 }

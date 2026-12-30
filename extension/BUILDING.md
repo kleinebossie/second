@@ -17,12 +17,18 @@ The add-on is in `extension/dist-firefox/`, and the zip in `extension/release/`.
 
 Vite bundles and minifies the TypeScript code. `extension/firefox.js` holds everything that differs from the Chrome and Edge build.
 
-The compiled files in `extension/public/` are exact copies from the npm packages in `extension/package-lock.json`:
+The compiled files in `extension/public/` are exact copies from npm packages:
 
-| File in `extension/public/` | Same file in `extension/node_modules/` |
+| File in `extension/public/` | Where it comes from |
 | :--- | :--- |
-| `wasm/wllama.wasm` | `@wllama/wllama/esm/wasm/wllama.wasm` |
-| `engine/stockfish.wasm`, `engine/stockfish.wasm.js` | `stockfish.js/` |
-| `engine/mt/stockfish.wasm`, `engine/mt/stockfish.js` | `stockfish.wasm/` |
+| `wasm/wllama.wasm` | `extension/node_modules/@wllama/wllama/esm/wasm/wllama.wasm` |
+| `engine/stockfish-18-lite*` | `bin/` in the npm package `stockfish@18.0.8` |
 
-`engine/mt/stockfish.worker.js`, `engine/mt/worker-entry.js` and `opfs-header-patch-worker.js` are small readable workers. They start the packaged files without `eval` or `blob:` addresses.
+The Stockfish package is not a dependency, because it unpacks to more than 200 MB. To compare the files:
+
+```bash
+npm pack stockfish@18.0.8 && tar -xzf stockfish-18.0.8.tgz
+sha256sum package/bin/stockfish-18-lite* extension/public/engine/*
+```
+
+The add-on for Firefox contains only the single-threaded files. `opfs-header-patch-worker.js` is a small readable worker. It starts the packaged file without `eval` or `blob:` addresses.

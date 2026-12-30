@@ -9,6 +9,13 @@ import { makeSanAndPlay } from 'chessops/san';
 import type { NormalMove, Role } from 'chessops/types';
 import type { ApiGameData } from '../types.js';
 
+/** The side that resigned, from Chess.com's answer about a game. */
+function chesscomResignation(game: Record<string, any>): ApiGameData['resignedBy'] {
+  if (game.gameEndReason !== 'resigned') return undefined;
+  const result = game.pgnHeaders?.Result;
+  return result === '1-0' ? 'black' : result === '0-1' ? 'white' : undefined;
+}
+
 /** Squares a1 to h8, then promotions: piece and direction packed into one character. */
 const TCN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?{~}(^)[_]@#$,./&-*++=';
 const TCN_PROMOTIONS: Role[] = ['queen', 'knight', 'rook', 'bishop'];
@@ -81,6 +88,7 @@ export function readChesscomGame(game: Record<string, any>): ApiGameData {
     blackPlayer: typeof headers.Black === 'string' ? headers.Black : undefined,
     initialFen,
     variant,
+    resignedBy: chesscomResignation(game),
   };
   readGames.set(game, data);
   return data;

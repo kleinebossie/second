@@ -10,7 +10,7 @@ import {
   probePartialDownloadBytes,
   requestPersistentStorageBestEffort,
   acquireWakeLockBestEffort,
-  withWindowsOpfsLock,
+  withModelFileLock,
   formatFriendlyError,
 } from '../src/runtime/platform.js';
 import {
@@ -20,9 +20,9 @@ import {
 } from '../src/runtime/modelMetadata.js';
 import {
   ModelRunner,
-  computeOptimalThreads,
-  patchOpfsHeaderInPlace,
 } from '../src/runtime/modelRunner.js';
+import { computeOptimalThreads } from '../src/runtime/loadSettings.js';
+import { patchOpfsHeaderInPlace } from '../src/runtime/ggufHeader.js';
 import { StockfishEngine } from '../src/engine/stockfish.js';
 
 // Chrome 110+ on Windows freezes UA to Win64; x64 even on 32-bit Chrome (WOW64 / x86)
@@ -30,6 +30,27 @@ const WIN_CHROME_131_FROZEN_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const UBUNTU_CHROME_UA =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+/** Second uses the GPU in Chrome and Edge on Windows, and in Firefox on every system. */
+const GPU_PCS: Array<[string, Record<string, unknown>]> = [
+  [
+    'Chrome on Windows',
+    {
+      userAgent: WIN_CHROME_131_FROZEN_UA,
+      userAgentData: {
+        platform: 'Windows',
+        getHighEntropyValues: async () => ({ bitness: '64', wow64: false }),
+      },
+    },
+  ],
+  [
+    'Firefox on macOS',
+    {
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:153.0) Gecko/20100101 Firefox/153.0',
+      userAgentData: undefined,
+    },
+  ],
+];
 
 function stubNavigatorProps(props: Record<string, unknown>): () => void {
   const originals: Array<[string, PropertyDescriptor | undefined]> = [];
@@ -276,32 +297,28 @@ describe('Windows Platform & Usability Utilities', () => {
     expect(singleInfo.resumableBytes).toBe(180 * 1024 * 1024);
   });
 
-  it('serializes Windows OPFS locks with shared/exclusive modes, waiting callback, AbortSignal, and ifAvailable fast-fail while bypassing on Linux', async () => {
+  it('serializes model file access with shared/exclusive modes, waiting callback, AbortSignal, and ifAvailable fast-fail', async () => {
     const controller = new AbortController();
     const requestMock = vi.fn(async (_name: string, opts: any, cb: any) => {
       if (opts?.ifAvailable) return cb(null);
       return cb({ name: _name });
     });
 
-    // Linux bypasses navigator.locks entirely
-    const linuxResult = await withWindowsOpfsLock(
+    // Without Web Locks the task just runs
+    const plainResult = await withModelFileLock(
       'second-opfs-model-io',
-      async () => 'linux-ok',
-      {
-        nav: { userAgent: UBUNTU_CHROME_UA, userAgentData: { platform: 'Linux' }, locks: { request: requestMock } },
-      }
+      async () => 'plain-ok',
+      { nav: { userAgent: UBUNTU_CHROME_UA } }
     );
-    expect(linuxResult).toBe('linux-ok');
-    expect(requestMock).not.toHaveBeenCalled();
+    expect(plainResult).toBe('plain-ok');
 
-    // Windows forwards AbortSignal + shared mode + invokes onWaitingForLock when initially busy
+    // Forwards AbortSignal + shared mode + invokes onWaitingForLock when initially busy
     const winNav = {
-      userAgent: WIN_CHROME_131_FROZEN_UA,
-      userAgentData: { platform: 'Windows' },
+      userAgent: UBUNTU_CHROME_UA,
       locks: { request: requestMock },
     };
     const onWaiting = vi.fn();
-    const winResult = await withWindowsOpfsLock('second-opfs-model-io', async () => 'win-ok', {
+    const winResult = await withModelFileLock('second-opfs-model-io', async () => 'win-ok', {
       mode: 'shared',
       signal: controller.signal,
       onWaitingForLock: onWaiting,
@@ -315,9 +332,9 @@ describe('Windows Platform & Usability Utilities', () => {
       expect.any(Function)
     );
 
-    // Windows ifAvailable fails fast when lock is busy
+    // ifAvailable fails fast when lock is busy
     await expect(
-      withWindowsOpfsLock('second-opfs-model-io', async () => 'nope', {
+      withModelFileLock('second-opfs-model-io', async () => 'nope', {
         ifAvailable: true,
         nav: winNav,
       })
@@ -326,7 +343,7 @@ describe('Windows Platform & Usability Utilities', () => {
     // Already-aborted signal rejects immediately without acquiring lock
     controller.abort();
     await expect(
-      withWindowsOpfsLock('second-opfs-model-io', async () => 'nope', {
+      withModelFileLock('second-opfs-model-io', async () => 'nope', {
         signal: controller.signal,
         nav: winNav,
       })
@@ -381,9 +398,18 @@ describe('Windows Platform & Usability Utilities', () => {
 
   it('formats common Windows errors including Modern Standby drops and Edge Enhanced Security', () => {
     expect(formatFriendlyError('QuotaExceededError: Cannot write past 1024', 'download').suggest08B).toBe(true);
-    expect(formatFriendlyError('NoModificationAllowedError', 'delete').message).toMatch(/locked/i);
-    expect(formatFriendlyError('TypeError: Failed to fetch', 'download').message).toMatch(/antivirus|firewall/i);
+    expect(formatFriendlyError('NoModificationAllowedError', 'delete').message).not.toMatch(/Windows/);
+    expect(formatFriendlyError('TypeError: Failed to fetch', 'download').message).not.toMatch(/Windows/);
+    const restoreNav = stubNavigatorProps({ userAgent: WIN_CHROME_131_FROZEN_UA });
+    try {
+      expect(formatFriendlyError('NoModificationAllowedError', 'delete').message).toMatch(/Windows Defender/i);
+      expect(formatFriendlyError('TypeError: Failed to fetch', 'download').message).toMatch(/antivirus|firewall/i);
+    } finally {
+      restoreNav();
+    }
     expect(formatFriendlyError('net::ERR_NETWORK_CHANGED', 'download').message).toMatch(/resume/i);
+    expect(formatFriendlyError('Failed to fetch https://x/y.gguf: HTTP 404', 'download').message).toMatch(/HTTP 404/);
+    expect(formatFriendlyError('Failed to fetch https://x/y.gguf: HTTP 403', 'download').message).toMatch(/connection/i);
     expect(formatFriendlyError('Incomplete download: 500 of 1000 bytes', 'download').message).toMatch(/resume/i);
     expect(formatFriendlyError('WebAssembly.CompileError: relaxed simd', 'load').message).toMatch(/Relaxed SIMD/);
     expect(formatFriendlyError('DXGI_ERROR_DEVICE_REMOVED during WebGPU', 'generate').suggestCpuFallback).toBe(true);
@@ -563,13 +589,13 @@ describe('Windows Hardware Probing & Thread Scaling', () => {
     }
   });
 
-  it('does not call requestDevice or add Windows fields on Ubuntu Linux (zero Linux behavior change)', async () => {
+  it('does not call requestDevice or add Windows fields in Firefox on Linux', async () => {
     const origSuspending = (WebAssembly as any).Suspending;
     (WebAssembly as any).Suspending = function () {};
     const requestDevice = vi.fn(async () => ({ destroy: vi.fn() }));
     const restore = stubNavigatorProps({
-      userAgent: UBUNTU_CHROME_UA,
-      userAgentData: { platform: 'Linux' },
+      userAgent: 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0',
+      platform: 'Linux x86_64',
       hardwareConcurrency: 8,
       deviceMemory: 8,
       gpu: {
@@ -585,8 +611,6 @@ describe('Windows Hardware Probing & Thread Scaling', () => {
       },
     });
     try {
-      // Simulate Linux reaching requestAdapter (without Windows probe override) and confirm
-      // zero Windows-only fields or requestDevice() calls are added on Ubuntu Linux.
       vi.spyOn(WebAssembly, 'validate').mockReturnValueOnce(true);
       const hw = await checkHardwareCapabilities();
       expect(hw.webGpuSupported).toBe(true);
@@ -705,16 +729,12 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     }
   });
 
-  it('falls back to CPU and invokes callback when Windows WebGPU init times out', async () => {
+  it.each(GPU_PCS)('falls back to CPU and invokes callback when WebGPU init times out (%s)', async (_name, pc) => {
     const origSuspending = (WebAssembly as any).Suspending;
     (WebAssembly as any).Suspending = function () {};
     // Real unmocked WebAssembly.validate() must validate WINDOWS_WASM_RELAXED_SIMD_PROBE on V8!
     const restore = stubNavigatorProps({
-      userAgent: WIN_CHROME_131_FROZEN_UA,
-      userAgentData: {
-        platform: 'Windows',
-        getHighEntropyValues: async () => ({ bitness: '64', wow64: false }),
-      },
+      ...pc,
       hardwareConcurrency: 8,
       deviceMemory: 8,
       gpu: {
@@ -747,7 +767,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     };
 
     const runner = new ModelRunner(mockWllama, {
-      windowsWebGpuLoadTimeoutMs: 40,
+      gpuLoadTimeoutMs: 40,
       windowsTeardownSettleMs: 0,
     });
     runner.setWebGpuFallbackCallback(fallbackCb);
@@ -764,16 +784,12 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     }
   });
 
-  it('recovers via CPU fallback when Windows WebGPU stalls before first token', async () => {
+  it.each(GPU_PCS)('recovers via CPU fallback when WebGPU stalls before first token (%s)', async (_name, pc) => {
     const origSuspending = (WebAssembly as any).Suspending;
     (WebAssembly as any).Suspending = function () {};
     // Real unmocked WebAssembly.validate() must validate WINDOWS_WASM_RELAXED_SIMD_PROBE on V8!
     const restore = stubNavigatorProps({
-      userAgent: WIN_CHROME_131_FROZEN_UA,
-      userAgentData: {
-        platform: 'Windows',
-        getHighEntropyValues: async () => ({ bitness: '64', wow64: false }),
-      },
+      ...pc,
       hardwareConcurrency: 8,
       deviceMemory: 8,
       gpu: {
@@ -806,7 +822,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     };
 
     const runner = new ModelRunner(mockWllama, {
-      windowsWebGpuFirstTokenTimeoutMs: 40,
+      gpuFirstTokenTimeoutMs: 40,
       windowsTeardownSettleMs: 0,
     });
     runner.setWebGpuFallbackCallback(fallbackCb);
@@ -941,9 +957,9 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     };
 
     const runner = new ModelRunner(mockWllama, {
-      windowsWebGpuFirstTokenTimeoutMs: 500,
-      windowsWebGpuStallTimeoutMs: 35,
-      windowsWedgedWaitTimeoutMs: 35,
+      gpuFirstTokenTimeoutMs: 500,
+      gpuStallTimeoutMs: 35,
+      wedgedWaitTimeoutMs: 35,
       windowsTeardownSettleMs: 0,
     });
     runner.setWebGpuFallbackCallback(fallbackCb);
@@ -951,7 +967,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
       // 1. Mid-stream stall watchdog fires after first token and tears down WebGPU
       await runner.loadModel('2B');
       await expect(runner.generate('<|im_start|>assistant\n', () => {})).rejects.toThrow(
-        /Windows WebGPU error during generation.*stalled/i
+        /WebGPU error during generation.*stalled/i
       );
       expect(runner.isModelLoaded()).toBe(false);
       expect(fallbackCb).toHaveBeenCalledTimes(1);
@@ -966,7 +982,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
       } catch (e: any) {
         caughtMsg = String(e?.message || e);
       }
-      expect(caughtMsg).toMatch(/Windows WebGPU error during generation/i);
+      expect(caughtMsg).toMatch(/WebGPU error during generation/i);
       const formatted = formatFriendlyError(caughtMsg, 'generate');
       expect(formatted.suggestCpuFallback).toBe(true);
       expect(formatted.suggest08B).toBeUndefined();
@@ -993,9 +1009,9 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         modelManager: { clear: vi.fn(async () => {}) },
       };
       const realRunner = new ModelRunner(realMockWllama, {
-        windowsWebGpuFirstTokenTimeoutMs: 500,
-        windowsWebGpuStallTimeoutMs: 35,
-        windowsWedgedWaitTimeoutMs: 35,
+        gpuFirstTokenTimeoutMs: 500,
+        gpuStallTimeoutMs: 35,
+        wedgedWaitTimeoutMs: 35,
         windowsTeardownSettleMs: 0,
       });
       await realRunner.loadModel('2B');
@@ -1076,7 +1092,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         modelManager: { clear: vi.fn(async () => {}) },
       };
       const stalledRunner = new ModelRunner(stalledHeadMock, {
-        windowsWedgedWaitTimeoutMs: 30,
+        wedgedWaitTimeoutMs: 30,
         windowsTeardownSettleMs: 0,
       });
       const pendingLoad = stalledRunner.loadModel('2B');
@@ -1197,7 +1213,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         }),
       };
       const cancelRunner = new ModelRunner(hangMock, {
-        windowsWebGpuLoadTimeoutMs: 25_000,
+        gpuLoadTimeoutMs: 25_000,
         windowsTeardownSettleMs: 0,
       });
       const pendingLoad = cancelRunner.loadModel('2B');
@@ -1226,7 +1242,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
       await expect(opfsRunner.loadModel('2B')).rejects.toThrow(/NotReadableError/);
       expect(fallbackCb).not.toHaveBeenCalled();
 
-      // 3. Clicking stop() on a wedged Windows WebGPU stream terminates worker within windowsWedgedWaitTimeoutMs
+      // 3. Clicking stop() on a wedged Windows WebGPU stream terminates worker within wedgedWaitTimeoutMs
       const exitSpy = vi.fn(async () => {});
       const wedgedStopMock: any = {
         exit: exitSpy,
@@ -1234,8 +1250,8 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         createCompletion: vi.fn(async () => new Promise(() => {})),
       };
       const stopRunner = new ModelRunner(wedgedStopMock, {
-        windowsWebGpuFirstTokenTimeoutMs: 10_000,
-        windowsWedgedWaitTimeoutMs: 30,
+        gpuFirstTokenTimeoutMs: 10_000,
+        wedgedWaitTimeoutMs: 30,
         windowsTeardownSettleMs: 0,
       });
       await stopRunner.loadModel('2B');

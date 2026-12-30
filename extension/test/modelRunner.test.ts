@@ -2,11 +2,9 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   ModelRunner,
   MODEL_CONFIGS,
-  computeOptimalThreads,
-  patchGgufHeaderBlob,
-  patchGgufHeaderBytes,
-  patchOpfsHeaderInPlace,
 } from '../src/runtime/modelRunner.js';
+import { computeOptimalThreads } from '../src/runtime/loadSettings.js';
+import { patchGgufHeaderBlob, patchGgufHeaderBytes, patchOpfsHeaderInPlace } from '../src/runtime/ggufHeader.js';
 
 describe('ModelRunner Inference Controller', () => {
   it('detects hardware support structure', async () => {
@@ -213,8 +211,8 @@ describe('ModelRunner Inference Controller', () => {
           expect(typeof url).toBe('string');
           expect(url.endsWith('.gguf')).toBe(true);
           expect(opts.n_ctx).toBe(1536);
-          expect(opts.n_batch).toBe(512);
-          expect(opts.n_ubatch).toBe(512);
+          expect(opts.n_batch).toBe(32);
+          expect(opts.n_ubatch).toBe(32);
           expect(opts.n_parallel).toBe(1);
           expect(opts.n_gpu_layers).toBe(0);
           expect(opts.token_embd_on_gpu).toBe(false);
@@ -274,7 +272,7 @@ describe('ModelRunner Inference Controller', () => {
       const warmup = runner.loadModel('2B');
       const click = runner.loadModel('2B');
 
-      await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
       expect(mockWllama.loadModelFromUrl).toHaveBeenCalledTimes(1);
 
       releaseLoad();
@@ -569,13 +567,13 @@ describe('ModelRunner Inference Controller', () => {
 
         expect(calls).toEqual([
           { n_gpu_layers: 99999, n_ubatch: 512, n_threads: 4 },
-          { n_gpu_layers: 0, n_ubatch: 512, n_threads: 4 },
+          { n_gpu_layers: 0, n_ubatch: 32, n_threads: 4 },
         ]);
         expect(runner.isModelLoaded()).toBe(true);
 
         // Subsequent loads for the SAME model remember CPU fallback; a different model still gets WebGPU
         await runner.loadModel('0.8B', undefined, { forceReload: true });
-        expect(calls[2]).toEqual({ n_gpu_layers: 0, n_ubatch: 512, n_threads: 4 });
+        expect(calls[2]).toEqual({ n_gpu_layers: 0, n_ubatch: 32, n_threads: 4 });
 
         await runner.loadModel('2B', undefined, { forceReload: true });
         expect(calls[3]).toEqual({ n_gpu_layers: 99999, n_ubatch: 512, n_threads: 4 });
@@ -626,7 +624,7 @@ describe('ModelRunner Inference Controller', () => {
         );
 
         expect(loadCalls).toHaveLength(2);
-        expect(loadCalls[1]).toEqual({ n_gpu_layers: 0, n_ubatch: 512, n_threads: 3 });
+        expect(loadCalls[1]).toEqual({ n_gpu_layers: 0, n_ubatch: 32, n_threads: 3 });
         expect(res.text).toBe('Fallback CPU answer.');
         expect(streamed.join('')).toBe('Fallback CPU answer.');
       } finally {
@@ -711,11 +709,6 @@ describe('ModelRunner Inference Controller', () => {
       expect(computeOptimalThreads(4, { useWebGpu: true })).toBe(2);
       expect(computeOptimalThreads(2, { useWebGpu: true })).toBe(1);
 
-      // <=3584 MB (4B Q4_K_M) fits in 1 WASM instance (0 RPC workers) -> full CPU threads
-      expect(computeOptimalThreads(16, { approxSizeMB: 2800 })).toBe(12);
-      // >3584 MB splits across ceil(size / 3584) workers
-      expect(computeOptimalThreads(16, { approxSizeMB: 4500 })).toBe(6); // 12 / 2 workers = 6
-      expect(computeOptimalThreads(16, { approxSizeMB: 9000 })).toBe(4); // 12 / 3 workers = 4
     });
 
     it('checkHardware requests high-performance adapter and rejects SwiftShader/fallback software GPUs', async () => {
@@ -1369,6 +1362,8 @@ describe('ModelRunner Inference Controller', () => {
         value: { getDirectory: async () => ({ getDirectoryHandle: async () => dir }) },
       });
       try {
+        expect(await meta.hasObsoleteModelFiles()).toBe(true);
+        expect([await meta.hasObsoleteModelFiles('2B'), await meta.hasObsoleteModelFiles('0.8B')]).toEqual([true, false]);
         // A file that is locked by another window is skipped, not fatal.
         await meta.removeObsoleteModelFiles();
         expect([...names]).toEqual([
@@ -1377,6 +1372,8 @@ describe('ModelRunner Inference Controller', () => {
           `__metadata____partial__${current}`,
           old,
         ]);
+        names.delete(old);
+        expect(await meta.hasObsoleteModelFiles()).toBe(false);
       } finally {
         if (desc) Object.defineProperty(navigator, 'storage', desc);
         else delete (navigator as any).storage;

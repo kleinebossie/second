@@ -1,0 +1,26 @@
+{
+  "texts": 600,
+  "texts_with_false_claim_pct": 2.0,
+  "false_sentence_pct": 0.5,
+  "sentences_per_text": 4.8,
+  "words_per_text": 50.4,
+  "mean_reward_v4": 0.948,
+  "mean_key_point": 0.993,
+  "mean_substance": 0.952,
+  "mean_better_move": 0.999,
+  "failed_checks": {
+    "claim_check": 12,
+    "relational_claims": 1,
+    "verdict_tone": 1
+  },
+  "made_with": {
+    "model": "Second-1.2-2B (16-bit GGUF)",
+    "model_revision": null,
+    "adapter": null,
+    "prompts": "measure-1.2.jsonl",
+    "prompts_sha256": "df32f13aa2e4",
+    "claim_check_sha256": "fd1f3462bfed",
+    "commit": "07253e52f13d64b25ef07364dc1cbac90fc08940",
+    "transformers": null
+  }
+}

@@ -193,14 +193,3 @@ export function initLichessBridge(win: Window = window): () => void {
   (win as any)[cleanupKey] = cleanup;
   return cleanup;
 }
-
-if (
-  typeof window !== 'undefined' &&
-  typeof document !== 'undefined' &&
-  !document.getElementById('app-shell') &&
-  !(typeof process !== 'undefined' && process?.env?.VITEST) &&
-  (window.location?.hostname === 'lichess.org' ||
-    window.location?.hostname?.endsWith('.lichess.org'))
-) {
-  initLichessBridge(window);
-}

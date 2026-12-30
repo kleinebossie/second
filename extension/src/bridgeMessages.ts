@@ -1,8 +1,5 @@
 /**
  * Messages between the content script and the page-world bridges of both sites.
- *
- * The content script must take its constants from here. The bridge files start themselves, so
- * importing a value from one would run a second bridge that cannot see the page's objects.
  */
 
 export const LICHESS_EVENT_TYPE = 'SECOND_LICHESS_BRIDGE_EVENT' as const;

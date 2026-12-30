@@ -274,8 +274,12 @@ body {
   transition: background-color 0.2s ease, box-shadow 0.2s ease;
 }
 
+/* The dot is enough, and the text below says the rest. Screen readers still get the words. */
+.status-text[data-tone="idle"],
 .status-text[data-tone="ready"] {
-  color: var(--text-secondary);
+  width: 13px;
+  padding-left: 13px;
+  flex: none;
 }
 
 .status-text[data-tone="ready"]::before {
@@ -405,6 +409,11 @@ body {
 .icon-btn:focus-visible,
 .best-move-chip:focus-visible,
 .btn-longer:focus-visible,
+.review-start:focus-visible,
+.review-side:focus-visible,
+.review-moment:focus-visible,
+.review-more:focus-visible,
+.review-graph:focus-visible,
 .dock-icon-btn:focus-visible,
 .btn-thumb:focus-visible,
 .btn-primary:focus-visible,
@@ -636,6 +645,30 @@ body {
   text-wrap: pretty;
 }
 
+/* Next to a review there is less room, and the user has seen the text */
+.has-review .model-banner {
+  flex-flow: row wrap;
+  align-items: center;
+  margin-block: 8px 6px;
+  padding: 7px 7px 7px 12px;
+}
+
+.has-review .model-banner-header {
+  flex: 1;
+}
+
+.has-review:not(.is-downloading) .model-banner-desc {
+  display: none;
+}
+
+.has-review .model-banner > :not(.model-banner-header, .button-row) {
+  flex-basis: 100%;
+}
+
+.has-review .model-banner .button-row {
+  width: auto;
+}
+
 .model-banner-device-note {
   display: flex;
   align-items: center;
@@ -758,6 +791,359 @@ body {
 /* ==========================================================================
    Monograph Focused Reading Room (Clean Monotonic Surface Hierarchy)
    ========================================================================== */
+.review-panel {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-stage);
+}
+
+.review-panel .review-start {
+  display: flex;
+  justify-content: center;
+  width: calc(100% - 2 * var(--inset-x));
+  margin: 10px var(--inset-x);
+}
+
+.review-start-icon {
+  color: var(--tok-move-color);
+  flex-shrink: 0;
+}
+
+.review-start-note:empty {
+  display: none;
+}
+
+.review-start-note {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.review-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px var(--panel-pad-x);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.review-progress .progress-track {
+  flex: 1;
+  margin: 0;
+}
+
+.review-body {
+  padding: 10px var(--panel-pad-x) 12px;
+}
+
+.review-progress + .review-body {
+  padding-top: 8px;
+}
+
+.review-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.review-side {
+  min-width: 0;
+  padding: 6px 9px 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.review-side:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.review-side[aria-pressed="true"] {
+  border-color: var(--accent-gold-border);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.review-side-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-side-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-side-accuracy {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-side[aria-pressed="true"] .review-side-accuracy {
+  color: var(--text-secondary);
+}
+
+.review-side-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+.review-side-dot.is-white {
+  background: #f5efe1;
+}
+
+.review-side-dot.is-black {
+  background: #0b0c10;
+}
+
+.review-panel .is-blunder b,
+.practice-question .is-blunder {
+  color: var(--verdict-blunder);
+}
+
+.review-panel .is-mistake b,
+.practice-question .is-mistake {
+  color: var(--verdict-mistake);
+}
+
+.review-panel .is-inaccuracy b,
+.practice-question .is-inaccuracy {
+  color: var(--verdict-inaccuracy);
+}
+
+.review-graph {
+  position: relative;
+  height: 58px;
+  margin-top: 8px;
+  border-radius: 6px;
+  background: #0b0c10;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+}
+
+.review-graph svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+#review-graph-area {
+  fill: #dcd4c0;
+}
+
+.review-graph-middle,
+.review-graph-cursor,
+.review-dot {
+  position: absolute;
+  pointer-events: none;
+}
+
+.review-graph-middle {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(169, 127, 54, 0.7);
+}
+
+.review-graph-cursor {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--tok-move-color);
+}
+
+.review-dot {
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  border: 1.5px solid #14161b;
+  background: var(--verdict-blunder);
+}
+
+.review-dot.is-mistake {
+  background: var(--verdict-mistake);
+}
+
+.review-dot.is-inaccuracy {
+  background: var(--verdict-inaccuracy);
+}
+
+.review-note {
+  margin-top: 7px;
+  color: var(--text-body);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.review-note:empty {
+  display: none;
+}
+
+.review-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 2px;
+  margin: 8px -7px 0;
+}
+
+.review-moments {
+  display: contents;
+}
+
+/* One move per line, with what it cost */
+.review-moments.is-list {
+  display: flex;
+  flex-direction: column;
+  flex-basis: 100%;
+  max-height: 34vh;
+  overflow-y: auto;
+}
+
+.is-list .review-moment {
+  flex: none;
+  text-align: left;
+}
+
+.review-cost {
+  margin-left: 6px;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.review-row .btn-secondary {
+  margin: 0 7px 0 auto;
+}
+
+.review-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.review-moment,
+.review-more {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-warm-ghost);
+  font-family: var(--font-notation);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.review-more {
+  color: var(--text-muted);
+}
+
+.review-moment:hover,
+.review-more:hover {
+  background: var(--bg-btn-hover-top);
+}
+
+.review-moment[aria-current="true"] {
+  background: rgba(229, 192, 123, 0.13);
+}
+
+.practice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.review-practice {
+  padding: 8px var(--panel-pad-x) 14px;
+}
+
+.practice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.practice-step {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.practice-question {
+  margin-top: 6px;
+  color: var(--text-body);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.practice-question b {
+  color: var(--text-warm-ghost);
+  font-family: var(--font-notation);
+}
+
+.practice-message {
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.practice-message:empty,
+.practice-lines:empty {
+  display: none;
+}
+
+.practice-message[data-stage="answered"] {
+  color: var(--verdict-good);
+}
+
+.practice-lines {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-family: var(--font-notation);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.container.is-practicing .reading-room {
+  display: none;
+}
+
+/* These have an inline display value */
+.container.is-practicing #btn-explain-move,
+.container.is-practicing .model-banner {
+  display: none !important;
+}
+
 .reading-room {
   position: relative;
   flex: 1 0 0%;
@@ -813,11 +1199,8 @@ body {
   flex-shrink: 0;
 }
 
-.move-display.is-empty {
-  color: var(--text-muted);
-  font-family: var(--font-sans);
-  font-weight: 500;
-  letter-spacing: -0.02em;
+.panel-header-clean:has(.is-empty) {
+  display: none;
 }
 
 .move-display.is-position {
@@ -868,25 +1251,16 @@ body {
   border-color: rgba(52, 211, 153, 0.24);
 }
 
+.verdict-lost-position {
+  color: var(--text-secondary);
+}
+
 .verdict-best,
 .verdict-checkmate,
 .verdict-only-move {
   color: var(--verdict-best);
   background: rgba(96, 165, 250, 0.11);
   border-color: rgba(96, 165, 250, 0.24);
-}
-
-/* Quiet borderless static metadata so interactive buttons carry clear affordance */
-.panel-model-label {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-muted);
-  letter-spacing: -0.005em;
-  line-height: 1;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 /* ==========================================================================
@@ -1033,6 +1407,67 @@ body {
   background: linear-gradient(to top, var(--bg-canvas) 0%, transparent 100%);
   pointer-events: none;
   z-index: 3;
+}
+
+.move-reason {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.move-reason span {
+  color: var(--text-secondary);
+  font-family: var(--font-notation);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+/* The faint line says that the move reacts to the pointer */
+.line-move {
+  border-radius: 3px;
+  cursor: default;
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.2);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.line-move.is-shown {
+  background-color: rgba(229, 192, 123, 0.16);
+  color: var(--text-gold-bright);
+}
+
+.move-reason:focus-visible,
+.practice-lines:focus-visible {
+  border-radius: 4px;
+  outline: 1.5px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+/* The position after a move of a line, only while the pointer is on that move */
+.line-board {
+  position: fixed;
+  z-index: 100;
+  width: 176px;
+  height: 176px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: repeating-conic-gradient(#8a7a63 0 25%, #e3d8c3 0 50%) 0 0 / 25% 25%;
+  box-shadow: 0 0 0 1px var(--border-strong), 0 10px 28px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.line-board > * {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12.5%;
+  height: 12.5%;
+}
+
+.line-board > i {
+  background: rgba(214, 170, 60, 0.6);
 }
 
 .prose-scroll-container {
@@ -1460,6 +1895,20 @@ body {
   display: none;
 }
 
+/* Under every explanation, together with the dock */
+.accuracy-note {
+  flex-shrink: 0;
+  margin: -4px var(--inset-x) 10px var(--inset-x);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.island-dock.is-idle ~ .accuracy-note {
+  display: none;
+}
+
 .dock-active-controls {
   display: flex;
   justify-content: space-between;
@@ -1474,14 +1923,6 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-}
-
-.dock-sep {
-  width: 1px;
-  height: 16px;
-  background: var(--border-dock);
-  margin: 0 3px;
-  flex-shrink: 0;
 }
 
 .btn-longer {
@@ -2043,7 +2484,7 @@ body {
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
@@ -2078,12 +2519,10 @@ body {
   white-space: nowrap;
 }
 
-.model-status-sub {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-size: 11.5px;
+.model-status-pill.is-missing {
   color: var(--text-muted);
-  margin-bottom: 4px;
+  background: transparent;
+  border-color: var(--border-subtle);
 }
 
 .modal-content select {
@@ -2204,18 +2643,6 @@ body {
   color: var(--text-danger);
 }
 
-.hw-status-info {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.45;
-  padding-top: 2px;
-  text-align: center;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-}
-
 @media (max-width: 390px) {
   .status-text {
     font-size: 10.5px;
@@ -2293,9 +2720,6 @@ body {
     gap: 6px;
   }
 
-  .panel-model-label {
-    font-size: 10.5px;
-  }
 
   .engine-intel-strip {
     padding: 6px var(--panel-pad-x) 10px var(--panel-pad-x);

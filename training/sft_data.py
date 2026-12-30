@@ -43,6 +43,13 @@ ALLOWED_BASE_MODELS: set[str] = {
 }
 
 
+# The exact base weights of Second 1.2, so that a later change on Hugging Face cannot change a new run.
+BASE_MODEL_REVISIONS: dict[str, str] = {
+    "Qwen/Qwen3.5-0.8B": "2fc06364715b967f1860aea9cf38778875588b17",
+    "Qwen/Qwen3.5-2B": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+}
+
+
 @dataclass
 class SFTConfigParams:
     """Parameters for Supervised Fine-Tuning."""

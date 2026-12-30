@@ -1,5 +1,5 @@
 // Records the shipped side panel and a local analysis board from Chrome, in real time, then cuts the demo videos.
-// Usage: see README.md. The model text is whatever Second-1.1-0.8B writes during the take. Nothing is typed in or sped up.
+// Usage: see README.md. The model text is whatever the 0.8B model writes during the take. Nothing is typed in or sped up.
 import fs from 'fs'; import path from 'path'; import {execFile,execFileSync} from 'child_process'; import {fileURLToPath} from 'url';
 import {launch,openPanel,serve,sleep,txt} from './lib.mjs';
 
@@ -21,7 +21,7 @@ async function screencast(page,dir){ fs.mkdirSync(dir,{recursive:true}); const c
 // Variable-rate frames to a constant-rate list: each output tick shows the newest frame at that moment.
 function cfr(frames,t0,t1,file){ let i=0,l=''; for(let t=t0;t<t1;t+=1/FPS){ while(i+1<frames.length&&frames[i+1].t<=t) i++; l+=`file '${frames[i].n.replaceAll('\\','/')}'\nduration ${1/FPS}\n`; } fs.writeFileSync(file,l); }
 
-const ctx=await launch({profile,w:BOARD,h:H}); ctx.routes={'/analysis/trap':{ply:4,board:780,moves:'d4 Nf6 Bg5 c6 e3 Qa5+ Nd2 Qxg5'.split(' '),white:'White',black:'Black'},'/analysis/legal':{ply:10,board:780,moves:'e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6 Nxe5 Bxd1 Bxf7+ Ke7 Nd5#'.split(' '),white:'White',black:'Black'},'/live0001':{live:true,ply:12,board:780,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' '),white:'White',black:'Black'}};
+const ctx=await launch({profile,w:BOARD,h:H}); ctx.routes={'/analysis/trap':{ply:4,board:780,moves:'d4 Nf6 Bg5 c6 e3 Qa5+ Nd2 Qxg5'.split(' '),white:'White',black:'Black'},'/analysis/scholar':{ply:5,board:780,moves:'e4 e5 Bc4 Nc6 Qh5 Nf6 Qxf7#'.split(' '),white:'White',black:'Black'},'/live0001':{live:true,ply:12,board:780,moves:'d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6'.split(' '),white:'White',black:'Black'}};
 const marks={}; const mark=n=>{marks[n]=Date.now()/1000;};
 try{
   const b=ctx.board; await serve(b,ctx.routes);
@@ -47,16 +47,16 @@ try{
   await sleep(1400);
   await click(p,'#btn-explain-move'); mark('explain1'); await sleep(300); await done(); mark('done1'); await sleep(4500);
   await click(b,'move[data-ply="6"]',800); await sleep(1700); await click(b,'move[data-ply="7"]',400); await sleep(700); await click(b,'move[data-ply="8"]',300); await sleep(1700);
-  await b.goto('https://lichess.org/analysis/legal'); place(cx,cy); await cap('L\u00e9gal\u2019s Mate'); mark('legal'); await ready(); await sleep(1500);
+  await b.goto('https://lichess.org/analysis/scholar'); place(cx,cy); await cap('Scholar\u2019s Mate'); mark('scholar'); await ready(); await sleep(1500);
   await p.setOfflineMode(true); await b.setOfflineMode(true);
-  await cap('Network off','Stockfish and Second 0.8B run locally.'); await click(b,'move[data-ply="11"]',800); await sleep(1700); await ready(); await sleep(1500);
+  await cap('Network off','Stockfish and Second 0.8B run locally.'); await click(b,'move[data-ply="6"]',800); await sleep(1700); await ready(); await sleep(1500);
   await click(p,'#btn-explain-move'); mark('explain2'); await sleep(300); await done(); mark('done2'); await sleep(4500);
-  await click(b,'move[data-ply="12"]',800); await sleep(1300); await click(b,'move[data-ply="13"]',400); await sleep(2600);
+  await click(b,'move[data-ply="7"]',800); await sleep(2900);
   await p.setOfflineMode(false); await b.setOfflineMode(false); mark('live'); await b.goto('https://lichess.org/live0001'); place(cx,cy); await cap('Live game'); await p.waitForFunction(()=>/Locked/.test(document.querySelector('#status-indicator').textContent),{polling:100,timeout:9000}); mark('locked'); await moveTo(900,1010,700); await sleep(3600); mark('end');
   await rb.stop(); await rp.stop();
   console.log(JSON.stringify({eval:ev,marks:Object.fromEntries(Object.entries(marks).map(([k,v])=>[k,+(v-marks.start).toFixed(2)])),boardFps:+(rb.frames.length/(marks.end-marks.start)).toFixed(1),panelFps:+(rp.frames.length/(marks.end-marks.start)).toFixed(1)}));
   const e=await ctx.browser.newPage(); await e.setViewport({width:W,height:H}); const logo=fs.readFileSync(`${ext}/public/icons/logo.svg`,'utf8');
-  await e.setContent(`<style>${FONTS} body{margin:0;background:#121316;color:#fbfaf7;font-family:Inter;height:100vh;display:flex;align-items:center;padding-left:200px;gap:56px} svg{width:190px;height:190px} h1{font-size:92px;letter-spacing:-.03em;margin:0;font-weight:650} p{font-size:36px;color:#a2a3ab;margin:14px 0 0;letter-spacing:-.01em} p+p{margin-top:34px;color:#e5c07b;font-size:30px}</style>${logo}<div><h1>Second</h1><p>Plain-English post-game analysis for Lichess. Free and open source.</p><p>github.com/kleinebossie/second</p><p style="font-size:22px;color:#a2a3ab;margin-top:44px">Recorded in real time on a local demo board using Second 0.8B.</p></div>`); await e.evaluate(()=>document.fonts.ready); await e.screenshot({path:`${work}/end.png`});
+  await e.setContent(`<style>${FONTS} body{margin:0;background:#121316;color:#fbfaf7;font-family:Inter;height:100vh;display:flex;align-items:center;padding-left:200px;gap:56px} svg{width:190px;height:190px} h1{font-size:92px;letter-spacing:-.03em;margin:0;font-weight:650} p{font-size:36px;color:#a2a3ab;margin:14px 0 0;letter-spacing:-.01em} p+p{margin-top:34px;color:#e5c07b;font-size:30px}</style>${logo}<div><h1>Second</h1><p>Explains finished Lichess &amp; Chess.com games in plain English. Free and open source.</p><p>github.com/kleinebossie/second</p><p style="font-size:22px;color:#a2a3ab;margin-top:44px">Recorded in real time on a local demo board using Second 0.8B.</p></div>`); await e.evaluate(()=>document.fonts.ready); await e.screenshot({path:`${work}/end.png`});
   cfr(rb.frames,marks.start,marks.end,`${work}/b.txt`); cfr(rp.frames,marks.start,marks.end,`${work}/p.txt`); fs.writeFileSync(`${work}/marks.json`,JSON.stringify(marks));
   { const c=await ctx.browser.newPage(); await c.setViewport({width:26,height:30}); await c.setContent(`<style>body{margin:0}svg{display:block}</style>${CURSOR}`); await c.screenshot({path:`${work}/cur.png`,omitBackground:true}); }
   let i=0,cmd=''; for(let t=marks.start;t<marks.end;t+=1/FPS){ while(i+1<track.length&&track[i+1][0]<=t) i++; const [,x,y]=track[i]; cmd+=`${(t-marks.start).toFixed(4)} overlay@cur x ${x.toFixed(1)}, overlay@cur y ${y.toFixed(1)};\n`; } fs.writeFileSync(`${work}/cur.txt`,cmd);

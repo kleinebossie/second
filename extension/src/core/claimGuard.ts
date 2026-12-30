@@ -7,28 +7,31 @@
  * claim that it cannot check. It changes or adds words in three cases:
  * - an engine fact replaces a dropped opening sentence, reply or evaluation, and names the best
  *   move at the end when no sentence is left that does;
- * - "White must play Nf3" becomes "White should play Nf3" for a best reply that is not the only legal move;
+ * - words that say too much, or a reason that explains nothing, are taken away or made weaker: "White must
+ *   play Nf3" becomes "White should play Nf3" when there are other legal moves (claimRewrites.ts);
  * - "Nc6 plus" becomes "Nc6+".
  *
  * claimPosition.ts reads the position and the engine lines. claimMoves.ts, claimMaterial.ts and
  * claimChances.ts answer questions about them. claimMoveChecks.ts, claimBoardChecks.ts,
- * claimStructureChecks.ts and claimChanceChecks.ts hold the checks, and claimChecks.ts runs them. claimPatterns.ts holds the
- * wording, claimWords.ts and claimBoard.ts the small helpers.
+ * claimStructureChecks.ts, claimChanceChecks.ts, claimDetailChecks.ts and claimReasonChecks.ts hold the checks, and
+ * claimChecks.ts runs them. claimPatterns.ts holds the wording, claimWords.ts and claimBoard.ts the small helpers.
  */
 
-import { parseSan } from 'chessops/san';
 import { plain } from './claimBoard.js';
 import { findContradiction } from './claimChecks.js';
 import {
+  BEST_MOVE_IS_RE,
+  CENTER_TAIL_RE,
   DEPENDENT_RE,
-  MUST_PLAY_RE,
   NAMED_MOVE_RE,
+  OPENS_WITH_MOVE_RE,
+  REPLIES_RE,
   SAME_MOVE_RE,
   SENTENCE_RE,
-  SPELLED_CHECK_RE,
   SUBJECT_MOVE_RE,
 } from './claimPatterns.js';
 import { type ClaimContext, type Reason, readPosition } from './claimPosition.js';
+import { createRewriter } from './claimRewrites.js';
 import { namesMove } from './claimWords.js';
 
 export type { ClaimContext };
@@ -36,6 +39,8 @@ export type { ClaimContext };
 export interface GuardResult {
   text: string;
   dropped: string[];
+  /** Why each dropped sentence went. `context` means that it leaned on a dropped sentence. */
+  reasons: (Reason | 'context')[];
 }
 
 export interface ClaimGuard {
@@ -46,25 +51,9 @@ export interface ClaimGuard {
 export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
   const position = readPosition(ctx);
   if (!position) return null;
-  const { after, bestSan, lineMoves, moveSan, positions, replyFact, replySan, wasBad } = position;
+  const { after, bestSan, lineMoves, moveSan, isLostAnyway, mover, replyFact, replySan, wasBad } = position;
 
-  const givesCheck = (san: string): boolean =>
-    positions.some((p) => {
-      const m = parseSan(p, san);
-      if (!m) return false;
-      const next = p.clone();
-      next.play(m);
-      return next.isCheck();
-    });
-  const fixCheckSigns = (sentence: string): string =>
-    sentence.replace(SPELLED_CHECK_RE, (all, san: string) => (givesCheck(san) ? `${san}+` : all));
-  /** The best reply is a choice, unless it is the only legal move. */
-  const hasChoice = [...after.allDests().values()].reduce((total, dests) => total + dests.size(), 0) > 1;
-  const softenMust = (sentence: string): string =>
-    sentence.replace(MUST_PLAY_RE, (all, who: string, san: string) =>
-      hasChoice && replySan && plain(san).replace(/^K?(?=[a-h][1-8]$)/, /king/i.test(who) ? 'K' : '$&') === replySan ? `${who} should` : all
-    );
-
+  const rewrite = createRewriter(position);
 
   /** Reasons that mean the sentence was wrong about who is better. */
   const OUTLOOK_REASONS = new Set<Reason>(['who is better', 'balance', 'advantage', 'win', 'chances', 'draw']);
@@ -83,7 +72,9 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
     if (after.isCheckmate()) return `${moveSan} is checkmate.`;
     if (after.isStalemate()) return `${moveSan} is stalemate, so the game is a draw.`;
     if (!ctx.verdict) return replyFact;
-    const lead = wasBad
+    const lead = isLostAnyway
+      ? `${moveSan} changes little: ${mover === 'white' ? 'White' : 'Black'} was already losing.`
+      : wasBad
       ? `${moveSan} is ${/^[AEIOU]/.test(ctx.verdict!) ? 'an' : 'a'} ${ctx.verdict!.toLowerCase()}.`
       : ctx.verdict === 'Best' || ctx.verdict === 'Only move'
         ? `${moveSan} is the best move here.`
@@ -106,14 +97,29 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
   const topicOf = (sentence: string, last: string | null): { topic: string | null; next: string | null } => {
     const named = [...new Set([...sentence.matchAll(NAMED_MOVE_RE)].map((m) => m[0]))];
     const isSubject = SUBJECT_MOVE_RE.test(sentence);
-    const topic = SAME_MOVE_RE.test(sentence) && !isSubject ? last : isSubject || named.length === 1 ? (named[0] ?? null) : null;
+    const isAboutPlayed = last === null && named.length === 0 && moveSan !== null && OPENS_WITH_MOVE_RE.test(sentence);
+    const same = isAboutPlayed ? plain(moveSan) : SAME_MOVE_RE.test(sentence) ? last : undefined;
+    const topic = same !== undefined && !isSubject ? same : isSubject || named.length === 1 ? (named[0] ?? null) : null;
     const known = topic !== null && lineMoves.has(topic) ? topic : null;
+    const announced = plain(BEST_MOVE_IS_RE.exec(sentence)?.[1] ?? '');
+    if (named.length === 1 && named[0] === announced && lineMoves.has(announced)) return { topic: known, next: announced };
     return { topic: known, next: named.every((san) => san === known) ? known : null };
+  };
+
+  /** "The best move is Nh6 to challenge the center": only the end is false. Return the rest, or null. */
+  const withoutFalseEnd = (sentence: string, previous: string, topic: string | null, reason: Reason | null): string | null => {
+    if (reason !== 'center' || !CENTER_TAIL_RE.test(sentence)) return null;
+    const rest = sentence.replace(CENTER_TAIL_RE, '.');
+    // Not "misses the chance to fight for the center"
+    const last = [...rest.matchAll(NAMED_MOVE_RE)].pop();
+    const isWhole = last !== undefined && /^[+#]?\.$/.test(rest.slice(last.index + last[0].length));
+    return isWhole && !reasonFor(rest, previous, topic) ? rest : null;
   };
 
   return {
     check(text, final) {
       const dropped: string[] = [];
+      const reasons: GuardResult['reasons'] = [];
       let isLead = true;
       const paragraphs: string[] = [];
       const parts = text.split(/\n{2,}/);
@@ -123,16 +129,20 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
         let last: string | null = null;
         const sentences = part.match(SENTENCE_RE) ?? [];
         sentences.forEach((raw, i) => {
-          const sentence = raw.trim();
+          let sentence = raw.trim();
           if (!sentence) return;
           // The last sentence of a live stream can still change
           const isOpen = !final && partIndex === parts.length - 1 && i === sentences.length - 1;
           if (isOpen) return;
           const { topic, next } = topicOf(sentence, last);
           last = next;
-          const reason = reasonFor(sentence, sentences[i - 1]?.trim() ?? '', topic);
+          const previous = sentences[i - 1]?.trim() ?? '';
+          let reason = reasonFor(sentence, previous, topic);
+          const rest = withoutFalseEnd(sentence, previous, topic, reason);
+          if (rest) [sentence, reason] = [rest, null];
           if (reason || (previousDropped && DEPENDENT_RE.test(sentence))) {
             dropped.push(sentence);
+            reasons.push(reason ?? 'context');
             const lead = isLead ? engineLead() : '';
             // Do not lose the refutation together with a false remark about it
             const isReplyLost = replySan && namesMove(sentence, replySan) && ![...paragraphs, ...kept].some((t) => namesMove(t, replySan));
@@ -145,7 +155,7 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
             previousDropped = !(pointsAt && last === pointsAt);
           } else {
             previousDropped = false;
-            kept.push(softenMust(fixCheckSigns(sentence)));
+            kept.push(rewrite(sentence, previous, topic));
           }
           isLead = false;
         });
@@ -153,13 +163,17 @@ export function createClaimGuard(ctx: ClaimContext): ClaimGuard | null {
         if (!moveSan && dropped.length > 0 && kept[0] === engineLead() && partIndex === 0) {
           if (kept.slice(1).some((t) => namesMove(t, bestSan)) && !DEPENDENT_RE.test(kept[1])) kept.shift();
         }
+        // The model tells the reply itself after all
+        if (replyFact && kept[0]?.endsWith(` ${replyFact}`) && kept[1] && REPLIES_RE.test(kept[1]) && namesMove(kept[1], replySan)) {
+          kept[0] = kept[0].slice(0, -replyFact.length - 1);
+        }
         if (kept.length > 0) paragraphs.push(kept.join(' '));
       });
       let out = paragraphs.join('\n\n');
       if (final && dropped.length > 0 && wasBad && bestSan && bestSan !== moveSan && !namesMove(out, bestSan)) {
         out += ` The best move is ${bestSan}.`;
       }
-      return { text: out, dropped };
+      return { text: out, dropped, reasons };
     },
   };
 }

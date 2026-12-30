@@ -1,0 +1,285 @@
+/** The concrete reason why a move is a mistake: a mate or lost material, read from the lines of Stockfish. */
+
+import { Chess } from 'chessops/chess';
+import { makeFen, parseFen } from 'chessops/fen';
+import { makeSan } from 'chessops/san';
+import { type Color, isNormal, type Square } from 'chessops/types';
+import { opposite, parseUci } from 'chessops/util';
+import type { EngineEval, EngineScore } from '../types.js';
+import { balance, capturedRole, followLine, isEnPrise, type Line } from './claimBoard.js';
+import { formatLine, type GamePly } from './gameReview.js';
+
+export interface MoveReason {
+  kind: 'allows mate' | 'misses mate' | 'draw' | 'loses' | 'misses' | 'threat';
+  /** Follows the name of the move: "loses a rook", "misses mate in 2". */
+  text: string;
+  /** The moves that show it. After "misses" they start with the better move. */
+  line: string;
+}
+
+const ROLES = ['queen', 'rook', 'bishop', 'knight', 'pawn'] as const;
+type Piece = (typeof ROLES)[number];
+/** A check or two can come before the capture that takes a piece back. */
+const TAKE_BACK_PLIES = 4;
+const COUNTS = ['', 'a', 'two', 'three', 'four'];
+
+export function readFen(fen: string): Chess | null {
+  return parseFen(fen).unwrap((setup) => Chess.fromSetup(setup).unwrap((p) => p, () => null), () => null);
+}
+
+/** Moves until `side` mates, negative when it gets mated, 0 without a forced mate. */
+export function mateFor(scores: EngineEval, side: Color): number {
+  const score = scores.pvs[0]?.score;
+  if (score?.type !== 'mate') return 0;
+  return side === 'white' ? score.value : -score.value;
+}
+
+function formatPlies(start: string, line: Line, plies: number): string {
+  return formatLine(start, line.moves.slice(0, plies).map((move, i) => makeSan(line.all[i], move)));
+}
+
+interface Outcome {
+  /** Points that the side wins (or loses, below 0) at the end of the line. */
+  gain: number;
+  /** Plies until most of that has happened. */
+  plies: number;
+  /** The loser leaves a pawn that it could take back. Such a pawn often comes back later. */
+  isUnsettled: boolean;
+}
+
+/** True when the other side leaves a piece that captured, although it could take it. */
+const canTakeBack = (line: Line, plies: number, winner: Color): boolean =>
+  line.moves.slice(0, plies).some((move, i) => {
+    const pos = line.all[i];
+    const isTaken = line.moves[i + 1]?.to === move.to;
+    return pos.turn === winner && capturedRole(pos, move) !== undefined && !isTaken && isEnPrise(line.all[i + 1], move.to);
+  });
+
+/** Null when the line stops in the middle of an exchange. */
+export function outcomeOf(line: Line, had: number, side: Color): Outcome | null {
+  // After a single capture, the piece that took can still be taken
+  if (line.moves.length === 1 && isEnPrise(line.all[1], line.moves[0].to)) return null;
+  const gains = line.quiet.map((pos) => balance(pos, side) - had);
+  const gain = gains.at(-1);
+  if (gain === undefined) return null;
+  // The line can go on for a while after the exchange that matters. A piece that comes back later does not count as lost.
+  const size = Math.abs(gain);
+  const sizes = gains.map((x) => x * Math.sign(gain));
+  let i = gains.length - 1;
+  for (let j = i; j >= 0 && sizes[j] >= size * 0.6; j--) if (sizes[j] <= Math.max(size + 1, size * 1.25)) i = j;
+  const plies = line.all.indexOf(line.quiet[i]);
+  return { gain, plies, isUnsettled: size < 2 && canTakeBack(line, plies, gain > 0 ? side : opposite(side)) };
+}
+
+/** Little material at the end of a long line says little: the other side can have a better way by then. */
+export function isConvincing({ gain, plies, isUnsettled }: Outcome): boolean {
+  const size = Math.abs(gain);
+  return plies > 0 && plies <= (size < 2 ? 4 : size < 5 ? 6 : 8) && !isUnsettled;
+}
+
+/** The gain, or 0 when the line does not settle it. What the played move took itself (0 plies) is settled. */
+const settledGain = (outcome: Outcome): number => (outcome.plies === 0 || isConvincing(outcome) ? outcome.gain : 0);
+
+/** What `side` wins (above 0) and loses on the board during a line, and the new pieces of its own minus those of the other side. */
+export function changes(line: Pick<Line, 'all' | 'moves'>, plies: number, side: Color): { pieces: Map<Piece, number>; promotions: number } {
+  const pieces = new Map<Piece, number>(ROLES.map((role) => [role, 0]));
+  const promoted = new Map<Square, Color>();
+  for (const [i, move] of line.moves.slice(0, plies).entries()) {
+    const pos = line.all[i];
+    const captured = capturedRole(pos, move);
+    if (captured && captured !== 'king') {
+      // Taking a new queen only takes back the pawn that it was
+      const role = promoted.delete(move.to) ? 'pawn' : captured;
+      pieces.set(role, pieces.get(role)! + (pos.turn === side ? 1 : -1));
+    }
+    if (move.promotion || promoted.has(move.from)) promoted.set(move.to, pos.turn);
+    promoted.delete(move.from);
+  }
+  // A bishop for a knight is an even trade
+  const [bishop, knight] = [pieces.get('bishop')!, pieces.get('knight')!];
+  if (bishop * knight < 0) {
+    const even = Math.sign(bishop) * Math.min(Math.abs(bishop), Math.abs(knight));
+    pieces.set('bishop', bishop - even).set('knight', knight + even);
+  }
+  const promotions = [...promoted.values()].reduce((sum, color) => sum + (color === side ? 1 : -1), 0);
+  return { pieces, promotions };
+}
+
+function namePieces(pieces: [Piece, number][]): string | null {
+  const names = pieces.map(([role, n]) => {
+    if (n > 4) return null;
+    if (role === 'queen' && n === 1) return 'the queen';
+    return `${COUNTS[n]} ${role}${n > 1 ? 's' : ''}`;
+  });
+  return names.length > 2 || names.includes(null) ? null : names.join(' and ');
+}
+
+/** "a rook", "the exchange", "a knight for two pawns", or "material" for anything that needs more words. */
+export function nameLoss(change: Map<Piece, number>): string {
+  const lost = [...change].filter(([, n]) => n < 0).map(([role, n]): [Piece, number] => [role, -n]);
+  const won = [...change].filter(([, n]) => n > 0);
+  const isExchange =
+    lost[0]?.[0] === 'rook' && lost[0][1] === 1 && won.length === 1 && won[0][1] === 1 && ['bishop', 'knight'].includes(won[0][0]);
+  if (isExchange) {
+    const rest = namePieces(lost.slice(1));
+    return rest ? `the exchange and ${rest}` : 'the exchange';
+  }
+  const lostName = namePieces(lost);
+  const wonName = namePieces(won);
+  if (!lostName || wonName === null || (wonName && lost.length + won.length > 2 && lostName !== 'the queen')) {
+    // Next to a piece, the pawns only make the sentence longer
+    const hasPawns = change.get('pawn') !== undefined && change.get('pawn') !== 0;
+    return hasPawns && lost[0] && lost[0][0] !== 'pawn' ? nameLoss(new Map([...change].filter(([role]) => role !== 'pawn'))) : 'material';
+  }
+  return wonName ? `${lostName} for ${wonName}` : lostName;
+}
+
+export const negate = (change: Map<Piece, number>) => new Map([...change].map(([role, n]) => [role, -n]));
+
+/** The first mate in one that this side has if the other side passes. */
+function findMateInOne(pos: Chess, side: Color): { san: string } | null {
+  if (pos.turn !== side && pos.isCheck()) return null;
+  const flipped = pos.clone();
+  flipped.turn = side;
+  flipped.epSquare = undefined;
+  for (const [from, dests] of flipped.allDests()) {
+    for (const to of dests) {
+      const promotes = flipped.board.get(from)?.role === 'pawn' && (to < 8 || to >= 56);
+      const move = { from, to, ...(promotes ? { promotion: 'queen' as const } : {}) };
+      const next = flipped.clone();
+      next.play(move);
+      if (next.isCheckmate()) return { san: makeSan(flipped, move) };
+    }
+  }
+  return null;
+}
+
+/** "22. Bc2, then Qxh7#": the reply threatens a mate that the best move does not allow. */
+function findThreat(move: Pick<GamePly, 'fenAfter'>, start: Chess, best: Line, reply: Line): MoveReason | null {
+  const [, afterReply] = reply.all;
+  if (!afterReply) return null;
+  const opponent = opposite(start.turn);
+  const mate = findMateInOne(afterReply, opponent);
+  if (!mate || findMateInOne(start, opponent)) return null;
+  const afterBest = best.all[2];
+  if (afterBest && findMateInOne(afterBest, opponent)) return null;
+  return { kind: 'threat', text: 'allows a mate threat', line: `${formatPlies(move.fenAfter, reply, 1)}, then ${mate.san}` };
+}
+
+/** The formula of Lichess, for the side that moved. */
+function chanceOf(score: EngineScore | undefined, side: Color): number {
+  const cp = score?.type === 'mate' ? Math.sign(score.value) * 1000 : Math.max(-1000, Math.min(1000, score?.value ?? 0));
+  const white = 100 / (1 + Math.exp(-0.00368208 * cp));
+  return side === 'white' ? white : 100 - white;
+}
+
+/** True when the best move stood out: most other moves would have been a mistake too. Then the move did not allow anything special. */
+export function wasOnlyBestGood(uci: string, before: EngineEval, after: EngineEval, mover: Color): boolean {
+  const [best, second] = before.pvs.filter((pv) => pv.moves[0] !== uci).map((pv) => chanceOf(pv.score, mover));
+  const played = chanceOf(after.pvs[0]?.score, mover);
+  return second !== undefined && best - second >= (best - played) / 2;
+}
+
+const DRAW_CP = 10;
+
+/** True when a line without a winner has `side` give check until the position comes back. */
+function isPerpetual(scores: EngineEval, line: Line, side: Color): boolean {
+  const score = scores.pvs[0]?.score;
+  if (score?.type !== 'cp' || Math.abs(score.value) > DRAW_CP) return false;
+  const seen = line.all.map((pos) => makeFen(pos.toSetup()).split(' ').slice(0, 2).join(' '));
+  const end = seen.findIndex((fen, i) => seen.indexOf(fen) < i);
+  if (end < 0) return false;
+  return line.all.slice(seen.indexOf(seen[end]) + 1, end + 1).every((pos) => pos.turn === side || pos.isCheck());
+}
+
+/** What to say about a move that ends the game, or null. The rules know this better than the language model. */
+export function describeGameEnd(san: string, fenAfter: string): string | null {
+  const pos = readFen(fenAfter);
+  if (!pos?.isEnd()) return null;
+  if (pos.isCheckmate()) return `${san} is checkmate and ends the game.`;
+  if (pos.isStalemate()) return `${san} is stalemate, so the game is a draw.`;
+  return `After ${san}, neither side has enough pieces left to give mate, so the game is a draw.`;
+}
+
+/** A long line can end in the middle of the next exchange. A piece that fell early in it is lost all the same, when the line never brings it back. */
+function settleLoss(next: Chess, uciMoves: string[], outcome: Outcome | null, had: number, mover: Color): Outcome | null {
+  if (outcome && (isConvincing(outcome) || outcome.gain > -2)) return outcome;
+  for (const plies of [1, 3, 5]) {
+    if (plies >= uciMoves.length) break;
+    const early = outcomeOf(followLine(next, uciMoves.slice(0, plies)), had, mover);
+    if (early && early.gain <= -3 && isConvincing(early)) return early;
+  }
+  return outcome;
+}
+
+/** Null when the move only makes the position worse, without a mate or lost material in the lines. */
+export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, before: EngineEval, after: EngineEval): MoveReason | null {
+  const start = readFen(move.fenBefore);
+  const next = readFen(move.fenAfter);
+  const played = parseUci(move.uci);
+  if (!start || !next || !played || !isNormal(played) || next.isCheckmate()) return null;
+  const mover = start.turn;
+  if (next.isEnd()) {
+    return chanceOf(before.pvs[0]?.score, mover) > 50 ? { kind: 'draw', text: next.isStalemate() ? 'draws by stalemate' : 'draws, with too few pieces left to mate', line: '' } : null;
+  }
+  const best = followLine(start, before.pvs[0]?.moves ?? []);
+  const reply = followLine(next, after.pvs[0]?.moves ?? []);
+
+  const mateBefore = mateFor(before, mover);
+  const mateAfter = mateFor(after, mover);
+  if (mateAfter < 0) {
+    return mateBefore < 0 ? null : { kind: 'allows mate', text: `allows mate in ${-mateAfter}`, line: formatPlies(move.fenAfter, reply, 7) };
+  }
+  if (mateBefore > 0 && mateAfter === 0) {
+    return { kind: 'misses mate', text: `misses mate in ${mateBefore}`, line: formatPlies(move.fenBefore, best, 7) };
+  }
+  if (mateBefore !== 0 || mateAfter !== 0) return null;
+
+  if (isPerpetual(before, best, mover)) return { kind: 'misses', text: 'misses a draw by perpetual check', line: formatPlies(move.fenBefore, best, 5) };
+  if (isPerpetual(after, reply, opposite(mover))) return { kind: 'draw', text: 'allows a draw by perpetual check', line: formatPlies(move.fenAfter, reply, 5) };
+
+  const had = balance(start, mover);
+  const afterReply = settleLoss(next, after.pvs[0]?.moves ?? [], outcomeOf(reply, had, mover), had, mover);
+  const afterBest = outcomeOf(best, had, mover);
+  const replyGain = afterReply ? settledGain(afterReply) : 0;
+  const bestGain = afterBest ? settledGain(afterBest) : 0;
+  if (!afterReply || !afterBest || bestGain - replyGain < 1) return findThreat(move, start, best, reply);
+  // A bigger win that was there is the better story
+  const isMissedWin = bestGain > 0 && isConvincing(afterBest) && bestGain > -replyGain;
+  if (replyGain < 0 && !isMissedWin) {
+    // The better move can lose something too. Then only a much bigger loss is the fault of this move.
+    const isOwnFault = bestGain >= 0 || (bestGain >= -1 && replyGain <= -3) || bestGain - replyGain >= 5;
+    if (!isConvincing(afterReply) || !isOwnFault) return null;
+    // Once the queen falls, what the loser gives up next is no part of the reason
+    const isQueenGone = replyGain <= -6 && capturedRole(next, reply.moves[0]) === 'queen' && !isEnPrise(reply.all[1], reply.moves[0].to);
+    const plies = isQueenGone ? 1 : afterReply.plies;
+    // What the move itself took counts too
+    const whole = { all: [start, ...reply.all], moves: [played, ...reply.moves] };
+    const { pieces, promotions } = changes(whole, plies + 1, mover);
+    const text = promotions < 0 ? 'lets a pawn promote' : `loses ${nameLoss(pieces)}`;
+    return { kind: 'loses', text, line: formatPlies(move.fenAfter, reply, plies) };
+  }
+  const took = balance(next, mover) - had;
+  // 19. Rxf1 Bb5 takes a rook, but the piece that took it falls to a fork or a pin. The better move keeps what it takes.
+  const afterMove = took > 0 && bestGain >= took ? outcomeOf(reply, balance(next, mover), mover) : null;
+  const fallsAt = reply.moves.findIndex((m, i) => m.to === played.to && reply.all[i].turn !== mover);
+  if (afterMove && afterMove.gain <= -2 && isConvincing(afterMove) && fallsAt > 0 && fallsAt < afterMove.plies) {
+    return { kind: 'loses', text: `loses ${nameLoss(changes(reply, afterMove.plies, mover).pieces)}`, line: formatPlies(move.fenAfter, reply, afterMove.plies) };
+  }
+  // When the move wins something too, also at the end of a long line, only a much bigger win is worth a line
+  const isSameCapture = best.moves[0].to === played.to;
+  // 12. Bxg4 hxg4 takes the bishop too, but gives one back. 12. hxg4 does not.
+  const isTakenBack = isSameCapture && afterBest.plies === 1 && reply.moves[0]?.to === played.to;
+  const early = isTakenBack ? [balance(reply.all[1], mover) - had] : isSameCapture ? [] : reply.quiet.filter((pos) => reply.all.indexOf(pos) <= TAKE_BACK_PLIES).map((pos) => balance(pos, mover) - had);
+  const taken = isConvincing(afterReply) ? 0 : Math.min(took, ...early);
+  const ownGain = Math.max(replyGain, taken);
+  const isMuchBigger = ownGain <= 0 ? afterBest.gain - afterReply.gain >= 1 : bestGain - ownGain >= 3 || (ownGain <= 1 && bestGain >= 3);
+  if (isMissedWin && isMuchBigger) {
+    const { pieces, promotions } = changes(best, afterBest.plies, mover);
+    // The move promoted too, only not in the best way
+    if (promotions > 0 && played.promotion) return null;
+    const text = promotions > 0 ? 'misses a promotion' : `misses a chance to win ${nameLoss(negate(pieces))}`;
+    return { kind: 'misses', text, line: formatPlies(move.fenBefore, best, afterBest.plies) };
+  }
+  return findThreat(move, start, best, reply);
+}

@@ -37,6 +37,8 @@ export interface ExplanationRequest {
   evalAfter?: EngineEval | null;
   level?: 'beginner' | 'club';
   detail?: 'short' | 'long';
+  /** The verdict on screen. The prompt names the same one. */
+  verdict?: Verdict;
 }
 
 function getFenSideToMove(fen?: string | null): 'w' | 'b' | null {
@@ -100,7 +102,7 @@ export function buildPromptForInference(req: ExplanationRequest): {
   const normalizedBefore = normalizeMateZeroEval(req.evalBefore, sideBefore) ?? req.evalBefore;
   const normalizedAfter = normalizeMateZeroEval(req.evalAfter, sideAfterFallback);
 
-  const userMessage = buildUserMessage(
+  const message = buildUserMessage(
     task,
     level,
     detail,
@@ -109,6 +111,8 @@ export function buildPromptForInference(req: ExplanationRequest): {
     normalizedAfter,
     req.moveUci
   );
+  // The panel also counts a missed mate, which the verdict of the shared core does not know
+  const userMessage = req.verdict ? message.replace(/^Verdict: .*$/m, `Verdict: ${req.verdict}.`) : message;
 
   // Use pre-closed <think> tags for direct answer streaming
   const prompt = formatQwenChatPrompt(userMessage, SYSTEM_MESSAGE);

@@ -12,7 +12,7 @@
  */
 
 import type { EngineEval } from '../types.js';
-import type { GenerationMetrics } from '../runtime/modelRunner.js';
+import type { GenerationMetrics } from '../runtime/tokenStream.js';
 
 export interface CachedExplanationEntry {
   key: string;
@@ -468,8 +468,8 @@ async function loadSingleChromeEntry(
   return normalized;
 }
 
-/** Raise this when prompt facts or text checks change, so that old explanations are not reused. */
-const EXPLANATION_REVISION = 4;
+/** Raise this when the models, prompt facts or text checks change, so that old explanations are not reused. */
+const EXPLANATION_REVISION = 6;
 
 /**
  * Builds a deterministic cache key for a move or position explanation.

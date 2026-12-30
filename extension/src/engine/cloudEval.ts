@@ -1,8 +1,8 @@
 /**
  * Polite Lichess Cloud Eval Client.
  *
- * Requirements per PLAN.md Section 9.4:
- * 1. Only after user interaction (user click).
+ * Requirements:
+ * 1. Only for the move that the user selected: after a click on Explain, or by itself with Auto-explain on.
  * 2. Only one request at a time (strict concurrency limit = 1).
  * 3. Cache results by FEN.
  * 4. On HTTP 429: stop all cloud requests for at least 60 seconds.

@@ -30,7 +30,7 @@
     "applicationCategory": "EducationalApplication",
     "applicationSubCategory": "BrowserExtension",
     "operatingSystem": "Chrome, Microsoft Edge, Firefox 153+ (Windows, macOS, Linux)",
-    "softwareVersion": "1.1.4",
+    "softwareVersion": "1.2.0",
     "url": "https://kleinebossie.github.io/second/",
     "downloadUrl": "https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb",
     "installUrl": "https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb",
@@ -53,7 +53,7 @@
     "sameAs": [
       "https://github.com/kleinebossie/second",
       "https://huggingface.co/spaces/joebos/second-chess-demo",
-      "https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec",
+      "https://huggingface.co/collections/joebos/second-12-local-chess-move-explainers-6b2f8c683319fd33e8aa3847",
       "https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb"
     ]
   }
@@ -715,7 +715,7 @@
         <div class="hero-copy">
           <h1>Plain-English post-game analysis for Lichess and Chess.com.</h1>
           <p class="hero-lead">
-            Stockfish computes the evaluation and best move, and a small AI model running in your browser side panel writes the explanation. Free, open source, and off during live games.
+            Stockfish computes the evaluation and best move, and a small AI model running in your browser side panel writes the explanation. Review a whole finished game, then practice your own mistakes. Free, open source, and off during live games.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb">
@@ -732,7 +732,7 @@
             No accounts, API keys, or telemetry (Apache 2.0 / GPLv3). Edge installs directly from the Chrome Web Store.
           </p>
           <p class="hero-pgn-tip">
-            On Chess.com in Chrome or Edge, click <strong>Use Second on Chess.com</strong> in the panel to grant access once. The add-on for desktop Firefox 153+ is not on Mozilla Add-ons yet; <a href="#platforms">details below</a>.
+            On Chess.com in Chrome or Edge, click <strong>Use Second on Chess.com</strong> in the panel to grant access once. For desktop Firefox 153+, <a href="https://addons.mozilla.org/firefox/addon/second-ai-chess-coach/">install from Mozilla Add-ons</a>.
           </p>
         </div>
 
@@ -746,7 +746,7 @@
               playsinline
               preload="metadata"
               poster="./assets/second-demo-12s.jpg"
-              aria-label="11-second recording of Second explaining the blunder 3. e3 in the side panel, then locking on a live game"
+              aria-label="10-second recording of Second explaining the blunder 3. e3 in the side panel, then locking on a live game"
             >
               <source src="./assets/second-demo-12s.webm" type="video/webm" />
               <source src="./assets/second-demo-12s.mp4" type="video/mp4" />
@@ -767,18 +767,18 @@
       <div class="container">
         <h2>What it actually outputs</h2>
         <p class="section-intro">
-          Stockfish computes the evaluation and best line, a fact extractor checks the board, and <code>Second-1.1</code> writes the explanation. These are unedited outputs from the larger <code>2B</code> model in the December <code>v1.1</code> test; the extension now sends updated board facts.
+          Stockfish computes the score and best line, a fact extractor checks the board, and <code>Second-1.2</code> writes the explanation. These are unedited outputs from the <code>Second-1.2-2B</code> model on test-set positions, chosen by hand as true examples (more than one in four <code>2B</code> explanations still have a wrong detail when judged strictly).
         </p>
 
         <div class="example-tabs" role="tablist" aria-label="Sample chess positions">
           <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="true" data-example="test_301">
             <span class="tab-move">6... exd4?</span>Positional inaccuracy
           </button>
-          <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="false" data-example="test_278">
-            <span class="tab-move">21... Bxg3?</span>Missed check
+          <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="false" data-example="test_297">
+            <span class="tab-move">45... Bc6?</span>Fork allowed
           </button>
-          <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="false" data-example="test_294">
-            <span class="tab-move">8... f6?</span>Hanging rook
+          <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="false" data-example="test_275">
+            <span class="tab-move">5... Bb7?</span>Hanging queen
           </button>
           <button class="example-tab" type="button" role="tab" aria-controls="example-panel" aria-selected="false" data-example="test_164">
             <span class="tab-move">24. Rc7!</span>Active rook
@@ -812,7 +812,7 @@
 
           <div class="pane pane-output">
             <div class="pane-head">
-              <span class="pane-title">Second-1.1-2B</span>
+              <span class="pane-title">Second-1.2-2B</span>
               <span class="verdict verdict-inaccuracy" id="ex-verdict">Inaccuracy</span>
             </div>
             <p class="explanation-text" id="ex-text"></p>
@@ -829,7 +829,7 @@
       <div class="container">
         <h2>Can you use this during a game?</h2>
         <p class="section-intro">
-          No. Both Stockfish and the model stay off during live games, unfinished daily games, and puzzles on Lichess and Chess.com. The lock checks only the tab next to the panel, not your other tabs or windows, so do not use Second while a live game is open elsewhere.
+          No. Stockfish and the model stay off during live games, unfinished daily games, and puzzles on Lichess and Chess.com. Second also locks while you play in another Lichess or Chess.com tab of the same browser, without sending tab data anywhere. It cannot see other browsers, private windows without the extension, phones, or apps, so do not use Second during a game.
         </p>
 
         <div class="lock-grid">
@@ -861,7 +861,7 @@
       <div class="container">
         <h2>Which model should I pick?</h2>
         <p class="section-intro">
-          Start with <code>0.8B</code>. In the December 3 test, it had the same hard-fail rate as <code>2B</code> (9 of 320) at less than half the download size; run again with v1.1.4, <code>0.8B</code> fails 6 of 320 and <code>2B</code> fails 14, against 5 and 10 with v1.1.3 (<code>4B</code> was not re-measured). Both <code>0.8B</code> and <code>2B</code> are available in Settings and can be deleted anytime; <code>4B</code> is on Hugging Face for desktop runners.
+          Start with <code>0.8B</code>. In 1.2, <code>2B</code> makes clearly fewer mistakes than <code>0.8B</code> on the same test positions, unlike 1.1 where there was almost no difference. The trade-off is a larger download and slower writing. You can switch between <code>0.8B</code> and <code>2B</code> or delete a model anytime in Settings. There is no 1.2 version of <code>4B</code>; <code>Second-1.1-4B</code> stays on Hugging Face for desktop programs.
         </p>
 
         <div class="table-wrap">
@@ -870,34 +870,31 @@
               <tr>
                 <th>Model</th>
                 <th>Size (Q4_K_M)</th>
-                <th>Hard-Fail (320 items)</th>
-                <th>Verdict Acc.</th>
-                <th>Rubric</th>
+                <th>Provably false texts</th>
+                <th>Blind test: false claim</th>
                 <th>Report</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td>
-                  <a href="https://huggingface.co/joebos/Second-1.1-0.8B-GGUF">Second-1.1-0.8B</a>
+                  <a href="https://huggingface.co/joebos/Second-1.2-0.8B-GGUF">Second-1.2-0.8B</a>
                   <span class="tier-badge">Default</span>
                 </td>
-                <td class="num">~508 MB</td>
-                <td class="num">2.81% (9/320)</td>
-                <td class="num">99.48%</td>
-                <td class="num">3.54 / 5.0</td>
-                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.1-0.8B.md">Report</a></td>
+                <td class="num">~510 MB</td>
+                <td class="num">7.0% (was 33.0%)</td>
+                <td class="num">111 of 293 (was 186)</td>
+                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.2.md">Report</a></td>
               </tr>
               <tr>
                 <td>
-                  <a href="https://huggingface.co/joebos/Second-1.1-2B-GGUF">Second-1.1-2B</a>
+                  <a href="https://huggingface.co/joebos/Second-1.2-2B-GGUF">Second-1.2-2B</a>
                   <span class="tier-badge">Larger</span>
                 </td>
                 <td class="num">~1.2 GB</td>
-                <td class="num">2.81% (9/320)</td>
-                <td class="num">100.0%</td>
-                <td class="num">3.60 / 5.0</td>
-                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.1-2B.md">Report</a></td>
+                <td class="num">2.2% (was 24.3%)</td>
+                <td class="num">81 of 293 (was 180)</td>
+                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.2.md">Report</a></td>
               </tr>
               <tr>
                 <td>
@@ -905,9 +902,8 @@
                   <span class="tier-badge">Desktop / llama.cpp</span>
                 </td>
                 <td class="num">~2.5 GB</td>
-                <td class="num">3.75% (12/320)</td>
-                <td class="num">99.44%</td>
-                <td class="num">3.75 / 5.0</td>
+                <td class="num">not measured</td>
+                <td class="num">not measured</td>
                 <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.1-4B.md">Report</a></td>
               </tr>
             </tbody>
@@ -915,7 +911,7 @@
         </div>
 
         <p class="honest-note">
-          These numbers count only errors a script can prove. In strict blind checks by AI reviewers with an engine on new Lichess positions, more than half of the explanations still had at least one wrong detail: 59 of 100 with <code>0.8B</code> in the first v1.1.4 build (74 in v1.1.3), and 38 of 60 with <code>2B</code> in a later one (44 in v1.1.3). Trust Stockfish for the evaluation, verdict, and best move. All eval reports and failure logs are in <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
+          Provably false rates use 600 unseen positions without the claim check, counting only errors a script can prove. In a blind test on 293 new Lichess positions (AI reviewers with an engine), v1.2.0 (1.2 models) versus v1.1.4 (1.1) cut texts with a false claim from 186 to 111 for <code>0.8B</code> and 180 to 81 for <code>2B</code>. More than one in three <code>0.8B</code> and more than one in four <code>2B</code> texts still have a wrong detail when judged strictly; trust Stockfish for score, verdict, and best move. See <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
         </p>
       </div>
     </section>
@@ -926,7 +922,7 @@
           <div>
             <h3>Where it works</h3>
             <p>
-              Second runs on Chrome, Edge, and desktop Firefox 153 or newer (not Firefox for Android). On Chrome and Edge, Lichess works without extra permissions and Chess.com access is optional: click <strong>Use Second on Chess.com</strong> in the panel to grant it once, and revoke it anytime in extension settings. Firefox opens Second as a sidebar with both sites listed at install. It is not on Mozilla Add-ons yet; until then, you can build it from source and load it temporarily. On Chess.com, studies/lessons/library, events and broadcasts, and bot games on the play page are not supported.
+              Second runs on Chrome, Edge, and desktop Firefox 153 or newer (not Firefox for Android). On Chrome and Edge, Lichess works without extra permissions and Chess.com access is optional: click <strong>Use Second on Chess.com</strong> in the panel to grant it once, and revoke it anytime in extension settings. Firefox opens Second as a sidebar with both sites listed at install. On Chess.com, studies/lessons/library, events and broadcasts, and bot games on the play page are not supported.
             </p>
           </div>
           <div class="tracker-links">
@@ -934,9 +930,9 @@
               <span>Chrome and Edge</span>
               <span class="tracker-meta">Chrome Web Store</span>
             </a>
-            <a class="tracker-link" href="https://github.com/kleinebossie/second#development">
+            <a class="tracker-link" href="https://addons.mozilla.org/firefox/addon/second-ai-chess-coach/">
               <span>Desktop Firefox 153+</span>
-              <span class="tracker-meta">Build from source</span>
+              <span class="tracker-meta">Mozilla Add-ons</span>
             </a>
             <a class="tracker-link" href="https://github.com/kleinebossie/second/blob/main/docs/privacy.md">
               <span>Network and permissions</span>
@@ -954,7 +950,7 @@
       <div class="footer-links">
         <a href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb">Chrome Web Store</a>
         <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Web Demo</a>
-        <a href="https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec">HF Collection</a>
+        <a href="https://huggingface.co/collections/joebos/second-12-local-chess-move-explainers-6b2f8c683319fd33e8aa3847">HF Collection</a>
         <a href="https://github.com/kleinebossie/second">GitHub</a>
         <a href="https://github.com/kleinebossie/second/blob/main/docs/privacy.md">Privacy</a>
         <a href="https://github.com/sponsors/kleinebossie">Sponsor</a>
@@ -973,8 +969,12 @@
           best: 'e4',
           line: 'e4 Ng5 h6 Nh3 Bxd2+ Qxd2',
           meta: 'club \u00b7 short \u00b7 test_301',
-          text: 'The move exd4 is an inaccuracy because it releases central tension too early. White responds with Nxd4, centralizing the knight and gaining space. This trade allows White to equalize more easily. The best move is e4. This keeps strong pawn control and attacks the white knight on f3. Playing e4 maintains the advantage and avoids giving White a comfortable setup in the center.',
+          text: 'Capturing the pawn with exd4 is an inaccuracy because it releases central tension too early. White replies with Nxd4 to centralize the knight and gain a slight advantage. The best move is e4, which keeps strong pawn control and avoids immediate trade.',
           facts: [
+            'After exd4, White is slightly better.',
+            'After e4, the position would be about equal.',
+            'exd4 captures the pawn on d4.',
+            'exd4 is an even trade, because White recaptures with Nxd4.',
             'After exd4, White\'s best reply is Nxd4.',
             'After exd4, White\'s recapture Nxd4 centralizes the knight.',
             'Best move e4 gains space and attacks the knight on f3 instead of trading in the center.',
@@ -982,36 +982,46 @@
             'exd4 releases central tension on d4.'
           ]
         },
-        test_278: {
-          move: '21... Bxg3',
+        test_297: {
+          move: '45... Bc6',
           verdict: 'Blunder',
           verdictClass: 'verdict-blunder',
-          swing: '85% \u2192 26%',
-          best: 'Rxf3+',
-          line: 'Rxf3+ Kg1 Rxg3+ Kh1 e5 d4',
-          meta: 'beginner \u00b7 short \u00b7 test_278',
-          text: 'The move Bxg3 is a blunder because it lets White escape easily. Black should play Rxf3+ instead. This check forces the king to move and wins the knight. After Rxf3+, Black keeps the extra piece and stays winning. Playing Bxg3 only attacks the rook but fails to win material. White can simply reply with Kg2 to stay safe. Always look for checks that win pieces first.',
+          swing: '49% \u2192 14%',
+          best: 'Qf6',
+          line: 'Qf6 Rd5 Bc6 Qe5 Bxd5 Qxd5',
+          meta: 'club \u00b7 short \u00b7 test_297',
+          text: 'The move Bc6 is a blunder that lets White win. White replies with Bxf5, capturing a pawn and forking the rooks. This pin traps the black rook against the king. The best move is Qf6, which keeps the position equal.',
           facts: [
-            'Bxg3 attacks the rook on e1.',
-            'After Bxg3, White\'s best reply is Kg2.',
-            'Best move Rxf3+ captures the knight on f3.',
-            'Unlike Bxg3, the best line with Rxf3+ wins material.'
+            'After Bc6, White is winning.',
+            'After Qf6, the position would be about equal.',
+            'After Bc6, White\'s best reply is Bxf5.',
+            'After Bc6, White captures the pawn on f5 with Bxf5.',
+            'Bxf5 forks the rook on g4 and the rook on g6.',
+            'Bxf5 pins the rook on g6 to the king on h7.',
+            'Unlike Bc6, the best line with Qf6 avoids losing material.',
+            'Black has more central space.',
+            'White is up a pawn.'
           ]
         },
-        test_294: {
-          move: '8... f6',
-          verdict: 'Mistake',
-          verdictClass: 'verdict-mistake',
-          swing: '23% \u2192 4%',
-          best: 'c6',
-          line: 'c6 Nbd2 d5 exd6 Nf6 Bc2',
-          meta: 'beginner \u00b7 short \u00b7 test_294',
-          text: 'The move f6 is a mistake because it leaves the rook on a8 undefended. White simply plays Bxa8 to capture the piece for free. This loses material and hurts Black\'s position. The best move is c6. This move keeps the rook safe and avoids losing pieces. Playing c6 helps Black develop without giving White an easy advantage.',
+        test_275: {
+          move: '5... Bb7',
+          verdict: 'Blunder',
+          verdictClass: 'verdict-blunder',
+          swing: '48% \u2192 5%',
+          best: 'Be7',
+          line: 'Be7 Bxe7 Nxe7 e3 Ba6 Ne5',
+          meta: 'club \u00b7 short \u00b7 test_275',
+          text: 'The move Bb7 is a blunder because it allows White to capture the queen with Bxd8. This leaves Black in a losing position. The best move is Be7, which develops the bishop safely and keeps the game equal.',
           facts: [
-            'After f6, White\'s best reply is Bxa8.',
-            'After f6, White captures the rook on a8 with Bxa8.',
-            'Unlike f6, the best line with c6 avoids losing material.',
-            'The rook on a8 is not defended.'
+            'After Bb7, White is winning.',
+            'After Be7, the position would be about equal.',
+            'Bb7 attacks the knight on f3.',
+            'After Bb7, White\'s best reply is Bxd8.',
+            'After Bb7, White captures the queen on d8 with Bxd8.',
+            'Best move Be7 develops the bishop and prepares castling.',
+            'Unlike Bb7, the best line with Be7 avoids losing material.',
+            'White can capture the queen on d8 with Bxd8.',
+            'White leads in piece development.'
           ]
         },
         test_164: {
@@ -1022,12 +1032,14 @@
           best: 'Rc7',
           line: 'Rc7 Qf8 Rxb7 Rb8 Rbc7 Rf5',
           meta: 'beginner \u00b7 short \u00b7 test_164',
-          text: 'The move Rc7 is the best choice here. It attacks the black queen on e7 directly. This move also threatens to win the g7 pawn. Black must move the queen to f8 to stay safe. White keeps a strong attack while keeping equal material. This strong move helps White control the game.',
+          text: 'White plays Rc7 to attack the black queen. The queen has no defenders, so it must move away. Black replies by moving the queen to f8 for safety. This move keeps White in a winning position. The attack forces Black to react carefully. White maintains control with this strong choice.',
           facts: [
+            'After Rc7, White is winning.',
             'Rc7 attacks the queen on e7.',
             'After Rc7, Black\'s best reply is Qf8.',
-            'Rc7 skewers the queen on e7 and the pawn on g7.',
-            'The queen on e7 is not defended.'
+            'Qf8 moves the attacked queen to safety.',
+            'The queen on e7 is not defended.',
+            'White threatens Rxe7.'
           ]
         }
       };

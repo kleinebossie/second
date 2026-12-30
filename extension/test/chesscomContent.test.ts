@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @vitest-environment-options { "url": "https://www.chess.com/" }
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { destroyBoardOverlay, OVERLAY_ELEMENT_ID } from '../src/boardOverlay.js';
 import { BRIDGE_NAV_TYPE, CHESSCOM_EVENT_TYPE } from '../src/bridgeMessages.js';
 import type { ChesscomBoardState } from '../src/chesscomBridge.js';
@@ -30,6 +30,9 @@ const board = (change: Partial<ChesscomBoardState> = {}): ChesscomBoardState => 
 });
 
 describe('chess.com content script', () => {
+  // A change of the page is read a moment later, and by then the test page must still exist
+  afterAll(() => wait(100));
+
   const origFetch = globalThis.fetch;
   let finished: boolean;
   let movesOfGame: string | undefined;

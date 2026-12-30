@@ -1,13 +1,16 @@
 /** Engine scores: Cloud Eval and Stockfish, before and after the selected move. */
 
+import { INITIAL_FEN } from 'chessops/fen';
+import type { MoveReason } from '../core/moveReason.js';
 import { StockfishEngine } from '../engine/stockfish.js';
 import { CloudEvalClient } from '../engine/cloudEval.js';
-import { deriveEvalAfterSafe } from '../core/analysisInsights.js';
+import { classifyMoveVerdict, deriveEvalAfterSafe } from '../core/analysisInsights.js';
+import { completeLine } from '../core/lineCompletion.js';
 import { type MoveContext, resolveMoveContext } from '../core/moveResolution.js';
 import type { BoardPageState, EngineEval } from '../types.js';
 import { panel } from './state.js';
 import { applyDefaultBoardArrows } from './board.js';
-import { createProgressCoalescer, isUnsupportedVariant, makePreEvalKey } from './helpers.js';
+import { createProgressCoalescer, isUnsupportedVariant, makePreEvalKey, samePosition } from './helpers.js';
 import { clearEngineIntelligence, renderEngineIntelligence, setStatusIndicator } from './view.js';
 
 let preEvalTimer: ReturnType<typeof setTimeout> | null = null;
@@ -30,6 +33,22 @@ export function deriveEvalAfterFromPv(
 ): EngineEval | null {
   return deriveEvalAfterSafe(evalBefore?.fen || '', moveUci, evalBefore, fenAfter);
 }
+
+export interface MoveScores {
+  before: EngineEval;
+  after: EngineEval;
+  /** The threat behind the mistake, when the scores alone show no reason. */
+  threat?: MoveReason;
+}
+type ReviewedScores = (moveCtx: MoveContext) => MoveScores | null;
+let reviewedScores: ReviewedScores = () => null;
+
+/** The review searched these moves already. Every other part of the panel takes its scores, so that the best move never changes. */
+export function useReviewedScores(source: ReviewedScores): void {
+  reviewedScores = source;
+}
+
+export const reviewedScoresOf = (moveCtx: MoveContext): MoveScores | null => reviewedScores(moveCtx);
 
 export function cancelLocalPreEval(preserveKey?: string): void {
   if (preEvalTimer !== null) {
@@ -79,6 +98,14 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
     makePreEvalKey(panel.currentMoveCtx) === targetKey
   ) {
     cancelLocalPreEval();
+    return;
+  }
+
+  const reviewed = reviewedScores(moveCtx);
+  if (reviewed) {
+    cancelLocalPreEval();
+    renderEngineIntelligence(moveCtx, reviewed.before, reviewed.after);
+    applyDefaultBoardArrows();
     return;
   }
 
@@ -199,7 +226,8 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
         ) {
           return;
         }
-        renderEngineIntelligence(latestCtx, evalBefore, evalAfter);
+        const late = reviewedPair(latestCtx);
+        renderEngineIntelligence(latestCtx, late?.evalBefore ?? evalBefore, late?.evalAfter ?? evalAfter);
         applyDefaultBoardArrows();
       } catch {
         // The row waits for a score that will not come
@@ -221,6 +249,7 @@ export function resolveStateMoveContext(state: BoardPageState): MoveContext {
     state.activeLine && state.activeLine.length > 0 ? state.activeLine : undefined;
   const moves = line ?? state.moves ?? [];
   const activePly = line ? line.length : state.activePly;
+  if (panel.shownMistake && !activePly && !state.selectedMoveSan && samePosition(state.initialFen ?? INITIAL_FEN, panel.shownMistake.fenBefore)) return panel.shownMistake;
   return resolveMoveContext(
     moves,
     activePly,
@@ -389,11 +418,40 @@ async function getPositionEvaluation(
   }
 }
 
-export async function evaluateMovePair(
-  moveCtx: MoveContext,
-  signal: AbortSignal,
-  thisEpoch: number
-): Promise<{ evalBefore: EngineEval; evalAfter: EngineEval | null }> {
+interface ScorePair {
+  evalBefore: EngineEval;
+  evalAfter: EngineEval | null;
+}
+
+function reviewedPair(moveCtx: MoveContext): ScorePair | null {
+  const reviewed = reviewedScores(moveCtx);
+  return reviewed && { evalBefore: reviewed.before, evalAfter: reviewed.after };
+}
+
+/** The scores before and after a move: those of the review, or else new ones. */
+export async function evaluateMovePair(moveCtx: MoveContext, signal: AbortSignal, thisEpoch: number): Promise<ScorePair> {
+  const known = reviewedPair(moveCtx);
+  if (known) {
+    cancelLocalPreEval();
+    return known;
+  }
+  const pair = await searchMovePair(moveCtx, signal, thisEpoch);
+  const full = pair.evalAfter ? await completeMistake(moveCtx, pair.evalBefore, pair.evalAfter, 'high', signal) : pair;
+  // The review can have finished during the search
+  return reviewedPair(moveCtx) ?? full;
+}
+
+/** The reason of a mistake is read from the lines, so they must be as long as in a review. Then every screen gives the same reason. */
+async function completeMistake(moveCtx: MoveContext, evalBefore: EngineEval, evalAfter: EngineEval, priority: 'high' | 'low', signal: AbortSignal): Promise<ScorePair & { evalAfter: EngineEval }> {
+  const { fenBefore, fenAfter, moveUci } = moveCtx;
+  if (!fenAfter || !moveUci) return { evalBefore, evalAfter };
+  const { tone } = classifyMoveVerdict(evalBefore, evalAfter, fenBefore.split(' ')[1] === 'b' ? 'black' : 'white', moveUci, fenAfter);
+  if (!['inaccuracy', 'mistake', 'blunder'].includes(tone)) return { evalBefore, evalAfter };
+  const search = (fen: string) => stockfish.evaluate(fen, { depth: 12, timeMs: 150, multiPv: 1, priority, signal }).catch(() => null);
+  return { evalBefore: await completeLine(fenBefore, evalBefore, search), evalAfter: await completeLine(fenAfter, evalAfter, search) };
+}
+
+async function searchMovePair(moveCtx: MoveContext, signal: AbortSignal, thisEpoch: number): Promise<ScorePair> {
   const afterController = new AbortController();
   const onParentAbort = () => afterController.abort();
   signal.addEventListener('abort', onParentAbort, { once: true });
@@ -473,10 +531,9 @@ export async function evaluateMovePair(
       return { evalBefore, evalAfter: derivedAfter };
     }
 
-    if (parallelAfter.promise) {
-      const evalAfter = await parallelAfter.promise;
-      return { evalBefore, evalAfter };
-    }
+    // When the second worker fails, the first one does this search too
+    const parallelResult = await parallelAfter.promise?.catch(() => null);
+    if (parallelResult) return { evalBefore, evalAfter: parallelResult };
 
     const evalAfter = await getPositionEvaluation(moveCtx.fenAfter, signal, {
       multiPv: 1,

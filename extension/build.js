@@ -9,7 +9,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const isFirefox = process.argv.includes('--target=firefox');
 const distDir = resolve(__dirname, isFirefox ? 'dist-firefox' : 'dist');
 
-/** Scripts that run in web pages, by source file in src/, with their global name. */
+/** Scripts that run in web pages, by source file in src/entries/, with their global name. */
 const IIFE_SCRIPTS = {
   content: 'SecondContentScript',
   lichessBridge: 'SecondLichessBridge',
@@ -51,23 +51,6 @@ function syncRuntimeAssets() {
   syncFileIfChanged(
     resolve(__dirname, 'node_modules/@wllama/wllama/esm/wasm/wllama.wasm'),
     resolve(__dirname, 'public/wasm/wllama.wasm')
-  );
-
-  // Sync multi-threaded Stockfish 11 WASM assets (340 KB WASM) and strip dead Node.js eval branch for MV3 CSP
-  const sfMtSrc = resolve(__dirname, 'node_modules/stockfish.wasm');
-  const sfMtDst = resolve(__dirname, 'public/engine/mt');
-  syncFileIfChanged(resolve(sfMtSrc, 'stockfish.js'), resolve(sfMtDst, 'stockfish.js'));
-  syncFileIfChanged(resolve(sfMtSrc, 'stockfish.wasm'), resolve(sfMtDst, 'stockfish.wasm'));
-  syncFileIfChanged(
-    resolve(sfMtSrc, 'stockfish.worker.js'),
-    resolve(sfMtDst, 'stockfish.worker.js'),
-    (src) => {
-      const cleaned = src.replace(/;if\(typeof process==="object"[\s\S]*$/, ';');
-      if (/\beval\s*\(/.test(cleaned) || /\beval\.call\b/.test(cleaned)) {
-        throw new Error('Failed to strip Node.js eval branch from stockfish.worker.js');
-      }
-      return cleaned;
-    }
   );
 }
 
@@ -178,7 +161,7 @@ async function runBuild() {
         target: 'esnext',
         minify: 'esbuild',
         rollupOptions: {
-          input: { [script]: resolve(__dirname, `src/${script}.ts`) },
+          input: { [script]: resolve(__dirname, `src/entries/${script}.ts`) },
           output: { entryFileNames: `${script}.js`, format: 'iife', name },
         },
       },
@@ -198,14 +181,17 @@ async function runBuild() {
     fs.copyFileSync(manifestPath, resolve(distDir, 'manifest.json'));
   }
 
-  // 4. Remove placeholder .gitkeep copied from public/
+  // 4. Remove what this browser does not use. An extension page in Firefox cannot share memory between threads.
   fs.rmSync(resolve(distDir, '.gitkeep'), { force: true });
+  if (isFirefox) for (const file of MULTI_THREAD_ENGINE) fs.rmSync(resolve(distDir, file));
 
   // 5. Post-build CSP & artifact integrity verification
   verifyBuiltDist();
 
   console.log('Second extension build completed successfully!');
 }
+
+const MULTI_THREAD_ENGINE = ['engine/stockfish-18-lite.js', 'engine/stockfish-18-lite.wasm'];
 
 const REQUIRED_BUILD_ASSETS = [
   'manifest.json',
@@ -216,12 +202,9 @@ const REQUIRED_BUILD_ASSETS = [
   ...Object.keys(IIFE_SCRIPTS).map((script) => `${script}.js`),
   'opfs-header-patch-worker.js',
   'wasm/wllama.wasm',
-  'engine/stockfish.wasm.js',
-  'engine/stockfish.wasm',
-  'engine/mt/worker-entry.js',
-  'engine/mt/stockfish.js',
-  'engine/mt/stockfish.wasm',
-  'engine/mt/stockfish.worker.js',
+  ...(isFirefox ? [] : MULTI_THREAD_ENGINE),
+  'engine/stockfish-18-lite-single.js',
+  'engine/stockfish-18-lite-single.wasm',
   ...[16, 32, 48, 128].map((size) => `icons/icon${size}.png`),
 ];
 
@@ -239,7 +222,6 @@ function verifyBuiltDist() {
     'background.js',
     ...Object.keys(IIFE_SCRIPTS).map((script) => `${script}.js`),
     'opfs-header-patch-worker.js',
-    'engine/mt/stockfish.worker.js',
   ]
     .map((rel) => resolve(distDir, rel))
     .filter((p) => fs.existsSync(p));
@@ -253,7 +235,7 @@ function verifyBuiltDist() {
     }
   }
 
-  // A page bridge starts itself, so content.js must not contain one (see src/bridgeMessages.ts)
+  // content.js runs in its own world, where a page bridge would see none of the page's objects
   if (/__second\w+BridgeCleanup/.test(fs.readFileSync(resolve(distDir, 'content.js'), 'utf8'))) {
     throw new Error('Build verification failed: content.js contains a page bridge');
   }
@@ -264,8 +246,7 @@ function verifyBuiltDist() {
       throw new Error(`CSP verification failed: found 'cdn.jsdelivr.net' in ${filePath}`);
     }
     if (
-      (filePath.endsWith('stockfish.worker.js') ||
-        filePath.endsWith('opfs-header-patch-worker.js')) &&
+      filePath.endsWith('opfs-header-patch-worker.js') &&
       (/\beval\s*\(/.test(content) || /\beval\.call\b/.test(content))
     ) {
       throw new Error(`CSP verification failed: found eval() in ${filePath}`);

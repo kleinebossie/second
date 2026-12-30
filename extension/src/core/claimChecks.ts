@@ -10,10 +10,12 @@ import {
   checkStanding,
   checkVerdict,
 } from './claimChanceChecks.js';
-import { checkCaptures, checkNamedMove, checkSides, checkThreats, checkWinnings } from './claimMoveChecks.js';
+import { checkDetails } from './claimDetailChecks.js';
+import { checkCaptures, checkEvenTrade, checkNamedMove, checkSides, checkThreats, checkWinnings } from './claimMoveChecks.js';
 import { followNamed } from './claimMoves.js';
 import { AFTER_MOVE_RE, SAME_MOVE_RE, SIDE_NAME_RE } from './claimPatterns.js';
 import type { Claim, ClaimPosition, Reason } from './claimPosition.js';
+import { checkReasons } from './claimReasonChecks.js';
 import { checkArmies, checkCastled, checkPawns, checkPlaces, checkRetakes } from './claimStructureChecks.js';
 import { namesMove } from './claimWords.js';
 
@@ -51,6 +53,7 @@ const BOARD_CHECKS = [
   checkNamedMove,
   checkSides,
   checkCaptures,
+  checkEvenTrade,
   checkWinnings,
   checkThreats,
   checkKings,
@@ -63,6 +66,8 @@ const BOARD_CHECKS = [
   checkPawns,
   checkArmies,
   checkMaterial,
+  checkDetails,
+  checkReasons,
 ];
 
 const CHANCE_CHECKS = [checkVerdict, checkStanding, checkAdvantage, checkChanges, checkOutlook];

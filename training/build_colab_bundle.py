@@ -21,6 +21,7 @@ DEFAULT_PHASE3_OUTPUT_ZIP = Path("data/processed/phase3_sft_bundle.zip")
 DEFAULT_PHASE4_OUTPUT_ZIP = Path("data/processed/phase4_grpo_v2_bundle.zip")
 DEFAULT_PHASE8_OUTPUT_ZIP = Path("data/processed/phase8_export_bundle.zip")
 DEFAULT_PHASE12_OUTPUT_ZIP = Path("data/processed/phase12_v1_1_bundle.zip")
+DEFAULT_PHASE13_OUTPUT_ZIP = Path("data/processed/second_1_2_bundle.zip")
 
 PHASE12_REQUIRED_DATA_FILES: list[str] = [
     "data/processed/rft_prompts_v1_1.jsonl",
@@ -38,6 +39,16 @@ PHASE12_REQUIRED_DATA_FILES: list[str] = [
     "training/phase12_1_rft_synthesis.ipynb",
     "training/phase12_2_sft_v1_1.ipynb",
     "training/phase12_3_grpo_v1_1.ipynb",
+]
+
+PHASE13_REQUIRED_DATA_FILES: list[str] = [
+    "data/processed/sft_v1_2_train.jsonl",
+    "data/processed/sft_v1_2_val.jsonl",
+    "data/processed/rl_prompts_v1_2.jsonl",
+    "data/processed/measure_v1_2.jsonl",
+    "data/processed/claim_check/claim_check.mjs",
+    "training/configs/second-1.2-0.8b.yaml",
+    "training/configs/second-1.2-2b.yaml",
 ]
 
 PHASE8_REQUIRED_DATA_FILES: list[str] = [
@@ -139,6 +150,11 @@ def collect_bundle_files(
         data_files = PHASE8_REQUIRED_DATA_FILES
     elif phase == 12:
         data_files = PHASE12_REQUIRED_DATA_FILES
+    elif phase == 13:
+        data_files = PHASE13_REQUIRED_DATA_FILES
+        missing = [p for p in data_files if not (repo_root / p).is_file()]
+        if missing:
+            raise FileNotFoundError(f"Missing files for the 1.2 bundle: {missing}")
     else:
         data_files = REQUIRED_DATA_FILES
 
@@ -296,14 +312,14 @@ def build_phase12_v1_1_bundle(
 def main() -> None:
     """CLI entry point for building the Colab bundle."""
     parser = argparse.ArgumentParser(
-        description="Build Colab bundle zip for Stage T2, Stage T3, Stage T4, Phase 5, Phase 6, Phase 8, or Phase 12."
+        description="Build Colab bundle zip for Stage T2, Stage T3, Stage T4, Phase 5, Phase 6, Phase 8, Phase 12, or Second 1.2."
     )
     parser.add_argument(
         "--phase",
         type=int,
-        choices=[2, 3, 4, 5, 6, 8, 12],
+        choices=[2, 3, 4, 5, 6, 8, 12, 13],
         default=12,
-        help="Target training phase (2=T2 teacher, 3=T3 SFT v2, 4=T4 GRPO v2, 5=Phase 5 SFT, 6=Phase 6 GRPO, 8=Phase 8 export, 12=Phase 12 v1.1)",
+        help="Target training phase (2=T2 teacher, 3=T3 SFT v2, 4=T4 GRPO v2, 5=Phase 5 SFT, 6=Phase 6 GRPO, 8=Phase 8 export, 12=Phase 12 v1.1, 13=Second 1.2)",
     )
     parser.add_argument(
         "--output",
@@ -328,6 +344,8 @@ def main() -> None:
         target_out = DEFAULT_PHASE8_OUTPUT_ZIP
     elif args.phase == 12:
         target_out = DEFAULT_PHASE12_OUTPUT_ZIP
+    elif args.phase == 13:
+        target_out = DEFAULT_PHASE13_OUTPUT_ZIP
     else:
         target_out = DEFAULT_OUTPUT_ZIP
 

@@ -1,0 +1,256 @@
+{
+  "chosen": "step-350",
+  "positions": "387 validation positions",
+  "steps": {
+    "start": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 7.5,
+      "false_sentence_pct": 1.5,
+      "sentences_per_text": 5.1,
+      "words_per_text": 53.5,
+      "mean_reward_v4": 0.842,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.956,
+      "mean_better_move": 0.978,
+      "failed_checks": {
+        "claim_check": 29,
+        "vague_boilerplate": 3,
+        "piece_on_square": 3,
+        "relational_claims": 3,
+        "verdict_tone": 2
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-2B",
+        "model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+        "adapter": "adapter",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-50": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 3.9,
+      "false_sentence_pct": 0.9,
+      "sentences_per_text": 5.1,
+      "words_per_text": 53.5,
+      "mean_reward_v4": 0.893,
+      "mean_key_point": 0.997,
+      "mean_substance": 0.966,
+      "mean_better_move": 0.991,
+      "failed_checks": {
+        "claim_check": 15,
+        "vague_boilerplate": 3,
+        "piece_on_square": 3,
+        "verdict_tone": 3,
+        "legal_moves": 1,
+        "grounded_moves": 1,
+        "relational_claims": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-2B",
+        "model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+        "adapter": "/content/out/2b/rl2/checkpoint-50",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-100": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 1.8,
+      "false_sentence_pct": 0.4,
+      "sentences_per_text": 5.1,
+      "words_per_text": 54.3,
+      "mean_reward_v4": 0.94,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.959,
+      "mean_better_move": 0.992,
+      "failed_checks": {
+        "claim_check": 7,
+        "vague_boilerplate": 2,
+        "piece_on_square": 2,
+        "verdict_tone": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-2B",
+        "model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+        "adapter": "/content/out/2b/rl2/checkpoint-100",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-150": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 3.1,
+      "false_sentence_pct": 0.6,
+      "sentences_per_text": 5.1,
+      "words_per_text": 54.6,
+      "mean_reward_v4": 0.929,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.967,
+      "mean_better_move": 0.995,
+      "failed_checks": {
+        "claim_check": 12,
+        "vague_boilerplate": 2,
+        "piece_on_square": 2,
+        "relational_claims": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-2B",
+        "model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+        "adapter": "/content/out/2b/rl2/checkpoint-150",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-200": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 2.8,
+      "false_sentence_pct": 0.6,
+      "sentences_per_text": 5.3,
+      "words_per_text": 55.5,
+      "mean_reward_v4": 0.94,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.975,
+      "mean_better_move": 0.995,
+      "failed_checks": {
+        "claim_check": 11,
+        "vague_boilerplate": 2,
+        "piece_on_square": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-2B",
+        "model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+        "adapter": "/content/out/2b/rl2/checkpoint-200",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-250": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 2.1,
+      "false_sentence_pct": 0.4,
+      "sentences_per_text": 5.1,
+      "words_per_text": 52.9,
+      "mean_reward_v4": 0.946,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.963,
+      "mean_better_move": 0.995,
+      "failed_checks": {
+        "claim_check": 8,
+        "vague_boilerplate": 1,
+        "legal_moves": 1,
+        "relational_claims": 1,
+        "piece_on_square": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-2B",
+        "model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+        "adapter": "/content/out/2b/rl2/checkpoint-250",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-300": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 2.3,
+      "false_sentence_pct": 0.4,
+      "sentences_per_text": 5.2,
+      "words_per_text": 53.5,
+      "mean_reward_v4": 0.944,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.967,
+      "mean_better_move": 0.995,
+      "failed_checks": {
+        "claim_check": 9,
+        "vague_boilerplate": 1,
+        "legal_moves": 1,
+        "relational_claims": 1,
+        "piece_on_square": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-2B",
+        "model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+        "adapter": "/content/out/2b/rl2/checkpoint-300",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-350": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 2.3,
+      "false_sentence_pct": 0.4,
+      "sentences_per_text": 5.2,
+      "words_per_text": 53.7,
+      "mean_reward_v4": 0.946,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.974,
+      "mean_better_move": 0.994,
+      "failed_checks": {
+        "claim_check": 9,
+        "vague_boilerplate": 1,
+        "legal_moves": 1,
+        "relational_claims": 1,
+        "piece_on_square": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-2B",
+        "model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+        "adapter": "/content/out/2b/rl2/checkpoint-350",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-400": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 2.6,
+      "false_sentence_pct": 0.5,
+      "sentences_per_text": 5.3,
+      "words_per_text": 53.7,
+      "mean_reward_v4": 0.942,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.974,
+      "mean_better_move": 0.995,
+      "failed_checks": {
+        "claim_check": 10,
+        "vague_boilerplate": 1,
+        "legal_moves": 1,
+        "relational_claims": 1,
+        "piece_on_square": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-2B",
+        "model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
+        "adapter": "/content/out/2b/rl2/checkpoint-400",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    }
+  }
+}

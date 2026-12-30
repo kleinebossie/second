@@ -151,12 +151,16 @@ export function isUp(pos: Chess, side: Color, amount: string, onlyCount = false)
   const count = /\bthree\b/.test(a) ? 3 : /\btwo\b/.test(a) ? 2 : 1;
   if (/pawn/.test(a)) {
     const hasPawns = count === 1 ? net('pawn') >= 1 : net('pawn') === count;
-    return hasPawns && (onlyCount || sum(PIECES, (r) => PIECE_VALUES[r]) >= 0);
+    const pieces = sum(PIECES, (r) => PIECE_VALUES[r]);
+    // Nobody who is a bishop up says "up a pawn"
+    return hasPawns && (onlyCount || (pieces >= 0 && pieces < 3));
   }
   if (/exchange/.test(a)) return net('rook') >= 1 && sum(MINORS, () => 1) <= -1;
   if (/minor/.test(a)) return sum(MINORS, () => 1) >= count;
   if (/piece/.test(a)) return sum(PIECES, () => 1) >= count || sum(PIECES, (r) => PIECE_VALUES[r]) >= 3 * count;
   const role = PIECES.find((r) => a.includes(r));
+  // A rook for a bishop is the exchange, not an extra rook
+  if (role === 'rook' && onlyCount && sum(MINORS, () => 1) < 0 && balance(pos, side) < 4) return false;
   return role ? net(role) >= count : balance(pos, side) > 0;
 }
 

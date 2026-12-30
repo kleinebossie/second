@@ -1,10 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import {
-  parseUciInfoLine,
-  parseUciInfoLineDetailed,
-  computeStockfishThreads,
-  ENGINE_FAILED_MESSAGE,
-} from '../src/engine/stockfish.js';
+import { computeStockfishThreads, ENGINE_FAILED_MESSAGE, StockfishEngine } from '../src/engine/stockfish.js';
+import { parseUciInfoLine, parseUciInfoLineDetailed } from '../src/engine/uciInfo.js';
 
 describe('Stockfish UCI Info Line Parser', () => {
   it('parses multiPV line for White to move with cp score', () => {
@@ -61,7 +57,6 @@ describe('Stockfish UCI Info Line Parser', () => {
 });
 
 import { vi, afterEach } from 'vitest';
-import { StockfishEngine } from '../src/engine/stockfish.js';
 
 describe('StockfishEngine Abort Serialization & Lifecycle', () => {
   const originalWorker = (globalThis as any).Worker;
@@ -174,11 +169,11 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
 
     const res2 = await p2;
     expect(res2.fen).toBe(fen2);
-    expect(res2.pvs).toEqual([{ moves: ['e7e5', 'g1f3'], score: { type: 'cp', value: 35 } }]);
+    expect(res2.pvs).toEqual([{ moves: ['e7e5', 'g1f3'], score: { type: 'cp', value: 44 } }]);
     engine.terminate();
   });
 
-  it('finishes at once for a stalemate, where the single-thread engine sends no bestmove', async () => {
+  it('waits for the bestmove of a stalemate, so that the next search does not get it', async () => {
     let activeWorker: any;
     const { MockWorker, sentCommands } = createMockWorkerClass({
       onCreate: (w) => {
@@ -190,16 +185,18 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     const fen = '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1';
     const result = engine.evaluate(fen);
     await new Promise((r) => setTimeout(r, 15));
-    const started = Date.now();
+    const next = engine.evaluate('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+    const searches = () => sentCommands.filter((c) => c.startsWith('go ')).length;
     activeWorker.emit('info depth 0 score cp 0');
+    await new Promise((r) => setTimeout(r, 15));
+    expect(searches()).toBe(1);
+    activeWorker.emit('bestmove (none)');
     expect((await result).pvs[0].score).toMatchObject({ type: 'cp' });
-    expect(Date.now() - started).toBeLessThan(200);
-    expect(activeWorker.terminated).toBe(false);
 
     // The same worker is free for the next position
-    const next = engine.evaluate('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
     await new Promise((r) => setTimeout(r, 15));
-    expect(sentCommands.filter((c) => c.startsWith('go '))).toHaveLength(2);
+    expect(activeWorker.terminated).toBe(false);
+    expect(searches()).toBe(2);
     activeWorker.emit('info depth 12 multipv 1 score cp 30 pv e2e4');
     activeWorker.emit('bestmove e2e4');
     expect((await next).pvs[0].moves).toEqual(['e2e4']);
@@ -225,7 +222,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     activeWorker.emit('info depth 15 multipv 1 score cp 32'); // no pv
     activeWorker.emit('bestmove e2e4');
     const res1 = await p1;
-    expect(res1.pvs).toEqual([{ moves: ['e2e4', 'e7e5'], score: { type: 'cp', value: 32 } }]);
+    expect(res1.pvs).toEqual([{ moves: ['e2e4', 'e7e5'], score: { type: 'cp', value: 40 } }]);
 
     const fen2 = '7k/5Q2/6K1/8/8/8/8/8 b - - 0 1';
     const p2 = engine.evaluate(fen2);
@@ -269,10 +266,12 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
 
     const engine = new StockfishEngine({ workerScriptUrl: '/mock.js', defaultTimeMs: 5000 });
     const p1 = engine.evaluate('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+    const outcome = expect(p1).rejects.toThrow(ENGINE_FAILED_MESSAGE);
     await new Promise((r) => setTimeout(r, 15));
     engine.terminate();
 
-    await expect(p1).resolves.toMatchObject({ pvs: [{ moves: [], score: { type: 'cp', value: 0 } }] });
+    // A stopped search has no score, and 0.00 would read as an equal position
+    await outcome;
   });
 
   it('clears readyPromise when both primary and fallback workers fail to load so retries work', async () => {
@@ -295,7 +294,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     }
 
     (globalThis as any).Worker = RetryableMockWorker;
-    const engine = new StockfishEngine({ workerScriptUrl: '/engine/stockfish.wasm.js' });
+    const engine = new StockfishEngine({ workerScriptUrl: '/engine/stockfish-18-lite-single.js' });
 
     await expect(engine.init()).rejects.toThrow();
     fail = false;
@@ -328,7 +327,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     const commandsBeforeCacheHit = sentCommands.length;
     const r2 = await engine.evaluate(fen1DiffClock, { multiPv: 1 });
     expect(r2.fen).toBe(fen1DiffClock);
-    expect(r2.pvs).toEqual([{ moves: ['c7c5', 'g1f3'], score: { type: 'cp', value: 20 } }]);
+    expect(r2.pvs).toEqual([{ moves: ['c7c5', 'g1f3'], score: { type: 'cp', value: 25 } }]);
     expect(sentCommands.length).toBe(commandsBeforeCacheHit);
 
     // Different FEN with same multiPv=3 skips redundant setoption MultiPV
@@ -435,8 +434,8 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
       workers[1].emit('bestmove g1f3');
 
       const [r2, rAux] = await Promise.all([p2, pAux]);
-      expect(r2.pvs).toEqual([{ moves: ['e7e5', 'g1f3'], score: { type: 'cp', value: 18 } }]);
-      expect(rAux.pvs).toEqual([{ moves: ['g1f3', 'b8c6'], score: { type: 'cp', value: 22 } }]);
+      expect(r2.pvs).toEqual([{ moves: ['e7e5', 'g1f3'], score: { type: 'cp', value: 23 } }]);
+      expect(rAux.pvs).toEqual([{ moves: ['g1f3', 'b8c6'], score: { type: 'cp', value: 28 } }]);
 
       // Aux result is cached on primary engine (zero extra commands)
       expect(engine.getCached(fenB, { multiPv: 1 })?.pvs).toEqual(rAux.pvs);
@@ -475,7 +474,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     activeWorker.emit('bestmove d7d5');
 
     const r2 = await p2;
-    expect(r2.pvs).toEqual([{ moves: ['d7d5', 'c2c4'], score: { type: 'cp', value: 10 } }]);
+    expect(r2.pvs).toEqual([{ moves: ['d7d5', 'c2c4'], score: { type: 'cp', value: 13 } }]);
     engine.terminate();
   });
 
@@ -514,7 +513,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
 
       // 2. Multi-threaded engine sends Threads option on uciok and routes evaluateAux to primary
       const mtEngine = new StockfishEngine({
-        workerScriptUrl: '/engine/mt/worker-entry.js',
+        workerScriptUrl: '/engine/stockfish-18-lite.js',
         defaultTimeMs: 500,
         multiThread: true,
       });
@@ -567,21 +566,21 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
 
     (globalThis as any).Worker = HangThenOkWorker;
     const engine = new StockfishEngine({
-      workerScriptUrl: '/engine/mt/worker-entry.js',
+      workerScriptUrl: '/engine/stockfish-18-lite.js',
       multiThread: true,
       initTimeoutMs: 35,
     });
     await engine.init();
-    expect(urls).toEqual(['/engine/mt/worker-entry.js', '/engine/stockfish.wasm.js']);
+    expect(urls).toEqual(['/engine/stockfish-18-lite.js', '/engine/stockfish-18-lite-single.js']);
     expect(engine.isUsingMultiThread()).toBe(false);
     // After MT->ST fallback, a subsequent crash + re-init goes straight to ST without retrying broken MT worker
     engine.terminate();
     workerNum = 1; // next worker is workerNum === 2 so it responds immediately
     await engine.init();
     expect(urls).toEqual([
-      '/engine/mt/worker-entry.js',
-      '/engine/stockfish.wasm.js',
-      '/engine/stockfish.wasm.js',
+      '/engine/stockfish-18-lite.js',
+      '/engine/stockfish-18-lite-single.js',
+      '/engine/stockfish-18-lite-single.js',
     ]);
     engine.terminate();
 
@@ -591,8 +590,58 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
         throw new Error('CSP blocked worker');
       }
     };
-    const badEngine = new StockfishEngine({ workerScriptUrl: '/engine/stockfish.wasm.js' });
+    const badEngine = new StockfishEngine({ workerScriptUrl: '/engine/stockfish-18-lite-single.js' });
     await expect(badEngine.init()).rejects.toThrow('CSP blocked worker');
+  });
+
+  it('goes to the single-thread worker when the other one crashes in two searches in a row', async () => {
+    const FEN = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const urls: string[] = [];
+    let isHealthy = false;
+    class CrashingWorker {
+      private listeners: Record<string, ((ev: any) => void)[]> = {};
+      constructor(private url: string) {
+        urls.push(url);
+      }
+      addEventListener(type: string, fn: any) {
+        this.listeners[type] = [...(this.listeners[type] ?? []), fn];
+      }
+      removeEventListener(type: string, fn: any) {
+        this.listeners[type] = (this.listeners[type] ?? []).filter((l) => l !== fn);
+      }
+      emit(type: string, event: unknown) {
+        queueMicrotask(() => { for (const l of this.listeners[type] ?? []) l(event); });
+      }
+      postMessage(msg: string) {
+        if (msg === 'uci') this.emit('message', { data: 'uciok' });
+        if (msg === 'isready') this.emit('message', { data: 'readyok' });
+        if (!msg.startsWith('go')) return;
+        if (!isHealthy && !this.url.includes('single')) {
+          this.emit('error', new Error('memory access out of bounds'));
+          return;
+        }
+        this.emit('message', { data: 'info depth 12 multipv 1 score cp 20 nps 5 pv e7e5' });
+        this.emit('message', { data: 'bestmove e7e5' });
+      }
+      terminate() {
+        this.listeners = {};
+      }
+    }
+    (globalThis as any).Worker = CrashingWorker;
+    const engine = new StockfishEngine({ workerScriptUrl: '/engine/stockfish-18-lite.js', multiThread: true });
+    const search = (fen = FEN) => engine.evaluate(fen, { depth: 12, multiPv: 1 }).then(() => 'ok', () => 'failed');
+    expect(await search()).toBe('failed');
+    // One crash is no reason yet, and a good search in between starts the count again
+    isHealthy = true;
+    expect(await search()).toBe('ok');
+    isHealthy = false;
+    expect(await search(FEN.replace('4P3', '3P4'))).toBe('failed');
+    expect(engine.isUsingMultiThread()).toBe(true);
+    expect(await search(FEN.replace('4P3', '3P4'))).toBe('failed');
+    expect(engine.isUsingMultiThread()).toBe(false);
+    expect(await search(FEN.replace('4P3', '3P4'))).toBe('ok');
+    expect(urls.at(-1)).toContain('single');
+    engine.terminate();
   });
 
   it('parses depth/nps telemetry, streams onProgress updates, validates achieved depth in cache, and preempts low-priority searches', async () => {
@@ -629,6 +678,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
 
     // 1. Start a low-priority speculative pre-eval
     const pLow = engine.evaluate(fenLow, { priority: 'low', multiPv: 1 });
+    const lowOutcome = expect(pLow).rejects.toThrow(ENGINE_FAILED_MESSAGE);
     await new Promise((r) => setTimeout(r, 15));
     expect(sentCommands).toContain(`position fen ${fenLow}`);
 
@@ -641,8 +691,8 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
       },
     });
     expect(sentCommands).toContain('stop');
-    // Low-priority search resolves cleanly, worker waits for bestmove before starting fenHigh
-    await pLow;
+    // The low-priority search ends without a score, worker waits for bestmove before starting fenHigh
+    await lowOutcome;
     expect(sentCommands).not.toContain(`position fen ${fenHigh}`);
 
     activeWorker.emit('bestmove (none)');
@@ -693,7 +743,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     // Immediately re-request fenPreempted in the same tick -> must enqueue a fresh search, not join cancelled victim
     const pReRequested = engine.evaluate(fenPreempted, { priority: 'high', multiPv: 1 });
 
-    await pLowVictim;
+    await expect(pLowVictim).rejects.toThrow(ENGINE_FAILED_MESSAGE);
     activeWorker.emit('bestmove (none)'); // finishes preempted low search
     await new Promise((r) => setTimeout(r, 15));
     activeWorker.emit('info depth 14 multipv 1 score cp 15 pv d4c5');
@@ -704,7 +754,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     activeWorker.emit('info depth 16 multipv 1 score cp 30 pv e4d5 d8d5');
     activeWorker.emit('bestmove e4d5');
     const resReRequested = await pReRequested;
-    expect(resReRequested.pvs).toEqual([{ moves: ['e4d5', 'd8d5'], score: { type: 'cp', value: 30 } }]);
+    expect(resReRequested.pvs).toEqual([{ moves: ['e4d5', 'd8d5'], score: { type: 'cp', value: 38 } }]);
 
     engine.terminate();
   });
@@ -723,8 +773,8 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     await tick();
     engine.terminate();
 
-    const outcome = await Promise.race([Promise.all([running, queued]), tick(100).then(() => 'hangs')]);
-    expect(outcome).not.toBe('hangs');
+    const outcome = await Promise.race([Promise.allSettled([running, queued]), tick(100).then(() => 'hangs')]);
+    expect(outcome).toMatchObject([{ status: 'rejected' }, { status: 'rejected' }]);
   });
 
   it('does not run two searches at once after terminate() during start-up', async () => {
@@ -793,7 +843,7 @@ describe('StockfishEngine Abort Serialization & Lifecycle', () => {
     await tick();
     workers[0].emit('info depth 18 multipv 1 score cp 30 pv e2e4');
     workers[0].emit('bestmove e2e4');
-    expect((await second).pvs[0].score).toEqual({ type: 'cp', value: 30 });
+    expect((await second).pvs[0].score).toEqual({ type: 'cp', value: 38 });
     engine.terminate();
   });
 

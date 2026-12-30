@@ -27,6 +27,8 @@ export interface ExtensionSettings {
   modelSize: '2B' | '0.8B';
   cloudEval: boolean;
   autoExplain: boolean;
+  /** E, L and C in the panel. Missing means on. */
+  singleKeyShortcuts?: boolean;
   showBoardArrows: boolean;
   modelSizeExplicit?: boolean;
   completedExplanationsCount?: number;
@@ -71,6 +73,8 @@ export interface ApiGameData {
   opening?: string;
   initialFen?: string;
   variant?: string;
+  /** The side that resigned. */
+  resignedBy?: 'white' | 'black';
   /** chess.com's answer as it came in. `readChesscomGame` turns it into the fields above. */
   chesscomGame?: Record<string, any>;
 }
@@ -96,6 +100,11 @@ export interface BoardPageState {
   activePath?: string;
   /** True when the selected move is not part of the game's mainline. */
   activeIsVariation?: boolean;
+  /** The side at the bottom of the board. */
+  orientation?: 'white' | 'black';
+  /** The user can try other moves on this board. */
+  canTryMoves?: boolean;
+  resignedBy?: 'white' | 'black';
   whitePlayer?: string;
   blackPlayer?: string;
   opening?: string;

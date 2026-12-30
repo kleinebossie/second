@@ -7,7 +7,7 @@
  * Linux/Ubuntu behavior unchanged.
  */
 
-import { MODEL_SHARDS, type CanonicalModelKey } from './modelShards.js';
+import { MODEL_SHARDS, SMALL_MODEL_TEXT, type CanonicalModelKey } from './modelShards.js';
 
 export interface NavigatorLike {
   userAgent?: string;
@@ -135,18 +135,15 @@ export function privateModeName(nav: NavigatorLike | undefined = getDefaultNavig
   return { Firefox: 'private browsing', Edge: 'InPrivate', Chrome: 'Incognito' }[browserName(nav)];
 }
 
+/** True when this browser cannot run the model at all, not even slowly. */
+export function isModelBlocked(hardware: { webAssemblySupported: boolean; relaxedSimdSupported?: boolean } | null): boolean {
+  return hardware !== null && (!hardware.webAssemblySupported || hardware.relaxedSimdSupported === false);
+}
+
 export function relaxedSimdMessage(nav: NavigatorLike | undefined = getDefaultNavigator()): string {
   const browser = browserName(nav);
   const advice = browser === 'Edge' ? 'Update Edge or turn off "Enhance your security on the web" for extensions.' : `Update ${browser}.`;
   return `WebAssembly Relaxed SIMD is disabled. ${advice}`;
-}
-
-/**
- * True where every browser window has its own open panel, so a panel must ignore the other windows
- * and a shortcut must open the panel of the window it was pressed in.
- */
-export function hasPanelPerWindow(nav: NavigatorLike | undefined = getDefaultNavigator()): boolean {
-  return isWindowsPlatform(nav) || isFirefox(nav);
 }
 
 /**
@@ -494,12 +491,12 @@ export async function acquireWakeLockBestEffort(
 }
 
 /**
- * Serializes cross-panel OPFS model I/O (downloads/deletes) on Windows using Web Locks
- * so two open browser windows never collide on NTFS exclusive OPFS handles.
+ * Lets only one panel at a time download or delete model files, with Web Locks, so that two
+ * browser windows never write to the same file.
  * Supports `signal` (so Cancel immediately aborts lock waiting) and `ifAvailable`
  * (so delete/download fails fast with a clear message instead of hanging behind another window).
  */
-export async function withWindowsOpfsLock<T>(
+export async function withModelFileLock<T>(
   lockName: string,
   task: () => Promise<T>,
   options: {
@@ -511,7 +508,7 @@ export async function withWindowsOpfsLock<T>(
   } = {}
 ): Promise<T> {
   const nav = options.nav ?? getDefaultNavigator();
-  if (!isWindowsPlatform(nav) || typeof nav?.locks?.request !== 'function') {
+  if (typeof nav?.locks?.request !== 'function') {
     return task();
   }
   if (options.signal?.aborted) {
@@ -556,22 +553,42 @@ export async function withWindowsOpfsLock<T>(
   return nav.locks.request(lockName, lockOptions, async () => task());
 }
 
+/** The text of an error with its name: a browser puts "QuotaExceededError" in the name and not in the message. */
+export function describeError(err: unknown): string {
+  const { name, message } = (err ?? {}) as { name?: unknown; message?: unknown };
+  const text = String(message || err || '');
+  return typeof name === 'string' && name && name !== 'Error' && !text.includes(name) ? `${name}: ${text}` : text;
+}
+
+/** The user or the panel stopped the load. "Aborted(OOM)" of the runtime is a crash and no stop. */
+export function isLoadStopped(err: unknown): boolean {
+  const { name, message } = (err ?? {}) as { name?: unknown; message?: unknown };
+  return name === 'AbortError' || message === 'Model loading aborted' || message === 'Download cancelled';
+}
+
+/** The text for an answer from Hugging Face with an error code. A proxy or firewall sends 403 and 407, so those stay connection problems. */
+function describeServerError(rawMessage: string): string | null {
+  const status = /\bHTTP ([45]\d\d)\b/.exec(rawMessage)?.[1];
+  if (!status || status === '403' || status === '407') return null;
+  return `Hugging Face answered with an error (HTTP ${status}). Your connection works. Try again later.`;
+}
+
 /**
- * Translates raw Chromium/Windows runtime errors into concise, actionable messages
- * tailored to common Windows failure modes (disk quota, Defender/OPFS locks, D3D12 TDR,
- * Modern Standby network drops, antivirus HTTPS blocking, Edge Enhanced Security, and OOM).
+ * Turns raw browser errors into short messages that say what to do: full disk, locked files, GPU driver
+ * reset, lost connection, blocked HTTPS, blocked WebAssembly and too little memory.
  */
 export function formatFriendlyError(
   rawMessage: string,
   context: 'download' | 'load' | 'generate' | 'delete'
 ): FriendlyErrorResult {
   const msg = String(rawMessage || '').trim();
+  const isWindows = isWindowsPlatform();
 
-  if (/QuotaExceededError|storage is full|Cannot write past|not enough space/i.test(msg)) {
+  if (/QuotaExceededError|storage is full|Cannot write past|not enough space|no space|disk is full/i.test(msg)) {
     return {
       message: `Not enough browser storage space on disk (or ${
         privateModeName()
-      } limit reached). Free space on your drive or switch to 0.8B (~508 MB).`,
+      } limit reached). Free space on your drive or switch to ${SMALL_MODEL_TEXT}.`,
       suggest08B: true,
     };
   }
@@ -583,13 +600,15 @@ export function formatFriendlyError(
   if (/NoModificationAllowedError|file.*locked|being used by another process/i.test(msg)) {
     if (context === 'delete') {
       return {
-        message:
-          'Model files are temporarily locked by another tab or Windows Defender. Close other chess tabs and try again.',
+        message: isWindows
+          ? 'Model files are temporarily locked by another tab or Windows Defender. Close other chess tabs and try again.'
+          : 'The model files are in use by another tab. Close other chess tabs and try again.',
       };
     }
     return {
-      message:
-        'Model cache file is temporarily locked by another window or Windows Defender scan. Wait a moment or close other Second panels and retry.',
+      message: isWindows
+        ? 'Model cache file is temporarily locked by another window or Windows Defender scan. Wait a moment or close other Second panels and retry.'
+        : 'The model file is in use by another window. Close other Second panels and retry.',
     };
   }
 
@@ -604,10 +623,14 @@ export function formatFriendlyError(
     };
   }
 
+  const serverError = describeServerError(msg);
+  if (serverError) return { message: serverError };
+
   if (/Failed to fetch|NetworkError|ERR_CONNECTION|ERR_CERT|ERR_BLOCKED|HTTP 403|HTTP 407/i.test(msg)) {
     return {
-      message:
-        'Could not reach Hugging Face. Check your internet connection, VPN, or Windows firewall/antivirus HTTPS scanning, then retry.',
+      message: isWindows
+        ? 'Could not reach Hugging Face. Check your internet connection, VPN, or Windows firewall/antivirus HTTPS scanning, then retry.'
+        : 'Could not reach Hugging Face. Check your internet connection or VPN, then retry.',
     };
   }
 
@@ -620,7 +643,7 @@ export function formatFriendlyError(
   if (/WebGPU|D3D12|DXGI|device lost|GPUOutOfMemory|timed out.*GPU|TDR/i.test(msg)) {
     return {
       message:
-        'Windows GPU driver reset or timed out on WebGPU. Switched to CPU mode; click Explain move to retry.',
+        'The GPU driver stopped responding. Switched to CPU mode; click Explain move to retry.',
       suggestCpuFallback: true,
     };
   }
@@ -632,7 +655,7 @@ export function formatFriendlyError(
   ) {
     return {
       message:
-        'Browser ran out of memory for this model. Try closing extra tabs or switching to Second 0.8B (~508 MB) in Settings.',
+        `Browser ran out of memory for this model. Try closing extra tabs or switching to Second ${SMALL_MODEL_TEXT} in Settings.`,
       suggest08B: true,
     };
   }

@@ -126,7 +126,7 @@ describe('Background Service Worker Windows Command Handling', () => {
     }
   });
 
-  it('keeps Linux command behavior unchanged (no sidePanel.open or session storage writes)', async () => {
+  it('opens the panel of the window and keeps the command for it on Linux too', async () => {
     const restore = stubNavigator(UBUNTU_CHROME_UA, 'Linux');
     const openMock = vi.fn(async () => {});
     const sessionSetMock = vi.fn(async () => {});
@@ -142,12 +142,13 @@ describe('Background Service Worker Windows Command Handling', () => {
       handleBackgroundCommand('explain-move', { id: 42, windowId: 7 } as chrome.tabs.Tab);
       await new Promise((r) => setTimeout(r, 10));
 
-      expect(openMock).not.toHaveBeenCalled();
-      expect(sessionSetMock).not.toHaveBeenCalled();
+      expect(openMock).toHaveBeenCalledWith({ windowId: 7 });
+      expect(sessionSetMock).toHaveBeenCalledTimes(1);
       expect(sendMessageMock).toHaveBeenCalledWith({
         type: 'COMMAND_EXPLAIN_MOVE',
         tabId: 42,
         windowId: 7,
+        commandId: expect.any(String),
       });
     } finally {
       restore();

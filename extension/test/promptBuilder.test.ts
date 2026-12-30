@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { buildPromptForInference } from '../src/core/promptBuilder.js';
-import type { EngineEval } from '../src/types.js';
+import { classifyMoveVerdict } from '../src/core/analysisInsights.js';
+import { buildPromptForInference, classifyVerdict } from '../src/core/promptBuilder.js';
+import type { EngineEval, EngineScore } from '../src/types.js';
 
 describe('Extension Prompt Builder & Inference Integration', () => {
   const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
@@ -103,5 +104,36 @@ describe('Extension Prompt Builder & Inference Integration', () => {
       detail: 'short',
     });
     expect(resCheckmatedPos.userMessage).toContain("White's winning chances: 0%.");
+  });
+
+  const FOOLS = 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2';
+
+  it('names the verdict of the panel for a missed mate that still wins', () => {
+    const evalBefore: EngineEval = { fen: FOOLS, pvs: [{ score: { type: 'mate', value: -1 }, moves: ['d8h4'] }] };
+    const evalAfter: EngineEval = { fen: '', pvs: [{ score: { type: 'cp', value: -900 }, moves: ['e2e4'] }] };
+    const { verdict } = classifyMoveVerdict(evalBefore, evalAfter, 'black', 'b8c6');
+    expect(verdict).toBe('Inaccuracy');
+    const { userMessage } = buildPromptForInference({ fen: FOOLS, moveUci: 'b8c6', evalBefore, evalAfter, verdict: 'Inaccuracy' });
+    expect(userMessage.match(/^Verdict: .*$/gm)).toEqual(['Verdict: Inaccuracy.']);
+  });
+
+  it('gives the same verdict as the shared core in every other case', () => {
+    const scores: EngineScore[] = [
+      ...[-1200, -800, -300, -120, -40, 0, 15, 60, 130, 400, 750, 1100].map((value) => ({ type: 'cp' as const, value })),
+      ...[-9, -2, 5, 12].map((value) => ({ type: 'mate' as const, value })),
+    ];
+    for (const best of scores)
+      for (const second of [null, ...scores])
+        for (const after of scores)
+          for (const played of ['d8h4', 'b8c6']) {
+            const evalBefore: EngineEval = {
+              fen: FOOLS,
+              pvs: [{ score: best, moves: ['d8h4'] }, ...(second ? [{ score: second, moves: ['b8c6'] }] : [])],
+            };
+            const evalAfter: EngineEval = { fen: '', pvs: [{ score: after, moves: ['e2e4'] }] };
+            const inPanel = classifyMoveVerdict(evalBefore, evalAfter, 'black', played).verdict;
+            const isMissedMate = played !== 'd8h4' && best.type === 'mate' && best.value < 0 && best.value >= -3 && after.type === 'cp';
+            if (!isMissedMate) expect(inPanel, JSON.stringify([best, second, after, played])).toBe(classifyVerdict(evalBefore, evalAfter, played));
+          }
   });
 });

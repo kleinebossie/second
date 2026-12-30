@@ -115,6 +115,9 @@ function isBoardFlipped(
   return Boolean(root.querySelector('.cg-wrap.orientation-black'));
 }
 
+/** The side at the bottom of the main board. */
+export const readOrientation = (): 'white' | 'black' => (isBoardFlipped(findBoardHost()) ? 'black' : 'white');
+
 function renderSquareHighlightNormalized(
   sq: string,
   color: BoardArrowColor | undefined,

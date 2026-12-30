@@ -1,13 +1,16 @@
 /** Draws the parts of the panel: banners, buttons, status, engine strip and commentary. */
 
-import { isWindowsPlatform } from '../runtime/platform.js';
 import {
   classifyMoveVerdict,
   collectLegalPawnPushes,
   evalToWhiteWinChance,
   formatEngineScore,
   formatMultiPvLines,
+  formatShortLine,
+  wasLostAnyway,
 } from '../core/analysisInsights.js';
+import { formatLine } from '../core/gameReview.js';
+import { findMoveReason, type MoveReason, wasOnlyBestGood } from '../core/moveReason.js';
 import type { Verdict } from '../core/promptBuilder.js';
 import type { MoveContext } from '../core/moveResolution.js';
 import type { EngineEval } from '../types.js';
@@ -20,16 +23,16 @@ import {
   plyFromFen,
 } from './highlighter.js';
 import { ui } from './elements.js';
+import { formatLineHtml } from './linePreview.js';
 import { panel } from './state.js';
 import { buildEngineBrief, sideToMoveLabel } from './engineBrief.js';
 import { formatVariantLabel, isFairPlayLock, isUnsupportedVariant, makePreEvalKey } from './helpers.js';
 
 let settingsFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Title of the reading area: the move, the position with the side to move, or neither. */
+/** Title of the reading area: the move, or the position with the side to move. Without one, the text below says what to do. */
 export function setMoveTitle(move?: string, positionFen?: string): void {
-  ui.selectedMovePill.textContent =
-    move ?? (positionFen ? `Position, ${sideToMoveLabel(positionFen)}` : 'No move selected');
+  ui.selectedMovePill.textContent = move ?? (positionFen ? `Position, ${sideToMoveLabel(positionFen)}` : '');
   ui.selectedMovePill.classList.toggle('is-position', !move && Boolean(positionFen));
   ui.selectedMovePill.classList.toggle('is-empty', !move && !positionFen);
 }
@@ -42,9 +45,12 @@ export function setHeaderVerdict(verdict?: Verdict | string | null): void {
     return;
   }
 
+  // Nothing is "Good" about a move in a position that no move can save
+  const known = panel.currentVerdictResult;
+  const label = verdict === 'Good' && known?.verdict === 'Good' && wasLostAnyway(known.winChanceBefore, known.winChanceAfter) ? 'Lost position' : verdict;
   ui.selectedMoveVerdict.style.display = 'inline-block';
-  ui.selectedMoveVerdict.textContent = verdict;
-  const slug = verdict.toLowerCase().replace(/\s+/g, '-');
+  ui.selectedMoveVerdict.textContent = label;
+  const slug = label.toLowerCase().replace(/\s+/g, '-');
   ui.selectedMoveVerdict.className = `verdict-label verdict-${slug}`;
 }
 
@@ -95,21 +101,25 @@ export function setRatingVoteState(vote: 'up' | 'down' | null, enabled: boolean)
   }
 }
 
+/** Adds the key to a tooltip, unless the user turned the shortcuts off. */
+export const withShortcut = (title: string, key: string): string =>
+  panel.currentSettings.singleKeyShortcuts === false ? title : `${title} (${key})`;
+
 export function setLongerButtonState(mode: 'idle' | 'ready' | 'longer-complete'): void {
   if (mode === 'idle') {
     ui.btnMoreDetail.disabled = true;
     ui.btnMoreDetail.textContent = 'Longer';
-    ui.btnMoreDetail.title = 'Generate a longer explanation for this move (L)';
+    ui.btnMoreDetail.title = withShortcut('Generate a longer explanation for this move', 'L');
     ui.btnMoreDetail.classList.remove('active-mode');
   } else if (mode === 'ready') {
     ui.btnMoreDetail.disabled = panel.isGenerating || panel.isReloadingRuntime || !panel.currentPageState?.isAllowed;
     ui.btnMoreDetail.textContent = 'Longer';
-    ui.btnMoreDetail.title = 'Generate a longer explanation for this move (L)';
+    ui.btnMoreDetail.title = withShortcut('Generate a longer explanation for this move', 'L');
     ui.btnMoreDetail.classList.remove('active-mode');
   } else {
     ui.btnMoreDetail.disabled = panel.isGenerating || panel.isReloadingRuntime || !panel.currentPageState?.isAllowed;
     ui.btnMoreDetail.textContent = 'Shorter';
-    ui.btnMoreDetail.title = 'Switch to a shorter explanation for this move (L)';
+    ui.btnMoreDetail.title = withShortcut('Switch to a shorter explanation for this move', 'L');
     ui.btnMoreDetail.classList.remove('active-mode');
   }
 }
@@ -134,6 +144,31 @@ export function setExportButtonCount(count?: number): void {
   } else {
     ui.btnExportRatings.textContent = label;
   }
+  ui.btnDeleteRatings.style.display = count ? '' : 'none';
+  ui.btnDeleteRatings.querySelector('span')!.textContent = 'Delete ratings';
+}
+
+/** The first click asks, the second one deletes. */
+export function deleteInTwoClicks(button: HTMLButtonElement, what: string, remove: () => Promise<void>): void {
+  const label = button.querySelector('span')!;
+  const confirm = 'Delete them? Click again';
+  button.addEventListener('click', async () => {
+    if (label.textContent !== confirm) {
+      label.textContent = confirm;
+      // Not every browser does this on a click, and leaving the button takes the question back
+      button.focus();
+      return;
+    }
+    try {
+      await remove();
+      showSettingsToast(`${what[0].toUpperCase()}${what.slice(1)} deleted.`);
+    } catch {
+      showSettingsToast(`Could not delete the ${what}.`, true);
+    }
+  });
+  button.addEventListener('blur', () => {
+    label.textContent = `Delete ${what}`;
+  });
 }
 
 export function showSettingsToast(message: string, isError = false): void {
@@ -233,13 +268,19 @@ export function renderIdleContent(): void {
     return;
   }
   const options = getHighlightOptionsForMove(panel.currentMoveCtx);
+  const next = `<p class="engine-brief-next">${escapeHtml(getModelNextStepText())}</p>`;
   const { summary, detail } = panel.currentEngineBrief;
   ui.outputText.setAttribute('aria-busy', 'false');
+  // The reason of a mistake stands above the text, and the badge, score and best move above that
+  if (!ui.moveReason.hidden) {
+    ui.outputText.innerHTML = `<div class="engine-brief">${next}</div>`;
+    return;
+  }
   ui.outputText.innerHTML = `<div class="engine-brief">
     <p class="engine-brief-source">From Stockfish</p>
     <p class="commentary-para">${formatParagraphInnerHtml(summary, options)}</p>
     ${detail ? `<p class="commentary-para">${formatParagraphInnerHtml(detail, options)}</p>` : ''}
-    <p class="engine-brief-next">${escapeHtml(getModelNextStepText())}</p>
+    ${next}
   </div>`;
 }
 
@@ -298,6 +339,7 @@ export function clearEngineIntelligence(): void {
   ui.readingRoom.classList.remove('has-engine-intel');
   ui.bestMoveChip.style.display = 'none';
   ui.bestMoveSan.textContent = '--';
+  ui.moveReason.hidden = true;
 }
 
 /** Keeps the evaluation row in place between two moves, so the text below it does not jump. */
@@ -307,6 +349,50 @@ export function showPendingEngineStrip(): void {
   ui.readingRoom.classList.add('has-engine-intel');
   ui.evalScoreBadge.textContent = '\u2026';
   ui.evalScoreBadge.className = 'eval-score-badge';
+}
+
+const LINE_PLIES = 3;
+/** Also tells a new user what Second does. */
+const FIRST_STEP = 'Select a move, then click Explain move to understand it in plain English.';
+
+let reviewedThreat: (moveCtx: MoveContext) => MoveReason | undefined = () => undefined;
+
+/** The review looks for threats. That takes too long while the user waits for a single move. */
+export function useReviewedThreats(source: typeof reviewedThreat): void {
+  reviewedThreat = source;
+}
+
+/** A check or a capture tells more than the better move, which the panel names already. Taking back says nothing, and neither does a reply that the better move allows too. */
+function strongReply({ fenBefore, fenAfter, moveUci }: MoveContext, before: EngineEval, after: EngineEval): { text: string; line: string } | null {
+  if (!moveUci || !fenAfter) return null;
+  const reply = formatShortLine(fenAfter, after, LINE_PLIES);
+  const isStrong = reply && (reply.firstSan.endsWith('+') || (reply.firstSan.includes('x') && reply.to !== moveUci.slice(2, 4)));
+  if (!isStrong || before.pvs[0]?.moves[1] === reply.firstUci || wasOnlyBestGood(moveUci, before, after, fenBefore.split(' ')[1] === 'w' ? 'white' : 'black')) return null;
+  return { text: 'allows', line: formatLine(fenAfter, reply.pvSans) };
+}
+
+/** What a mistake costs, with the moves that prove it, or else the line that was better. */
+function renderMoveReason(moveCtx: MoveContext, before: EngineEval, after: EngineEval): void {
+  const { fenBefore, fenAfter, moveUci: uci } = moveCtx;
+  const tone = panel.currentVerdictResult?.tone ?? '';
+  const isMistake = ['inaccuracy', 'mistake', 'blunder'].includes(tone);
+  const found = isMistake && fenAfter && uci ? (findMoveReason({ fenBefore, fenAfter, uci }, before, after) ?? reviewedThreat(moveCtx)) : null;
+  const better = isMistake ? formatShortLine(fenBefore, before, LINE_PLIES) : undefined;
+  // A second search can also dislike the move that the first one chose
+  const isPlayed = better?.firstUci.toLowerCase() === uci?.toLowerCase();
+  const reason = found ?? strongReply(moveCtx, before, after) ?? (better && !isPlayed && { text: 'better', line: formatLine(fenBefore, better.pvSans) });
+  ui.moveReason.hidden = !reason;
+  if (!reason) return;
+  const text = reason.text[0].toUpperCase() + reason.text.slice(1);
+  ui.moveReason.innerHTML = reason.line ? `${escapeHtml(text)}: <span>${formatLineHtml(reason.line, [fenBefore, fenAfter])}</span>` : `${escapeHtml(text)}.`;
+}
+
+type JudgedMoveListener = (moveCtx: MoveContext, before: EngineEval, after: EngineEval) => void;
+let judgedMoveListener: JudgedMoveListener = () => {};
+
+/** Calls the listener with the final scores of each move that the panel judges. */
+export function onMoveJudged(listener: JudgedMoveListener): void {
+  judgedMoveListener = listener;
 }
 
 export function renderEngineIntelligence(
@@ -372,6 +458,8 @@ export function renderEngineIntelligence(
       );
       panel.currentVerdictResult = verdictRes;
       setHeaderVerdict(verdictRes.verdict);
+      renderMoveReason(moveCtx, evalBefore, evalAfter);
+      judgedMoveListener(moveCtx, evalBefore, evalAfter);
     } else if (!moveCtx.moveUci) {
       panel.currentVerdictResult = null;
     }
@@ -422,13 +510,13 @@ export function syncActionControls(): void {
   } else {
     ui.btnStopGeneration.style.display = 'none';
     ui.btnExplainMove.style.display = '';
-    const canRun = allowedAndSupported && !panel.isDownloadingModel && (panel.hasMoveSelected || panel.canExplainPosition);
+    const canRun = allowedAndSupported && !panel.isPracticing && !panel.isDownloadingModel && (panel.hasMoveSelected || panel.canExplainPosition);
     ui.btnExplainMove.disabled = !canRun;
     const explainsPosition = !panel.hasMoveSelected && panel.canExplainPosition;
     setExplainButtonLabel(explainsPosition ? 'Explain position' : 'Explain move');
     ui.btnExplainMove.title = explainsPosition
-      ? 'Explain the position on the board (E)'
-      : 'Explain the selected move on the board (E)';
+      ? withShortcut('Explain the position on the board', 'E')
+      : withShortcut('Explain the selected move on the board', 'E');
   }
 
   const lockModelSettings =
@@ -437,7 +525,6 @@ export function syncActionControls(): void {
     ui.btnExplainMove.disabled = true;
     ui.btnMoreDetail.disabled = true;
   } else if (
-    isWindowsPlatform() &&
     panel.lastExplanation &&
     allowedAndSupported &&
     !panel.isGenerating &&
@@ -471,7 +558,7 @@ export function getDefaultPlaceholderText(): string {
     if (panel.canExplainPosition) {
       return 'Select a move, or click Explain position.';
     }
-    return 'Select a move to explain.';
+    return panel.modelMissing ? FIRST_STEP : 'Select a move to explain.';
   }
   if (panel.currentPageState?.isAllowed && panel.hasMoveSelected && panel.lastResolvedSan) {
     const move = labelMove(panel.lastResolvedSan, panel.lastResolvedPly, panel.currentMoveCtx);
@@ -479,7 +566,7 @@ export function getDefaultPlaceholderText(): string {
     if (panel.modelMissing) return `Download the model to explain ${move}.`;
     return `Explain ${move} (E).`;
   }
-  return 'Select a move, then click Explain move.';
+  return FIRST_STEP;
 }
 
 export function closeCopyFormatMenu(): void {
@@ -495,6 +582,6 @@ export function closeCopyFormatMenu(): void {
 /** Numbers a move by its ply. Custom start positions count from their own move number instead. */
 export function labelMove(san?: string, ply?: number, ctx?: MoveContext | null): string {
   const customPly =
-    panel.currentPageState?.initialFen && ctx?.moveUci ? plyFromFen(ctx.fenBefore) : undefined;
+    (panel.currentPageState?.initialFen || (ctx && ctx === panel.shownMistake)) && ctx?.moveUci ? plyFromFen(ctx.fenBefore) : undefined;
   return formatMoveWithNumber(san, customPly ?? ply);
 }

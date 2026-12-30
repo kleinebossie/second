@@ -1,8 +1,11 @@
 // The lock and engine checks that check.mjs (Chrome) and check-firefox.mjs run on the built extension.
 import {sleep} from './lib.mjs';
+import {OPERA} from './fixture.mjs';
 const petrov='e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6 Nc6+'.split(' ');
-export const ROUTES={'/analysis':{ply:8,moves:petrov},'/live0001':{live:true,ply:4},'/done0001':{ply:31},'/mate0001':{ply:33},'/training':{ply:4},'/analysis/atomic':{ply:4,variant:'atomic'},'/analysis/ending':{ply:1,start:'4k3/8/8/8/8/8/4P3/4K2R w K - 0 1',moves:['Rh8+','Kd7']},'/analysis/stalemate':{ply:1,start:'7k/8/6K1/8/8/8/8/5Q2 w - - 0 1',moves:['Qf7']},'/analysis/chess960':{ply:1,variant:'chess960',moves:['O-O-O#'],positions:[{fen:'3k4/8/8/8/8/8/2R1R3/RK6 w A - 0 1'},{fen:'3k4/8/8/8/8/8/2R1R3/2KR4 b - - 1 1',last:['b1','c1'],check:'black'}]},'/analysis/chess960-king':{ply:1,variant:'chess960',moves:['Kc1'],positions:[{fen:'3k4/8/8/8/8/8/2R1R3/RK6 w A - 0 1'},{fen:'3k4/8/8/8/8/8/2R1R3/R1K5 b - - 1 1',last:['b1','c1']}]},'/':{ply:0},
-  'https://www.chess.com/analysis':{ply:8,moves:petrov},'https://www.chess.com/game/live/1001':{live:true,ply:4},'https://www.chess.com/game/live/1002':{ply:31,mode:'observing'},'https://www.chess.com/puzzles/rated':{ply:4}};
+// The Opera Game until 10. Nxb5, and then a clear blunder that every computer finds
+const slip=[...OPERA.slice(0,19),...'Qe6 Bxe6 fxe6 Nc7+ Kd7'.split(' ')];
+export const ROUTES={'/analysis':{ply:8,moves:petrov},'/live0001':{live:true,ply:4},'/play0001':{live:true,playing:true,ply:4},'/done0001':{ply:31},'/slip0001':{ply:24,moves:slip},'/mate0001':{ply:33},'/ended001':{ply:33,round:true},'/training':{ply:4},'/analysis/atomic':{ply:4,variant:'atomic'},'/analysis/ending':{ply:1,start:'4k3/8/8/8/8/8/4P3/4K2R w K - 0 1',moves:['Rh8+','Kd7']},'/analysis/stalemate':{ply:1,start:'7k/8/6K1/8/8/8/8/5Q2 w - - 0 1',moves:['Qf7']},'/analysis/chess960':{ply:1,variant:'chess960',moves:['O-O-O#'],positions:[{fen:'3k4/8/8/8/8/8/2R1R3/RK6 w A - 0 1'},{fen:'3k4/8/8/8/8/8/2R1R3/2KR4 b - - 1 1',last:['b1','c1'],check:'black'}]},'/analysis/chess960-king':{ply:1,variant:'chess960',moves:['Kc1'],positions:[{fen:'3k4/8/8/8/8/8/2R1R3/RK6 w A - 0 1'},{fen:'3k4/8/8/8/8/8/2R1R3/R1K5 b - - 1 1',last:['b1','c1']}]},'/':{ply:0},
+  'https://www.chess.com/analysis':{ply:8,moves:petrov},'https://www.chess.com/game/live/1001':{live:true,ply:4},'https://www.chess.com/game/live/1002':{ply:31,mode:'observing'},'https://www.chess.com/fr/play/online':{live:true,ply:4,mode:'playing'},'https://www.chess.com/puzzles/rated':{ply:4}};
 let failed=0;
 export const step=async(name,run)=>{const t=Date.now();try{await run();console.log(`ok    ${name} (${Date.now()-t} ms)`);}catch(e){failed++;console.log(`FAIL  ${name}: ${e.message}`);}};
 export const report=()=>{process.exitCode=failed?1:0;console.log(failed?`${failed} failed`:'All checks passed');};
@@ -30,5 +33,30 @@ export async function lockAndEngineChecks({goto,tab,panel,errors}){
   await step('chess.com finished game: unlocks and grades 16. Qb8+',async()=>{await chesscom('/game/live/1002');await until(()=>/Qb8/.test(document.body.innerText)&&/Only move|Best/.test(document.body.innerText));});
   await step('chess.com, move to a live game without a page load: locks',async()=>{await tab(()=>history.pushState({},'','/game/live/1001'));await until(isLocked,5000);await sleep(1500);await locked();});
   await step('chess.com puzzle: locks',async()=>{await chesscom('/puzzles/rated');await until(isLocked,5000);await sleep(800);await locked();});
+  const reviewShown=()=>document.querySelector('#review-panel').style.display!=='none',reviewed=()=>/accuracy/.test(document.querySelector('#btn-review-black').textContent)&&['#btn-review-start','#review-progress'].every(id=>document.querySelector(id).style.display==='none');
+  await step('game review: finds the mistakes of Black and jumps to one, on the analysis board',async()=>{await go('/slip0001');await until(reviewShown,5000);await panel(()=>document.querySelector('#btn-review-start').click());await until(reviewed,60000);
+    await panel(()=>{document.querySelector('#btn-review-black').click();const more=document.querySelector('#btn-review-all');if(more.style.display!=='none'&&more.getAttribute('aria-expanded')==='false')more.click();});await until(()=>!!document.querySelector('.review-moment[data-ply="20"]'));
+    await panel(()=>document.querySelector('.review-moment[data-ply="20"]').click());await waitFor(()=>tab(()=>document.querySelector('move.active')?.dataset.ply==='20'),3000);await until(()=>/10\.\.\. ?Qe6/.test(document.querySelector('#selected-move-pill').textContent));});
+  await step('practice: refuses the move from the game, and accepts 10... Qb4+',async()=>{
+    const says=text=>until(new Function(`return document.querySelector('#practice-message').textContent.includes(${JSON.stringify(text)})`),15000).catch(async()=>{throw new Error(`no "${text}" but "${await panel(()=>document.querySelector('#review-practice').textContent.replace(/\s+/g,' '))}"`);});
+    // The first mistake can be another one, so go on to 10... Qe6
+    await panel(()=>document.querySelector('#btn-review-practice').click());
+    for(let i=0;i<4&&!await panel(()=>/Qe6/.test(document.querySelector('#practice-question').textContent));i++){await panel(()=>document.querySelector('#btn-practice-answer').click());await until(()=>document.querySelector('#btn-practice-next').style.display!=='none',15000);await panel(()=>document.querySelector('#btn-practice-next').click());}
+    // The page reports a position a moment after the board shows it
+    const atQuestion=()=>until(()=>/10\. ?Nxb5/.test(document.querySelector('#selected-move-pill').textContent),3000);
+    await atQuestion();
+    if(await panel(()=>document.querySelector('.reading-room').offsetHeight>0)) throw new Error('the panel shows the best move');
+    await tab(()=>window.go(20));await says('was the game move');
+    await panel(()=>document.querySelector('#btn-practice-retry').click());await atQuestion();
+    await tab(()=>window.playSideLine('Qb4+','rn2kb1r/p4ppp/2p2n2/1N2p1B1/1qB1P3/1Q6/PPP2PPP/R3K2R w KQkq - 1 11','e7','b4'));await says('10... Qb4+ is');await until(()=>document.querySelector('#btn-practice-next').style.display!=='none',5000);
+    await panel(()=>document.querySelector('#btn-practice-end').click());await until(()=>document.querySelector('.reading-room').offsetHeight>0,2000);});
+  await step('game review: jumps back and forth on the page of a game that just ended',async()=>{await go('/ended001');await until(reviewShown,5000);await panel(()=>document.querySelector('#btn-review-start').click());await until(reviewed,60000);await panel(()=>{document.querySelector('#btn-review-black').click();const more=document.querySelector('#btn-review-all');if(more.style.display!=='none'&&more.getAttribute('aria-expanded')==='false')more.click();});
+    // The last mistake in the list, as which moves are in it depends a little on the speed of the computer
+    const last=await panel(()=>{const m=[...document.querySelectorAll('.review-moment')].pop();return m&&{ply:m.dataset.ply,move:/\d+\.(?:\.\.)? ?[\w+#=-]+/.exec(m.textContent)[0].replace(/\s/g,'')};});
+    if(!last) throw new Error('the review lists no mistakes of Black');
+    // Faster than the page reports where it is
+    await panel(new Function(`const moment='.review-moment[data-ply="${last.ply}"]',click=s=>document.querySelector(s).click();const graph=document.querySelector('#review-graph'),{left,width}=graph.getBoundingClientRect();click(moment);graph.dispatchEvent(new MouseEvent('click',{clientX:left+width/4,bubbles:true}));click(moment);`));
+    await until(new Function(`return document.querySelector('#selected-move-pill').textContent.replace(/\\s/g,'').includes(${JSON.stringify(last.move)})`),4000);});
+  await step('live game: hides the review',async()=>{await go('/live0001');await until(isLocked,5000);if(await panel(reviewShown)) throw new Error('the review is visible');});
   await step('no script errors or blocked scripts',async()=>{const bad=await errors();if(bad.length) throw new Error(bad.join(' | '));});
 }

@@ -4,6 +4,7 @@ import {
   formatEngineScore,
   classifyMoveVerdict,
   formatMultiPvLines,
+  formatShortLine,
   resolveSanToSquares,
   deriveEvalAfterSafe,
   extractQuickTags,
@@ -297,5 +298,16 @@ describe('analysisInsights — fast chess intelligence helper', () => {
       const already: EngineEval = { fen, pvs: [{ score: { type: "mate", value: -4 * sign }, moves: [best] }] };
       expect(classifyMoveVerdict(already, after, sign === 1 ? 'white' : 'black', played).verdict).toBe("Good");
     }
+  });
+});
+
+describe('formatShortLine', () => {
+  it('does not stop in the middle of a trade', () => {
+    // 16... Qxd2+ 17. Rxd2 Nxd5 18. exd5: without the last move White seems to lose a knight
+    const fen = 'r1r3kb/pp1bpp1p/3p1npB/q2Nn3/4P1P1/1B3P2/PPPQ4/2KR3R b - - 4 16';
+    const line = (moves: string) => formatShortLine(fen, { fen, pvs: [{ score: { type: 'cp', value: 0 }, moves: moves.split(' ') }] }, 3)?.pvSans.length;
+    expect(line('a5d2 d1d2 f6d5 e4d5 b7b5')).toBe(4);
+    expect(line('a5d2 d1d2 b7b5 a2a3 a7a5')).toBe(3);
+    expect(formatShortLine(fen, null, 3)).toBeUndefined();
   });
 });

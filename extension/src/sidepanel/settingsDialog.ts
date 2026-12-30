@@ -1,10 +1,12 @@
 /** The settings window. */
 
-import { checkHardwareCapabilities } from '../runtime/modelMetadata.js';
-import { formatFriendlyError, isWindowsPlatform } from '../runtime/platform.js';
-import { saveSettings } from '../storage/settings.js';
+import { checkHardwareCapabilities, hasObsoleteModelFiles } from '../runtime/modelMetadata.js';
+import { describeError, formatFriendlyError } from '../runtime/platform.js';
+import { type ExtensionSettings, saveSettings } from '../storage/settings.js';
 import { getRatings } from '../storage/ratings.js';
 import { clearExplanationCache } from '../storage/explanationCache.js';
+import { loadReviews } from './reviewStore.js';
+import { loadMistakes } from '../storage/mistakes.js';
 import { ui } from './elements.js';
 import { type ModelSize, panel } from './state.js';
 import { applyDefaultBoardArrows } from './board.js';
@@ -26,6 +28,7 @@ import {
   setStatusIndicator,
   showSettingsToast,
   syncActionControls,
+  withShortcut,
 } from './view.js';
 
 let previouslyFocusedElement: HTMLElement | null = null;
@@ -35,6 +38,8 @@ export function applySettingsToUi(): void {
   ui.settingCloudEval.checked = panel.currentSettings.cloudEval;
   ui.settingAutoExplain.checked = Boolean(panel.currentSettings.autoExplain);
   ui.settingBoardArrows.checked = panel.currentSettings.showBoardArrows !== false;
+  ui.settingShortcuts.checked = panel.currentSettings.singleKeyShortcuts !== false;
+  showShortcutKeys();
   if (ui.toggleShareAttribution) {
     ui.toggleShareAttribution.checked = panel.currentSettings.shareIncludeAttribution !== false;
   }
@@ -42,11 +47,31 @@ export function applySettingsToUi(): void {
     panel.modelRunnerInstance?.setWebGpuEnabled?.(isEffectiveWebGpuEnabled());
     syncWebGpuSettingsRow();
   }
-
-  if (!panel.lastExplanation) {
-    ui.modelBadge.textContent = `Second ${panel.currentSettings.modelSize}`;
-  }
   cloudEval.setEnabled(panel.currentSettings.cloudEval);
+}
+
+/** Names the key in the tooltip and for screen readers, but only while the keys work. */
+function showShortcutKeys(): void {
+  for (const [button, key] of [
+    [ui.btnExplainMove, 'E'],
+    [ui.btnMoreDetail, 'L'],
+    [ui.btnCopyCommentary, 'C'],
+  ] as const) {
+    button.title = withShortcut(button.title.replace(/ \([A-Z]\)$/, ''), key);
+    if (ui.settingShortcuts.checked) button.setAttribute('aria-keyshortcuts', key.toLowerCase());
+    else button.removeAttribute('aria-keyshortcuts');
+  }
+}
+
+/** Takes over settings that a panel in another window saved, for example Cloud Eval off. */
+export function adoptSavedSettings(saved: ExtensionSettings): void {
+  const before = panel.currentSettings;
+  panel.currentSettings = { ...before, ...saved };
+  if (Object.entries(saved).every(([key, value]) => String(before[key as keyof ExtensionSettings]) === String(value))) return;
+  applySettingsToUi();
+  if (!saved.autoExplain) cancelAutoExplainTimer();
+  if (before.showBoardArrows !== saved.showBoardArrows) applyDefaultBoardArrows();
+  if (before.modelSize !== saved.modelSize) void checkModelBanner();
 }
 
 export function openSettingsModal(): void {
@@ -62,6 +87,9 @@ export function openSettingsModal(): void {
   void getRatings()
     .then((list) => setExportButtonCount(list.length))
     .catch(() => setExportButtonCount(0));
+  void Promise.all([loadReviews(), loadMistakes()]).then((lists) => {
+    ui.btnDeleteReviews.style.display = lists.flat().length > 0 ? '' : 'none';
+  });
   ui.settingsModal.classList.add('open');
   ui.settingsModal.setAttribute('aria-hidden', 'false');
   syncWebGpuSettingsRow();
@@ -94,10 +122,17 @@ export function closeSettingsModal(): void {
   }
 }
 
+/** The 2B model of an older version is on disk, and nothing shows that this person used 0.8B instead. */
+async function usedOld2B(size: ModelSize): Promise<boolean> {
+  if (await checkModelCachedDedup('0.8B')) return false;
+  return (await hasObsoleteModelFiles('2B')) && (size === '2B' || !(await hasObsoleteModelFiles('0.8B')));
+}
+
 /**
  * Aligns a model size the user never explicitly picked with what is on disk.
  * - Inherited 2B (old default) without cached weights moves to 0.8B.
  * - 0.8B default with only 2B cached stays on 2B, so upgrades never force a second download.
+ * - After an update to a new model, the files of the old one count as weights: who used 2B gets the new 2B offered.
  */
 export async function reconcileInheritedModelSize(): Promise<void> {
   if (panel.currentSettings.modelSizeExplicit) return;
@@ -105,7 +140,7 @@ export async function reconcileInheritedModelSize(): Promise<void> {
   let nextSize: ModelSize;
   try {
     if (initialSize === '0.8B' && (await checkModelCachedDedup('0.8B'))) return;
-    nextSize = (await checkModelCachedDedup('2B')) ? '2B' : '0.8B';
+    nextSize = (await checkModelCachedDedup('2B')) || (await usedOld2B(initialSize)) ? '2B' : '0.8B';
   } catch (err) {
     console.debug('Model size reconciliation skipped:', err);
     return;
@@ -132,20 +167,12 @@ export async function switchModelSizeSetting(modelSize: ModelSize, explicit = tr
   cancelLocalPreEval();
   panel.currentSettings = await saveSettings({ modelSize, modelSizeExplicit: explicit });
   ui.settingModel.value = modelSize;
-  if (!panel.lastExplanation) {
-    ui.modelBadge.textContent = `Second ${panel.currentSettings.modelSize}`;
-  }
   panel.warmupUnavailable = false;
   panel.lastWarmupError = null;
   updateModelBannerDeviceNote();
-  if (
-    isWindowsPlatform() &&
-    ui.statusIndicator.textContent === 'Low storage' &&
-    !panel.isGenerating &&
-    !panel.isDownloadingModel
-  ) {
-    setRestingStatus();
-  }
+  // An error or a load that was about the other model
+  if (panel.isWarmingModel && panel.warmupTargetModel !== modelSize) panel.modelRunnerInstance?.abortLoad?.();
+  if (!panel.isGenerating && !panel.isDownloadingModel) setRestingStatus();
   const cached = await checkModelBanner();
   updateSettingsModelCard(cached);
   if (cached) {
@@ -180,7 +207,12 @@ async function changeWebGpu(): Promise<void> {
   updateSettingsModelCard(panel.lastKnownModelCached);
   refreshHardwareSummaryText();
 
-  const shouldReload = Boolean(panel.modelRunnerInstance?.isModelLoaded() || panel.isWarmingModel);
+  // Another model can still be loaded after a switch to one that is not downloaded yet
+  const modelSize = panel.currentSettings.modelSize;
+  const shouldReload = Boolean(
+    (panel.modelRunnerInstance?.isModelLoaded() && panel.modelRunnerInstance.getCurrentModel() === modelSize) ||
+      (panel.isWarmingModel && panel.warmupTargetModel === modelSize)
+  );
   if (!shouldReload) {
     showSettingsToast(nextEnabled ? 'WebGPU enabled.' : 'Switched to CPU WASM mode.');
     return;
@@ -214,11 +246,12 @@ async function changeWebGpu(): Promise<void> {
       showSettingsToast(nextEnabled ? 'WebGPU enabled.' : 'Switched to CPU WASM mode.');
     }
   } catch (err: any) {
-    const friendly = formatFriendlyError(String(err?.message || err), 'load');
+    const friendly = formatFriendlyError(describeError(err), 'load');
     showSettingsToast(`Saved, but reload failed: ${friendly.message}`, true);
   } finally {
     panel.isReloadingRuntime = false;
     syncActionControls();
+    updateSettingsModelCard(panel.lastKnownModelCached);
     refreshHardwareSummaryText();
     if (!panel.isGenerating && !panel.isDownloadingModel && !panel.isWarmingModel) {
       setRestingStatus();
@@ -269,6 +302,17 @@ export function listenToSettingsForm(): void {
     }
   });
 
+  ui.settingShortcuts.addEventListener('change', async () => {
+    try {
+      panel.currentSettings = await saveSettings({ singleKeyShortcuts: ui.settingShortcuts.checked });
+      applySettingsToUi();
+      showSettingsToast(ui.settingShortcuts.checked ? 'Shortcuts on.' : 'Shortcuts off.');
+    } catch {
+      applySettingsToUi();
+      showSettingsToast('Save failed.', true);
+    }
+  });
+
   ui.settingAutoExplain.addEventListener('change', async () => {
     try {
       panel.currentSettings = await saveSettings({ autoExplain: ui.settingAutoExplain.checked });
@@ -307,6 +351,9 @@ export function listenToModelDelete(): void {
     if (panel.isGenerating || panel.isDownloadingModel || panel.isReloadingRuntime) return;
     ui.btnConfirmDeleteYes.disabled = true;
     ui.btnConfirmDeleteNo.disabled = true;
+    // Nothing may load or use the model while its files go away
+    panel.isReloadingRuntime = true;
+    syncActionControls();
     try {
       const runner = await getModelRunner();
       runner.abortLoad?.();
@@ -315,7 +362,6 @@ export function listenToModelDelete(): void {
       updateSettingsModelCard(false);
       ui.deleteConfirmRow.style.display = 'none';
       ui.btnDeleteModel.setAttribute('aria-expanded', 'false');
-      ui.btnDeleteModel.disabled = panel.isGenerating || panel.isDownloadingModel || panel.isReloadingRuntime;
       panel.warmupUnavailable = true;
       panel.lastWarmupError = null;
       cancelLocalPreEval();
@@ -325,17 +371,16 @@ export function listenToModelDelete(): void {
       setStatusIndicator('Model deleted', 'idle');
       closeSettingsModal();
     } catch (err: any) {
-      const rawErr = String(err?.message || err);
-      const displayErr = isWindowsPlatform()
-        ? formatFriendlyError(rawErr, 'delete').message
-        : `Could not delete model: ${rawErr}`;
+      const rawErr = describeError(err);
+      const displayErr = formatFriendlyError(rawErr, 'delete').message;
       showSettingsToast(displayErr, true);
-      if (isWindowsPlatform()) {
-        // Re-sync cache status in case some shards were removed before a lock error
-        panel.lastKnownModelCached = false;
-        void checkModelBanner();
-      }
+      // Some files can be gone already
+      panel.lastKnownModelCached = false;
+      panel.isReloadingRuntime = false;
+      void checkModelBanner().then(updateSettingsModelCard);
     } finally {
+      panel.isReloadingRuntime = false;
+      syncActionControls();
       ui.btnConfirmDeleteYes.disabled = false;
       ui.btnConfirmDeleteNo.disabled = false;
     }

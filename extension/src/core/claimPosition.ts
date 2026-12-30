@@ -6,6 +6,7 @@ import { makeSan } from 'chessops/san';
 import { type Color, isNormal } from 'chessops/types';
 import { parseUci } from 'chessops/util';
 import { type EngineEval, winChance } from '../../../core/ts/src/facts.js';
+import { missesShortMate, wasLostAnyway } from './analysisInsights.js';
 import { followLine, type Line, type LineMove, MAX_LINE_PLIES, plain } from './claimBoard.js';
 
 export interface ClaimContext {
@@ -26,7 +27,7 @@ export type Reason =
   | 'attacks' | 'defends' | 'protects' | 'captured piece' | 'free' | 'trade' | 'even trade' | 'queen trade' | 'develops'
   | 'best move' | 'side' | 'verdict'
   // The board
-  | 'piece' | 'undefended' | 'pawns' | 'file' | 'rooks' | 'rook lift' | 'phase' | 'castling rights' | 'castling side' | 'king safety'
+  | 'piece' | 'undefended' | 'pawns' | 'file' | 'rooks' | 'rook lift' | 'center' | 'phase' | 'castling rights' | 'castling side' | 'king safety'
   // Material and win chances
   | 'material' | 'loss' | 'who is better' | 'balance' | 'advantage' | 'win' | 'chances' | 'draw';
 
@@ -49,7 +50,11 @@ export interface ClaimPosition {
   factText: string;
   verdict: string | null;
   isGoodVerdict: boolean;
+  /** The move is only "Good" because the position was lost already. */
+  isLostAnyway: boolean;
   wasBad: boolean;
+  /** The move lets a short forced mate go. It can still win, but it is not a good move. */
+  missedMate: boolean;
   before: Chess;
   /** After the played move, or `before` when the text explains a position. */
   after: Chess;
@@ -149,7 +154,9 @@ export function readPosition(ctx: ClaimContext): ClaimPosition | null {
     factText,
     verdict: ctx.verdict ?? null,
     isGoodVerdict,
+    isLostAnyway: ctx.verdict === 'Good' && chanceBest !== undefined && wasLostAnyway(chanceBest, chanceAfter ?? chanceBest),
     wasBad,
+    missedMate: wasBad && missesShortMate(pvBest?.score, pvAfter?.score, mover === 'white'),
     before,
     after,
     mover,

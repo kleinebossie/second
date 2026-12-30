@@ -21,6 +21,7 @@ const {
   mockGenerate,
   mockStop,
   mockDeleteModelCache,
+  mockUnloadModel,
   mockCheckHardware,
   mockStockfishInit,
   mockStockfishEvaluate,
@@ -74,6 +75,7 @@ const {
     ),
     mockStop: vi.fn(),
     mockDeleteModelCache: vi.fn(async () => {}),
+    mockUnloadModel: vi.fn(async () => {}),
     mockCheckHardware: vi.fn(async () => ({
       webAssemblySupported: true,
       webGpuSupported: true,
@@ -90,7 +92,9 @@ const {
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
   probeModelCachedInOpfs: vi.fn(async () => null),
+  hasObsoleteModelFiles: vi.fn(async () => false),
   removeObsoleteModelFiles: vi.fn(async () => {}),
+  removeUnfinishedModelFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => {
@@ -106,6 +110,7 @@ vi.mock('../src/runtime/modelRunner.js', () => {
       generate = mockGenerate;
       stop = mockStop;
       deleteModelCache = mockDeleteModelCache;
+      unloadModel = mockUnloadModel;
       static checkHardware = mockCheckHardware;
     },
   };
@@ -179,11 +184,13 @@ vi.mock('../src/core/moveResolution.js', async (importOriginal) => ({
 
 const mockSaveRating = vi.fn(async (_rating: any) => {});
 const mockDeleteRating = vi.fn(async (_id: string) => {});
-const mockGetRatings = vi.fn(async () => []);
+const mockGetRatings = vi.fn(async (): Promise<any[]> => []);
+const mockClearRatings = vi.fn(async () => {});
 vi.mock('../src/storage/ratings.js', () => ({
   saveRating: (rating: any) => mockSaveRating(rating),
   deleteRating: (id: string) => mockDeleteRating(id),
   getRatings: () => mockGetRatings(),
+  clearRatings: () => mockClearRatings(),
   exportRatingsAsJsonBlob: vi.fn(async () => new Blob(['[]'], { type: 'application/json' })),
 }));
 
@@ -205,7 +212,9 @@ const mockSaveSettings = vi.fn(async (partial: any) => ({
   ...partial,
 }));
 
+const mockOnSettingsSaved = vi.fn();
 vi.mock('../src/storage/settings.js', () => ({
+  onSettingsSaved: (listener: any) => mockOnSettingsSaved(listener),
   DEFAULT_SETTINGS: {
     level: 'club',
     modelSize: '0.8B',
@@ -217,7 +226,19 @@ vi.mock('../src/storage/settings.js', () => ({
   saveSettings: (p: any) => mockSaveSettings(p),
 }));
 
+// Most positions in this file do not fit their move, and the panel shows no text that it cannot check
+const unreadable = vi.hoisted(() => ({ isShown: true }));
+vi.mock('../src/core/claimGuard.js', async (load) => {
+  const real = await load<typeof import('../src/core/claimGuard.js')>();
+  return {
+    ...real,
+    createClaimGuard: (ctx: Parameters<typeof real.createClaimGuard>[0]) =>
+      real.createClaimGuard(ctx) ?? (unreadable.isShown ? { check: (text: string) => ({ text, dropped: [], reasons: [] }) } : null),
+  };
+});
+
 import { initSidepanel } from '../src/sidepanel/main.js';
+import { clearExplanationCache } from '../src/storage/explanationCache.js';
 import {
   buildBadExplanationIssueUrl,
   formatDiscordShareCard,
@@ -226,6 +247,7 @@ import {
 } from '../src/sidepanel/sharing.js';
 
 import { buildEngineBrief } from '../src/sidepanel/engineBrief.js';
+import { panel } from '../src/sidepanel/state.js';
 import { resolveMoveContext } from '../src/core/moveResolution.js';
 import { classifyMoveVerdict } from '../src/core/analysisInsights.js';
 
@@ -245,6 +267,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   });
 
   beforeEach(async () => {
+    await clearExplanationCache();
     vi.clearAllMocks();
     mockSfCache.clear();
     mockCheckHardware.mockResolvedValue({
@@ -308,13 +331,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
   it('renders Variation 6A header with formatted move number and keeps dock controls gated initially', () => {
     const movePill = document.getElementById('selected-move-pill')!;
-    const modelBadge = document.getElementById('model-badge')!;
     const btnLonger = document.getElementById('btn-more-detail') as HTMLButtonElement;
     const btnUp = document.getElementById('btn-rate-up') as HTMLButtonElement;
     const btnDown = document.getElementById('btn-rate-down') as HTMLButtonElement;
 
     expect(movePill.textContent).toBe('2... Nc6');
-    expect(modelBadge.textContent).toBe('Second 2B');
     expect(btnLonger.disabled).toBe(true);
     expect(btnUp.disabled).toBe(true);
     expect(btnDown.disabled).toBe(true);
@@ -333,12 +354,29 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Must NOT call loadModel without user clicking Download Model
     expect(mockLoadModel).not.toHaveBeenCalled();
     expect(document.getElementById('status-indicator')!.textContent).toBe('No model');
-    expect(document.getElementById('model-banner-desc')!.textContent).toContain('2B model (~1.2 GB)');
+    expect(document.getElementById('model-banner-desc')!.textContent).toContain('~1.2 GB download');
     // The user lands on the next step, and is told what happens after it
     expect(document.activeElement?.id).toBe('btn-download-model');
     expect(document.getElementById('sr-announcer')!.textContent).toBe(
       'Download the model above, and Second will explain this move.'
     );
+  });
+
+  it('offers an update instead of a first download when a model of an older version is on disk', async () => {
+    const { hasObsoleteModelFiles } = await import('../src/runtime/modelMetadata.js');
+    vi.mocked(hasObsoleteModelFiles).mockResolvedValue(true);
+    mockIsModelLoaded.mockReturnValue(false);
+    mockIsModelCached.mockResolvedValue(false);
+    try {
+      document.getElementById('btn-explain-move')!.click();
+      await vi.waitFor(() =>
+        expect(document.getElementById('model-banner-title')!.textContent).toBe('Update the AI model')
+      );
+      expect(document.getElementById('model-banner-desc')!.textContent).toContain('~1.2 GB download');
+      expect(mockLoadModel).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(hasObsoleteModelFiles).mockResolvedValue(false);
+    }
   });
 
   it('fails closed immediately if active tab switched to a live game before Explain Move', async () => {
@@ -402,7 +440,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(verdictEl.style.display).toBe('none');
     expect(btnUp.disabled).toBe(true);
     expect(btnUp.getAttribute('aria-pressed')).toBe('false');
-    expect(document.getElementById('model-badge')!.textContent).toBe('Second 2B');
   });
 
   it('manages settings modal keyboard focus, Escape key, and inert background', () => {
@@ -428,6 +465,16 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(modal.getAttribute('aria-hidden')).toBe('true');
     expect(appShell.hasAttribute('inert')).toBe(false);
     expect(document.activeElement).toBe(btnOpen);
+  });
+
+  it('says so when the model gives no text', async () => {
+    mockIsModelLoaded.mockReturnValue(true);
+    mockIsModelCached.mockResolvedValue(true);
+    mockGenerate.mockResolvedValueOnce({ text: '' });
+    document.getElementById('btn-explain-move')!.click();
+    const text = () => document.getElementById('output-text')!.textContent;
+    await vi.waitFor(() => expect(text()).toContain('no usable text'));
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Ready');
   });
 
   it('aborts in-flight generation when user navigates to a new move and discards stale commentary', async () => {
@@ -888,6 +935,17 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(document.getElementById('output-text')!.textContent).not.toContain('Late stopped output');
   });
 
+  it('stays quiet at the start of a game', () => {
+    const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    for (const listener of messageListeners) {
+      vi.mocked(resolveMoveContext).mockReturnValueOnce({ fenBefore: fen });
+      listener({ type: 'PAGE_STATE_UPDATE', payload: { ...tabResponse, moves: ['e4', 'e5'], fen, initialFen: undefined, selectedMoveSan: undefined, activePly: 0 } });
+    }
+    expect(document.getElementById('selected-move-pill')!.textContent).toBe('');
+    expect((document.getElementById('btn-explain-move') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.getElementById('engine-intel-strip')!.style.display).toBe('none');
+  });
+
   it('handles activePly === 0 cleanly with Explain Position mode and disables button when no position exists', () => {
     for (const listener of messageListeners) {
       listener({
@@ -940,7 +998,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       });
     }
     expect(btnExplain.disabled).toBe(true);
-    expect(document.getElementById('selected-move-pill')!.textContent).toBe('No move selected');
+    expect(document.getElementById('selected-move-pill')!.textContent).toBe('');
     expect(document.getElementById('status-indicator')!.textContent).toBe('Select a move');
   });
 
@@ -1041,8 +1099,10 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   });
 
   describe('inherited default model reconciliation (v1.1.2)', () => {
-    const boot = async (settings: Record<string, unknown>, cached: string[]) => {
+    const boot = async (settings: Record<string, unknown>, cached: string[], old: string[] = []) => {
       mockSaveSettings.mockClear();
+      const { hasObsoleteModelFiles } = await import('../src/runtime/modelMetadata.js');
+      vi.mocked(hasObsoleteModelFiles).mockImplementation(async (size) => (size ? old.includes(size) : old.length > 0));
       mockLoadSettings.mockResolvedValueOnce({
         level: 'club',
         cloudEval: true,
@@ -1073,6 +1133,28 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       } else {
         expect(mockSaveSettings).not.toHaveBeenCalled();
       }
+    });
+
+    it.each([
+      ['the old 2B: offers the new 2B', { modelSize: '2B' }, [], ['2B'], '2B'],
+      ['the old 2B, and settings that were never saved', { modelSize: '0.8B' }, [], ['2B'], '2B'],
+      ['both old models, on 2B', { modelSize: '2B' }, [], ['0.8B', '2B'], '2B'],
+      ['both old models, on 0.8B', { modelSize: '0.8B' }, [], ['0.8B', '2B'], '0.8B'],
+      ['the old 0.8B', { modelSize: '0.8B' }, [], ['0.8B'], '0.8B'],
+      ['the new 0.8B already', { modelSize: '0.8B' }, ['0.8B'], ['2B'], '0.8B'],
+    ])('after an update to a new model, with %s', async (_name, settings, cached, old, expected) => {
+      expect(await boot(settings, cached, old)).toBe(expected);
+    });
+
+    it('remembers the size once a download starts, also when it fails', async () => {
+      await boot({ modelSize: '2B' }, [], ['2B']);
+      mockLoadModel.mockRejectedValueOnce(new Error('Failed to fetch https://huggingface.co/x.gguf: HTTP 503'));
+      document.getElementById('btn-download-model')!.click();
+      await vi.waitFor(() => expect(document.getElementById('btn-download-model')!.textContent).toBe('Retry'));
+      expect(mockSaveSettings).toHaveBeenCalledWith({ modelSize: '2B', modelSizeExplicit: true });
+      const shown = document.getElementById('download-progress-text')!.textContent;
+      expect(shown).toContain('HTTP 503');
+      expect(shown).not.toContain('Check your internet connection');
     });
 
     it('does not override a model picked while the cache probe is running', async () => {
@@ -1167,7 +1249,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(status.dataset.tone).toBe('idle');
     expect(movePill.classList.contains('is-empty')).toBe(true);
     expect(outputText.querySelector('.welcome-card')).not.toBeNull();
-    expect(outputText.textContent).toContain('Select a move to explain.');
+    expect(outputText.textContent).toMatch(/Select a move(?: to explain\.|, then click Explain move)/);
 
     mockLoadModel.mockRejectedValueOnce(new Error('Offline'));
     const btnDownload = document.getElementById('btn-download-model') as HTMLButtonElement;
@@ -1253,9 +1335,9 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     resolveSf({ depth: 18, multipv: 1, pvs: [{ pv: ['e7e5'], scoreCp: 30 }] });
     await new Promise((r) => setTimeout(r, 80));
 
+    await vi.waitFor(() => expect(document.getElementById('status-indicator')!.textContent).toBe('Ready'));
     expect(capturedFirstPara).not.toBeNull();
     expect(document.querySelectorAll('#output-text p.commentary-para')).toHaveLength(2);
-    expect(document.getElementById('status-indicator')!.textContent).toBe('Ready');
   });
 
   it('prevents slower apiTask fallback from overwriting DOM-selected move in evaluateCurrentUrl', async () => {
@@ -1906,7 +1988,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         (resp: any) => acks.push(resp)
       );
     }
-    expect(acks).toEqual([{ ack: false }]);
+    expect(acks).toEqual([]) // the panel of another window can still answer;
     expect(mockGenerate.mock.calls.length).toBe(prevGenCount);
   });
 
@@ -2087,7 +2169,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(cardWithLink).toContain('FEN: `');
     expect(cardWithLink).toContain('> Releases tension too early.');
     expect(cardWithLink).toContain(
-      'Explained locally with [Second](https://joebos-second-chess-demo.hf.space/#fen='
+      'Explained locally with [Second](https://joebos-second-chess-demo.static.hf.space/#fen='
     );
     expect(cardWithLink).toContain('&move=exd4)');
 
@@ -2106,7 +2188,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       text: 'Wrong move claim.',
     });
     expect(issueUrl).toContain('template=bad_explanation.yml');
-    expect(issueUrl).toContain('model=Second-1.1-2B');
+    expect(issueUrl).toContain('model=Second-1.2-2B');
 
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
@@ -2123,6 +2205,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     });
 
     document.documentElement.innerHTML = sidepanelHtml;
+    await clearExplanationCache();
     await initSidepanel();
     await new Promise((r) => setTimeout(r, 20));
 
@@ -2181,6 +2264,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         reviewPromptShownAt: shownAt,
       } as any);
       document.documentElement.innerHTML = sidepanelHtml;
+      await clearExplanationCache();
       await initSidepanel();
       await new Promise((r) => setTimeout(r, 20));
       mockGenerate.mockResolvedValueOnce({
@@ -2419,6 +2503,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     /** The next model load stays pending until the returned function settles it. */
     const holdModelLoad = () => {
       mockIsModelCached.mockResolvedValue(true);
+      panel.warmupUnavailable = false; // a download does this
       const ctl = { resolve: () => {}, reject: (_e: Error) => {} };
       mockLoadModel.mockImplementationOnce(
         () =>
@@ -2553,6 +2638,167 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       click('btn-regenerate');
       await settle();
       expect(el('downvote-prompt').style.display).toBe('none');
+    });
+
+    it('asks for other words with Regenerate, and for the best guess with Explain', async () => {
+      click('btn-explain-move');
+      await settle(40);
+      el('btn-regenerate').focus();
+      click('btn-regenerate');
+      // The menu around the button is closed
+      expect(document.activeElement?.id).toBe('btn-copy-menu');
+      await settle(40);
+      const temperatures = mockGenerate.mock.calls.map((call: any[]) => call[2].temperature);
+      expect(temperatures).toEqual([0, 0.7]);
+    });
+
+    it('takes over a setting that another window saved', async () => {
+      const saved = mockOnSettingsSaved.mock.lastCall![0];
+      expect((el('setting-cloud-eval') as HTMLInputElement).checked).toBe(true);
+      saved({ level: 'club', modelSize: '2B', cloudEval: false, autoExplain: false, showBoardArrows: true });
+      expect((el('setting-cloud-eval') as HTMLInputElement).checked).toBe(false);
+      mockCloudGetEvaluation.mockClear();
+      click('btn-explain-move');
+      await settle(40);
+      expect(mockGenerate).toHaveBeenCalled();
+      expect(mockCloudGetEvaluation).not.toHaveBeenCalled();
+    });
+
+    it('uses the first Stockfish worker when the second one fails', async () => {
+      await withEngine(async () => {
+        const saved = mockOnSettingsSaved.mock.lastCall![0];
+        saved({ level: 'club', modelSize: '2B', cloudEval: false, autoExplain: false, showBoardArrows: true });
+        mockStockfishEvaluateAux.mockRejectedValueOnce(new Error('worker failed'));
+        click('btn-explain-move');
+        await settle(60);
+        expect(mockStockfishEvaluateAux).toHaveBeenCalled();
+        expect(text('output-text')).toContain('Moving the knight develops a piece.');
+      });
+    });
+
+    it('frees the model after two minutes on a locked page, and not before', async () => {
+      const lock = { url: 'https://lichess.org/abcdefgh', pageType: 'game', isAllowed: false, lockReason: 'x', timestamp: 1 };
+      vi.useFakeTimers();
+      try {
+        push(lock);
+        await vi.advanceTimersByTimeAsync(119_000);
+        push(nextMove());
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(mockUnloadModel).not.toHaveBeenCalled();
+        push(lock);
+        await vi.advanceTimersByTimeAsync(60_000);
+        push({ ...lock, timestamp: 2 });
+        await vi.advanceTimersByTimeAsync(61_000);
+        expect(mockUnloadModel).toHaveBeenCalledTimes(1);
+      } finally {
+        push(nextMove());
+        vi.useRealTimers();
+      }
+    });
+
+    it('frees the model after a download that ends on a locked page', async () => {
+      const lock = { url: 'https://lichess.org/abcdefgh', pageType: 'game', isAllowed: false, lockReason: 'x', timestamp: 1 };
+      vi.useFakeTimers();
+      try {
+        push(lock);
+        await vi.advanceTimersByTimeAsync(361_000);
+        expect(mockUnloadModel).toHaveBeenCalledTimes(3);
+      } finally {
+        push(nextMove());
+        vi.useRealTimers();
+      }
+    });
+
+    it('shows no text that the claim check cannot read', async () => {
+      unreadable.isShown = false;
+      try {
+        click('btn-explain-move', 1);
+        await settle();
+        expect(mockGenerate).toHaveBeenCalled();
+        expect(text('output-text')).toContain('no usable text');
+      } finally {
+        unreadable.isShown = true;
+      }
+    });
+
+    it('locks while the user plays in another tab, and opens again after that game', async () => {
+      let isPlaying = true;
+      const { query } = chrome.tabs;
+      const { executeScript } = chrome.scripting;
+      const [{ id }] = await chrome.tabs.query({});
+      (chrome.tabs as any).query = vi.fn((q: any, cb?: any) =>
+        q?.url ? Promise.resolve([{ id }, { id: 99 }, { id: 100 }]) : (query as any)(q, cb)
+      );
+      (chrome.scripting as any).executeScript = vi.fn((script: any) => {
+        if (!script.func) return (executeScript as any)(script);
+        // Tab 100 never answers
+        return script.target.tabId === 100 ? new Promise(() => {}) : Promise.resolve([{ result: isPlaying }]);
+      });
+      vi.useFakeTimers();
+      try {
+        push(nextMove());
+        await vi.advanceTimersByTimeAsync(400);
+        expect(text('lock-banner-text')).toContain('playing in another tab');
+        expect((document.getElementById('btn-explain-move') as HTMLButtonElement).disabled).toBe(true);
+
+        // Stepping through the moves here does not open it
+        push(nextMove());
+        await vi.advanceTimersByTimeAsync(400);
+        expect(document.getElementById('lock-banner')!.style.display).toBe('flex');
+
+        isPlaying = false;
+        await vi.advanceTimersByTimeAsync(4100);
+        expect(document.getElementById('lock-banner')!.style.display).toBe('none');
+        expect((document.getElementById('btn-explain-move') as HTMLButtonElement).disabled).toBe(false);
+
+        // A game that started since then stops a click on Explain
+        isPlaying = true;
+        click('btn-explain-move', 1);
+        await vi.advanceTimersByTimeAsync(400);
+        expect(mockGenerate).not.toHaveBeenCalled();
+        expect(text('lock-banner-text')).toContain('playing in another tab');
+      } finally {
+        chrome.tabs.query = query;
+        chrome.scripting.executeScript = executeScript;
+        push({ ...nextMove(), isAllowed: false, lockReason: 'x' });
+        vi.useRealTimers();
+      }
+    });
+
+    it('ignores E, L and C after the user turns single-key shortcuts off', async () => {
+      const button = document.getElementById('btn-explain-move')!;
+      const toggle = document.getElementById('setting-shortcuts') as HTMLInputElement;
+      const press = (key: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      expect(button.title).toContain('(E)');
+
+      toggle.click();
+      await settle();
+      press('e');
+      await settle();
+      expect(mockGenerate).not.toHaveBeenCalled();
+      expect(button.title).not.toContain('(E)');
+      expect(button.hasAttribute('aria-keyshortcuts')).toBe(false);
+
+      toggle.click();
+      await settle();
+      press('e');
+      await settle();
+      expect(mockGenerate).toHaveBeenCalledTimes(1);
+      expect(button.title).toContain('(E)');
+    });
+
+    it('deletes the saved ratings after a second click', async () => {
+      mockGetRatings.mockResolvedValueOnce([{}, {}]);
+      click('btn-settings-open');
+      await settle();
+      expect(el('btn-delete-ratings').style.display).toBe('');
+      click('btn-delete-ratings');
+      expect(mockClearRatings).not.toHaveBeenCalled();
+      expect(text('btn-delete-ratings')).toContain('Click again');
+      click('btn-delete-ratings');
+      await settle();
+      expect(mockClearRatings).toHaveBeenCalledTimes(1);
+      expect(el('btn-delete-ratings').style.display).toBe('none');
     });
 
     it('keeps the explanation when Regenerate is pressed during a model download', async () => {
@@ -2746,11 +2992,10 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         });
         const release = hold();
         click('btn-explain-move');
-        await settle(40);
-        expect(text('eval-score-badge')).toBe('\u2026');
+        await vi.waitFor(() => expect(text('eval-score-badge')).toBe('\u2026'));
         release();
         await settle(760);
-        expect(text('output-text')).toContain('out of memory');
+        expect(text('output-text')).toContain('ran out of memory');
         expect(text('status-indicator')).toBe('Error');
         expect(text('eval-score-badge')).toBe('+1.5');
       }));

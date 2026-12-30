@@ -194,8 +194,16 @@ def test_extension_manifest_privacy_csp_and_version_parity() -> None:
 
     csp = manifest.get("content_security_policy", {}).get("extension_pages", "")
     assert "script-src 'self' 'wasm-unsafe-eval'" in csp
-    assert "unsafe-inline" not in csp
-    assert "http://" not in csp and "https://" not in csp
+    # Scripts only come from the extension. Connections only go to the sites of the host permissions.
+    rules = {rule.split()[0]: set(rule.split()[1:]) for rule in csp.split(";")}
+    assert rules.pop("default-src") == {"'none'"}
+    # sidepanel.html hides elements with style attributes
+    assert rules.pop("style-src") == {"'self'", "'unsafe-inline'"}
+    assert rules.pop("img-src") == {"'self'", "data:"}
+    assert rules.pop("object-src") == {"'none'"}
+    sites = rules.pop("connect-src") - {"'self'", "data:", "blob:"}
+    assert sites == {host.removesuffix("/*") for host in host_perms}
+    assert not any("//" in source for sources in rules.values() for source in sources)
 
 
 def test_extension_has_zero_telemetry_or_cdn_references() -> None:

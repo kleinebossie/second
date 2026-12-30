@@ -12,8 +12,8 @@ from typing import Final, Literal
 
 import chess
 
-RewardVersion = Literal["v1", "v2", "v3"]
-VALID_REWARD_VERSIONS: Final[tuple[RewardVersion, ...]] = ("v1", "v2", "v3")
+RewardVersion = Literal["v1", "v2", "v3", "v4"]
+VALID_REWARD_VERSIONS: Final[tuple[RewardVersion, ...]] = ("v1", "v2", "v3", "v4")
 
 from .checks import (
     CheckResult,
@@ -31,12 +31,35 @@ from .checks import (
     is_bad_verdict,
     strip_san_suffix,
 )
+from .claim_check import ClaimResult
 from .parser import (
     clean_move_token,
     parse_moves,
     parse_piece_square_pairs,
     parse_squares,
 )
+from .substance import score_substance
+
+# Soft score weights for Reward v4 (summing to 1.0). Substance takes over most of key_point,
+# because naming the reply and writing "this weakens White" already gave a full key_point score.
+V4_WEIGHTS: Final[dict[str, float]] = {
+    "key_point": 0.12,
+    "substance": 0.35,
+    "better_move": 0.18,
+    "level_fit": 0.15,
+    "not_copied": 0.10,
+    "no_repeats": 0.10,
+}
+
+# better_move score of a text about a Good move that does not name the stronger move
+V4_GOOD_WITHOUT_BEST_MOVE: Final[float] = 0.4
+
+# Reward v4 word bands per detail: (zero point, band start, band end, floor point).
+# Errors pile up in later sentences, so v4 asks for shorter texts than v2 and v3.
+V4_LENGTH_BANDS: Final[dict[str, tuple[int, int, int, int]]] = {
+    "short": (10, 30, 65, 100),
+    "long": (30, 60, 120, 180),
+}
 
 # Jargon words prohibited for beginner level fit
 CHESS_JARGON_WORDS: Final[list[str]] = [
@@ -536,6 +559,22 @@ def score_better_move(
     return 0.0
 
 
+def score_v4_better_move(text: str, verdict: str | None, best_move_san: str, fen: str, move_uci: str | None) -> float:
+    """Score like score_better_move, but a Good move that is not the best also needs the best move named.
+
+    Players prefer texts for good moves that tell them which move was stronger.
+    """
+    if (verdict or "").strip().capitalize() != "Good" or not move_uci or not best_move_san:
+        return score_better_move(text=text, verdict=verdict, best_move_san=best_move_san)
+    board = chess.Board(fen)
+    try:
+        if board.parse_san(best_move_san) == chess.Move.from_uci(move_uci):
+            return 1.0
+    except ValueError:
+        return 1.0
+    return 1.0 if _names_best_move(text, best_move_san) else V4_GOOD_WITHOUT_BEST_MOVE
+
+
 def score_length(text: str, detail: str) -> float:
     """Score whether explanation length conforms to detail target band.
 
@@ -715,6 +754,32 @@ def compute_length_multiplier(text: str, detail: str) -> float:
     return round(1.0 - 0.7 * ((count - 75.0) / 35.0), 4)
 
 
+def compute_v4_length_multiplier(text: str, detail: str) -> float:
+    """Compute the v4 length multiplier in range 0.2 to 1.0.
+
+    Ramp from 0.2 to 1.0 up to the band start, and from 1.0 to 0.3 after the band end.
+    Penalize move-list spam by returning 0.2.
+    """
+    words = text.split()
+    count = len(words)
+    zero, start, end, floor = V4_LENGTH_BANDS["long" if detail.lower() == "long" else "short"]
+    if count <= zero:
+        return 0.2
+    moves_set = set(parse_moves(text))
+    if sum(1 for w in words if clean_move_token(w) in moves_set) / count > 0.5:
+        return 0.2
+    if count < start:
+        return round(0.2 + 0.8 * (count - zero) / (start - zero), 4)
+    if count <= end:
+        return 1.0
+    return round(max(0.3, 1.0 - 0.7 * (count - end) / (floor - end)), 4)
+
+
+def compute_claim_penalty(false_sentences: int) -> float:
+    """Compute the v4 penalty for provably false sentences: -0.40 for one, -0.20 for each further one."""
+    return -0.20 * (false_sentences + 1) if false_sentences > 0 else 0.0
+
+
 def compute_graded_hard_penalty(hard_results: dict[str, CheckResult]) -> float:
     """Compute graded negative reward when one or more hard checks fail in v2.
 
@@ -769,6 +834,7 @@ def compute_reward(
     facts: list[str] | None = None,
     prompt_text: str = "",
     reward_version: RewardVersion | str = "v1",
+    claims: ClaimResult | None = None,
 ) -> RewardResult:
     """Compute the total scalar reward and component diagnostics.
 
@@ -776,11 +842,15 @@ def compute_reward(
     When reward_version is v1, assign -1.0 on any hard check failure and use additive weights.
     When reward_version is v2 or v3, apply graded hard penalties and length scaling.
     When reward_version is v3, enforce boilerplate and positional grounding checks.
+    When reward_version is v4, require claims, the result of the claim check. Punish each
+    provably false sentence, and do not force the text to mention a positional fact.
     """
     if reward_version not in VALID_REWARD_VERSIONS:
         raise ValueError(
             f"Unknown reward_version: {reward_version!r}. Expected one of {VALID_REWARD_VERSIONS}."
         )
+    if reward_version == "v4" and claims is None:
+        raise ValueError("Reward v4 needs the result of the claim check.")
     resolved_best_san = best_move_san or _extract_prompt_field(prompt_text, "Best move:")
     best_line_str = _extract_prompt_line(prompt_text, "Best line:")
     extra_lines = [best_line_str] if best_line_str else None
@@ -838,7 +908,7 @@ def compute_reward(
         ),
     }
 
-    if reward_version in ("v2", "v3"):
+    if reward_version != "v1":
         hard_results["coach_voice"] = check_coach_voice(text=text)
         hard_results["opening_claims"] = check_opening_claims(text=text, facts=facts)
         hard_results["relational_claims"] = check_relational_claims(
@@ -847,15 +917,22 @@ def compute_reward(
             move_uci=move_uci,
             facts=facts,
         )
-    if reward_version == "v3":
+    if reward_version in ("v3", "v4"):
         hard_results["vague_boilerplate"] = check_vague_boilerplate(
             text=text,
             facts=facts,
         )
+    if reward_version == "v3":
         hard_results["positional_grounding"] = check_positional_fact_grounding(
             text=text,
             facts=facts,
             verdict=verdict,
+        )
+
+    if reward_version == "v4" and claims is not None:
+        hard_results["claim_check"] = CheckResult(
+            passed=not claims.dropped,
+            reason=f"False ({claims.reasons[0]}): {claims.dropped[0]}" if claims.dropped else "No false claims found.",
         )
 
     passed_all_hard = all(res.passed for res in hard_results.values())
@@ -888,11 +965,19 @@ def compute_reward(
         "no_repeats": score_no_repeats(text=text),
     }
 
-    if reward_version in ("v2", "v3"):
-        length_mult = compute_length_multiplier(text=text, detail=detail)
+    if reward_version != "v1":
+        length_mult = (
+            compute_v4_length_multiplier(text=text, detail=detail)
+            if reward_version == "v4"
+            else compute_length_multiplier(text=text, detail=detail)
+        )
         soft_results["length_multiplier"] = length_mult
+        if reward_version == "v4":
+            soft_results["substance"] = score_substance(text, facts, detail)
+            soft_results["better_move"] = score_v4_better_move(text, verdict, resolved_best_san, fen, move_uci)
         if not passed_all_hard:
-            final_reward = compute_graded_hard_penalty(hard_results)
+            claim_penalty = compute_claim_penalty(len(claims.dropped)) if claims else 0.0
+            final_reward = round(max(-1.0, compute_graded_hard_penalty(hard_results) + claim_penalty), 4)
         else:
             r_content = (
                 V2_WEIGHT_KEY_POINT * soft_results["key_point"]
@@ -901,6 +986,8 @@ def compute_reward(
                 + V2_WEIGHT_NOT_COPIED * soft_results["not_copied"]
                 + V2_WEIGHT_NO_REPEATS * soft_results["no_repeats"]
             )
+            if reward_version == "v4":
+                r_content = sum(weight * soft_results[name] for name, weight in V4_WEIGHTS.items())
             final_reward = r_content * length_mult
             # Substantiation floor: cap vague responses with zero concrete references at 0.15
             if (

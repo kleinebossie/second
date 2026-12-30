@@ -6,12 +6,13 @@
  * 124 kB wllama runtime chunk on locked or non-Lichess tabs.
  */
 
-import { MODEL_SHARDS } from './modelShards.js';
+import { MODEL_SHARDS, MODEL_SIZE_MB } from './modelShards.js';
 import {
   detectWindows32Bit,
   isFirefox,
   isWindowsIntegratedGpu,
   isWindowsPlatform,
+  withModelFileLock,
 } from './platform.js';
 
 export interface HardwareSupport {
@@ -56,16 +57,16 @@ export interface ModelConfig {
 
 export const MODEL_CONFIGS = {
   '2B': {
-    name: 'Second-1.1-2B',
-    approxSizeMB: 1205,
+    name: 'Second-1.2-2B',
+    approxSizeMB: MODEL_SIZE_MB['2B'],
     url: MODEL_SHARDS['2B'][0],
     shards: [...MODEL_SHARDS['2B']],
     needsMtpHeaderPatch: true,
     chatFormat: 'qwen-chatml',
   } as ModelConfig,
   '0.8B': {
-    name: 'Second-1.1-0.8B (Fast / Low Memory)',
-    approxSizeMB: 508,
+    name: 'Second-1.2-0.8B (Fast / Low Memory)',
+    approxSizeMB: MODEL_SIZE_MB['0.8B'],
     url: MODEL_SHARDS['0.8B'][0],
     shards: [...MODEL_SHARDS['0.8B']],
     needsMtpHeaderPatch: true,
@@ -75,16 +76,8 @@ export const MODEL_CONFIGS = {
 
 export type ModelKey = keyof typeof MODEL_CONFIGS;
 
-// Minimal valid WASM module containing a relaxed-SIMD instruction (i32x4.relaxed_trunc_f32x4_s)
+// The smallest module with a Relaxed SIMD instruction (i8x16.relaxed_swizzle), as in @wllama/wllama
 const WASM_RELAXED_SIMD_PROBE = new Uint8Array([
-  0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 1,
-  253, 15, 253, 129, 2, 11,
-]);
-
-// Validated 36-byte WASM Relaxed SIMD probe (i8x16.relaxed_swizzle, matching @wllama/wllama)
-// used in Firefox, and on Windows so Chrome/Edge detect Relaxed SIMD accurately (and only flag Edge Enhanced
-// Security when Relaxed SIMD is genuinely disabled) without altering Linux/Ubuntu behavior.
-const WINDOWS_WASM_RELAXED_SIMD_PROBE = new Uint8Array([
   0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 0,
   253, 15, 65, 0, 253, 15, 253, 128, 2, 11,
 ]);
@@ -153,9 +146,7 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
     let relaxedSimdSupported = false;
     if (wasmSupported) {
       try {
-        relaxedSimdSupported = WebAssembly.validate(
-          isWindows || isFirefox() ? WINDOWS_WASM_RELAXED_SIMD_PROBE : WASM_RELAXED_SIMD_PROBE
-        );
+        relaxedSimdSupported = WebAssembly.validate(WASM_RELAXED_SIMD_PROBE);
       } catch {
         relaxedSimdSupported = false;
       }
@@ -163,6 +154,8 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
     // In real browsers, wllama 4.0 WebGPU with setCompat(null) requires native JSPI + Relaxed SIMD
     const isBrowserUa = /Chrome|Chromium|Edg|Firefox|Safari/i.test(ua);
     const nativeCompatBlocksWebGpu = isBrowserUa && (!jspiSupported || !relaxedSimdSupported);
+    // Chrome and Edge on Linux and macOS always use the CPU: WebGPU is not tested there yet
+    const isWebGpuTested = isWindows || isFirefox() || !isBrowserUa;
 
     const is32BitWindows = isWindows ? await detectWindows32Bit() : false;
 
@@ -175,7 +168,7 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
     let webGpuProbeFailedReason: string | undefined;
     let isWeakDevice = false;
 
-    if (gpuRef && typeof gpuRef.requestAdapter === 'function' && !nativeCompatBlocksWebGpu) {
+    if (gpuRef && typeof gpuRef.requestAdapter === 'function' && isWebGpuTested && !nativeCompatBlocksWebGpu) {
       try {
         let adapter = await gpuRef.requestAdapter({ powerPreference: 'high-performance' });
         if (!adapter) {
@@ -388,26 +381,63 @@ export async function computeWllamaOpfsKey(shardUrl: string): Promise<string> {
   return `${hashHex}_${shardUrl.split('/').pop()}`;
 }
 
-/**
- * Deletes cached files of models this version no longer offers. Second 1.0 used other URLs, so
- * without this its weights (about 1.2 GB for 2B) stay on disk forever after an update.
- */
-export async function removeObsoleteModelFiles(): Promise<void> {
+/** Lists cached files of models this version no longer offers. Older versions of Second used other URLs. */
+async function listObsoleteModelFiles(): Promise<{ cacheDir: FileSystemDirectoryHandle; names: string[] }> {
+  const root = await navigator.storage.getDirectory();
+  const cacheDir = await root.getDirectoryHandle('cache', { create: false });
+  const current = await Promise.all(Object.values(MODEL_SHARDS).flat().map(computeWllamaOpfsKey));
+  const names: string[] = [];
+  for await (const name of (cacheDir as any).keys()) {
+    // Metadata files are named `__metadata__<key>` and `__metadata____partial__<key>`
+    if (!current.some((key) => name.endsWith(key))) names.push(name);
+  }
+  return { cacheDir, names };
+}
+
+/** True when a model of an older version (of this size, if given) is still on disk, so this person already used Second. */
+export async function hasObsoleteModelFiles(size?: ModelKey): Promise<boolean> {
   try {
+    const { names } = await listObsoleteModelFiles();
+    return names.some(
+      (name) => name.endsWith('.gguf') && !name.startsWith('__metadata__') && (!size || name.includes(`-${size}-`))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Runs a cleanup of model files, except while another window is downloading: it would delete finished parts of that download. */
+async function cleanUpModelFiles(task: () => Promise<void>): Promise<void> {
+  try {
+    await withModelFileLock('second-opfs-model-io', task, { ifAvailable: true });
+  } catch {
+    // no OPFS, nothing cached yet, or the files are in use
+  }
+}
+
+/** Deletes a download of another model that was never finished, so it cannot take the space for this one. */
+export function removeUnfinishedModelFiles(keep: ModelKey): Promise<void> {
+  return cleanUpModelFiles(async () => {
     const root = await navigator.storage.getDirectory();
     const cacheDir = await root.getDirectoryHandle('cache', { create: false });
-    const current = await Promise.all(Object.values(MODEL_SHARDS).flat().map(computeWllamaOpfsKey));
-    const names: string[] = [];
-    for await (const name of (cacheDir as any).keys()) names.push(name);
-    for (const name of names) {
-      // Metadata files are named `__metadata__<key>` and `__metadata____partial__<key>`
-      if (!current.some((key) => name.endsWith(key))) {
-        await cacheDir.removeEntry(name).catch(() => {});
+    for (const other of (Object.keys(MODEL_CONFIGS) as ModelKey[]).filter((key) => key !== keep)) {
+      if ((await probeModelCachedInOpfs(other)) !== false) continue;
+      const keys = await Promise.all(MODEL_SHARDS[other].map(computeWllamaOpfsKey));
+      const names: string[] = [];
+      for await (const name of (cacheDir as any).keys()) {
+        if (keys.some((key) => name.endsWith(key))) names.push(name);
       }
+      for (const name of names) await cacheDir.removeEntry(name).catch(() => {});
     }
-  } catch {
-    // no OPFS or nothing cached yet
-  }
+  });
+}
+
+/** Deletes files of older models. Without this they (about 1.2 GB for 2B) stay on disk forever after an update. */
+export function removeObsoleteModelFiles(): Promise<void> {
+  return cleanUpModelFiles(async () => {
+    const { cacheDir, names } = await listObsoleteModelFiles();
+    for (const name of names) await cacheDir.removeEntry(name).catch(() => {});
+  });
 }
 
 /**

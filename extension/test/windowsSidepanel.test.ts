@@ -77,7 +77,9 @@ const {
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
   probeModelCachedInOpfs: vi.fn(async () => null),
+  hasObsoleteModelFiles: vi.fn(async () => false),
   removeObsoleteModelFiles: vi.fn(async () => {}),
+  removeUnfinishedModelFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => ({
@@ -130,6 +132,7 @@ vi.mock('../src/engine/cloudEval.js', () => ({
 }));
 
 vi.mock('../src/storage/settings.js', () => ({
+  onSettingsSaved: vi.fn(),
   DEFAULT_SETTINGS: {
     level: 'club',
     modelSize: '0.8B',
@@ -166,6 +169,7 @@ vi.mock('../src/core/moveResolution.js', () => ({
   })),
 }));
 
+import { clearExplanationCache } from '../src/storage/explanationCache.js';
 import { initSidepanel } from '../src/sidepanel/main.js';
 
 const sidepanelHtml = fs.readFileSync(path.resolve(__dirname, '../sidepanel.html'), 'utf-8');
@@ -181,7 +185,8 @@ describe('Windows Sidepanel Usability Integration', () => {
   let origUaDesc: PropertyDescriptor | undefined;
   let origStorageDesc: PropertyDescriptor | undefined;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    await clearExplanationCache();
     vi.clearAllMocks();
     onActivatedListeners = [];
     onFocusChangedListeners = [];
@@ -542,7 +547,7 @@ describe('Windows Sidepanel Usability Integration', () => {
       knownCached: true,
     });
     expect(document.getElementById('settings-feedback')!.textContent).toMatch(/using CPU WASM/i);
-    expect(document.getElementById('hw-status-info')!.textContent).toMatch(/CPU WASM/);
+    expect(document.getElementById('settings-model-backend')!.title).toMatch(/CPU WASM/);
     expect(document.getElementById('status-indicator')!.textContent).toBe('Ready');
   });
 

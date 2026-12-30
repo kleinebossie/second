@@ -8,28 +8,29 @@
  * - pageAccess.ts: what the open page is, and why the panel is locked or off.
  * - modelAccess.ts, modelBanner.ts, download.ts: the language model on this device.
  * - explain.ts: follows the selected move and writes its explanation.
+ * - review.ts, reviewView.ts: the review of a whole game.
  * - sharing.ts, settingsDialog.ts: copy, ratings and reports, and the settings window.
  */
 
 import { checkHardwareCapabilities } from '../runtime/modelMetadata.js';
 import {
-  hasPanelPerWindow,
   isWindowsPlatform,
   PENDING_EXPLAIN_COMMAND_KEY,
   type PendingExplainCommand,
+  isModelBlocked,
 } from '../runtime/platform.js';
 import {
   detectPageType,
   evaluatePageAccess,
   getCachedFinishedGameData,
+  isSamePage,
   OTHER_PAGE_MESSAGE,
   PUZZLE_OFF_MESSAGE,
   siteFromUrl,
   VERIFYING_GAME_MESSAGE,
 } from '../lock.js';
 import { requestSites } from './siteAccess.js';
-import { DEFAULT_SETTINGS, loadSettings } from '../storage/settings.js';
-import { clearExplanationCache } from '../storage/explanationCache.js';
+import { DEFAULT_SETTINGS, loadSettings, onSettingsSaved } from '../storage/settings.js';
 import { fetchLichessGameApi } from '../api/lichessApi.js';
 import { refreshElements, ui } from './elements.js';
 import { panel, resetSession } from './state.js';
@@ -64,6 +65,7 @@ import {
   stateFromLichessApi,
 } from './pageAccess.js';
 import {
+  adoptSavedSettings,
   applySettingsToUi,
   closeSettingsModal,
   listenToModelDelete,
@@ -78,6 +80,7 @@ import {
   listenToRatingsExport,
   resetCopyButtonIcon,
 } from './sharing.js';
+import { listenToReview } from './review.js';
 import { closeCopyFormatMenu, syncShellBannerClasses } from './view.js';
 
 /** Only the newest page check may change the panel. Never set back to zero, so a late one cannot pass for new. */
@@ -85,7 +88,6 @@ let stateEvalSequenceId = 0;
 
 async function init(): Promise<void> {
   const isWindows = isWindowsPlatform();
-  const ownWindowOnly = hasPanelPerWindow();
   if (typeof document !== 'undefined' && document.documentElement) {
     if (isWindows) {
       document.documentElement.dataset.platform = 'windows';
@@ -95,6 +97,7 @@ async function init(): Promise<void> {
   }
 
   setupEventListeners();
+  let isWindowKnown = false;
 
   // Attach Chrome listeners synchronously BEFORE any async windowId/storage calls so
   // runtime messages arriving during cold panel boot are never missed.
@@ -110,7 +113,7 @@ async function init(): Promise<void> {
             if (typeof sendResponse === 'function') sendResponse({ ack: true });
             return false;
           }
-          if (ownWindowOnly && panel.currentWindowId === null && typeof message.windowId === 'number') {
+          if (panel.currentWindowId === null && typeof message.windowId === 'number') {
             // Still resolving this window's ID during cold boot: queue without sending a premature
             // { ack: false } so another matching panel (or session fallback) is not disrupted.
             panel.pendingExplainCommand = {
@@ -122,7 +125,6 @@ async function init(): Promise<void> {
             return false;
           }
           if (
-            ownWindowOnly &&
             panel.currentWindowId !== null &&
             typeof message.windowId === 'number' &&
             message.windowId !== panel.currentWindowId
@@ -136,14 +138,10 @@ async function init(): Promise<void> {
             panel.activeTabId !== null &&
             message.tabId !== panel.activeTabId
           ) {
-            if (!ownWindowOnly && typeof sendResponse === 'function') {
-              sendResponse({ ack: false });
-            }
             return false;
           }
           if (typeof sendResponse === 'function') sendResponse({ ack: true });
           if (
-            ownWindowOnly &&
             (!panel.settingsReady || !panel.hardwareProbeSettled || !panel.currentPageState)
           ) {
             panel.pendingExplainCommand = {
@@ -167,8 +165,9 @@ async function init(): Promise<void> {
               if (typeof sendResponse === 'function') sendResponse({ ack: false });
               return false;
             }
+            // The window of this panel is not known yet: init() asks the tab itself in a moment
+            if (!isWindowKnown) return false;
             if (
-              ownWindowOnly &&
               panel.currentWindowId !== null &&
               typeof sender.tab.windowId === 'number' &&
               sender.tab.windowId !== panel.currentWindowId
@@ -193,7 +192,13 @@ async function init(): Promise<void> {
           if (typeof sendResponse === 'function') {
             sendResponse({ ack: true });
           }
+          // The tab went on to another page after this message left: ask it again
+          if (sender.tab.url && message.payload?.url && !isSamePage(message.payload.url, sender.tab.url)) {
+            queryActiveTab();
+            return false;
+          }
           stateEvalSequenceId++;
+          if (sender.tab.id !== undefined) followTab(sender.tab.id);
           updatePageState(message.payload);
         }
         return false;
@@ -209,10 +214,8 @@ async function init(): Promise<void> {
 
     if (chrome.tabs?.onActivated) {
       chrome.tabs.onActivated.addListener((activeInfo) => {
-        // On Windows multi-window / dual-monitor setups, ignore tab switches in other windows
-        // so switching tabs on a second monitor never clobbers activeTabId or disables board sync.
+        // Ignore tab switches in other windows: an analysis board there must not unlock this panel.
         if (
-          ownWindowOnly &&
           panel.currentWindowId !== null &&
           typeof activeInfo?.windowId === 'number' &&
           activeInfo.windowId !== panel.currentWindowId
@@ -232,7 +235,6 @@ async function init(): Promise<void> {
           return;
         }
         if (
-          ownWindowOnly &&
           panel.currentWindowId !== null &&
           typeof tab?.windowId === 'number' &&
           tab.windowId !== panel.currentWindowId
@@ -251,7 +253,7 @@ async function init(): Promise<void> {
       });
     }
 
-    if (ownWindowOnly && chrome.windows?.onFocusChanged) {
+    if (chrome.windows?.onFocusChanged) {
       chrome.windows.onFocusChanged.addListener((windowId) => {
         if (panel.currentWindowId === null || windowId !== panel.currentWindowId) return;
         // Avoid noisy Alt-Tab re-queries when state for this window is already fresh
@@ -262,7 +264,7 @@ async function init(): Promise<void> {
       });
     }
 
-    if (ownWindowOnly && chrome.storage?.onChanged) {
+    if (chrome.storage?.onChanged) {
       chrome.storage.onChanged.addListener((changes, areaName) => {
         if (areaName !== 'session' || !(PENDING_EXPLAIN_COMMAND_KEY in changes)) return;
         const nextPending = changes[PENDING_EXPLAIN_COMMAND_KEY]?.newValue as
@@ -288,12 +290,10 @@ async function init(): Promise<void> {
     }
   }
 
-  // Resolve this sidepanel's windowId BEFORE querying tabs on Windows so multi-window
-  // tab queries are strictly pinned to this window from the first tick.
-  if (ownWindowOnly) {
-    await resolveCurrentWindowId();
-    void consumePendingExplainCommand().then(() => maybeRunPendingExplainCommand());
-  }
+  // Every window has its own panel. Find this window first, so the panel only follows its own tabs.
+  await resolveCurrentWindowId();
+  isWindowKnown = true;
+  void consumePendingExplainCommand().then(() => maybeRunPendingExplainCommand());
 
   if (typeof window !== 'undefined') {
     window.removeEventListener('pagehide', handleSidepanelTeardown);
@@ -313,6 +313,7 @@ async function init(): Promise<void> {
     })
     .finally(() => {
       panel.settingsReady = true;
+      onSettingsSaved(adoptSavedSettings);
     });
 
   const hardwarePromise = checkHardwareCapabilities()
@@ -328,14 +329,9 @@ async function init(): Promise<void> {
         panel.modelRunnerInstance?.setWebGpuEnabled?.(isEffectiveWebGpuEnabled());
       }
       refreshHardwareSummaryText();
-      const effectiveGpu = hw.webGpuSupported && isEffectiveWebGpuEnabled();
-      ui.settingsModelBackend.textContent = effectiveGpu ? 'WebGPU' : 'CPU WASM';
       syncWebGpuSettingsRow();
       updateModelBannerDeviceNote();
-      if (
-        !hw.webAssemblySupported ||
-        (isWindows && hw.relaxedSimdSupported === false)
-      ) {
+      if (isModelBlocked(hw)) {
         ui.modelBanner.style.display = 'flex';
         syncShellBannerClasses();
       }
@@ -449,6 +445,11 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
   }
 
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  // Speech input can type single letters by accident, so these can be off
+  if (/^[a-z]$/i.test(e.key) && panel.currentSettings.singleKeyShortcuts === false) return;
+
+  // The explanation is out of sight during a question
+  if (panel.isPracticing) return;
 
   if (e.key === 'e' || e.key === 'E') {
     if (!panel.isGenerating && !ui.btnExplainMove.disabled) {
@@ -528,6 +529,8 @@ function setupEventListeners(): void {
   });
   ui.btnRegenerate.addEventListener('click', () => {
     if (panel.isReloadingRuntime) return;
+    // The menu closes, so the focus goes back to the button that opened it
+    ui.btnCopyMenu.focus();
     void runExplanation(panel.lastExplanation?.detail ?? 'short', { bypassCache: true });
   });
 
@@ -538,6 +541,7 @@ function setupEventListeners(): void {
   listenToBoardHighlights();
   listenToCopyMenu();
   listenToRatings();
+  listenToReview();
 }
 
 /**
@@ -545,10 +549,12 @@ function setupEventListeners(): void {
  * Analysis boards, studies and the game that was already verified stay open.
  */
 function lockUntilVerified(url: string): void {
-  if (!panel.currentPageState?.isAllowed) return;
+  // Behind the lock for a game in another tab there can be a page that opens after that game
+  const verified = panel.heldPageState ?? panel.currentPageState;
+  if (!verified?.isAllowed) return;
   const page = detectPageType(url);
   if (page.pageType === 'game') {
-    if (page.gameId && page.gameId === panel.currentPageState.gameId) return;
+    if (page.gameId && page.gameId === verified.gameId) return;
   } else if (page.isAllowedType) {
     return;
   }
@@ -580,10 +586,12 @@ function queryActiveTab(): void {
           void evaluateCurrentUrl(tab.url || '', undefined, seq);
           return;
         }
+        lockUntilVerified(tab.url); // the tab can take a while to answer
         chrome.tabs.sendMessage(tab.id, { type: 'GET_PAGE_STATE' }, (response) => {
           const unreachable = Boolean(chrome.runtime.lastError); // read it first, or the browser logs an error
           if (seq !== stateEvalSequenceId) return;
-          if (unreachable || !response) {
+          const isAboutOtherPage = Boolean(response?.url && tab.url && !isSamePage(response.url, tab.url));
+          if (unreachable || !response || isAboutOtherPage) {
             void evaluateCurrentUrl(tab.url || '', tab.id, seq);
             return;
           }
@@ -604,7 +612,7 @@ function queryActiveTab(): void {
     });
   };
 
-  if (hasPanelPerWindow() && panel.currentWindowId !== null) {
+  if (panel.currentWindowId !== null) {
     tryQuery({ active: true, windowId: panel.currentWindowId });
     return;
   }
@@ -633,6 +641,11 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
 
   if (!evalResult.allowed) {
     updatePageState(lockedPageState(url, evalResult.reason));
+    // After an update of Second the tab runs no page script. It must, to see the game end or to ask again.
+    if (tabId && detectPageType(url).pageType === 'game') {
+      const state = await injectAndReadState(tabId, 'lichess', url);
+      if (state && activeSeq === stateEvalSequenceId) updatePageState(state);
+    }
     return;
   }
 
@@ -666,7 +679,7 @@ async function evaluateCurrentUrl(url: string, tabId?: number, seq?: number): Pr
 
   const scriptTask =
     tabId
-      ? injectAndReadState(tabId, 'lichess').then((state) => {
+      ? injectAndReadState(tabId, 'lichess', url).then((state) => {
           if (!state || activeSeq !== stateEvalSequenceId) return;
           gotScriptState = true;
           updatePageState(state);
@@ -695,14 +708,5 @@ export async function initSidepanel(): Promise<void> {
   cancelLocalPreEval();
   cancelAutoExplainTimer();
   resetCopyButtonIcon();
-  if (typeof process !== 'undefined' && process.env?.VITEST) {
-    await clearExplanationCache();
-  }
-
   await init();
-}
-
-// Auto-start in browser extension environment
-if (typeof process === 'undefined' || !process.env?.VITEST) {
-  void initSidepanel();
 }

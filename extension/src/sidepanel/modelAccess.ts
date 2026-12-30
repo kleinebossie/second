@@ -2,6 +2,7 @@
 
 import type { ModelRunner } from '../runtime/modelRunner.js';
 import { probeModelCachedInOpfs } from '../runtime/modelMetadata.js';
+import { MODEL_VERSION } from '../runtime/modelShards.js';
 import { isFirefox, isWindowsPlatform } from '../runtime/platform.js';
 import { saveSettings } from '../storage/settings.js';
 import { ui } from './elements.js';
@@ -106,6 +107,7 @@ export async function checkModelCachedDedup(targetModel: ModelSize): Promise<boo
   return p;
 }
 
+/** What the model runs on, for anyone who looks for the cause of a problem. */
 export function refreshHardwareSummaryText(): void {
   const hw = panel.lastHardwareSupport;
   if (!hw) return;
@@ -117,7 +119,7 @@ export function refreshHardwareSummaryText(): void {
   if (hw.adapterInfo) hwSummary += ` · ${hw.adapterInfo}`;
   if (hw.is32BitWindows) hwSummary += ' · 32-bit';
   else if (hw.isWeakDevice) hwSummary += ' · Low-spec';
-  ui.hwStatusInfo.textContent = hwSummary;
+  ui.settingsModelBackend.title = hwSummary;
 }
 
 export function syncWebGpuSettingsRow(): void {
@@ -158,23 +160,12 @@ export function syncWebGpuSettingsRow(): void {
 }
 
 export function updateSettingsModelCard(cached: boolean): void {
-  const is08b = panel.currentSettings.modelSize === '0.8B';
-  const approxSize = is08b ? '~508 MB' : '~1.2 GB';
-  if (ui.settingsModelName) {
-    ui.settingsModelName.textContent = is08b ? 'Second 0.8B' : 'Second 2B';
-  }
+  ui.settingsModelName.textContent = `Second v${MODEL_VERSION}`;
   const runtimeInfo = panel.modelRunnerInstance?.getRuntimeInfo?.();
-  if (runtimeInfo?.loaded) {
-    ui.settingsModelBackend.textContent =
-      runtimeInfo.backend === 'webgpu' ? 'WebGPU · Loaded' : `CPU ${runtimeInfo.threads}T · Loaded`;
-    ui.settingsModelCacheStatus.textContent = `v1.1 · Cached · ${approxSize}`;
-  } else {
-    if (panel.lastHardwareSupport) {
-      const effectiveGpu = panel.lastHardwareSupport.webGpuSupported && isEffectiveWebGpuEnabled();
-      ui.settingsModelBackend.textContent = effectiveGpu ? 'WebGPU' : 'CPU WASM';
-    }
-    ui.settingsModelCacheStatus.textContent = cached
-      ? `v1.1 · Cached · ${approxSize}`
-      : `v1.1 · Not downloaded · ${approxSize}`;
-  }
+  // After a switch the runtime can still hold the other model
+  const isLoaded = runtimeInfo?.loaded === true && runtimeInfo.modelKey === panel.currentSettings.modelSize;
+  ui.settingsModelBackend.textContent = isLoaded
+    ? runtimeInfo.backend === 'webgpu' ? 'WebGPU · Loaded' : `CPU ${runtimeInfo.threads}T · Loaded`
+    : cached ? 'Downloaded' : 'Not downloaded';
+  ui.settingsModelBackend.classList.toggle('is-missing', !isLoaded && !cached);
 }

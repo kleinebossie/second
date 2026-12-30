@@ -6,6 +6,7 @@ It parses structured prompt texts and scores assistant completions.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ from typing import Any, Final
 import chess
 
 from .checks import BAD_VERDICTS, GOOD_VERDICTS, check_verdict_tone
+from .claim_check import get_claim_checker
 from .parser import (
     NEGATIVE_TONE_PHRASES,
     POSITIVE_TONE_PHRASES,
@@ -25,6 +27,7 @@ from .scorer import (
     V2_WEIGHT_LEVEL_FIT,
     V2_WEIGHT_NO_REPEATS,
     V2_WEIGHT_NOT_COPIED,
+    V4_WEIGHTS,
     RewardResult,
     compute_reward,
 )
@@ -218,8 +221,11 @@ def score_completion(
     prompt: str,
     completion: str,
     reward_version: str = "v1",
+    engine: dict[str, Any] | str | None = None,
 ) -> RewardResult:
     """Score a model completion against a prompt string.
+
+    Reward v4 needs engine: the record with eval_before and eval_after, as a dict or as JSON.
 
     If the prompt does not already close a Fast-mode think block, strip a
     leading thinking block from the completion.
@@ -238,6 +244,13 @@ def score_completion(
     user_message = _extract_user_message(prompt)
     info = parse_prompt(user_message)
 
+    claims = None
+    if reward_version == "v4":
+        if engine is None:
+            raise ValueError("Reward v4 needs the engine lines of the prompt.")
+        record = json.loads(engine) if isinstance(engine, str) else engine
+        claims = get_claim_checker().check({**record, "facts": info.facts, "verdict": info.verdict}, [cleaned_completion])[0]
+
     return compute_reward(
         text=cleaned_completion,
         fen=info.fen,
@@ -249,6 +262,7 @@ def score_completion(
         facts=info.facts,
         prompt_text=user_message,
         reward_version=reward_version,
+        claims=claims,
     )
 
 
@@ -285,14 +299,15 @@ def _score_batch(
     """Score a batch of prompt/completion pairs with a stream extractor."""
     reward_version = str(kwargs.get("reward_version", default_reward_version))
     rewards: list[float] = []
-    for prompt_item, completion_item in zip(prompts, completions):
+    engines = kwargs.get("engine") or [None] * len(prompts)
+    for prompt_item, completion_item, engine in zip(prompts, completions, engines):
         try:
             prompt_str = _extract_content(prompt_item, role_target="user")
             completion_str = _extract_content(
                 completion_item, role_target="assistant"
             )
             result = score_completion(
-                prompt_str, completion_str, reward_version=reward_version
+                prompt_str, completion_str, reward_version=reward_version, engine=engine
             )
             rewards.append(float(extractor(result)))
         except Exception as exc:
@@ -355,7 +370,12 @@ def _compute_capped_stream_scores(result: RewardResult) -> tuple[float, float]:
     nc = result.soft_scores.get("not_copied", 0.0)
     nr = result.soft_scores.get("no_repeats", 0.0)
     m_len = result.soft_scores.get("length_multiplier", 1.0)
-    ped_score = (V2_WEIGHT_KEY_POINT * kp + V2_WEIGHT_BETTER_MOVE * bm) * m_len
+    substance = result.soft_scores.get("substance")
+    if substance is None:
+        content = V2_WEIGHT_KEY_POINT * kp + V2_WEIGHT_BETTER_MOVE * bm
+    else:  # Reward v4
+        content = V4_WEIGHTS["key_point"] * kp + V4_WEIGHTS["substance"] * substance + V4_WEIGHTS["better_move"] * bm
+    ped_score = content * m_len
     style_score = (
         V2_WEIGHT_LEVEL_FIT * lf
         + V2_WEIGHT_NOT_COPIED * nc

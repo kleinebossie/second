@@ -8,9 +8,9 @@ This guide covers submission to the Chrome Web Store (Sections 1 to 7), Microsof
 - **Store icon (`128x128`):** `extension/public/icons/icon128.png`.
 - **Screenshots (`1280x800`, 5 slides, captured from the real extension with [`media/tools`](../../media/tools/README.md)):**
   - `extension/store/assets/screenshot-1-explanation-1280x800.png`
-  - `extension/store/assets/screenshot-2-tactics-1280x800.png`
+  - `extension/store/assets/screenshot-2-game-review-1280x800.png`
   - `extension/store/assets/screenshot-3-fair-play-lock-1280x800.png`
-  - `extension/store/assets/screenshot-4-share-export-1280x800.png`
+  - `extension/store/assets/screenshot-4-tactics-1280x800.png`
   - `extension/store/assets/screenshot-5-settings-1280x800.png`
 - **Small promo tile (`440x280`):** `extension/store/assets/promo-small-440x280.png`.
 - **Marquee promo tile (`1400x560`):** `extension/store/assets/promo-marquee-1400x560.png`.
@@ -37,32 +37,34 @@ Use this text in the Chrome Web Store **Privacy practices** tab:
 Copy these answers when the store form asks why `manifest.json` requests each permission:
 
 - **`sidePanel`:** Opens the side panel interface next to the chess board.
-- **`storage`:** Saves local user settings (model, Cloud Eval, board arrows, auto-explain) and thumbs up/down ratings.
-- **`unlimitedStorage`:** Caches the ~508 MB `Second-1.1-0.8B` (or ~1.2 GB `Second-1.1-2B`) GGUF model weights in browser storage after explicit user consent.
+- **`storage`:** Saves local user settings (model, Cloud Eval, board arrows, auto-explain), thumbs up/down ratings, game reviews, and the mistakes to practice again.
+- **`unlimitedStorage`:** Caches the ~510 MB `Second-1.2-0.8B` (or ~1.2 GB `Second-1.2-2B`) GGUF model weights in browser storage after explicit user consent.
 - **`activeTab`:** Reads the URL of the active Lichess or Chess.com tab to confirm that the page is an analysis board, study, or finished game before unlocking.
 - **`scripting`:** Injects `content.js` and a page script (`lichessBridge.js` or `chesscomBridge.js`) into the open Lichess or Chess.com tab when the user opens the side panel. The page script reads the position on the board and steps through existing moves. It never plays a move.
 - **Host permission `https://lichess.org/*`:** Reads board moves from Lichess pages, verifies game completion via `/game/export/{id}`, and queries optional Lichess Cloud Eval.
 - **Optional host permission `https://www.chess.com/*`:** Requested only after the user clicks **Use Second on Chess.com**. Reads board moves from Chess.com pages, and asks `/callback/{live|daily}/game/{id}`, the address that the Chess.com board itself loads, if the open game has finished.
-- **Host permissions `https://huggingface.co/*`, `https://*.huggingface.co/*`, `https://*.hf.co/*`:** Downloads the `Second-1.1` GGUF model shards after user consent.
+- **Host permissions `https://huggingface.co/*`, `https://*.huggingface.co/*`, `https://*.hf.co/*`:** Downloads the `Second-1.2` GGUF model shards after user consent.
 
 ## 5. Privacy Practices (Data Use)
 
-- **What data does the extension handle?** It reads the chess position, the moves and the address of the open Lichess or Chess.com page, and works on them on the user's computer. It sends two things: the position (FEN) to `lichess.org`, when Cloud Eval is on (the default), and the ID of the open game to the site it is on (`lichess.org` or `www.chess.com`), to check that it has finished. The game check comes from the open page (on Lichess, the side panel sends it when the page does not answer), so the browser can add the user's own cookies for that site. Second does not read them. The developer receives nothing.
-- **Remote code?** No. All JavaScript and WebAssembly files (`wllama.wasm`, `stockfish.wasm`) are bundled inside the zip package. Model weights are static GGUF data files, not executable code.
+- **What data does the extension handle?** It reads the chess position, the moves and the address of the open Lichess or Chess.com page, and works on them on the user's computer. It sends three things: the position (FEN) to `lichess.org`, when Cloud Eval is on (the default); the position of a mistake to `lichess.org`, when the user practices an old one, or one from a page where the pieces do not move, and its analysis board opens; and the ID of the open game to the site it is on (`lichess.org` or `www.chess.com`), to check that it has finished. The game check comes from the open page (on Lichess, the side panel sends it when the page does not answer), so the browser can add the user's own cookies for that site. Second does not read them. The developer receives nothing.
+- **Remote code?** No. All JavaScript and WebAssembly files (`wllama.wasm`, the Stockfish files) are bundled inside the zip package. Model weights are static GGUF data files, not executable code.
 - **Data disclosures:** Select **Website content** and no other category. Google asks for disclosure [even when data stays on the user's device](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq), and Second reads positions and moves from the Lichess or Chess.com page. Then certify the three statements: no sale of data, no unrelated use, no use for creditworthiness.
 
 ## 6. Reviewer Test Notes
 
-Paste these notes in the **Reviewer notes** field:
+Paste these notes in the **Notes for certification** (Edge) and **Notes to reviewer** (Firefox) fields. For the **Test instructions** tab of the Chrome Web Store, use a shorter version:
 
 > Second enforces a fail-closed fair-play lock. It stays disabled on live games and puzzles.
 >
 > To test:
 > 1. Open `https://lichess.org/analysis` and open the Second side panel.
-> 2. Confirm the fair-play lock stays hidden. Click **Download** (~508 MB) when prompted.
+> 2. Confirm the fair-play lock stays hidden. Click **Download** (~510 MB) when prompted.
 > 3. Play or select any move on the board, then click **Explain move**.
 > 4. Open a live game or `https://lichess.org/training` to confirm the red lock banner disables analysis.
 > 5. For Chess.com, open `https://www.chess.com/analysis`, click **Use Second on Chess.com** in the panel and accept the browser's question (Firefox asks for both sites at install). Then play a move on the board and explain it. `https://www.chess.com/puzzles` stays locked.
+> 6. While the panel is open on a board, it also runs a small check inside other open Lichess and Chess.com tabs (the `scripting` permission) to see if the user is playing a game there. If so, it locks. The result stays in the browser.
+> 7. For the game review, open any finished game, for example from `https://lichess.org/games/search`, and click **Review game**. This needs no download. Then click **Practice**. If the pieces on the page cannot be moved, Practice opens the position on `https://lichess.org/analysis`.
 
 ## 7. Submit to Chrome Web Store (Step 5)
 
@@ -90,7 +92,7 @@ Edge Add-ons policy 1.1.2 says a listing or extension [must not reference other 
 
 ## 9. Submit to Firefox Add-ons
 
-Not submitted yet. Mozilla signs and lists the add-on at [addons.mozilla.org](https://addons.mozilla.org/developers/).
+Listed since v1.1.3 at [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/second-ai-chess-coach/). For an update, open the add-on in the [Developer Hub](https://addons.mozilla.org/developers/addons), choose **Upload New Version**, follow steps 1, 3 and 4, and paste the release notes and the notes to reviewer again. Change the description, screenshots and privacy policy on the product page. Steps 2 and 5 are for a first submission.
 
 1. Make the two files. The code is bundled, so Mozilla [requires the source code](https://extensionworkshop.com/documentation/publish/source-code-submission/) with build steps ([`BUILDING.md`](../BUILDING.md)):
 
@@ -108,7 +110,7 @@ Not submitted yet. Mozilla signs and lists the add-on at [addons.mozilla.org](ht
    - **Categories:** **Games & Entertainment**. Mozilla has no education category.
    - **Support website, homepage and privacy policy:** Section 2. Mozilla asks for the policy text: paste `docs/privacy.md`.
    - **License:** GNU General Public License v3.0.
-   - **Notes to reviewer:** Section 6, plus: `Build steps are in extension/BUILDING.md in the source archive. The add-on loads no remote code. The model is a GGUF data file from Hugging Face, downloaded after the user clicks Download.`
+   - **Notes to reviewer:** Section 6, plus: `Build steps are in extension/BUILDING.md in the source archive. The add-on loads no remote code. The model is a GGUF data file from Hugging Face, downloaded after the user clicks Download.` Also explain the warnings that Mozilla's linter gives (`innerHTML`, `sidePanel`), with their current numbers.
 6. Submit, then add the screenshots from Section 1 on the listing's edit page.
 
 The package declares `websiteContent` as required data, because the board position goes to Lichess while Cloud Eval is on. Firefox shows this at install.

@@ -1,7 +1,9 @@
 /** The card that offers the model download and shows its progress. */
 
-import type { DownloadProgress } from '../runtime/modelRunner.js';
-import { browserName, isWindowsPlatform, probePartialDownloadBytes, relaxedSimdMessage } from '../runtime/platform.js';
+import { hasObsoleteModelFiles } from '../runtime/modelMetadata.js';
+import type { ModelDownloadProgress } from '../runtime/downloadProgress.js';
+import { modelSizeText, SMALL_MODEL_TEXT } from '../runtime/modelShards.js';
+import { browserName, isModelBlocked, isWindowsPlatform, probePartialDownloadBytes, relaxedSimdMessage } from '../runtime/platform.js';
 import { ui } from './elements.js';
 import { panel } from './state.js';
 import { formatBytesMb, formatEta } from './helpers.js';
@@ -18,7 +20,7 @@ export function setDownloadButtonText(label: string): void {
 }
 
 export function updateDownloadProgressUi(
-  progress: Pick<DownloadProgress, 'phase' | 'percent' | 'message'> & Partial<DownloadProgress>
+  progress: Pick<ModelDownloadProgress, 'phase' | 'percent' | 'message'> & Partial<ModelDownloadProgress>
 ): void {
   const { phase, message, loadedBytes = 0, totalBytes = 0 } = progress;
   const hasBytes = phase === 'downloading' && loadedBytes > 0 && totalBytes > 0;
@@ -74,8 +76,14 @@ export function setModelBannerCopy(): void {
     return;
   }
   const size = panel.currentSettings.modelSize;
-  title.textContent = 'Download the local model';
-  desc.textContent = `One-time download of the ${size} model (${size === '0.8B' ? '~508 MB' : '~1.2 GB'}) from Hugging Face. After that it runs on your computer. No account needed, and you can delete it anytime in Settings.`;
+  const download = `One-time ${modelSizeText(size)} download from Hugging Face.`;
+  if (panel.hasOldModel) {
+    title.textContent = 'Update the AI model';
+    desc.textContent = `This version of Second needs a new, more accurate model. ${download} It replaces the old one.`;
+    return;
+  }
+  title.textContent = 'Download the AI model';
+  desc.textContent = `${download} Runs on your computer. Second also looks up position scores in Lichess Cloud Eval. A switch in Settings turns that off.`;
 }
 
 export function updateModelBannerDeviceNote(): void {
@@ -89,7 +97,7 @@ export function updateModelBannerDeviceNote(): void {
     return;
   }
 
-  if (isWindows && panel.lastHardwareSupport && panel.lastHardwareSupport.relaxedSimdSupported === false) {
+  if (panel.lastHardwareSupport?.relaxedSimdSupported === false) {
     ui.modelBannerDeviceNote.style.display = 'flex';
     ui.modelBannerDeviceNote.classList.add('is-error');
     ui.modelBannerDeviceText.textContent = relaxedSimdMessage();
@@ -103,28 +111,28 @@ export function updateModelBannerDeviceNote(): void {
     ui.modelBannerDeviceNote.style.display = 'flex';
     if (panel.currentSettings.modelSize === '2B') {
       ui.modelBannerDeviceText.textContent =
-        '32-bit browser detected: 0.8B (~508 MB) recommended to prevent memory crashes.';
+        `32-bit browser detected: ${SMALL_MODEL_TEXT} recommended to prevent memory crashes.`;
       ui.btnSwitch08b.style.display = 'inline-flex';
     } else {
-      ui.modelBannerDeviceText.textContent = '32-bit browser detected: using 0.8B (~508 MB).';
+      ui.modelBannerDeviceText.textContent = `32-bit browser detected: using ${SMALL_MODEL_TEXT}.`;
       ui.btnSwitch08b.style.display = 'none';
     }
   } else if (isWindows && panel.lastHardwareSupport && panel.lastHardwareSupport.jspiSupported === false) {
     ui.modelBannerDeviceNote.style.display = 'flex';
     if (panel.currentSettings.modelSize === '2B') {
-      ui.modelBannerDeviceText.textContent = `Older ${browserName()} detected: 0.8B (~508 MB) recommended for stability.`;
+      ui.modelBannerDeviceText.textContent = `Older ${browserName()} detected: ${SMALL_MODEL_TEXT} recommended for stability.`;
       ui.btnSwitch08b.style.display = 'inline-flex';
     } else {
-      ui.modelBannerDeviceText.textContent = `Older ${browserName()} detected: using 0.8B (~508 MB).`;
+      ui.modelBannerDeviceText.textContent = `Older ${browserName()} detected: using ${SMALL_MODEL_TEXT}.`;
       ui.btnSwitch08b.style.display = 'none';
     }
   } else if (panel.lastHardwareSupport?.isWeakDevice) {
     ui.modelBannerDeviceNote.style.display = 'flex';
     if (panel.currentSettings.modelSize === '2B') {
-      ui.modelBannerDeviceText.textContent = 'Low-spec device: 0.8B (~508 MB) recommended.';
+      ui.modelBannerDeviceText.textContent = `Low-spec device: ${SMALL_MODEL_TEXT} recommended.`;
       ui.btnSwitch08b.style.display = 'inline-flex';
     } else {
-      ui.modelBannerDeviceText.textContent = 'Low-spec device: using 0.8B (~508 MB).';
+      ui.modelBannerDeviceText.textContent = `Low-spec device: using ${SMALL_MODEL_TEXT}.`;
       ui.btnSwitch08b.style.display = 'none';
     }
   } else {
@@ -143,7 +151,6 @@ export function setModelMissing(missing: boolean): void {
 }
 
 export function checkModelBanner(): Promise<boolean> {
-  const isWindows = isWindowsPlatform();
   const targetModel = panel.currentSettings.modelSize;
   setModelBannerCopy();
 
@@ -159,11 +166,7 @@ export function checkModelBanner(): Promise<boolean> {
   ui.btnCancelDownload.style.display = 'none';
   ui.btnDownloadModel.style.display = '';
   setDownloadButtonText('Download');
-  const wasmBlocked = Boolean(
-    panel.lastHardwareSupport &&
-      (!panel.lastHardwareSupport.webAssemblySupported ||
-        (isWindows && panel.lastHardwareSupport.relaxedSimdSupported === false))
-  );
+  const wasmBlocked = isModelBlocked(panel.lastHardwareSupport);
   ui.btnDownloadModel.disabled = wasmBlocked;
   updateModelBannerDeviceNote();
 
@@ -188,11 +191,7 @@ export function checkModelBanner(): Promise<boolean> {
       if (targetModel !== panel.currentSettings.modelSize || panel.isDownloadingModel) {
         return false;
       }
-      if (
-        panel.lastHardwareSupport &&
-        (!panel.lastHardwareSupport.webAssemblySupported ||
-          (isWindows && panel.lastHardwareSupport.relaxedSimdSupported === false))
-      ) {
+      if (isModelBlocked(panel.lastHardwareSupport)) {
         return false;
       }
       updateSettingsModelCard(cached);
@@ -206,6 +205,9 @@ export function checkModelBanner(): Promise<boolean> {
         syncShellBannerClasses();
         return true;
       }
+      panel.hasOldModel = await hasObsoleteModelFiles();
+      if (targetModel !== panel.currentSettings.modelSize || panel.isDownloadingModel) return false;
+      setModelBannerCopy();
       // Show the card only now, so it does not flash for people who already have the model.
       ui.modelBanner.style.display = 'flex';
       syncShellBannerClasses();

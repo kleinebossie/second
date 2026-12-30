@@ -1,6 +1,6 @@
 // Dedicated MV3 CSP-compliant Worker for Windows NTFS in-place OPFS GGUF header patching.
 // Uses FileSystemSyncAccessHandle so Chromium writes only 64 KiB at offset 0 instead of
-// copying an entire 400-508 MB shard into a .crswap temp file via createWritable().
+// copying an entire 400-510 MB shard into a .crswap temp file via createWritable().
 self.onmessage = async (e) => {
   const { key, headerBytes } = e.data || {};
   let access = null;

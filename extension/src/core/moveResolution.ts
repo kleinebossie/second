@@ -342,9 +342,9 @@ function computeMoveContext(
     }
 
     if (replayBroken) {
-      // Moves likely start from a custom FEN not provided as initialFen;
-      // fall back to currentFen resolution rather than returning a bogus default FEN.
-      return resolveCustomPosition(currentFen, targetSan);
+      // The moves start from a position that we do not have. The board shows the one after the move,
+      // so explain that: the same move name can be legal for the other side there.
+      return resolveCustomPosition(currentFen);
     }
 
     const fenBefore = currentFenBefore;

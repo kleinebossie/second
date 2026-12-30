@@ -1,0 +1,30 @@
+{
+  "texts": 600,
+  "texts_with_false_claim_pct": 11.0,
+  "false_sentence_pct": 3.0,
+  "sentences_per_text": 4.8,
+  "words_per_text": 50.8,
+  "mean_reward_v4": 0.771,
+  "mean_key_point": 0.992,
+  "mean_substance": 0.928,
+  "mean_better_move": 0.965,
+  "failed_checks": {
+    "claim_check": 66,
+    "piece_on_square": 11,
+    "verdict_tone": 3,
+    "vague_boilerplate": 3,
+    "relational_claims": 2,
+    "legal_moves": 1,
+    "grounded_moves": 1
+  },
+  "made_with": {
+    "model": "2B after fine-tuning",
+    "model_revision": null,
+    "adapter": null,
+    "prompts": "measure-1.2.jsonl",
+    "prompts_sha256": "df32f13aa2e4",
+    "claim_check_sha256": "fd1f3462bfed",
+    "commit": "4c788e619cedc32927f9e59e061f5a092c4f4244",
+    "transformers": null
+  }
+}

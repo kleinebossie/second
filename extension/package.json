@@ -1,12 +1,13 @@
 {
   "name": "second-extension",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "description": "Second - Local AI Chess Coach Browser Extension",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "node build.js",
     "build:firefox": "node build.js --target=firefox",
+    "build:claim-check": "node build-claim-check.js",
     "package": "node package.js",
     "package:firefox": "node package.js --target=firefox",
     "test": "vitest run",
@@ -14,9 +15,7 @@
   },
   "dependencies": {
     "@wllama/wllama": "^4.0.0",
-    "chessops": "^0.15.1",
-    "stockfish.js": "^10.0.2",
-    "stockfish.wasm": "0.10.0"
+    "chessops": "^0.15.1"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

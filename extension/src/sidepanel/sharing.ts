@@ -1,19 +1,23 @@
 /** Copy, ratings, reports and the review prompt. */
 
+import { MODEL_VERSION } from '../runtime/modelShards.js';
 import { isFirefox, isWindowsPlatform } from '../runtime/platform.js';
 import { saveSettings } from '../storage/settings.js';
-import { deleteRating, exportRatingsAsJsonBlob, saveRating, type UserRating } from '../storage/ratings.js';
+import { clearRatings, deleteRating, exportRatingsAsJsonBlob, saveRating, type UserRating } from '../storage/ratings.js';
 import { updateCachedExplanationVote } from '../storage/explanationCache.js';
 import { ui } from './elements.js';
 import { type ExplanationRecord, panel } from './state.js';
 import { openExternalUrl } from './helpers.js';
 import {
+  deleteInTwoClicks,
   announce,
   closeCopyFormatMenu,
+  setExportButtonCount,
   setRatingVoteState,
   setRestingStatus,
   setStatusIndicator,
   showSettingsToast,
+  withShortcut,
 } from './view.js';
 
 let copyFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -62,7 +66,7 @@ export function formatLichessStudyComment(
   return `{ ${cleanHeader}: ${cleanBody} }`;
 }
 
-const DEMO_SPACE_DIRECT_URL = 'https://joebos-second-chess-demo.hf.space/';
+const DEMO_SPACE_DIRECT_URL = 'https://joebos-second-chess-demo.static.hf.space/';
 
 export function formatDiscordShareCard(params: {
   moveLabel: string;
@@ -102,9 +106,8 @@ export function buildBadExplanationIssueUrl(
   exp: Pick<ExplanationRecord, 'model' | 'level' | 'fen' | 'move' | 'text'>
 ): string {
   const modelMap: Record<string, string> = {
-    '2B': 'Second-1.1-2B',
-    '0.8B': 'Second-1.1-0.8B',
-    '4B': 'Second-1.1-4B',
+    '2B': `Second-${MODEL_VERSION}-2B`,
+    '0.8B': `Second-${MODEL_VERSION}-0.8B`,
   };
   const params = new URLSearchParams();
   params.set('template', 'bad_explanation.yml');
@@ -131,7 +134,7 @@ export function resetCopyButtonIcon(): void {
     copyFeedbackTimer = null;
   }
   ui.btnCopyCommentary.innerHTML = COPY_ICON_SVG;
-  ui.btnCopyCommentary.setAttribute('title', 'Copy explanation (C)');
+  ui.btnCopyCommentary.setAttribute('title', withShortcut('Copy explanation', 'C'));
   ui.btnCopyCommentary.setAttribute('aria-label', 'Copy explanation');
 }
 
@@ -238,7 +241,7 @@ export async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord
     copyFeedbackTimer = setTimeout(() => {
       copyFeedbackTimer = null;
       ui.btnCopyCommentary.innerHTML = COPY_ICON_SVG;
-      ui.btnCopyCommentary.setAttribute('title', 'Copy explanation (C)');
+      ui.btnCopyCommentary.setAttribute('title', withShortcut('Copy explanation', 'C'));
       ui.btnCopyCommentary.setAttribute('aria-label', 'Copy explanation');
     }, 1500);
   } catch {
@@ -247,6 +250,14 @@ export async function copyCurrentCommentary(mode: 'plain' | 'lichess' | 'discord
 }
 
 export function listenToRatingsExport(): void {
+  deleteInTwoClicks(ui.btnDeleteRatings, 'ratings', async () => {
+    await clearRatings();
+    ui.btnExportRatings.focus();
+    setExportButtonCount(0);
+    panel.currentVote = null;
+    setRatingVoteState(null, Boolean(panel.lastExplanation));
+  });
+
   // Export ratings
   ui.btnExportRatings.addEventListener('click', async () => {
     ui.settingsFeedback.textContent = '';

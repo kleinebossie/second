@@ -1,4 +1,4 @@
-# Second Extension Manual Browser QA (`v1.1.4`)
+# Second Extension Manual Browser QA (`v1.2.0`)
 
 URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move resolution, and UI state transitions are covered automatically by `cd extension && npm test`. Then run the browser checks (`node check.mjs` for Chrome and `node check-firefox.mjs` for Firefox in `media/tools/`; see [`media/tools/README.md`](../media/tools/README.md)). They load the built extension and check the lock and the engine result. Run this short checklist in real Chrome/Edge and Firefox before packaging a release to cover what jsdom cannot verify.
 
@@ -6,7 +6,7 @@ URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move re
 
 1. Run `cd extension && npm run build`.
 2. Open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked** → `extension/dist`.
-3. Confirm **AI Chess Coach: Game Review for Lichess & Chess.com - Second** loads as version `1.1.4` with zero console/CSP errors.
+3. Confirm **AI Chess Coach: Game Review for Lichess & Chess.com - Second** loads as version `1.2.0` with zero console/CSP errors.
 
 ## 2. Chrome / Edge Browser Checks
 
@@ -18,9 +18,12 @@ URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move re
 - **Chess.com Finished Daily Game:** Open a finished daily game on Chess.com and confirm it unlocks and tracks moves as expected.
 - **Chess.com Analysis Board & Side Variation:** Open the Chess.com analysis board, step through mainline moves and a side variation, and confirm the move pill, board arrows, and explain shortcut stay synced.
 - **Chess.com Live Game Lock:** Open an active live game (and an unfinished daily game) on Chess.com → red lock banner appears immediately, controls stay disabled, and any arrows from a previous tab are removed.
+- **Review Game:** Open a finished game of your own on Lichess and on Chess.com, and click **Review game**. The graph fills, the accuracy of both players appears, and a click on a move or on the graph moves the board there. Start a live game in another tab during a review: the panel locks and the review disappears. Close and reopen the panel: the review is back.
+- **Practice:** On the analysis board of a reviewed game, click **Practice**. Play a bad move, a good move, and use **Hint** and **Show answer**. The arrows appear only on the position that they belong to. On Chess.com, in a Lichess study and on the page of a game that just ended, each position opens on Lichess's analysis board. Chess960 games there ask for the analysis board instead.
+- **Old mistakes:** In Practice, use **Show answer** on a mistake. Set the clock of the computer a day ahead and open an empty analysis board. **Practice past mistakes (1)** appears, opens the position on lichess.org, and shows the same best move as the review. On a finished game it appears only after a practice, and it opens a new tab. Settings has **Delete game reviews**, which also deletes these mistakes.
 - **Real WASM Model Download & Streaming (`0.8B` / `2B`):** Clear cached weights in Settings, download a model, verify progress bar updates, stream a `Short` and `Longer` explanation, and test clicking **Stop** and closing/reopening the side panel mid-stream.
 - **Shortcuts:** `Ctrl+Shift+2` (Windows) or `Alt+Shift+S` (Linux and macOS) opens the panel. Check `chrome://extensions/shortcuts` after an update from `v1.1.1` or older: Chrome can keep the old keys.
-- **Update from `v1.1.2`:** Load the `v1.1.2` build, download a model and rate one explanation. Replace the files with this build and reload. The browser shows no permission prompt and does not switch the extension off, the model does not download again, and the settings and ratings are still there. Lichess works at once, also on a page that was already open (`check-update.mjs` in `media/tools/` tests this), and Chess.com only after **Use Second on Chess.com**.
+- **Update from `v1.1.4`:** Load the `v1.1.4` build, download a model and rate one explanation. Replace the files with this build and reload. The browser shows no permission prompt and does not switch the extension off, and the settings and ratings are still there. The panel asks to update the model (the 1.1 file does not work with this version). After the download, the old file is gone and the browser storage of the extension holds one model. Lichess works at once, also on a page that was already open (`check-update.mjs` in `media/tools/` tests this), and Chess.com only after **Use Second on Chess.com**.
 - **Resume:** Cancel a download halfway, close the panel, open it again. The button says **Resume download** and the progress starts where it stopped.
 - **WebGPU (Windows):** Explain one move with WebGPU on and one with it off. Both finish. The badge in Settings shows the mode.
 - **Feedback & Export:** Test thumbs up/down, **Export Ratings (JSON)**, and the `👎` GitHub Issue pre-filled report link.
@@ -28,7 +31,7 @@ URL classification, fail-closed lock logic, HTTP 429 cooldowns, caching, move re
 ## 3. Firefox Checks (Desktop Firefox 153+)
 
 1. Run `cd extension && npm run build:firefox`.
-2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and choose `extension/dist-firefox/manifest.json`. Confirm **AI Chess Coach: Lichess & Chess.com - Second** (the short name, because Mozilla allows 45 characters) loads as version `1.1.4` with zero console/CSP errors.
+2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and choose `extension/dist-firefox/manifest.json`. Confirm **AI Chess Coach: Lichess & Chess.com - Second** (the short name, because Mozilla allows 45 characters) loads as version `1.2.0` with zero console/CSP errors.
 3. Open and close the sidebar with the toolbar button, then open it with the shortcut (`Alt+Shift+J`) and verify the explain shortcut (`Alt+Shift+Q`). Both are the same on Windows, Linux, and macOS.
 4. On a supported Lichess or Chess.com board, download a model and explain a move. Confirm progress updates, the explanation streams cleanly, and board arrows match the move.
 5. Open a live game and confirm the sidebar locks immediately.

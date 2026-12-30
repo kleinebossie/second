@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Second - Local Chess Move Explainer Demo</title>
-  <meta name="description" content="Try Second in your browser: saved Second-1.1-2B chess move explanations plus local Stockfish and wllama WebAssembly analysis for any PGN or FEN." />
+  <meta name="description" content="Try Second in your browser: saved Second-1.2-2B chess move explanations plus local Stockfish and wllama WebAssembly analysis for any PGN or FEN." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://huggingface.co/spaces/joebos/second-chess-demo" />
   <meta property="og:title" content="Second: Local Chess Move Explainer Demo" />
-  <meta property="og:description" content="Saved Second-1.1-2B chess move explanations, plus local Stockfish and Second-1.1-0.8B / 2B browser inference for any PGN or FEN. No telemetry." />
+  <meta property="og:description" content="Saved Second-1.2-2B chess move explanations, plus local Stockfish and Second-1.2-0.8B / 2B browser inference for any PGN or FEN. No telemetry." />
   <meta property="og:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Second: Local Chess Move Explainer Demo" />
@@ -16,6 +16,12 @@
   <meta name="twitter:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
   <link rel="icon" type="image/png" href="./icons/icon128.png" />
   <style>
+    @font-face {
+      font-family: 'Inter';
+      font-weight: 100 900;
+      font-display: swap;
+      src: url('./fonts/inter-latin-wght-normal.woff2') format('woff2');
+    }
     :root {
       --bg: #121316;
       --surface: #16181e;
@@ -479,7 +485,7 @@
         <img src="./icons/icon128.png" alt="Second logo" width="38" height="38" />
         <div>
           <h1>Second</h1>
-          <p>Browse saved examples below, or download Second 0.8B (~508 MB) / 2B (~1.2 GB) to analyze your own PGN or FEN locally.</p>
+          <p>Browse saved examples below, or download Second 0.8B (~510 MB) / 2B (~1.2 GB) to analyze your own PGN or FEN locally.</p>
         </div>
       </div>
       <div class="top-actions">
@@ -497,18 +503,18 @@
         <hr class="divider" />
 
         <label for="chess-input">2. Custom PGN / FEN</label>
-        <p class="input-hint">Playing on Chess.com? Paste a PGN here to analyze it locally.</p>
+        <p class="input-hint">Paste a finished game or a position. The browser extension does this next to the board, and also reviews whole games.</p>
         <textarea id="chess-input" rows="4" placeholder="Paste PGN or FEN..."></textarea>
 
         <label for="model-select">Local browser model (custom PGN / FEN)</label>
         <select id="model-select">
-          <option value="0.8B" selected>Second-1.1-0.8B (~508 MB, default)</option>
-          <option value="2B">Second-1.1-2B (~1.2 GB, larger)</option>
+          <option value="0.8B" selected>Second-1.2-0.8B (~510 MB, default)</option>
+          <option value="2B">Second-1.2-2B (~1.2 GB, larger)</option>
         </select>
 
         <div class="row">
           <button id="btn-parse" type="button">Load moves</button>
-          <button id="btn-download" type="button">Download Second-1.1-0.8B (~508 MB)</button>
+          <button id="btn-download" type="button">Download Second-1.2-0.8B (~510 MB)</button>
         </div>
 
         <div id="download-progress" class="progress-bar">
@@ -520,13 +526,6 @@
         <select id="move-select"></select>
 
         <div class="row">
-          <div>
-            <label for="level-select">Level</label>
-            <select id="level-select">
-              <option value="club" selected>Club (~1200-2000)</option>
-              <option value="beginner">Beginner (&lt;1200)</option>
-            </select>
-          </div>
           <div>
             <label for="detail-select">Detail</label>
             <select id="detail-select">

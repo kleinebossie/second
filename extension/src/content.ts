@@ -12,6 +12,8 @@ import {
   checkGameStatus,
   getCachedFinishedGameData,
   isGameConfirmedFinished,
+  isSamePage,
+  pageKeyOf,
   siteFromUrl,
   wasGameLiveAtLastCheck,
   CHECK_FAILED_MESSAGE,
@@ -39,6 +41,7 @@ import {
   clearBoardHighlight,
   destroyBoardOverlay,
   hasActiveBoardHighlight,
+  readOrientation,
 } from './boardOverlay.js';
 import {
   customStartFen,
@@ -64,10 +67,10 @@ import {
 import type { ChesscomBoardState, ChesscomBridgePayload } from './chesscomBridge.js';
 import type { BridgeNavDirection, LichessBridgePayload } from './lichessBridge.js';
 
-export type { BoardPageState, PageType, ApiGameData };
+export type { BoardPageState };
 export { fetchLichessGameApi, clearApiGameCache };
 
-export interface BridgeObservedState {
+interface BridgeObservedState {
   url: string;
   hasLichessApi: boolean;
   hasAnalysisApi: boolean;
@@ -84,16 +87,7 @@ let latestBridgeState: BridgeObservedState | null = null;
 let latestChesscomBoard: { url: string; board: ChesscomBoardState } | null = null;
 let onBridgeStateUpdated: (() => void) | null = null;
 
-function normalizeBridgeUrlKey(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl, 'https://lichess.org');
-    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
-  } catch {
-    return rawUrl.split('#')[0].replace(/\/+$/, '');
-  }
-}
-
-export function getBridgeStateForUrl(url: string): BridgeObservedState | null {
+function getBridgeStateForUrl(url: string): BridgeObservedState | null {
   if (!latestBridgeState) return null;
   return isSamePage(latestBridgeState.url, url) ? latestBridgeState : null;
 }
@@ -125,7 +119,13 @@ export function handleBridgeMessage(event: MessageEvent): void {
 
   if (event.data?.type === CHESSCOM_EVENT_TYPE) {
     const { url, board } = event.data as ChesscomBridgePayload;
-    latestChesscomBoard = board ? { url, board } : null;
+    const isReadable = typeof url === 'string' && Array.isArray(board?.moves) && Array.isArray(board?.line);
+    latestChesscomBoard = board && isReadable ? { url, board } : null;
+    if (board && isReadable && board.mode === 'playing' && !board.isGameOver) {
+      // A rematch can start on the address of the finished game: lock now, not after the next check
+      lastObservedAllowed = false;
+      clearBoardHighlight();
+    }
     onBridgeStateUpdated?.();
     return;
   }
@@ -196,6 +196,33 @@ function navigateBoard(direction: NavigateMoveDirection, ply?: number): boolean 
   return true;
 }
 
+/** Lichess's analysis board jumps on `pointerup`, its older move lists on `mousedown`. None listens to `click` alone. */
+function pressMove(el: HTMLElement): void {
+  for (const type of ['mousedown', 'pointerup', 'click']) {
+    const init = { bubbles: true, cancelable: true, button: 0 };
+    el.dispatchEvent(type === 'pointerup' ? new PointerEvent(type, init) : new MouseEvent(type, init));
+  }
+}
+
+function pressKey(key: string): boolean {
+  const target = document.body || document.documentElement;
+  target?.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
+  return Boolean(target);
+}
+
+/**
+ * A finished game on its own page: Lichess scrambles the move list there, but its arrow keys work. It plays a sound for
+ * steps forward, so this goes to the end and then steps back.
+ */
+function navigateGamePage(targetPly: number): boolean {
+  const page = detectPageType(window.location.href);
+  const length = page.pageType === 'game' && page.gameId && getCachedFinishedGameData(page.gameId)?.moves.length;
+  if (!length || targetPly > length) return false;
+  pressKey('ArrowDown');
+  for (let ply = length; ply > targetPly; ply--) pressKey('ArrowLeft');
+  return true;
+}
+
 /**
  * Steps the Lichess board to the requested move direction or mainline ply.
  * Returns true if a navigation action was dispatched.
@@ -224,11 +251,11 @@ export function navigateLichessMove(direction: NavigateMoveDirection, ply?: numb
       const { mainlineNodes } = getMoveNodesWithFastPath(scope);
       const targetNode = mainlineNodes[targetPly - 1];
       if (targetNode?.el) {
-        targetNode.el.click();
+        pressMove(targetNode.el);
         return true;
       }
     }
-    return false;
+    return document.querySelector('.round__app') !== null && navigateGamePage(targetPly);
   }
 
   // 1. Prefer Lichess's official public JS API (window.lichess.analysis.navigate) when available
@@ -287,18 +314,18 @@ export function navigateLichessMove(direction: NavigateMoveDirection, ply?: numb
     if (mainlineNodes.length > 0) {
       const activeIdx = activeNode ? mainlineNodes.indexOf(activeNode) : -1;
       if (direction === 'last') {
-        mainlineNodes[mainlineNodes.length - 1].el.click();
+        pressMove(mainlineNodes[mainlineNodes.length - 1].el);
         return true;
       }
       if (direction === 'next') {
         const nextIdx = activeIdx >= 0 ? Math.min(activeIdx + 1, mainlineNodes.length - 1) : 0;
         if (nextIdx !== activeIdx) {
-          mainlineNodes[nextIdx].el.click();
+          pressMove(mainlineNodes[nextIdx].el);
           return true;
         }
       }
       if (direction === 'prev' && activeIdx > 0) {
-        mainlineNodes[activeIdx - 1].el.click();
+        pressMove(mainlineNodes[activeIdx - 1].el);
         return true;
       }
     }
@@ -312,26 +339,12 @@ export function navigateLichessMove(direction: NavigateMoveDirection, ply?: numb
       first: 'ArrowUp',
       last: 'ArrowDown',
     };
-    const key = keyMap[direction];
-    const target = document.body || document.documentElement;
-    if (target) {
-      const evt = new KeyboardEvent('keydown', {
-        key,
-        code: key,
-        bubbles: true,
-        cancelable: true,
-      });
-      target.dispatchEvent(evt);
-      return true;
-    }
+    return pressKey(keyMap[direction]);
   }
 
   return false;
 }
 
-function isSamePage(a: string, b: string): boolean {
-  return a === b || normalizeBridgeUrlKey(a) === normalizeBridgeUrlKey(b);
-}
 
 /**
  * Fail-closed veto for analysis and study URLs: the address looks safe, but the page shows a
@@ -395,7 +408,8 @@ function readChesscomPosition(
     variant: variant === 'standard' ? undefined : variant,
     fen: board.fen,
     initialFen: board.startFen ? customStartFen(board.startFen) : undefined,
-    moves: board.moves,
+    // On a finished game the user can play on. Those moves are not part of the game.
+    moves: game?.moves.length ? board.moves.slice(0, game.moves.length) : board.moves,
     activeLine: board.line,
     activePly: board.line.length,
     selectedMoveSan: board.line.at(-1),
@@ -517,6 +531,9 @@ export async function getPageState(
       gameId: detection.pageType === 'game' ? detection.gameId : undefined,
       isAllowed,
       ...readChesscomPosition(board, gameData),
+      orientation: readOrientation(),
+      canTryMoves: board?.mode === 'analysis',
+      resignedBy: gameData?.resignedBy,
       timestamp: Date.now(),
     };
   }
@@ -532,7 +549,7 @@ export async function getPageState(
     bridge?.path === (domMovesResult.activePath ?? (domMovesResult.selectedMoveSan ? undefined : ''));
   const fen = (bridgeFenIsCurrent ? bridge?.fen : undefined) || extractFenFromDom();
   // The loaded game is the best source: a PGN import can leave an old FEN in the URL.
-  const initialFen =
+  let initialFen =
     apiInitialFen ||
     (bridge?.hasGameData ? bridge.initialFen : extractInitialFenFromUrlAndDom(url));
   if (!variant) {
@@ -583,6 +600,8 @@ export async function getPageState(
     activePly = undefined;
     selectedMoveSan = undefined;
     moves = [];
+    // The start position is not what the board shows
+    if (!fen) initialFen = undefined;
   }
 
   // If DOM had no move list at all, use the ply Lichess reports (round pages scramble their
@@ -629,6 +648,10 @@ export async function getPageState(
     activeLine,
     activePath,
     activeIsVariation,
+    orientation: readOrientation(),
+    // A study keeps every move that a member plays, also a wrong try
+    canTryMoves: detection.pageType !== 'study' && document.querySelector('.round__app') === null,
+    resignedBy: gameData?.resignedBy,
     whitePlayer,
     blackPlayer,
     opening,
@@ -690,7 +713,7 @@ function clearGameEndRecheckState(): void {
 
 function computeBroadcastSignature(state: BoardPageState): string {
   return [
-    normalizeBridgeUrlKey(state.url), // without the hash, which Lichess rewrites after every move
+    pageKeyOf(state.url), // without the hash, which Lichess rewrites after every move
     state.pageType,
     state.gameId ?? '',
     state.isAllowed ? '1' : '0',
@@ -703,6 +726,9 @@ function computeBroadcastSignature(state: BoardPageState): string {
     state.selectedMoveSan ?? '',
     state.moves?.length ?? 0,
     state.activeLine?.join(',') ?? '',
+    state.orientation ?? '',
+    state.canTryMoves ? '1' : '0',
+    state.resignedBy ?? '',
   ].join('|');
 }
 
@@ -742,7 +768,8 @@ function currentMoveKey(): string {
   }
   const { moves, activePath, activePly, selectedMoveSan } = extractMovesFromDom();
   const ply = moves.length > 0 ? activePly : getBridgeStateForUrl(window.location.href)?.ply;
-  return `${activePath ?? ''}|${ply ?? ''}|${selectedMoveSan ?? ''}`;
+  const fen = moves.length > 0 ? '' : (getBridgeStateForUrl(window.location.href)?.fen ?? '');
+  return `${activePath ?? ''}|${ply ?? ''}|${selectedMoveSan ?? ''}|${fen}`;
 }
 
 function clearHighlightIfMoveChanged(): void {
@@ -781,6 +808,25 @@ async function sendState(state: BoardPageState): Promise<boolean> {
   return sidepanelListening;
 }
 
+/** The board shows that the game ended, but the site still answers that it runs: ask again a few times. */
+function scheduleGameEndRecheck(): void {
+  if (
+    !sidepanelListening ||
+    !lastLockedLiveGameId ||
+    !hasGameEndCue() ||
+    gameEndRecheckAttempts >= MAX_GAME_END_RECHECK_ATTEMPTS ||
+    gameEndRecheckTimer !== null
+  ) {
+    return;
+  }
+  gameEndRecheckAttempts++;
+  gameEndRecheckTimer = setTimeout(() => {
+    gameEndRecheckTimer = null;
+    if (!sidepanelListening || !lastLockedLiveGameId) return;
+    void broadcastState({ bypassLiveCache: true });
+  }, 2500);
+}
+
 /**
  * Broadcast current state to extension runtime, dropping stale async results and duplicate payloads.
  *
@@ -808,27 +854,10 @@ export async function broadcastState(
     const state = await getPageState(fetch, options);
     if (seq !== broadcastSequenceId) return;
     recordObservedState(state);
+    scheduleGameEndRecheck();
 
     const signature = computeBroadcastSignature(state);
-    if (signature === lastBroadcastSignature && !provisionalLockSent) {
-      // If a live game DOM shows a game-end cue but Lichess export API hasn't caught up yet,
-      // schedule a bounded polite follow-up verification so the user unlocks automatically.
-      if (
-        sidepanelListening &&
-        lastLockedLiveGameId &&
-        hasGameEndCue() &&
-        gameEndRecheckAttempts < MAX_GAME_END_RECHECK_ATTEMPTS &&
-        gameEndRecheckTimer === null
-      ) {
-        gameEndRecheckAttempts++;
-        gameEndRecheckTimer = setTimeout(() => {
-          gameEndRecheckTimer = null;
-          if (!sidepanelListening || !lastLockedLiveGameId) return;
-          void broadcastState({ bypassLiveCache: true });
-        }, 2500);
-      }
-      return;
-    }
+    if (signature === lastBroadcastSignature && !provisionalLockSent) return;
 
     lastBroadcastSignature = signature;
     provisionalLockSent = false;
@@ -1087,8 +1116,7 @@ export function initContentScript(): void {
     if (handleUrlChange()) scheduleNavigationBroadcast();
   });
   window.addEventListener('popstate', () => {
-    handleUrlChange();
-    resetForNavigation();
+    handleUrlChange(); // resets by itself when this is another page
     scheduleNavigationBroadcast();
   });
   window.addEventListener('hashchange', () => {
@@ -1111,15 +1139,4 @@ export function initContentScript(): void {
 
   // Initial broadcast
   void broadcastState();
-}
-
-// Only run automatically as a content script, never in the side panel or in Vitest.
-if (
-  typeof window !== 'undefined' &&
-  typeof document !== 'undefined' &&
-  !document.getElementById('app-shell') &&
-  !(typeof process !== 'undefined' && process?.env?.VITEST) &&
-  (siteFromUrl(window.location?.href) !== null || window.location?.hostname?.endsWith('.lichess.org'))
-) {
-  initContentScript();
 }

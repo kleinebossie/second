@@ -1,4 +1,4 @@
-"""Hypothesis property-based tests for the Second reward engine (v1, v2, v3).
+"""Hypothesis property-based tests for the Second reward engine (v1 to v4).
 
 Fuzzes `compute_reward`, `compute_length_multiplier`, and `compute_graded_hard_penalty`
 with arbitrary completion strings to prove crash freedom, bounded outputs, hard-fail
@@ -16,6 +16,7 @@ from hypothesis import strategies as st
 
 from core.python.prompt import build_user_message
 from rewards.checks import CheckResult
+from rewards.claim_check import ClaimResult
 from rewards.scorer import (
     FATAL_HALLUCINATION_CHECKS,
     STYLE_FORMAT_CHECKS,
@@ -100,6 +101,7 @@ def test_compute_reward_invariants_under_fuzzing(
         facts=SAMPLE_FACTS,
         prompt_text=SAMPLE_PROMPT,
         reward_version=version,
+        claims=ClaimResult(1, (), ()),
     )
 
     assert math.isfinite(res.reward)

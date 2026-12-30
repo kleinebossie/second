@@ -6,7 +6,7 @@ import type { Color } from 'chessops/types';
 import { opposite } from 'chessops/util';
 import { balance, isEnPrise, isUp, type LineMove, movesInto, plain } from './claimBoard.js';
 import { followNamed } from './claimMoves.js';
-import { AFTER_LOSS_RE, CONTRAST_RE, SHORT_LIVED_RE } from './claimPatterns.js';
+import { AFTER_LOSS_RE, CONTRAST_RE, IS_NOW_RE, PIECE_AND_PAWN_RE, SHORT_LIVED_RE } from './claimPatterns.js';
 import type { ClaimPosition } from './claimPosition.js';
 import { namesMove } from './claimWords.js';
 
@@ -30,8 +30,10 @@ function settledOnLines(k: ClaimPosition, sentence: string): Chess[] {
 /** Return true when "`side` is up <amount>" (sign 1) or "down <amount>" (sign -1) fits a position the sentence can mean. */
 export function materialFits(k: ClaimPosition, sentence: string, side: Color | null, sign: number, amount: string, isExtra = false): boolean {
   const { positions } = k;
-  const onlyCount = isExtra || CONTRAST_RE.test(sentence);
-  return (SHORT_LIVED_RE.test(sentence) ? positions : settledFor(k, sentence)).some((p) =>
+  const onlyCount = isExtra || CONTRAST_RE.test(sentence) || PIECE_AND_PAWN_RE.test(sentence);
+  // "White is already up two pawns, but Qxc6+ ...": before the move or right after it
+  const isNow = !isExtra && IS_NOW_RE.test(sentence);
+  return (isNow ? [k.before, k.after] : SHORT_LIVED_RE.test(sentence) ? positions : settledFor(k, sentence)).some((p) =>
     side
       ? isUp(p, sign > 0 ? side : opposite(side), amount, onlyCount)
       : isUp(p, 'white', amount, onlyCount) || isUp(p, 'black', amount, onlyCount)
@@ -57,10 +59,10 @@ export function gainsMaterial(k: ClaimPosition, san?: string, side?: Color | nul
   });
 }
 
-/** Return true when `side` ends up with less material than it had, or than it could have had. */
-export function losesMaterial(k: ClaimPosition, side: Color): boolean {
+/** Return true when `side` ends up with at least `min` less material than it had, or than it could have had. */
+export function losesMaterial(k: ClaimPosition, side: Color, min = 1): boolean {
   const { before, best, mover, played } = k;
   const own = side === mover;
   const reference = Math.max(...[before, ...(own ? best : played).quiet].map((p) => balance(p, side)));
-  return (own ? played.quiet : [...played.quiet, ...best.quiet]).some((p) => balance(p, side) < reference);
+  return (own ? played.quiet : [...played.quiet, ...best.quiet]).some((p) => balance(p, side) <= reference - min);
 }

@@ -18,6 +18,7 @@ import { makeSan, makeSanAndPlay, parseSan } from 'chessops/san';
 import type { Color, NormalMove, Role } from 'chessops/types';
 import { isNormal } from 'chessops/types';
 import { kingCastlesTo, parseUci, squareFile, squareRank } from 'chessops/util';
+import type { Verdict } from '../../../core/ts/src/facts.js';
 import { allowedMateVerdict } from '../../../core/ts/src/mateVerdict.js';
 import { lookupOpening } from '../../../core/ts/src/openings.js';
 import type { EngineEval, EngineScore } from '../types.js';
@@ -26,7 +27,7 @@ import { formatMoveUci } from './moveResolution.js';
 export type VerdictTone = 'best' | 'good' | 'inaccuracy' | 'mistake' | 'blunder' | 'neutral';
 
 export interface MoveVerdictResult {
-  verdict: string;
+  verdict: Verdict | 'Checkmate';
   tone: VerdictTone;
   winChanceBefore: number;
   winChanceAfter: number;
@@ -379,6 +380,22 @@ export function formatEngineScore(
   return formatScoreFromScoreAndEntry(evalObj?.pvs?.[0]?.score, entry);
 }
 
+const LOST_CHANCE = 10;
+const NEARLY_LOST_CHANCE = 15;
+/** The game was lost already, whatever the move. "Good" then only means that it did not get much worse. */
+export const wasLostAnyway = (chanceBefore: number, chanceAfter: number): boolean =>
+  chanceBefore < LOST_CHANCE || (chanceBefore < NEARLY_LOST_CHANCE && chanceAfter < LOST_CHANCE);
+
+/** Longer mates are hard to see, and a winning side does not need them. */
+const SHORT_MATE = 3;
+
+/** True when a side had a mate in at most three moves and has no forced mate any more. */
+export function missesShortMate(before: EngineScore | undefined, after: EngineScore | undefined, isWhite: boolean): boolean {
+  const mateIn = (score: EngineScore | undefined) => (score?.type === 'mate' ? score.value * (isWhite ? 1 : -1) : 0);
+  const had = mateIn(before);
+  return had > 0 && had <= SHORT_MATE && after !== undefined && after.type !== 'mate';
+}
+
 /**
  * Classifies move quality with win-chance swing, estimated centipawn loss, and formatted scores.
  * Explicitly detects checkmate on `fenAfter` / `score mate 0` so delivering checkmate is never
@@ -519,7 +536,8 @@ export function classifyMoveVerdict(
       scoreAfterText,
     };
   }
-  if (drop >= 5.0) {
+  // A move that still wins can lose no win chance at all and yet miss a mate in one
+  if (drop >= 5.0 || (!isBestMove && missesShortMate(scoreBefore, evalAfterScore, isWhite))) {
     return {
       verdict: 'Inaccuracy',
       tone: 'inaccuracy',
@@ -540,6 +558,15 @@ export function classifyMoveVerdict(
     scoreBeforeText,
     scoreAfterText,
   };
+}
+
+/** The first line for the user to read: `plies` moves, and a move or two more when that is in the middle of a trade. */
+export function formatShortLine(fen: string, evalObj: EngineEval | null | undefined, plies: number): FormattedPvLine | undefined {
+  const moves = evalObj?.pvs?.[0]?.moves ?? [];
+  let end = plies;
+  // Two moves in a row to the same square: the second one takes back
+  while (end < plies + 3 && moves[end]?.slice(2, 4) === moves[end - 1]?.slice(2, 4)) end++;
+  return formatMultiPvLines(fen, evalObj, end)[0];
 }
 
 /**

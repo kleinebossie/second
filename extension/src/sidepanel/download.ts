@@ -1,21 +1,26 @@
 /** Downloads the model after the user asks for it. */
 
-import { removeObsoleteModelFiles } from '../runtime/modelMetadata.js';
+import { hasObsoleteModelFiles, removeObsoleteModelFiles, removeUnfinishedModelFiles } from '../runtime/modelMetadata.js';
+import { MODEL_SIZE_MB, SMALL_MODEL_TEXT } from '../runtime/modelShards.js';
 import {
   acquireWakeLockBestEffort,
   checkStorageQuotaForModel,
+  describeError,
   formatFriendlyError,
+  isLoadStopped,
   isWindowsPlatform,
   privateModeName,
   probePartialDownloadBytes,
   requestPersistentStorageBestEffort,
+  isModelBlocked,
 } from '../runtime/platform.js';
+import { saveSettings } from '../storage/settings.js';
 import { ui } from './elements.js';
 import { type ModelSize, panel } from './state.js';
 import { resolveStateMoveContext, scheduleLocalPreEval } from './evaluation.js';
 import { runExplanation } from './explain.js';
 import { formatBytesMb, makePreEvalKey } from './helpers.js';
-import { getModelRunner, updateSettingsModelCard } from './modelAccess.js';
+import { checkModelCachedDedup, getModelRunner, updateSettingsModelCard } from './modelAccess.js';
 import {
   checkModelBanner,
   hideDownloadProgress,
@@ -35,7 +40,7 @@ import {
 } from './view.js';
 
 /**
- * Verifies the browser storage quota before spending minutes downloading 508 MB - 1.2 GB, subtracting
+ * Verifies the browser storage quota before spending minutes downloading 510 MB - 1.2 GB, subtracting
  * resumable OPFS bytes and accounting for non-contiguous partial bytes reclaimed on truncate.
  * Shows a note and returns false when the model does not fit.
  */
@@ -51,6 +56,7 @@ async function hasRoomForModel(targetModel: ModelSize, approxSizeMB: number): Pr
   try {
     // Files from older versions must not count against the free space for this download
     await removeObsoleteModelFiles();
+    await removeUnfinishedModelFiles(targetModel);
     const partialInfo = await probePartialDownloadBytes(targetModel);
     const reclaimableBytes = Math.max(0, partialInfo.physicalBytes - partialInfo.resumableBytes);
     quotaCheck = await checkStorageQuotaForModel(
@@ -81,9 +87,9 @@ async function hasRoomForModel(targetModel: ModelSize, approxSizeMB: number): Pr
     if (
       targetModel === '2B' &&
       quotaCheck.availableMB !== undefined &&
-      quotaCheck.availableMB >= Math.ceil(508 * 1.15)
+      quotaCheck.availableMB >= Math.ceil(MODEL_SIZE_MB['0.8B'] * 1.15)
     ) {
-      ui.modelBannerDeviceText.textContent = `Low storage (${availText}, need ~${quotaCheck.requiredMB} MB for 2B)${privateHint}. Switch to 0.8B (~508 MB) instead.`;
+      ui.modelBannerDeviceText.textContent = `Low storage (${availText}, need ~${quotaCheck.requiredMB} MB for 2B)${privateHint}. Switch to ${SMALL_MODEL_TEXT} instead.`;
       ui.btnSwitch08b.style.display = 'inline-flex';
     } else {
       ui.modelBannerDeviceText.textContent = `Not enough browser storage (${availText}, need ~${quotaCheck.requiredMB} MB)${privateHint}. Free disk space and retry.`;
@@ -99,23 +105,21 @@ async function hasRoomForModel(targetModel: ModelSize, approxSizeMB: number): Pr
 
 async function downloadModel(): Promise<void> {
   if (panel.isDownloadingModel || panel.isProbingDownload || panel.isReloadingRuntime) return;
-  const isWindows = isWindowsPlatform();
-  if (
-    panel.lastHardwareSupport &&
-    (!panel.lastHardwareSupport.webAssemblySupported ||
-      (isWindows && panel.lastHardwareSupport.relaxedSimdSupported === false))
-  ) {
-    return;
-  }
+  if (isModelBlocked(panel.lastHardwareSupport)) return;
   const targetModel = panel.currentSettings.modelSize;
-  const approxSizeMB = targetModel === '0.8B' ? 508 : 1205;
-  // Read before the Windows storage check, which disables the button and drops its focus.
+  const approxSizeMB = MODEL_SIZE_MB[targetModel];
+  // Read before the storage check, which disables the button and drops its focus.
   const hadFocus = document.activeElement === ui.btnDownloadModel;
 
-  if (isWindows && !(await hasRoomForModel(targetModel, approxSizeMB))) return;
+  if (!(await hasRoomForModel(targetModel, approxSizeMB))) return;
 
   panel.isStartingModel = false;
   panel.isDownloadingModel = true;
+  // This is a choice for this size, so a failed download must not change it at the next start
+  if (!panel.currentSettings.modelSizeExplicit) {
+    panel.currentSettings = { ...panel.currentSettings, modelSizeExplicit: true };
+    void saveSettings({ modelSize: targetModel, modelSizeExplicit: true }).catch(() => {});
+  }
   let downloadSucceeded = false;
   let downloadFailed = false;
   ui.btnDownloadModel.disabled = true;
@@ -136,12 +140,11 @@ async function downloadModel(): Promise<void> {
     scheduleLocalPreEval(resolveStateMoveContext(panel.currentPageState));
   }
 
-  if (isWindows) {
-    panel.releaseDownloadWakeLock?.();
-    panel.releaseDownloadWakeLock = await acquireWakeLockBestEffort();
-  }
+  panel.releaseDownloadWakeLock?.();
+  panel.releaseDownloadWakeLock = await acquireWakeLockBestEffort();
 
   try {
+    if (!isWindowsPlatform()) await removeUnfinishedModelFiles(targetModel);
     const [runner, saved] = await Promise.all([getModelRunner(), probePartialDownloadBytes(targetModel)]);
     // Cancel was pressed before there was a load to stop
     if (ui.btnCancelDownload.disabled) throw new Error('Download cancelled');
@@ -152,10 +155,9 @@ async function downloadModel(): Promise<void> {
       },
       { forceReload: true, saved }
     );
-    if (isWindows) {
-      void requestPersistentStorageBestEffort();
-    }
+    void requestPersistentStorageBestEffort();
     downloadSucceeded = true;
+    panel.warmupUnavailable = false;
     panel.lastKnownModelCached = true;
     panel.modelMissing = false;
     updateSettingsModelCard(true);
@@ -168,8 +170,8 @@ async function downloadModel(): Promise<void> {
     ui.btnCancelDownload.style.display = 'none';
     hideDownloadProgress();
   } catch (err: any) {
-    const msg = String(err?.message || err || '');
-    const wasCancelled = /abort|cancel/i.test(msg);
+    const msg = describeError(err);
+    const wasCancelled = ui.btnCancelDownload.disabled || isLoadStopped(err);
     ui.downloadProgressTrack.classList.toggle('is-error', !wasCancelled);
     ui.downloadProgressRow.style.display = 'flex';
     ui.downloadProgressText.style.display = 'block';
@@ -178,21 +180,15 @@ async function downloadModel(): Promise<void> {
       panel.explainAfterDownloadKey = null;
       ui.downloadProgressTrack.style.display = 'none';
       ui.downloadProgressText.textContent = 'Download cancelled.';
-    } else if (isWindows) {
+    } else {
       const friendly = formatFriendlyError(msg, 'download');
       ui.downloadProgressText.textContent = friendly.message;
       if (friendly.suggest08B && targetModel === '2B') {
         ui.modelBannerDeviceNote.style.display = 'flex';
         ui.modelBannerDeviceNote.classList.add('is-error');
-        ui.modelBannerDeviceText.textContent = 'Try the lighter 0.8B model (~508 MB) for this device.';
+        ui.modelBannerDeviceText.textContent = `Try the lighter model ${SMALL_MODEL_TEXT} for this device.`;
         ui.btnSwitch08b.style.display = 'inline-flex';
       }
-    } else {
-      ui.downloadProgressText.textContent = /Failed to fetch|NetworkError|network error/i.test(msg)
-        ? 'Could not reach Hugging Face. Check your internet connection, then retry.'
-        : /quota|no space|disk is full/i.test(msg)
-          ? `Not enough free disk space. The model needs about ${approxSizeMB} MB. Free some space, then retry.`
-          : msg;
     }
     ui.downloadProgressMeta.textContent = '';
     downloadFailed = !wasCancelled;
@@ -203,6 +199,7 @@ async function downloadModel(): Promise<void> {
     panel.releaseDownloadWakeLock = null;
     panel.isDownloadingModel = false;
     panel.isStartingModel = false;
+    if (panel.hasOldModel) panel.hasOldModel = await hasObsoleteModelFiles();
     const cardHadFocus = ui.modelBanner.contains(document.activeElement);
     setModelBannerCopy();
     ui.btnCancelDownload.style.display = 'none';
@@ -235,6 +232,15 @@ async function downloadModel(): Promise<void> {
     }
     if (targetModel !== panel.currentSettings.modelSize) {
       void checkModelBanner();
+    } else if (!downloadSucceeded && (await checkModelCachedDedup(targetModel))) {
+      // All files are there: only the start of the model was stopped, or failed
+      updateSettingsModelCard(true);
+      if (downloadFailed) {
+        const modelTitle = document.getElementById('model-banner-title');
+        if (modelTitle) modelTitle.textContent = 'The model did not start';
+      } else {
+        await checkModelBanner();
+      }
     } else if (!downloadSucceeded) {
       void probePartialDownloadBytes(targetModel).then((partial) => {
         if (

@@ -4,47 +4,45 @@
 
 # Second
 
-Second is a free, open-source browser side panel for Lichess and Chess.com. Stockfish computes the evaluation and best move, and a small AI model running in your browser (`wllama` WebAssembly) writes a short plain-English explanation. It runs on Chrome, Edge, and desktop Firefox (153 or newer), with no account, API key, or telemetry.
+Second is a free, open-source browser side panel for Lichess and Chess.com. Stockfish computes the evaluation and best move, and a small AI model running in your browser (`wllama` WebAssembly) writes a short plain-English explanation. It runs on Chrome, Edge, and desktop Firefox (153 or newer), with no account, API key, or telemetry. **Review game** goes through a finished game with Stockfish, and **Practice** lets you replay your own mistakes.
 
-[Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Site](https://kleinebossie.github.io/second) · [Install (Chrome / Edge)](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb) · [Firefox (from source)](#where-it-works) · [HF Collection](https://huggingface.co/collections/joebos/second-11-local-chess-move-explainers-6b1a6652fa898c3e551234ec) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
+[Try Web Demo (No Install)](https://huggingface.co/spaces/joebos/second-chess-demo) · [Site](https://kleinebossie.github.io/second) · [Install (Chrome / Edge)](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb) · [Firefox](https://addons.mozilla.org/firefox/addon/second-ai-chess-coach/) · [HF Collection](https://huggingface.co/collections/joebos/second-12-local-chess-move-explainers-6b2f8c683319fd33e8aa3847) · [Eval Reports](eval/reports/) · [Privacy](docs/privacy.md) · [Sponsor](SPONSORS.md)
 
 <p align="center">
   <img src="media/second-demo-12s.gif" alt="Second explaining the blunder 3. e3 in the side panel, then locking on a live game" width="100%" />
 </p>
 
-> **Fair-play lock:** [`extension/src/lock.ts`](extension/src/lock.ts) locks first and only unlocks on analysis boards, Lichess studies, and games confirmed as finished by Lichess or Chess.com (requiring both a finished flag and a real result on Chess.com). Live games, unfinished daily or correspondence games, puzzles, broadcasts, and any page or game that cannot be verified stay locked, and an active board stays locked regardless of the server response. The lock checks only the tab next to the panel, not your other tabs or windows, so do not use Second while a live game is open elsewhere.
+> **Fair-play lock:** [`extension/src/lock.ts`](extension/src/lock.ts) locks first and unlocks only on analysis boards, Lichess studies, and confirmed finished Lichess or Chess.com games (requiring a finished flag and real result on Chess.com). Live games, unfinished daily or correspondence games, puzzles, broadcasts, unverified pages, and active boards (regardless of server response) stay locked. It also locks while you play in another Lichess or Chess.com tab of the same browser, without sending tab data anywhere. It cannot see other browsers, private windows without the extension, phones, or apps, so do not use Second during a game.
 
-> **Accuracy:** Trust Stockfish for the evaluation, verdict, and best move; a small local AI model writes the words and can get details wrong. Second checks each sentence against the board and engine and removes ones proved false ([`claimGuard.ts`](extension/src/core/claimGuard.ts)), but more than half of the explanations still have a wrong detail when judged strictly. In blind tests on new Lichess positions (AI reviewers with an engine), explanations with a false claim fell from 74 (v1.1.3) to 59 of 100 with `0.8B`, and from 44 to 38 of 60 with `2B`. Reviewers preferred the new text 57 to 32 and 35 to 13. These were earlier v1.1.4 builds, and with the engine settings of the extension 59 could be up to 62 ([data and notes](eval/reports/claim-check-v1.1.4.json)).
+> **Accuracy:** Trust Stockfish for the score, verdict, and best move; a small local AI model writes the words and can still get details wrong. Even after [`claimGuard.ts`](extension/src/core/claimGuard.ts) removes sentences proved false, more than one in three `0.8B` explanations and more than one in four for `2B` still have a wrong detail when judged strictly. Comparing v1.2.0 (1.2 models) against v1.1.4 (1.1 models) in a blind test on 293 new Lichess positions (AI reviewers with an engine), explanations with a false claim fell from 186 to 111 for `0.8B` (new text preferred 186 to 77) and 180 to 81 for `2B` (199 to 73) ([data and notes](eval/reports/claim-check-v1.2.0.json)).
 
-## Example (Trompowsky Attack, `Second-1.1-0.8B`)
+## Example (Trompowsky Attack, `Second-1.2-0.8B`)
 
 After `1. d4 Nf6 2. Bg5 c6`, White plays `3. e3`.
 
-- **Stockfish:** `Blunder`, `-4.4`, best move `Nd2`.
-- **Second:** *"The move e3 is a blunder because it ignores the immediate threat of Qa5+. This check forks the white king and bishop, forcing White to lose the g5 bishop. The best move is Nd2, which develops the knight safely and avoids this tactical disaster. Playing Nd2 keeps material equal and allows White to continue the game without falling behind in the opening phase."*
+- **Stockfish:** `Blunder`, `-4.3`, best move `Nf3`.
+- **Second:** *"The move e3 is a blunder because it ignores the immediate threat. Black replies with Qa5+, checking the king and attacking the bishop on g5. This fork wins the bishop and leaves Black winning. The best move is Nf3. This develops the knight safely and prepares for castling. Unlike e3, playing Nf3 keeps White slightly better and avoids losing material."*
 
-This is a clean example. More than half of the explanations still contain at least one wrong detail when judged strictly, as noted above.
+This is a clean example. More than one in three `0.8B` explanations and more than one in four `2B` explanations still have a wrong detail when judged strictly, as noted above.
 
-## Models (`testset-1.1`, 320 Items)
+## Models
 
-Measured on December 3 with that build's fact extractor. Run again with the v1.1.4 facts and claim check, `0.8B` fails 6 of 320 items and `2B` fails 14. With v1.1.3 that was 5 and 10, so v1.1.4 is not better on this scripted test: its gains show in the blind tests above ([data](eval/reports/hard-fail-v1.1.4.json)). Six of the 14 fail only because they name no positional idea. `4B` was not re-measured.
+The extension ships with `Second-1.2-0.8B` (default) and `Second-1.2-2B` (larger). There is no 1.2 release of `4B` or `27B`; `Second-1.1-4B` stays on Hugging Face for desktop programs. Below, the provably false column tests the shipped files on 600 unseen positions without the extension's claim check, and the blind column compares v1.2.0 with the 1.2 models against v1.1.4 with 1.1 on 293 new Lichess positions.
 
-Hard-fail counts only errors a script can prove, so it is much lower than the share of explanations with any wrong detail. The extension ships with `0.8B` (default) and `2B` (larger); `4B` is on Hugging Face for desktop runners.
+| Model | Size (`Q4_K_M`) | Provably false texts | Blind test: texts with a false claim | Report |
+| :--- | :--- | :--- | :--- | :--- |
+| [`Second-1.2-0.8B`](https://huggingface.co/joebos/Second-1.2-0.8B-GGUF) (Default) | ~510 MB | 7.0% (was 33.0%) | 111 of 293 (was 186) | [Report](eval/reports/Second-1.2.md) |
+| [`Second-1.2-2B`](https://huggingface.co/joebos/Second-1.2-2B-GGUF) (Larger) | ~1.2 GB | 2.2% (was 24.3%) | 81 of 293 (was 180) | [Report](eval/reports/Second-1.2.md) |
+| [`Second-1.1-4B`](https://huggingface.co/joebos/Second-1.1-4B-GGUF) (Desktop) | ~2.5 GB | not measured | not measured | [Report](eval/reports/Second-1.1-4B.md) |
 
-| Model | Size (`Q4_K_M`) | Hard-Fail (`Reward v3`) | Verdict Acc. | Rubric (`gemini-3.8-flash`) | Report |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| [`Second-1.1-0.8B`](https://huggingface.co/joebos/Second-1.1-0.8B-GGUF) (Default) | ~508 MB | `2.81%` (9/320) | `99.48%` | `3.54 / 5.0` | [Report](eval/reports/Second-1.1-0.8B.md) |
-| [`Second-1.1-2B`](https://huggingface.co/joebos/Second-1.1-2B-GGUF) | ~1.2 GB | `2.81%` (9/320) | `100.0%` | `3.60 / 5.0` | [Report](eval/reports/Second-1.1-2B.md) |
-| [`Second-1.1-4B`](https://huggingface.co/joebos/Second-1.1-4B-GGUF) (Desktop) | ~2.5 GB | `3.75%` (12/320) | `99.44%` | `3.75 / 5.0` | [Report](eval/reports/Second-1.1-4B.md) |
-
-All three were distilled from [`Second-1.1-27B`](https://huggingface.co/joebos/Second-1.1-27B) and trained with SFT + GRPO under 11 deterministic chess checks (using byte-identical [`core/python`](core/python/) / [`core/ts`](core/ts/) fact extraction). Failure cases are public in [`eval/reports/`](eval/reports/).
+In 1.1, 35% of training texts had a provably false sentence, which the models copied. For 1.2, the 27B teacher wrote new texts (two each for 8,000 prompts) and only those without a provably false sentence were kept (6,790 prompts). Reinforcement learning (GRPO) then penalized provably false sentences and empty ones that say nothing about the position, with a stricter second round for `2B`, and the 4-bit files now use importance-matrix compression. See [how 1.2 was trained](docs/TRAINING_1_2.md) and the [report](eval/reports/Second-1.2.md).
 
 ## Where it works
 
 Second supports standard chess and Chess960 on **Lichess** (analysis boards, studies, and finished games) and **Chess.com** (finished live and daily games on both the game and game review pages, plus the analysis board with side variations). On Chess.com, studies/lessons/library, events and broadcasts, and bot games on the play page are not supported. Second is not affiliated with Lichess or Chess.com.
 
 - **Chrome and Edge:** Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb). Lichess works without extra permissions; Chess.com access is optional. On a Chess.com page, click **Use Second on Chess.com** in the panel to grant access once, and you can revoke it anytime in your browser's extension settings.
-- **Firefox:** Desktop Firefox 153 or newer (not Firefox for Android). Second opens as a sidebar with the same engine, models, and lock (shortcuts: `Alt+Shift+J` opens it, `Alt+Shift+Q` explains the move); access to both sites is included at install and can be withdrawn per site. The add-on is not on Mozilla Add-ons yet. Until it is listed, build it from source below and load `extension/dist-firefox/manifest.json` temporarily via `about:debugging`.
+- **Firefox:** Install from [Mozilla Add-ons](https://addons.mozilla.org/firefox/addon/second-ai-chess-coach/). Desktop Firefox 153 or newer (not Firefox for Android). Second opens as a sidebar with the same engine, models, and lock (shortcuts: `Alt+Shift+J` opens it, `Alt+Shift+Q` explains the move); access to both sites is included at install and can be withdrawn per site. Firefox gives add-ons one processor thread, so writing takes longer: about 20 seconds with `0.8B` and 50 with `2B` on a laptop where Chrome needs 4 and 7.
 
 ## Development
 
@@ -67,4 +65,4 @@ python3 site/build.py
 ## Licenses
 
 - **Models, core, training, eval:** [Apache 2.0](LICENSE)
-- **Browser extension (`extension/`):** [GPLv3](extension/LICENSE) (bundles Stockfish)
+- **Browser extension (`extension/`):** [GPLv3](extension/LICENSE) (bundles Stockfish, and the cburnett chess pieces by Colin M.L. Burnett, GPLv2+)

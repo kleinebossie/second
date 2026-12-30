@@ -138,6 +138,18 @@ export function forkIsReal(k: ClaimPosition, claim: Claim): boolean {
   return forker !== undefined && k.positions.some((p) => [...p.board[forker.toLowerCase() as Role]].some((from) => forksFrom(p, from)));
 }
 
+/** Return true when the move that a sentence is about opens a line from another piece to each piece it names. */
+export function discoveredIsReal(k: ClaimPosition, claim: Claim): boolean {
+  const target = /\bdiscovered attack (?:on|against) (?:[\w']+ ){0,3}?(queen|rook|bishop|knight)\b/i.exec(claim.sentence);
+  if (!target) return false;
+  const role = target[1].toLowerCase() as Role;
+  return afterNamedMoves(k, claim).some(({ move, from, to }) =>
+    [...to.board.pieces(to.turn, role)].some((sq) =>
+      to.kingAttackers(sq, from.turn, to.board.occupied).without(move.to).diff(from.kingAttackers(sq, from.turn, from.board.occupied)).nonEmpty()
+    )
+  );
+}
+
 /** Return true when a line piece attacks a piece with another one behind it that is worth no more. */
 export function skewerIsReal(k: ClaimPosition, claim: Claim): boolean {
   const said = rolesSaid(claim.sentence, SKEWER_RE);

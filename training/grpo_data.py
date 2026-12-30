@@ -28,6 +28,7 @@ from rewards.api import (
     reward_style_fn,
     score_completion,
 )
+from rewards.claim_check import ClaimCheckStoppedError
 from training.sft_data import (
     ALLOWED_BASE_MODELS,
     _read_yaml_file,
@@ -36,8 +37,10 @@ from training.sft_data import (
 
 logger: logging.Logger = logging.getLogger(__name__)
 
+# One text can be impossible to score. Many in a row mean that something is broken.
+MAX_FAILED_IN_A_ROW = 32
 ALLOWED_LOSS_TYPES: set[str] = {"grpo", "bnpo", "dr_grpo", "dapo"}
-ALLOWED_REWARD_VERSIONS: set[str] = {"v1", "v2", "v3"}
+ALLOWED_REWARD_VERSIONS: set[str] = {"v1", "v2", "v3", "v4"}
 ALLOWED_MULTI_OBJECTIVE_AGGREGATIONS: set[str] = {
     "sum_then_normalize",
     "normalize_then_sum",
@@ -158,7 +161,7 @@ def load_grpo_config(
         raise ValueError(
             f"Invalid beta: expected 0.0 <= beta <= 0.5, got {beta}"
         )
-    min_allowed_steps = 150 if reward_version in ("v2", "v3") else 300
+    min_allowed_steps = 150 if reward_version != "v1" else 300
     if not (isinstance(max_steps, int) and min_allowed_steps <= max_steps <= 600):
         raise ValueError(
             f"Invalid max_steps: expected {min_allowed_steps} <= max_steps <= 600, got {max_steps}"
@@ -249,9 +252,12 @@ def load_rl_prompt_records(
     max_prompts: int | None = None,
     seed: int = 42,
     shuffle: bool = True,
+    keep_engine: bool = False,
 ) -> list[dict[str, Any]]:
     """Load prompt records for reinforcement learning from a JSONL file.
 
+    If keep_engine is True, add an engine column for Reward v4. If a record has no
+    eval_before, raise ValueError.
     If the file does not exist, raise FileNotFoundError.
     Format each prompt with the non-thinking chat template.
     Remove heavy Stockfish evaluation fields to save memory.
@@ -285,6 +291,14 @@ def load_rl_prompt_records(
 
             # Set prompt column for TRL GRPOTrainer
             rec["prompt"] = rec["chat_prompt"]
+
+            # Reward v4 reads the engine lines back from one JSON column
+            if keep_engine:
+                if not rec.get("eval_before"):
+                    raise ValueError(f"RL prompt {rec.get('id')} has no engine lines.")
+                rec["engine"] = json.dumps(
+                    {k: rec.get(k) for k in ("fen", "move_uci", "eval_before", "eval_after")}
+                )
 
             # Remove heavy Stockfish PV data to conserve memory
             rec.pop("eval_before", None)
@@ -539,13 +553,16 @@ def build_multi_objective_reward_funcs(
                     monitor.reward_version = prev_ver
             else:
                 results = []
-                for p_item, c_item in zip(prompts, completions):
+                engines = kwargs.get("engine") or [None] * len(prompts)
+                for p_item, c_item, engine in zip(prompts, completions, engines):
                     p_str = _extract_content(p_item, role_target="user")
                     c_str = _extract_content(c_item, role_target="assistant")
                     try:
                         results.append(
-                            score_completion(p_str, c_str, reward_version=active_ver)
+                            score_completion(p_str, c_str, reward_version=active_ver, engine=engine)
                         )
+                    except ClaimCheckStoppedError:
+                        raise
                     except Exception as exc:
                         logger.warning("Scoring failed in GDPO stream: %s", exc)
                         results.append(None)
@@ -646,6 +663,7 @@ class MonitoredGRPOReward:
         self.step_summaries: list[dict[str, Any]] = []
         self.sampled_outputs: dict[int, list[dict[str, Any]]] = {}
         self.last_results: list[Any] = []
+        self.failed_in_a_row: int = 0
 
     def summarize_window(self) -> dict[str, Any]:
         """Summarize diagnostics across the current batch window.
@@ -686,7 +704,8 @@ class MonitoredGRPOReward:
         batch_violations = 0
         motif_keywords = ("fork", "pin", "skewer", "checkmate", "mate", "discovered")
 
-        for prompt_item, completion_item in zip(prompts, completions):
+        engines = kwargs.get("engine") or [None] * len(prompts)
+        for prompt_item, completion_item, engine in zip(prompts, completions, engines):
             prompt_str = _extract_content(prompt_item, role_target="user")
             completion_str = _extract_content(
                 completion_item, role_target="assistant"
@@ -705,6 +724,7 @@ class MonitoredGRPOReward:
                     prompt_str,
                     completion_str,
                     reward_version=self.reward_version,
+                    engine=engine,
                 )
                 batch_results.append(result)
                 reward_val = float(result.reward)
@@ -716,7 +736,15 @@ class MonitoredGRPOReward:
                     result.soft_scores.get("better_move", 0.0) >= 1.0
                     or any(m in text_lower for m in motif_keywords)
                 )
+                self.failed_in_a_row = 0
+            except ClaimCheckStoppedError:
+                raise
             except Exception as exc:
+                self.failed_in_a_row += 1
+                if self.failed_in_a_row >= MAX_FAILED_IN_A_ROW:
+                    raise RuntimeError(
+                        f"Scoring failed {self.failed_in_a_row} times in a row, so the rewards mean nothing: {exc}"
+                    ) from exc
                 logger.warning("Scoring failed in MonitoredGRPOReward: %s", exc)
                 batch_results.append(None)
                 reward_val = -1.0

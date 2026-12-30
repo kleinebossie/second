@@ -10,7 +10,6 @@
 
 import type { ExtensionMessage, TabBadgeState } from './types.js';
 import {
-  hasPanelPerWindow,
   isWindowsPlatform,
   PENDING_EXPLAIN_COMMAND_KEY,
   type PendingExplainCommand,
@@ -61,12 +60,10 @@ function applyTabBadge(tabId: number | undefined, state: TabBadgeState): void {
 export function handleBackgroundCommand(command: string, tab?: chrome.tabs.Tab): void {
   if (command !== 'explain-move') return;
 
-  const opensPanel = hasPanelPerWindow();
   firefoxSidebar()?.open().catch(() => {});
-  // On Windows, detect OS synchronously so cold-waking SWs preserve the user-gesture token
-  // required by chrome.sidePanel.open(), letting the shortcut work even if the panel was closed.
+  // Open the panel at once: chrome.sidePanel.open() only works during the key press. The shortcut
+  // then also works when the panel was closed.
   if (
-    opensPanel &&
     typeof chrome !== 'undefined' &&
     chrome.sidePanel &&
     typeof chrome.sidePanel.open === 'function' &&
@@ -77,14 +74,12 @@ export function handleBackgroundCommand(command: string, tab?: chrome.tabs.Tab):
     });
   }
 
-  const commandId = opensPanel
-    ? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    : undefined;
+  const commandId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const msg: ExtensionMessage = {
     type: 'COMMAND_EXPLAIN_MOVE',
     tabId: typeof tab?.id === 'number' ? tab.id : undefined,
     windowId: typeof tab?.windowId === 'number' ? tab.windowId : undefined,
-    ...(commandId ? { commandId } : {}),
+    commandId,
   };
 
   if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
@@ -92,11 +87,11 @@ export function handleBackgroundCommand(command: string, tab?: chrome.tabs.Tab):
     // Side panel for this window was closed and is still booting (including when
     // another window's open panel answered `{ ack: false }`): queue a short-lived pending command
     // in session storage so the target window's panel executes it right after initialization.
-    if (opensPanel && chrome.storage?.session?.set) {
+    if (chrome.storage?.session?.set) {
       const pending: PendingExplainCommand = {
         tabId: typeof tab?.id === 'number' ? tab.id : undefined,
         windowId: typeof tab?.windowId === 'number' ? tab.windowId : undefined,
-        ...(commandId ? { commandId } : {}),
+        commandId,
         createdAt: Date.now(),
       };
       void Promise.resolve(
@@ -106,7 +101,7 @@ export function handleBackgroundCommand(command: string, tab?: chrome.tabs.Tab):
   };
   Promise.resolve(chrome.runtime.sendMessage(msg))
     .then((response: any) => {
-      if (opensPanel && response?.ack !== true) {
+      if (response?.ack !== true) {
         queuePendingCommand();
       }
     })

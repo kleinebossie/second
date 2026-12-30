@@ -30,7 +30,15 @@ cd extension && npm run build:firefox && cd ../media/tools
 node check-firefox.mjs
 ```
 
-This installs the add-on in the installed Firefox with a new profile, opens the real sidebar and runs the same checks. Set `FIREFOX_PATH` to use another Firefox.
+This installs the add-on in the installed Firefox with a new profile, opens the real sidebar and runs the same checks. Set `FIREFOX_PATH` to use another Firefox. On Ubuntu, where `firefox` starts the snap, use `FIREFOX_PATH=/snap/firefox/current/usr/lib/firefox/firefox`.
+
+To check a real explanation, download a model with the built extension and explain two moves with it (0.5 GB, or 1.2 GB with `2B`):
+
+```bash
+EXT=/tmp/second-build node check-model.mjs
+```
+
+GitHub runs this every week and after a release ([`model-check.yml`](../../.github/workflows/model-check.yml)).
 
 To check an update while a Lichess page is open, build the old version in another folder and run:
 

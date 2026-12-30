@@ -34,13 +34,19 @@ interface SessionState {
   lastKnownModelCached: boolean;
   /** True only after a cache check confirmed that the selected model is not on this device. */
   modelMissing: boolean;
+  /** A model of an older version is still on disk, so the card offers an update instead of a first download. */
+  hasOldModel: boolean;
   /** Move key the user asked to explain before the model was downloaded. */
   explainAfterDownloadKey: string | null;
   isStartingModel: boolean;
   currentSettings: ExtensionSettings;
   currentPageState: BoardPageState | null;
+  /** The state of this tab, while a game in another tab keeps the panel locked. */
+  heldPageState: BoardPageState | null;
   settingsReady: boolean;
   isGenerating: boolean;
+  /** The user looks for a better move, so nothing may show it. */
+  isPracticing: boolean;
   isDownloadingModel: boolean;
   isReloadingRuntime: boolean;
   isSavingRating: boolean;
@@ -62,6 +68,8 @@ interface SessionState {
   lastBadgeState: TabBadgeState | null;
   lastBadgeTabId: number | null;
   currentMoveCtx: MoveContext | null;
+  /** The mistake that Practice explains while its board shows the position before it. */
+  shownMistake: MoveContext | null;
   currentEvalBefore: EngineEval | null;
   currentVerdictResult: MoveVerdictResult | null;
   currentFormattedPvs: FormattedPvLine[];
@@ -95,12 +103,15 @@ const freshSession = (): SessionState => ({
   inFlightCacheModel: null,
   lastKnownModelCached: false,
   modelMissing: false,
+  hasOldModel: false,
   explainAfterDownloadKey: null,
   isStartingModel: false,
   currentSettings: { ...DEFAULT_SETTINGS },
   currentPageState: null,
+  heldPageState: null,
   settingsReady: false,
   isGenerating: false,
+  isPracticing: false,
   isDownloadingModel: false,
   isReloadingRuntime: false,
   isSavingRating: false,
@@ -122,6 +133,7 @@ const freshSession = (): SessionState => ({
   lastBadgeState: null,
   lastBadgeTabId: null,
   currentMoveCtx: null,
+  shownMistake: null,
   currentEvalBefore: null,
   currentVerdictResult: null,
   currentFormattedPvs: [],

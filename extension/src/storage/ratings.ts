@@ -1,7 +1,7 @@
 /**
  * User Ratings Storage and Export Controller.
  *
- * Implements user feedback collection per PLAN.md Section 9.6:
+ * Implements user feedback collection:
  * - Saves thumbs up/down ratings with full context (FEN, move, prompt, model output, timestamps).
  * - Persists in chrome.storage.local.
  * - Exports formatted JSON dataset for Phase 12 active learning retraining.

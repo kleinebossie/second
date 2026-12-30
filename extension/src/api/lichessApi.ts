@@ -4,6 +4,7 @@
  */
 
 import type { ApiGameData } from '../types.js';
+import { lichessResignation } from '../lock.js';
 
 export type { ApiGameData };
 
@@ -122,7 +123,7 @@ export async function fetchLichessGameApi(
             ? data.variant.key
             : undefined;
 
-      const result: ApiGameData = { moves, whitePlayer, blackPlayer, opening, initialFen, variant };
+      const result: ApiGameData = { moves, whitePlayer, blackPlayer, opening, initialFen, variant, resignedBy: lichessResignation(data) };
       setApiGameCache(gameId, result);
       return result;
     } catch {

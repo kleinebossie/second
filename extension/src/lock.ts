@@ -1,7 +1,7 @@
 /**
  * Live-Game Lock (Fail Closed) for Second Chess Assistant.
  *
- * Implements strict fair-play verification per PLAN.md Section 9.3:
+ * Implements strict fair-play verification:
  * - Allowed: analysis boards, studies, and game pages where the site confirms the game has ended.
  * - Disallowed: active live games, puzzles, storm, racer, streak, TV, or unconfirmed games.
  * - Fail closed: if the API request fails, times out, or returns an ambiguous status -> LOCKED.
@@ -45,6 +45,8 @@ export type AccessEvaluation =
   | { allowed: false; reason: string; pageType: 'puzzle' | 'other' };
 
 export const LOCK_OFF_MESSAGE = 'Second is off during live games. Open the game after it ends.';
+export const OTHER_TAB_GAME_MESSAGE =
+  'You are playing in another tab. Second is off until that game ends or you close the tab.';
 export const PUZZLE_OFF_MESSAGE = 'Second is off during puzzles and tactical challenges.';
 export const VERIFYING_GAME_MESSAGE = 'Checking that this game has ended.';
 export const CHECK_FAILED_MESSAGE =
@@ -285,6 +287,12 @@ export function clearGameStatusCache(): void {
   cooldownUntil.chesscom = 0;
 }
 
+/** The side that resigned, from a game in Lichess's JSON. */
+export function lichessResignation(game: any): ApiGameData['resignedBy'] {
+  if (game?.status !== 'resign') return undefined;
+  return game.winner === 'white' ? 'black' : game.winner === 'black' ? 'white' : undefined;
+}
+
 function parseApiGameDataFromStatusPayload(data: any): ApiGameData | undefined {
   if (!data || typeof data !== 'object') return undefined;
   const hasGameDetails =
@@ -310,7 +318,7 @@ function parseApiGameDataFromStatusPayload(data: any): ApiGameData | undefined {
         ? data.variant.key
         : undefined;
 
-  return { moves, whitePlayer, blackPlayer, opening, initialFen, variant };
+  return { moves, whitePlayer, blackPlayer, opening, initialFen, variant, resignedBy: lichessResignation(data) };
 }
 
 export interface CheckGameStatusOptions {
@@ -388,6 +396,8 @@ async function askChesscom(gameId: string, request: GameRequest): Promise<GameAn
       : [await ask(kind)];
   const games = answers.filter((game) => game !== undefined);
   if (games.length === 0 || games.includes(null)) return { unclear: 'No clear answer about this game' };
+  // A live game that is still running also answers 404, so a finished daily game proves nothing here
+  if (kind === 'any' && answers[0] === undefined) return { unclear: 'A live game with this number can be running' };
   return games.find((game) => !game!.isFinished) ?? games[0]!;
 }
 
@@ -555,4 +565,18 @@ export async function evaluatePageAccess(
         pageType: 'other',
       };
   }
+}
+
+/** The address without query, hash and closing slash. Lichess rewrites the hash after every move. */
+export function pageKeyOf(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl, 'https://lichess.org');
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return rawUrl.split('#')[0].replace(/\/+$/, '');
+  }
+}
+
+export function isSamePage(a: string, b: string): boolean {
+  return a === b || pageKeyOf(a) === pageKeyOf(b);
 }

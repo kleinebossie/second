@@ -25,5 +25,16 @@ try{
     if(!await keepsBoard()) throw new Error('it changed to the other window');
     await c.chrome(()=>[...Services.wm.getEnumerator('navigator:browser')].filter(w=>w!==window).forEach(w=>w.close())); await sleep(500);
     if(!await keepsBoard()) throw new Error('it changed when the other window closed');});
+  await step('own live game in a second window: locks, and unlocks after that window closes',async()=>{
+    const isLocked=()=>c.panel(()=>/Locked/.test(document.querySelector('#status-indicator').textContent));
+    await c.goto('https://lichess.org/analysis'); await waitFor(async()=>!await isLocked());
+    await c.chrome(()=>openTrustedLinkIn('https://lichess.org/play0001','window')); await sleep(3000); await c.tab(()=>window.go(7));
+    await waitFor(isLocked,8000); await c.chrome(()=>[...Services.wm.getEnumerator('navigator:browser')].filter(w=>w!==window).forEach(w=>w.close()));
+    await waitFor(async()=>!await isLocked(),8000);});
+  await step('own chess.com game in a window that the panel never showed: locks without a move on the board',async()=>{
+    const isLocked=()=>c.panel(()=>/Locked/.test(document.querySelector('#status-indicator').textContent));
+    await c.chrome(()=>openTrustedLinkIn('https://www.chess.com/fr/play/online','window'));
+    await waitFor(isLocked,8000); await c.chrome(()=>[...Services.wm.getEnumerator('navigator:browser')].filter(w=>w!==window).forEach(w=>w.close()));
+    await waitFor(async()=>!await isLocked(),8000);});
 }finally{await c.close();}
 report();

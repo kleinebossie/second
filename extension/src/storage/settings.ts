@@ -45,6 +45,15 @@ function ensureSettingsCacheBinding(): chrome.storage.LocalStorageArea | undefin
   return storageApi;
 }
 
+/** Calls `listener` with the new settings when a panel in any window saves them. */
+export function onSettingsSaved(listener: (settings: ExtensionSettings) => void): void {
+  if (typeof chrome === 'undefined') return;
+  chrome.storage?.onChanged?.addListener?.((changes, areaName) => {
+    const saved = areaName === 'local' ? changes[SETTINGS_KEY]?.newValue : undefined;
+    if (saved !== undefined) listener(sanitizeSettings(saved));
+  });
+}
+
 function enqueueSettingsWrite<T>(task: () => Promise<T>): Promise<T> {
   const run = settingsWriteQueue.then(task, task);
   settingsWriteQueue = run.then(
@@ -72,6 +81,9 @@ function sanitizeSettings(raw: unknown): ExtensionSettings {
         ? obj.showBoardArrows
         : DEFAULT_SETTINGS.showBoardArrows,
   };
+  if (typeof obj.singleKeyShortcuts === 'boolean') {
+    result.singleKeyShortcuts = obj.singleKeyShortcuts;
+  }
   if (typeof obj.modelSizeExplicit === 'boolean') {
     result.modelSizeExplicit = obj.modelSizeExplicit;
   }

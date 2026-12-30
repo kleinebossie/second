@@ -130,6 +130,14 @@ def strip_vision_parameters(
     return state_dict, len(keys_to_remove)
 
 
+def stop_after_answer(model: Any, tokenizer: Any) -> None:
+    """Let the model stop at the end of its answer. The base model only stops at the end of a document."""
+    config = getattr(model, "generation_config", None)
+    stop_ids = tokenizer.convert_tokens_to_ids(["<|im_end|>", "<|endoftext|>"])
+    if config is not None and all(isinstance(i, int) for i in stop_ids):
+        config.eos_token_id = stop_ids
+
+
 def merge_and_export_lora(
     base_model_path: str = DEFAULT_BASE_MODEL,
     adapter_dir: Path | str = DEFAULT_ADAPTER_DIR,
@@ -138,6 +146,7 @@ def merge_and_export_lora(
     torch_dtype: str = "bfloat16",
     device_map: str = "cpu",
     dry_run: bool = False,
+    revision: str | None = None,
 ) -> Path:
     """Load base model, merge LoRA adapter, strip vision layers, and save safetensors.
 
@@ -189,7 +198,7 @@ def merge_and_export_lora(
     resolved_dtype = dtype_map.get(torch_dtype, torch.bfloat16)
 
     LOGGER.info("Loading tokenizer from '%s'...", base_model_path)
-    tokenizer = AutoTokenizer.from_pretrained(base_model_path, trust_remote_code=True)
+    tokenizer = AutoTokenizer.from_pretrained(base_model_path, trust_remote_code=True, revision=revision)
 
     causal_dtype_key = _resolve_dtype_kwarg(transformers, AutoModelForCausalLM)
     try:
@@ -198,6 +207,7 @@ def merge_and_export_lora(
             **{causal_dtype_key: resolved_dtype},
             device_map=device_map,
             trust_remote_code=True,
+            revision=revision,
         )
     except ModuleNotFoundError as exc:
         if "qwen3_5" in str(exc).lower():
@@ -220,6 +230,7 @@ def merge_and_export_lora(
             **{vlm_dtype_key: resolved_dtype},
             device_map=device_map,
             trust_remote_code=True,
+            revision=revision,
         )
 
     if strip_vision:
@@ -235,6 +246,7 @@ def merge_and_export_lora(
     LOGGER.info("Merging LoRA weights with base model...")
     merged_model = peft_model.merge_and_unload()
     merged_model.eval()
+    stop_after_answer(merged_model, tokenizer)
 
     resolved_arch = (
         _resolve_causal_architecture(merged_model.config, merged_model)
@@ -467,6 +479,7 @@ def main() -> None:
         action="store_true",
         help="Simulate execution without loading large model weights",
     )
+    parser.add_argument("--revision", help="Exact version of the base model on Hugging Face")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
@@ -478,6 +491,7 @@ def main() -> None:
         torch_dtype=args.torch_dtype,
         device_map=args.device_map,
         dry_run=args.dry_run,
+        revision=args.revision,
     )
 
 

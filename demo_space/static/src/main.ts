@@ -4,7 +4,7 @@
  * Supports:
  * 1. Instant <100 ms verified preset examples (zero model download).
  * 2. Shareable #preset= and #fen=&move= hash deep-links.
- * 3. Full client-side Stockfish WASM + Second-1.1-0.8B / 2B (wllama WASM) inference
+ * 3. Full client-side Stockfish WASM + Second-1.2-0.8B / 2B (wllama WASM) inference
  *    for any user-pasted PGN or FEN.
  */
 
@@ -13,14 +13,15 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { parsePgn, startingPosition } from 'chessops/pgn';
 import { makeSan, parseSan } from 'chessops/san';
 import { makeUci, parseUci } from 'chessops/util';
+import { type ClaimContext, createClaimGuard } from '../../../extension/src/core/claimGuard.js';
 import {
   SYSTEM_MESSAGE,
-  buildUserMessage,
-  classifyVerdict,
-  formatQwenChatPrompt,
-} from '../../../core/ts/src/index.js';
+  buildPromptForInference,
+  type Verdict,
+} from '../../../extension/src/core/promptBuilder.js';
+import { classifyMoveVerdict, evalToWhiteWinChance, formatEngineScore } from '../../../extension/src/core/analysisInsights.js';
+import { describeGameEnd } from '../../../extension/src/core/moveReason.js';
 import { StockfishEngine } from '../../../extension/src/engine/stockfish.js';
-import { CloudEvalClient } from '../../../extension/src/engine/cloudEval.js';
 import { ModelRunner, type ModelKey } from '../../../extension/src/runtime/modelRunner.js';
 import type { EngineEval } from '../../../extension/src/types.js';
 import {
@@ -78,8 +79,8 @@ const SAMPLE_PGN_LABEL = 'Sample PGN: 4... Nxe4?';
 const SAMPLE_PGN_TEXT = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 Nxe4';
 
 const MODEL_UI_LABELS: Record<ModelKey, { short: string; size: string }> = {
-  '2B': { short: 'Second-1.1-2B', size: '~1.2 GB' },
-  '0.8B': { short: 'Second-1.1-0.8B', size: '~508 MB' },
+  '2B': { short: 'Second-1.2-2B', size: '~1.2 GB' },
+  '0.8B': { short: 'Second-1.2-0.8B', size: '~510 MB' },
 };
 
 const presetStrip = document.getElementById('preset-strip') as HTMLDivElement;
@@ -91,7 +92,6 @@ const explainBtn = document.getElementById('btn-explain') as HTMLButtonElement;
 const copyLinkBtn = document.getElementById('btn-copy-link') as HTMLButtonElement;
 const flipBtn = document.getElementById('btn-flip') as HTMLButtonElement;
 const moveSelect = document.getElementById('move-select') as HTMLSelectElement;
-const levelSelect = document.getElementById('level-select') as HTMLSelectElement;
 const detailSelect = document.getElementById('detail-select') as HTMLSelectElement;
 const statusEl = document.getElementById('status') as HTMLDivElement;
 const progressBar = document.getElementById('download-progress') as HTMLDivElement;
@@ -107,17 +107,18 @@ const promptDebugEl = document.getElementById('prompt-debug') as HTMLPreElement;
 const themeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.theme-btn'));
 
 const stockfish = new StockfishEngine({
-  workerScriptUrl: './engine/stockfish.wasm.js',
+  workerScriptUrl: './engine/stockfish-18-lite-single.js',
   defaultDepth: 15,
   defaultTimeMs: 1800,
 });
-const cloudEval = new CloudEvalClient({ enabled: true });
 const runner = new ModelRunner();
 
 let currentMoves: SelectableMove[] = [];
 let currentBaseFen = makeFen(Chess.default().toSetup());
 let activePreset: InstantPreset | null = null;
 let activeTheme: BoardThemeId = 'sheet';
+/** The extension has one level. Two saved examples and old links use the other one. */
+let currentLevel: DemoLevel = 'club';
 let orientation: 'white' | 'black' = 'white';
 let currentDisplayFen = currentBaseFen;
 let currentHighlights: number[] = [];
@@ -133,10 +134,6 @@ const cachedModelMap: Record<ModelKey, boolean> = {
 
 function getSelectedModel(): ModelKey {
   return modelSelect.value === '0.8B' ? '0.8B' : '2B';
-}
-
-function getSelectedLevel(): DemoLevel {
-  return levelSelect.value === 'beginner' ? 'beginner' : 'club';
 }
 
 function getSelectedDetail(): DemoDetail {
@@ -168,13 +165,13 @@ function isMatchingActivePreset(): boolean {
   return Boolean(
     activePreset &&
       moveSelect.value === '0' &&
-      getSelectedLevel() === activePreset.level &&
+      currentLevel === activePreset.level &&
       getSelectedDetail() === activePreset.detail
   );
 }
 
 function getCurrentShareHash(): string {
-  const level = getSelectedLevel();
+  const level = currentLevel;
   const detail = getSelectedDetail();
   if (activePreset && moveSelect.value === '0') {
     const state: DeepLinkState = { preset: activePreset.id };
@@ -357,26 +354,14 @@ function drawBestArrow(arrow: { from: number; to: number } | null): void {
   arrowsSvg.appendChild(line);
 }
 
-function updateEvalBar(cpWhite: number | null): void {
-  if (cpWhite === null || !Number.isFinite(cpWhite)) {
-    evalWhiteEl.style.height = '50%';
-    evalLabelEl.textContent = '0.0';
-    return;
-  }
-  const whiteShare = 0.5 + 0.5 * Math.tanh(cpWhite / 400);
-  evalWhiteEl.style.height = `${Math.round(whiteShare * 100)}%`;
-  const pawns = cpWhite / 100;
-  evalLabelEl.textContent = `${pawns >= 0 ? '+' : ''}${pawns.toFixed(1)}`;
+/** Without scores the bar stands in the middle, and the label shows a dash instead of an old or made up score. */
+function setEvalBar(whiteChance: number, label: string): void {
+  evalWhiteEl.style.height = `${Math.round(whiteChance)}%`;
+  evalLabelEl.textContent = label;
 }
 
-function getWhiteCpFromEval(ev: EngineEval): number | null {
-  const score = ev.pvs?.[0]?.score;
-  if (!score) return null;
-  if (score.type === 'mate') {
-    return score.value >= 0 ? 1500 : -1500;
-  }
-  return score.value;
-}
+const clearEvalBar = (): void => setEvalBar(50, '-');
+const showEval = (scores: EngineEval, fen: string): void => setEvalBar(evalToWhiteWinChance(scores, fen), formatEngineScore(scores, fen));
 
 function renderBoard(
   fen: string,
@@ -449,7 +434,7 @@ function setVerdictBadge(label: string, verdictWord?: string): void {
   else if (v.includes('mistake')) verdictEl.classList.add('verdict-mistake');
   else if (v.includes('inaccuracy')) verdictEl.classList.add('verdict-inaccuracy');
   else if (v.includes('good')) verdictEl.classList.add('verdict-good');
-  else if (v.includes('best')) verdictEl.classList.add('verdict-best');
+  else if (/best|only move|checkmate/.test(v)) verdictEl.classList.add('verdict-best');
 }
 
 function parseInput(raw: string): { baseFen: string; moves: SelectableMove[] } {
@@ -532,10 +517,10 @@ function updateMoveDropdown(selectIdx?: number): void {
 }
 
 function syncBoardToSelection(): void {
+  clearEvalBar();
   const val = moveSelect.value;
   if (val === POSITION_ONLY) {
     renderBoard(currentBaseFen);
-    updateEvalBar(null);
   } else {
     const entry = currentMoves[Number(val)];
     if (entry) {
@@ -545,15 +530,11 @@ function syncBoardToSelection(): void {
   }
 }
 
-async function evaluateFen(fen: string): Promise<EngineEval> {
-  try {
-    const cloud = await cloudEval.getEvaluation(fen);
-    if (cloud && cloud.pvs && cloud.pvs.length > 0) return cloud;
-  } catch {
-    // Fall back to local Stockfish WASM.
-  }
+async function evaluateFens(...fens: string[]): Promise<EngineEval[]> {
   await stockfish.init();
-  return stockfish.evaluate(fen);
+  const local: EngineEval[] = [];
+  for (const fen of fens) local.push(await stockfish.evaluate(fen));
+  return local;
 }
 
 async function startModelDownload(modelKey: ModelKey = getSelectedModel()): Promise<boolean> {
@@ -603,18 +584,23 @@ async function ensureModelReady(modelKey: ModelKey = getSelectedModel()): Promis
   return true;
 }
 
-function showDownloadRequiredCallout(): void {
+/** isJudged: Stockfish has given its verdict, and only the words need the model. */
+function showDownloadRequiredCallout(isJudged = false): void {
   const modelKey = getSelectedModel();
   const meta = MODEL_UI_LABELS[modelKey];
-  setVerdictBadge('Download required');
-  sourceBadgeEl.textContent = 'Custom PGN / FEN';
+  if (!isJudged) {
+    setVerdictBadge('Custom game');
+    sourceBadgeEl.textContent = 'Custom PGN / FEN';
+  }
   statusEl.textContent = `Download ${meta.short} (${meta.size}) for custom positions.`;
   outputEl.innerHTML = '';
 
   const box = document.createElement('div');
   box.className = 'output-callout';
   const p = document.createElement('div');
-  p.textContent = `Download ${meta.short} (${meta.size}, cached once in your browser) to analyze custom PGN or FEN locally, or pick a saved example above.`;
+  p.textContent = isJudged
+    ? `Download ${meta.short} (${meta.size}, cached once in your browser) to explain why.`
+    : `Click Explain move for the verdict of Stockfish. For the words, download ${meta.short} (${meta.size}, cached once in your browser), or pick a saved example above.`;
 
   const actions = document.createElement('div');
   actions.style.display = 'flex';
@@ -641,15 +627,15 @@ function showDownloadRequiredCallout(): void {
   if (modelKey === '2B') {
     const fastBtn = document.createElement('button');
     fastBtn.type = 'button';
-    fastBtn.textContent = 'Use smaller 0.8B (~508 MB)';
+    fastBtn.textContent = 'Use smaller 0.8B (~510 MB)';
     fastBtn.addEventListener('click', () => {
       userChangedModel = true;
       modelSelect.value = '0.8B';
       refreshDownloadButton();
       if (runner.isModelLoaded() && runner.getCurrentModel() === '0.8B') {
-        outputEl.textContent = 'Second-1.1-0.8B is ready. Click Explain move.';
+        outputEl.textContent = 'Second-1.2-0.8B is ready. Click Explain move.';
       } else if (cachedModelMap['0.8B']) {
-        outputEl.textContent = 'Second-1.1-0.8B is cached in your browser. Click Explain move.';
+        outputEl.textContent = 'Second-1.2-0.8B is cached in your browser. Click Explain move.';
       } else {
         showDownloadRequiredCallout();
       }
@@ -686,13 +672,14 @@ function selectInstantPreset(preset: InstantPreset, updateHash = false): void {
   ];
   updateMoveDropdown(0);
 
-  levelSelect.value = preset.level;
+  currentLevel = preset.level;
   detailSelect.value = preset.detail;
 
   const hl = moveCoords ? [moveCoords.from, moveCoords.to] : [];
   const showBest = preset.bestMoveUci !== preset.moveUci ? bestCoords : null;
   renderBoard(preset.fenAfter, hl, showBest);
-  updateEvalBar(preset.evalCpAfter);
+  const presetScores: EngineEval = { fen: preset.fenAfter, source: 'local', pvs: [{ score: { type: 'cp', value: preset.evalCpAfter }, moves: [] }] };
+  showEval(presetScores, preset.fenAfter);
 
   setVerdictBadge(`${preset.moveSan} · ${preset.verdict}`, preset.verdict);
   sourceBadgeEl.textContent = `Saved · ${preset.modelLabel}`;
@@ -704,6 +691,7 @@ function selectInstantPreset(preset: InstantPreset, updateHash = false): void {
 
 function selectSamplePgn(): void {
   activePreset = null;
+  currentLevel = 'club';
   Array.from(presetStrip.querySelectorAll('.preset-chip')).forEach((el) => {
     el.classList.toggle('active', (el as HTMLButtonElement).dataset.presetId === '__SAMPLE_PGN__');
   });
@@ -734,7 +722,7 @@ function applyDeepLink(rawHash: string): boolean {
     const found = INSTANT_PRESETS.find((p) => p.id === parsedLink.preset);
     if (found) {
       selectInstantPreset(found, false);
-      if (parsedLink.level) levelSelect.value = parsedLink.level;
+      if (parsedLink.level) currentLevel = parsedLink.level;
       if (parsedLink.detail) detailSelect.value = parsedLink.detail;
       return true;
     }
@@ -767,7 +755,7 @@ function applyDeepLink(rawHash: string): boolean {
       inputEl.value = built.baseFen;
       currentBaseFen = built.baseFen;
       currentMoves = built.moves;
-      if (parsedLink.level) levelSelect.value = parsedLink.level;
+      if (parsedLink.level) currentLevel = parsedLink.level;
       if (parsedLink.detail) detailSelect.value = parsedLink.detail;
       updateMoveDropdown(built.moves.length > 0 ? 0 : undefined);
       setVerdictBadge(linkedMove ? `${linkedMove.label} (shared link)` : 'Shared position');
@@ -879,10 +867,6 @@ moveSelect.addEventListener('change', () => {
   syncUrlHash(true);
 });
 
-levelSelect.addEventListener('change', () => {
-  syncUrlHash(false);
-});
-
 detailSelect.addEventListener('change', () => {
   syncUrlHash(false);
 });
@@ -908,73 +892,87 @@ explainBtn.addEventListener('click', async () => {
   explainBtn.disabled = true;
 
   try {
-    const level = getSelectedLevel();
+    const level = currentLevel;
     const detail = getSelectedDetail();
     const sel = moveSelect.value;
     const modelKey = getSelectedModel();
 
     const ready = await ensureModelReady(modelKey);
-    if (!ready) {
-      // If user is on an instant preset with matching defaults, render immediately in <100 ms.
-      if (isMatchingActivePreset() && activePreset) {
-        selectInstantPreset(activePreset, false);
-        return;
-      }
-      showDownloadRequiredCallout();
+    // If user is on an instant preset with matching defaults, render immediately in <100 ms.
+    if (!ready && isMatchingActivePreset() && activePreset) {
+      selectInstantPreset(activePreset, false);
       return;
     }
 
     setVerdictBadge('Analyzing...');
-    sourceBadgeEl.textContent = `Live · ${MODEL_UI_LABELS[modelKey].short}`;
+    sourceBadgeEl.textContent = `Live · ${ready ? MODEL_UI_LABELS[modelKey].short : 'Stockfish'}`;
     statusEl.textContent = 'Running Stockfish evaluation...';
-    let userMessage = '';
+    let position: Omit<ClaimContext, 'facts' | 'verdict'> & { verdict?: Verdict };
 
     if (sel === POSITION_ONLY) {
-      const evalBefore = await evaluateFen(currentBaseFen);
-      updateEvalBar(getWhiteCpFromEval(evalBefore));
+      const [evalBefore] = await evaluateFens(currentBaseFen);
+      showEval(evalBefore, currentBaseFen);
       const bestCoords = sqIndexFromUci(evalBefore.pvs?.[0]?.moves?.[0]);
       renderBoard(currentBaseFen, [], bestCoords);
       setVerdictBadge('Position overview', 'best');
-      userMessage = buildUserMessage('explain_position', level, detail, currentBaseFen, evalBefore);
+      position = { fen: currentBaseFen, evalBefore };
     } else {
       const entry = currentMoves[Number(sel)];
       if (!entry) throw new Error('Select a valid move first.');
-      const evalBefore = await evaluateFen(entry.fenBefore);
-      const evalAfter = await evaluateFen(entry.fenAfter);
-      const verdict = classifyVerdict(evalBefore, evalAfter, entry.moveUci);
+      const [evalBefore, evalAfter] = await evaluateFens(entry.fenBefore, entry.fenAfter);
+      const mover = entry.fenBefore.split(' ')[1] === 'b' ? 'black' : 'white';
+      const { verdict } = classifyMoveVerdict(evalBefore, evalAfter, mover, entry.moveUci, entry.fenAfter);
       const bestUci = evalBefore.pvs?.[0]?.moves?.[0];
       const bestCoords = bestUci && bestUci !== entry.moveUci ? sqIndexFromUci(bestUci) : null;
       const hl = [entry.fromSq, entry.toSq].filter((s) => s >= 0);
       renderBoard(entry.fenAfter, hl, bestCoords);
-      updateEvalBar(getWhiteCpFromEval(evalAfter));
+      showEval(evalAfter, entry.fenAfter);
       setVerdictBadge(`${entry.label} · ${verdict}`, verdict);
-      userMessage = buildUserMessage(
-        'explain_move',
-        level,
-        detail,
-        entry.fenBefore,
-        evalBefore,
-        evalAfter,
-        entry.moveUci
-      );
+      // Nothing is left to explain with a best reply
+      const end = describeGameEnd(entry.moveSan, entry.fenAfter);
+      if (end || verdict === 'Checkmate') {
+        outputEl.textContent = end ?? '';
+        statusEl.textContent = 'Done.';
+        return;
+      }
+      position = { fen: entry.fenBefore, moveUci: entry.moveUci, evalBefore, evalAfter, verdict };
     }
 
-    const fullPrompt = formatQwenChatPrompt(userMessage, SYSTEM_MESSAGE);
+    if (!ready) {
+      showDownloadRequiredCallout(true);
+      return;
+    }
+
+    const { prompt, userMessage } = buildPromptForInference({
+      ...position,
+      task: position.moveUci ? 'explain_move' : 'explain_position',
+      level,
+      detail,
+    });
+    const facts = userMessage.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2));
+    // As in the extension: sentences that the board proves false never reach the screen
+    const claimGuard = createClaimGuard({ ...position, facts });
+    let written = '';
+    const showChecked = (final: boolean): void => {
+      outputEl.textContent = claimGuard ? claimGuard.check(written, final).text : written;
+    };
     promptDebugEl.textContent = userMessage;
     outputEl.textContent = '';
     statusEl.textContent = 'Explaining...';
 
     await runner.generate(
-      fullPrompt,
+      prompt,
       (token) => {
-        outputEl.textContent += token;
+        written += token;
+        showChecked(false);
       },
       {
-        maxTokens: detail === 'long' ? 320 : 180,
+        maxTokens: detail === 'long' ? 450 : 256,
         userMessage,
         systemMessage: SYSTEM_MESSAGE,
       }
     );
+    showChecked(true);
     statusEl.textContent = 'Done.';
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

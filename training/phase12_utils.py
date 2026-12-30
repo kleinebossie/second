@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from core.python.prompt import format_qwen_chat_prompt
-from training.sft_data import resolve_text_linear_modules
+from training.sft_data import BASE_MODEL_REVISIONS, resolve_text_linear_modules
 
 LOGGER = logging.getLogger(__name__)
 
@@ -139,7 +139,8 @@ def load_qwen35_model_and_tokenizer(
     disable_torchao_for_colab()
     resolved_dtype = torch_dtype if torch_dtype is not None else torch.bfloat16
 
-    tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
+    revision = BASE_MODEL_REVISIONS.get(model_id)
+    tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True, revision=revision)
     tokenizer.padding_side = padding_side
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
@@ -159,6 +160,7 @@ def load_qwen35_model_and_tokenizer(
     base_kwargs: dict[str, Any] = {
         "device_map": resolved_device_map,
         "trust_remote_code": True,
+        "revision": revision,
         "low_cpu_mem_usage": low_cpu_mem_usage,
     }
     if load_in_4bit:

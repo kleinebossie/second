@@ -148,6 +148,8 @@ export function initChesscomBridge(win: Window = window): () => void {
   /**
    * chess.com changes the address, replaces the board and loads moves without a reload, and not
    * all of that raises a board event. So each check also compares the page with the last report.
+   * It also runs while the panel is closed: a check is cheap, and an old board report could unlock
+   * the panel during a new game when the user opens it.
    */
   const checkBoard = () => {
     const game = currentGame();
@@ -195,12 +197,4 @@ export function initChesscomBridge(win: Window = window): () => void {
   };
   (win as any)[cleanupKey] = cleanup;
   return cleanup;
-}
-
-if (
-  typeof window !== 'undefined' &&
-  !(typeof process !== 'undefined' && process?.env?.VITEST) &&
-  window.location?.origin === 'https://www.chess.com'
-) {
-  initChesscomBridge(window);
 }

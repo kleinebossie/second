@@ -1,0 +1,44 @@
+name: Model check
+
+# Downloads the released model with the built extension in Chrome and explains two moves with it.
+# Not part of every push, because it needs the published model files and downloads 0.5 to 1.2 GB.
+
+'on':
+  workflow_dispatch:
+  release:
+    types: [published]
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  model-check:
+    name: Built Extension in Chrome with ${{ matrix.model }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ['0.8B', '2B']
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: (cd core/ts && npm ci) && (cd extension && npm ci) && (cd media/tools && npm ci)
+
+      - name: Build the extension and explain moves with the model
+        run: |
+          (cd extension && npm run build)
+          cd media/tools
+          node prep.mjs ../../extension/dist "$RUNNER_TEMP/second-build"
+          EXT="$RUNNER_TEMP/second-build" node check-model.mjs ${{ matrix.model }}

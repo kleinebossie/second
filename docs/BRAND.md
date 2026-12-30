@@ -154,7 +154,7 @@ Write product copy, documentation, and error messages for club-level Lichess and
 - Avoid marketing filler (revolutionary, seamless, unlock, supercharge, privacy-first, blazing-fast, game-changer) and rule-of-three slogans.
 - Be clear about what each part does: Stockfish sets the score, verdict, and best move; a small local AI model writes the explanation and can still get details wrong.
 - State network behavior accurately: Stockfish and the model run locally in WebAssembly (`wllama`), while Second downloads models from Hugging Face after a click, contacts Lichess or Chess.com to check whether a game has finished, and sends only the board position to Lichess for optional Cloud Eval (also when reviewing a Chess.com board).
-- Keep fair-play boundaries accurate: the lock covers only the tab next to the side panel or sidebar, not other tabs or windows.
+- Keep fair-play boundaries accurate: the lock covers the tab next to the side panel, and a game that the user plays in another Lichess or Chess.com tab of the same browser. It cannot see other browsers, phones, or apps.
 - Never invent features, benchmarks, or model output text.
 
 ---

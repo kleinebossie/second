@@ -1,0 +1,201 @@
+{
+  "chosen": null,
+  "note": "Not released. Step 250 had the best scores, but blind reviewers did not prefer it to the 0.8B after its first round (reviews/0.8b-round2-vs-round1.jsonl).",
+  "positions": "387 validation positions",
+  "steps": {
+    "start": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 5.7,
+      "false_sentence_pct": 1.3,
+      "sentences_per_text": 4.9,
+      "words_per_text": 52.1,
+      "mean_reward_v4": 0.875,
+      "mean_key_point": 0.999,
+      "mean_substance": 0.95,
+      "mean_better_move": 0.991,
+      "failed_checks": {
+        "claim_check": 22,
+        "piece_on_square": 3,
+        "verdict_tone": 2,
+        "beginner_jargon": 1,
+        "relational_claims": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-0.8B",
+        "model_revision": "2fc06364715b967f1860aea9cf38778875588b17",
+        "adapter": "adapter",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-50": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 3.6,
+      "false_sentence_pct": 0.9,
+      "sentences_per_text": 5.1,
+      "words_per_text": 53.8,
+      "mean_reward_v4": 0.92,
+      "mean_key_point": 1.0,
+      "mean_substance": 0.96,
+      "mean_better_move": 0.995,
+      "failed_checks": {
+        "claim_check": 14,
+        "beginner_jargon": 2,
+        "vague_boilerplate": 1,
+        "piece_on_square": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-0.8B",
+        "model_revision": "2fc06364715b967f1860aea9cf38778875588b17",
+        "adapter": "/content/out/0.8b/rl2/checkpoint-50",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-100": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 3.6,
+      "false_sentence_pct": 0.8,
+      "sentences_per_text": 5.3,
+      "words_per_text": 56.0,
+      "mean_reward_v4": 0.926,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.978,
+      "mean_better_move": 0.995,
+      "failed_checks": {
+        "claim_check": 14,
+        "vague_boilerplate": 1,
+        "beginner_jargon": 1,
+        "relational_claims": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-0.8B",
+        "model_revision": "2fc06364715b967f1860aea9cf38778875588b17",
+        "adapter": "/content/out/0.8b/rl2/checkpoint-100",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-150": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 4.4,
+      "false_sentence_pct": 0.9,
+      "sentences_per_text": 5.5,
+      "words_per_text": 57.9,
+      "mean_reward_v4": 0.911,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.971,
+      "mean_better_move": 0.996,
+      "failed_checks": {
+        "claim_check": 17,
+        "vague_boilerplate": 1,
+        "verdict_tone": 1,
+        "relational_claims": 1,
+        "piece_on_square": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-0.8B",
+        "model_revision": "2fc06364715b967f1860aea9cf38778875588b17",
+        "adapter": "/content/out/0.8b/rl2/checkpoint-150",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-200": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 4.1,
+      "false_sentence_pct": 0.9,
+      "sentences_per_text": 5.4,
+      "words_per_text": 56.5,
+      "mean_reward_v4": 0.918,
+      "mean_key_point": 0.996,
+      "mean_substance": 0.972,
+      "mean_better_move": 0.996,
+      "failed_checks": {
+        "claim_check": 16,
+        "vague_boilerplate": 1,
+        "verdict_tone": 1,
+        "piece_on_square": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-0.8B",
+        "model_revision": "2fc06364715b967f1860aea9cf38778875588b17",
+        "adapter": "/content/out/0.8b/rl2/checkpoint-200",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-250": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 3.1,
+      "false_sentence_pct": 0.6,
+      "sentences_per_text": 5.3,
+      "words_per_text": 55.7,
+      "mean_reward_v4": 0.923,
+      "mean_key_point": 0.999,
+      "mean_substance": 0.971,
+      "mean_better_move": 0.997,
+      "failed_checks": {
+        "claim_check": 12,
+        "piece_on_square": 2,
+        "relational_claims": 2,
+        "vague_boilerplate": 1,
+        "legal_moves": 1,
+        "grounded_moves": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-0.8B",
+        "model_revision": "2fc06364715b967f1860aea9cf38778875588b17",
+        "adapter": "/content/out/0.8b/rl2/checkpoint-250",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    },
+    "step-300": {
+      "texts": 387,
+      "texts_with_false_claim_pct": 3.6,
+      "false_sentence_pct": 0.9,
+      "sentences_per_text": 5.4,
+      "words_per_text": 56.4,
+      "mean_reward_v4": 0.921,
+      "mean_key_point": 0.998,
+      "mean_substance": 0.969,
+      "mean_better_move": 0.997,
+      "failed_checks": {
+        "claim_check": 14,
+        "vague_boilerplate": 1,
+        "verdict_tone": 1,
+        "relational_claims": 1,
+        "piece_on_square": 1
+      },
+      "made_with": {
+        "model": "Qwen/Qwen3.5-0.8B",
+        "model_revision": "2fc06364715b967f1860aea9cf38778875588b17",
+        "adapter": "/content/out/0.8b/rl2/checkpoint-300",
+        "prompts": "choose_v1_2.jsonl",
+        "prompts_sha256": "6682e9a8b21d",
+        "claim_check_sha256": "bfb7afcb9cc7",
+        "commit": null,
+        "transformers": "5.27.1"
+      }
+    }
+  }
+}

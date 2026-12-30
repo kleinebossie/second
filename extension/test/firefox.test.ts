@@ -7,7 +7,6 @@ import {
   browserName,
   formatFriendlyError,
   privateModeName,
-  hasPanelPerWindow,
   PENDING_EXPLAIN_COMMAND_KEY,
   relaxedSimdMessage,
 } from '../src/runtime/platform.js';
@@ -151,11 +150,6 @@ describe('Firefox sidebar', () => {
 
     onClicked.addListener.mock.calls[0][0]({ id: 1, windowId: 2 });
     expect(toggle).toHaveBeenCalledTimes(1);
-  });
-
-  it('has one panel per window on every system, unlike Chrome on Linux', () => {
-    expect(hasPanelPerWindow({ userAgent: FIREFOX_LINUX_UA })).toBe(true);
-    expect(hasPanelPerWindow({ userAgent: CHROME_LINUX_UA })).toBe(false);
   });
 
   it.each([

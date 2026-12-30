@@ -20,7 +20,7 @@ function sendMessageToActiveTab(message: Record<string, unknown>): void {
   }
 }
 
-function highlightBoard(payload: BoardHighlightPayload): void {
+export function highlightBoard(payload: BoardHighlightPayload): void {
   if (
     !panel.currentSettings.showBoardArrows ||
     !panel.currentPageState?.isAllowed ||
@@ -93,6 +93,7 @@ function buildDefaultBoardArrows(): BoardArrow[] {
 }
 
 export function applyDefaultBoardArrows(): void {
+  if (panel.isPracticing) return;
   if (
     !panel.currentSettings.showBoardArrows ||
     !panel.currentPageState?.isAllowed ||

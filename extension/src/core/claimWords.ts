@@ -51,7 +51,7 @@ const PIECE = '(?:pawn|knight|bishop|rook|queen|king|piece)s?';
 
 /** "a clear advantage to White", "a winning position for Black". */
 const RECEIVER_RE = new RegExp(
-  `^(?:(?!\\b(?:and|but|while|after|because|which|thanks|due|next|compared|close)\\b)[\\w' -]){0,45}?\\b(?:for|to|where) (white|black)\\b(?!'|s? ${PIECE}\\b)`,
+  `^(?:(?!\\b(?:and|but|while|after|because|which|thanks|due|next|compared|close|by|with|without|against)\\b)[\\w' -]){0,45}?\\b(?:for|to|where) (white|black)\\b(?!'|s? ${PIECE}\\b)`,
   'i'
 );
 

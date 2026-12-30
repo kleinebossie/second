@@ -1,6 +1,6 @@
 /** Reads the open page, and shows why the panel is locked or off. */
 
-import { hasPanelPerWindow, PENDING_EXPLAIN_COMMAND_KEY, type PendingExplainCommand } from '../runtime/platform.js';
+import { PENDING_EXPLAIN_COMMAND_KEY, type PendingExplainCommand } from '../runtime/platform.js';
 import {
   BOTH_SITES_ACCESS_MESSAGE,
   CHECK_FAILED_MESSAGE,
@@ -9,6 +9,7 @@ import {
   detectPageType,
   evaluatePageAccess,
   getCachedFinishedGameData,
+  isSamePage,
   LOCK_OFF_MESSAGE,
   OTHER_PAGE_MESSAGE,
   SITE_ACCESS_MESSAGE,
@@ -16,6 +17,7 @@ import {
 } from '../lock.js';
 import { findBlockedSites, injectContentScripts } from './siteAccess.js';
 import { fetchLichessGameApi } from '../api/lichessApi.js';
+import { startPlyOf } from '../lichessPage.js';
 import type { ApiGameData, BoardPageState } from '../types.js';
 import { ui } from './elements.js';
 import { panel } from './state.js';
@@ -72,7 +74,6 @@ export async function resolveCurrentWindowId(): Promise<number | null> {
 
 export async function consumePendingExplainCommand(): Promise<void> {
   if (
-    !hasPanelPerWindow() ||
     typeof chrome === 'undefined' ||
     !chrome.storage?.session?.get
   ) {
@@ -105,7 +106,7 @@ export async function consumePendingExplainCommand(): Promise<void> {
  * check there. When it cannot run, the panel stays locked and does not ask chess.com itself.
  */
 export async function readChesscomTab(tabId: number | undefined, url: string): Promise<BoardPageState> {
-  const state = tabId ? await injectAndReadState(tabId, 'chesscom') : undefined;
+  const state = tabId ? await injectAndReadState(tabId, 'chesscom', url) : undefined;
   if (state) return state;
   await refreshSiteAccess();
   if (!panel.blockedSites.includes('chesscom')) return lockedPageState(url, CHECK_FAILED_MESSAGE);
@@ -129,8 +130,9 @@ export function lockedPageState(url: string, lockReason: string): BoardPageState
 export function stateFromLichessApi(url: string, gameId: string | undefined, game: ApiGameData): BoardPageState {
   const moves = game.moves || [];
   const hash = /^[^#]*#(\d+)$/.exec(url);
-  const hashPly = hash ? Number(hash[1]) : moves.length;
-  const activePly = hashPly <= moves.length ? hashPly : moves.length;
+  // Lichess counts from the start of the game, also when it began from a later position
+  const hashPly = hash ? Number(hash[1]) - startPlyOf(game.initialFen) : moves.length;
+  const activePly = hashPly >= 0 && hashPly <= moves.length ? hashPly : moves.length;
   return {
     url,
     pageType: 'game',
@@ -144,21 +146,44 @@ export function stateFromLichessApi(url: string, gameId: string | undefined, gam
     opening: game.opening,
     initialFen: game.initialFen,
     variant: game.variant,
+    resignedBy: game.resignedBy,
     timestamp: Date.now(),
   };
 }
 
-export async function injectAndReadState(tabId: number, site: ChessSite): Promise<BoardPageState | undefined> {
+/** Longer than a page needs when the chess site itself is slow: two requests of at most 5 seconds. */
+const PAGE_ANSWER_TIMEOUT_MS = 12_000;
+
+/** The answer of a page. Null when it takes too long, so a page that hangs cannot block the panel. */
+function answerInTime<T>(answer: Promise<T>): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(null), PAGE_ANSWER_TIMEOUT_MS);
+    answer.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/** An answer about the page that the tab just left says nothing about the page that is open now. */
+const isAbout = (state: BoardPageState, url: string): boolean => !state.url || isSamePage(state.url, url);
+
+/** State of the page at `url`, after a new start of the page script. */
+export async function injectAndReadState(
+  tabId: number,
+  site: ChessSite,
+  url: string
+): Promise<BoardPageState | undefined> {
   try {
-    await injectContentScripts(tabId, site);
-    return await chrome.tabs.sendMessage(tabId, { type: 'GET_PAGE_STATE' });
+    const answer = injectContentScripts(tabId, site).then(() =>
+      chrome.tabs.sendMessage<unknown, BoardPageState | undefined>(tabId, { type: 'GET_PAGE_STATE' })
+    );
+    const state = await answerInTime(answer);
+    return state && isAbout(state, url) ? state : undefined;
   } catch {
     return undefined;
   }
 }
 
 async function findActiveBoardTab(): Promise<chrome.tabs.Tab | undefined> {
-  if (hasPanelPerWindow() && panel.currentWindowId !== null) {
+  if (panel.currentWindowId !== null) {
     const pinnedTabs = await chrome.tabs.query({ active: true, windowId: panel.currentWindowId });
     if (pinnedTabs && pinnedTabs.length > 0) {
       return pinnedTabs.find((t) => siteFromUrl(t.url)) || pinnedTabs[0];
@@ -207,12 +232,11 @@ export async function revalidateFreshTabState(): Promise<BoardPageState | null> 
 
     if (tab.id && chrome.tabs.sendMessage) {
       try {
-        const response: BoardPageState | undefined = await chrome.tabs.sendMessage(tab.id, {
-          type: 'GET_PAGE_STATE',
-        });
-        if (response) {
-          return response;
-        }
+        const response = await answerInTime<BoardPageState | undefined>(
+          chrome.tabs.sendMessage(tab.id, { type: 'GET_PAGE_STATE' })
+        );
+        if (response === null) return lockedPageState(tab.url, CHECK_FAILED_MESSAGE);
+        if (response && isAbout(response, tab.url)) return response;
       } catch {
         // Content script unreachable; evaluate access directly below
       }
@@ -226,7 +250,7 @@ export async function revalidateFreshTabState(): Promise<BoardPageState | null> 
     if (!evalResult.allowed) return lockedPageState(tab.url, evalResult.reason);
 
     if (tab.id) {
-      const state = await injectAndReadState(tab.id, 'lichess');
+      const state = await injectAndReadState(tab.id, 'lichess', tab.url);
       if (state) return state;
     }
 

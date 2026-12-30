@@ -8,6 +8,7 @@ unit/integration suites, and production builds.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -69,6 +70,8 @@ def main() -> int:
     _run_step("TS core build", ["npm", "run", "build"], cwd=REPO_ROOT / "core" / "ts")
     _run_step("TS core typecheck", ["npm", "run", "typecheck"], cwd=REPO_ROOT / "core" / "ts")
     _run_step("TS core tests + fast-check properties", ["npm", "test"], cwd=REPO_ROOT / "core" / "ts")
+    _run_step("Claim check for the rewards", ["npm", "run", "build:claim-check"], cwd=REPO_ROOT / "extension")
+    os.environ["SECOND_REQUIRE_CLAIM_CHECK"] = "1"
     _run_step("Python full tests + architecture + Hypothesis + Z3 + differential parity", [py, "-m", "pytest", "-q"])
     _run_step("Extension typecheck", ["npm", "run", "typecheck"], cwd=REPO_ROOT / "extension")
     _run_step(
