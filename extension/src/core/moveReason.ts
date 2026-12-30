@@ -10,9 +10,11 @@ import { balance, capturedRole, followLine, isEnPrise, type Line } from './claim
 import { formatLine, type GamePly } from './gameReview.js';
 
 export interface MoveReason {
-  kind: 'allows mate' | 'misses mate' | 'draw' | 'loses' | 'misses' | 'threat';
+  kind: 'allows mate' | 'misses mate' | 'draw' | 'loses' | 'misses' | 'threat' | 'ignores' | 'lets' | 'spoils' | 'better';
   /** Follows the name of the move: "loses a rook", "misses mate in 2". */
   text: string;
+  /** True but small: a sentence should not call it the cause. */
+  isMinor?: boolean;
   /** The moves that show it. After "misses" they start with the better move. */
   line: string;
 }
@@ -167,7 +169,7 @@ function findThreat(move: Pick<GamePly, 'fenAfter'>, start: Chess, best: Line, r
 }
 
 /** The formula of Lichess, for the side that moved. */
-function chanceOf(score: EngineScore | undefined, side: Color): number {
+export function chanceOf(score: EngineScore | undefined, side: Color): number {
   const cp = score?.type === 'mate' ? Math.sign(score.value) * 1000 : Math.max(-1000, Math.min(1000, score?.value ?? 0));
   const white = 100 / (1 + Math.exp(-0.00368208 * cp));
   return side === 'white' ? white : 100 - white;
