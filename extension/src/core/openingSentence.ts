@@ -426,6 +426,10 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   return idea && idea.kind !== 'plan' && idea.weight >= 1.9 && !(played && capturedRole(start, played)) ? `${san} ${idea.kind === 'saves' ? '' : saves}${idea.text}.` : null;
 }
 
+/** "threatens Nxc7, which would win a rook" as "threatens to win a rook with Nxc7", for behind "which". */
+export const nameWin = (text: string): string =>
+  text.replace(/ ?\bthreatens (\S+), which would win (.*?)(\.?)$/, (found, san, gain, end) => `${found.startsWith(' ') ? ' ' : ''}threatens to win ${gain} with ${san}${end}`).replace(/ threat of (\S+), which would win (.*?)(\.?)$/, ' threat to win $2 with $1$3');
+
 /** The first sentence about a good move. */
 export async function openGoodMove(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);

@@ -14,6 +14,8 @@ type Side = 'White' | 'Black';
 const SAN = '(?<![A-Za-z0-9])(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)[+#]?';
 const STANDING = '(?:about equal|winning|clearly better|slightly better|better)';
 const MAX_WORDS = 60;
+/** For the longer text, which can tell two lines. */
+const MAX_NEXT_WORDS = 80;
 const MIN_WORDS = 5;
 
 /** Words that say the same thing about chess. A text may only use a theme that is in the notes. */
@@ -347,10 +349,10 @@ function findTwists(text: string, input: CoachInput, notes: string): string[] {
   return problems;
 }
 
-function findBadStyle(text: string): string[] {
+function findBadStyle(text: string, max = MAX_WORDS): string[] {
   const count = text.split(/\s+/).filter(Boolean).length;
   const problems: string[] = [];
-  if (count > MAX_WORDS || count < MIN_WORDS) problems.push('length');
+  if (count > max || count < MIN_WORDS) problems.push('length');
   if (/\byou/i.test(text)) problems.push('says you');
   if (/\b(?:he|she|his|her|him)\b/i.test(text)) problems.push('he or she');
   if (/[—–"*]| - /.test(text)) problems.push('mark');
@@ -376,10 +378,11 @@ function findWrongOrder(text: string, walks: Walk[]): string[] {
   for (const [i, line] of names.entries()) {
     if (!text.includes(line.at(-1)!)) problems.push(`lost ${line.at(-1)}`);
     const others = new Set(names.flatMap((other, j) => (i === j ? [] : other)));
-    const spots = line.filter((san) => !others.has(san) && line.indexOf(san) === line.lastIndexOf(san)).map((san) => ({ san, at: new RegExp(`(?<!\\w)${escapeRe(san)}(?!\\w)`).exec(text)?.index ?? -1 }));
-    const said = spots.filter(({ at }) => at >= 0);
+    const spots = line.filter((san) => !others.has(san) && line.indexOf(san) === line.lastIndexOf(san)).map((san) => ({ san, at: [...text.matchAll(new RegExp(`(?<!\\w|\\bon )${escapeRe(san)}(?!\\w)`, 'g'))].map(({ index }) => index) }));
+    const said = spots.filter(({ at }) => at.length > 0).map(({ san, at }) => ({ san, at: at[0], last: at.at(-1)! }));
     for (let k = 1; k < said.length; k++) {
-      if (said[k].at < said[k - 1].at && !FIRST_RE.test(text.slice(0, said[k - 1].at))) problems.push(`order ${said[k - 1].san} ${said[k].san}`);
+      // "Black plays Qd8, which prepares f5" names a move before its turn
+      if (said[k].last < said[k - 1].at && !FIRST_RE.test(text.slice(0, said[k - 1].at))) problems.push(`order ${said[k - 1].san} ${said[k].san}`);
     }
   }
   return problems;
@@ -390,7 +393,12 @@ export function checkNextText(input: CoachInput, walks: Walk[], text: string): s
   const notes = walks.map((walk) => walk.text).join(' ');
   const allowed = `${notes} ${input.source} ${input.san} ${walks.flatMap(({ moves }) => moves.map(({ san }) => san)).join(' ')}`;
   const owners = findOwners(input, movesIn(input.source));
-  for (const { san, side } of walks.flatMap(({ moves }) => moves)) owners.set(bare(san), new Set([...(walks.length > 1 ? (owners.get(bare(san)) ?? []) : []), side]));
+  const played = walks.flatMap(({ moves }) => moves);
+  if (walks.length === 1) for (const { san } of played) owners.delete(bare(san));
+  const put = (san: string, side: Side) => owners.set(bare(san), new Set([...(owners.get(bare(san)) ?? []), side]));
+  for (const { san, side } of played) put(san, side);
+  // The move of a threat is not played, but it has a side too
+  for (const [, side, san] of notes.matchAll(/(White|Black)(?: plays \S+ and threatens |'s threat to )[^.,]*? with (\S+?)[,.]?(?= |$)/g)) put(san, side as Side);
   return [
     ...findNewClaims(text, allowed),
     ...findWrongOrder(text, walks),
@@ -398,7 +406,7 @@ export function checkNextText(input: CoachInput, walks: Walk[], text: string): s
     // Further on in a line, every move can be bad news for the other side
     ...findWrongOwners(text, { ...input, bestSan: null }, owners).filter((problem) => !problem.startsWith('own move')),
     ...findWrongHanging(text, allowed),
-    ...findBadStyle(text),
+    ...findBadStyle(text, MAX_NEXT_WORDS),
   ];
 }
 

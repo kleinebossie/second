@@ -47,7 +47,7 @@ import {
   showExplanationError,
   showNoUsableText,
   showWasmBlocked,
-  walkOn,
+  proveWalks,
   writeWithModel,
 } from './explanationRun.js';
 import { writeCoachNext, writeCoachText } from './coachText.js';
@@ -870,7 +870,7 @@ export async function runExplanation(
     if (!isCurrentRun(run)) return;
     const shown = code && showShortText(run, known ?? coach?.text ?? joinCodeText(code), basis, coach);
     if (shown && detail === 'short' && (mayNeedNoModel || coach)) return await saveAndShowExplanation(run, shown, evals);
-    const walks = shown && (!options.bypassCache || coach) ? walkOn(run.moveCtx, evals, shown.text, shown.verdict?.verdict) : [];
+    const walks = shown && (!options.bypassCache || coach) ? await proveWalks(run, evals, shown.text, shown.verdict?.verdict) : [];
     if (shown && walks.length > 0) {
       const next = isReady ? await writeCoachNext(run, runner, basis, bestUci, shown.text, walks) : null;
       if (!isCurrentRun(run)) return;

@@ -170,6 +170,8 @@ const threatensMate: Rule = ({ before, after, me, isSafe }) => {
 const pins: Rule = ({ after, move, opponent, isSafe, newTargets }) => {
   if (!isSafe) return null;
   for (const target of seenFrom(after, move.to).intersect(after.board[opponent]).diff(after.board.pawn).diff(after.board.king)) {
+    // A bishop on the same line can take the bishop that pins it
+    if (roleAt(after, target) === roleAt(after, move.to)) continue;
     const behind = pinnedTo(after, move.to, target);
     if (behind !== undefined) return { kind: 'pins', weight: newTargets.includes(target) ? 3.1 : 2.6, text: `pins the ${nameAt(after, target)} to the ${roleAt(after, behind)}`, square: target };
   }
@@ -191,7 +193,7 @@ const saves: Rule = ({ before, after, move, me, role, captured, isCastling }) =>
 const defends: Rule = ({ before, after, move, me, captured }) => {
   if (captured || after.isCheck()) return null;
   const still = hanging(after, me);
-  const [saved] = hanging(before, me).filter((square) => square !== move.from && !still.includes(square)).sort(byValue(after));
+  const [saved] = hanging(before, me).filter((square) => square !== move.from && after.board[me].has(square) && !still.includes(square)).sort(byValue(after));
   if (saved === undefined) return null;
   const isBlocked = !seenFrom(after, move.to).has(saved) && attackersOf(before, saved, opposite(me)).some((from) => between(from, saved).has(move.to));
   return { kind: 'defends', weight: worthOf(roleAt(after, saved)) >= 3 ? 2.9 : 2.5, text: `${isBlocked ? 'blocks the attack on' : 'protects'} the ${nameAt(after, saved)}`, square: saved };

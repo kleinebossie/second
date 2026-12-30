@@ -14,7 +14,7 @@ import { createExtendedDraft, createModelDraft } from '../core/explanationDraft.
 import { describeGameEnd } from '../core/moveReason.js';
 import { type CodeText, writeCodeText } from '../core/openingSentence.js';
 import { writePositionText } from '../core/positionText.js';
-import { type Walk, walkMove, walkPosition } from '../core/walkthrough.js';
+import { proveMove, provePosition, type Walk, type WalkInput, walkMove, walkPosition } from '../core/walkthrough.js';
 import type { EngineEval } from '../types.js';
 import { applyDefaultBoardArrows } from './board.js';
 import { ui } from './elements.js';
@@ -259,6 +259,8 @@ const CODE_SEARCH = { depth: 12, timeMs: 150, multiPv: 1, priority: 'high' } as 
 /** Much longer than the searches take. The language model can write without the text from code. */
 const CODE_LIMIT_MS = 3000;
 
+const searchFor = ({ abortController: { signal } }: ExplanationRun) => (fen: string) => stockfish.evaluate(fen, { ...CODE_SEARCH, signal }).catch(() => null);
+
 const inTime = <T>(text: Promise<T | null>): Promise<T | null> =>
   Promise.race([text, new Promise<null>((resolve) => setTimeout(resolve, CODE_LIMIT_MS, null))]).catch((err) => {
     console.debug('No text from code:', err);
@@ -268,8 +270,7 @@ const inTime = <T>(text: Promise<T | null>): Promise<T | null> =>
 /** The explanation that needs no language model. Null when code finds nothing concrete to say. */
 export async function findCodeText(run: ExplanationRun, { evalBefore, evalAfter }: MoveEvals, { facts, verdict }: TextBasis): Promise<CodeText | null> {
   const { fenBefore, fenAfter, moveSan: san, moveUci: uci } = run.moveCtx;
-  const { signal } = run.abortController;
-  const search = (fen: string) => stockfish.evaluate(fen, { ...CODE_SEARCH, signal }).catch(() => null);
+  const search = searchFor(run);
   if (run.isPositionMode) {
     const text = await inTime(writePositionText({ fen: fenBefore, scores: evalBefore, facts }, search));
     return text ? { opening: text, closing: '' } : null;
@@ -291,11 +292,24 @@ export function showShortText(run: ExplanationRun, text: string, { request, verd
   return { text, prompt: coach?.prompt ?? request.prompt, metrics: coach?.metrics, verdict };
 }
 
+type Scores = Pick<CachedExplanationEntry, 'evalBefore' | 'evalAfter'> | MoveEvals;
+
+const readWalk = ({ fenBefore, fenAfter, moveUci }: MoveContext, { evalBefore, evalAfter }: Scores, shown: string, verdict?: string): WalkInput | null =>
+  fenAfter && moveUci && evalBefore && evalAfter && verdict ? { move: { fenBefore, fenAfter, uci: moveUci }, verdict, before: evalBefore, after: evalAfter, shown } : null;
+
 /** The moves that Stockfish expects next, in words. Empty when there is nothing to add to the short text. */
-export function walkOn({ fenBefore, fenAfter, moveUci }: MoveContext, { evalBefore, evalAfter }: Pick<CachedExplanationEntry, 'evalBefore' | 'evalAfter'> | MoveEvals, text: string, verdict?: string): Walk[] {
-  if (!evalBefore) return [];
-  if (!moveUci) return walkPosition(fenBefore, evalBefore, text);
-  return fenAfter && evalAfter && verdict ? walkMove({ move: { fenBefore, fenAfter, uci: moveUci }, verdict, before: evalBefore, after: evalAfter, shown: text }) : [];
+export function walkOn(context: MoveContext, evals: Scores, shown: string, verdict?: string): Walk[] {
+  if (!context.moveUci) return evals.evalBefore ? walkPosition(context.fenBefore, evals.evalBefore, shown) : [];
+  const input = readWalk(context, evals, shown, verdict);
+  return input ? walkMove(input) : [];
+}
+
+/** The same with short searches, which show what the quiet moves are for. */
+export async function proveWalks(run: ExplanationRun, evals: Scores, shown: string, verdict?: string): Promise<Walk[]> {
+  const { moveCtx } = run;
+  const input = readWalk(moveCtx, evals, shown, verdict);
+  const proven = !moveCtx.moveUci && evals.evalBefore ? provePosition(moveCtx.fenBefore, evals.evalBefore, shown, searchFor(run)) : input && proveMove(input, searchFor(run));
+  return (proven && (await inTime(proven))) ?? walkOn(moveCtx, evals, shown, verdict);
 }
 
 /** For a position or a move that cannot be read. No sentence can be checked then, so none is shown. */

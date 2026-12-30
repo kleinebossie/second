@@ -7,7 +7,7 @@ import { writePositionText } from '../src/core/positionText.js';
 import { findRefutedCapture } from '../src/core/refutedCapture.js';
 import { smallPurpose } from '../src/core/smallPurpose.js';
 import { departed, doubleAttack, isTrapped, pinnedGuard, wasHanging } from '../src/core/tactics.js';
-import { joinWalks, walkMove, walkPosition } from '../src/core/walkthrough.js';
+import { joinWalks, provePosition, walkMove, walkPosition } from '../src/core/walkthrough.js';
 
 const move = (uci: string) => parseUci(uci) as NormalMove;
 const at = (name: string) => parseSquare(name)!;
@@ -74,6 +74,16 @@ describe('longer texts', () => {
       'After fxe4, White takes the knight on c6 with dxc6, and Black trades queens with Qxd1+. White takes back with Kxd1, and Black takes the knight on f3 with exf3. ' +
         'With Ng5 instead, Black takes the pawn on d4 with Qxd4, and White attacks the pawn on b7 with Qb3. Black pins the knight on c3 to the king with Qb4, and White takes the pawn on e6 with Qxe6+.'
     );
+  });
+
+  it('uses short searches to tell what a quiet move is for', async () => {
+    const fen = 'r1b1k1nr/5ppp/pq2p3/3pP3/Pb1p2Q1/1P1P4/1BPN1PPP/R3K2R b KQkq - 5 13';
+    const scores = line('g8e7 g4g7 h8g8 g7h7 b6c7 e1c1', -300);
+    const shown = "White's best reply is Qxg7, which attacks the rook on h8.";
+    expect(joinWalks(walkPosition(fen, scores, shown))).toBe('After Qxg7, Black attacks the queen on g7 with Rg8, and White takes the pawn on h7 with Qxh7.');
+    // White to move again takes the rook
+    const search = async (from: string) => (from.startsWith('r1b1k2r/4npQp') && from.includes(' w ') ? { ...line('g7h8 e8d7 h8f6', 600), fen: from } : null);
+    expect(joinWalks(await provePosition(fen, scores, shown, search))).toMatch(/^After Qxg7, Black plays Rg8 and stops White's threat to win a rook with Qxh8\+, and White takes the pawn on h7 with Qxh7\./);
   });
 
   it('is empty when the next moves have no point', () => {
