@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkCoachText } from '../src/core/coachCheck.js';
 import { type CoachInput, formatCoachPrompt, formatNotes } from '../src/core/coachNotes.js';
+import { tidyCoachText } from '../src/core/coachTidy.js';
 import texts from './helpers/coachTexts.json' with { type: 'json' };
 
 // Bf4 leaves the pawn on e4 to the bishop on f5
@@ -73,5 +74,24 @@ describe('check of what the model says', () => {
     const problems = checkCoachText(input as CoachInput, text);
     if (problem === 'fine') expect(problems).toEqual([]);
     else expect(problems.length).toBeGreaterThan(0);
+  });
+});
+
+describe('words that only repeat the verdict', () => {
+  it.each([
+    ["Kf4 gets the king out of check. It's the best move, but White is still winning.", 'Kf4 gets the king out of check, but White is still winning.'],
+    ["Rb3 protects f3. It's fine. Rh1 is a little stronger, but Black is still winning.", 'Rb3 protects f3. Rh1 is a little stronger, but Black is still winning.'],
+    ["White takes the pawn on g5 with Bxg5. It's the best move and keeps White clearly better.", 'White takes the pawn on g5 with Bxg5. That keeps White clearly better.'],
+  ])('%s', (text, tidy) => {
+    expect(tidyCoachText(text)).toBe(tidy);
+  });
+
+  it.each([
+    "White has to take the bishop. It's the only good move, because Nd2 loses.",
+    "Nf5 lets Black attack the knight with g6. It's a mistake, but the position is about equal.",
+    "Bg4 pins the knight, though White can move. It's a fine move, but a6 is just as good, though slower.",
+    "Kd1 it is. It's the best move.",
+  ])('keeps: %s', (text) => {
+    expect(tidyCoachText(text)).toBe(text);
   });
 });

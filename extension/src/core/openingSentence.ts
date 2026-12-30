@@ -219,8 +219,12 @@ function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null
   const role = capturedRole(pos, move);
   if (!gain || !role || role === 'pawn') return gain;
   if (!isEnPrise(pos, move.to)) return null;
-  return gain.includes(' and ') && !gain.includes(' for ') ? `${role === 'queen' ? 'the' : 'a'} ${role}` : gain;
+  const isLong = (gain.includes(' and ') && !gain.includes(' for ')) || /^two (?!pawns)/.test(gain);
+  return isLong ? `${role === 'queen' ? 'the' : 'a'} ${role}` : nameTaken(gain, role);
 }
+
+/** A knight and a bishop can be traded later in the line. The reader sees the one that falls first. */
+const nameTaken = (gain: string, role: string | undefined): string => (role === 'knight' || role === 'bishop' ? gain.replace(/^a (knight|bishop)\b/, `a ${role}`) : gain);
 
 /** What a good move wins, stops, threatens or does, as a full sentence. Null when it only makes a normal move. */
 async function findDeed(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
@@ -250,7 +254,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const gain = namedGain(start, line);
   // A piece that takes back wins nothing
   const isTakingBack = start.halfmoves === 0 && played !== null && capturedRole(start, played) !== undefined;
-  if (gain) return isTakingBack ? null : gain === 'a new queen' ? null : `${san} wins ${gain}.`;
+  if (gain) return isTakingBack ? null : gain === 'a new queen' ? null : `${san} wins ${nameTaken(gain, played ? capturedRole(start, played) : undefined)}.`;
 
   const withoutMove = withTurn(start, opponent);
   const threat = start.isCheck() ? null : await searchFrom(withoutMove);

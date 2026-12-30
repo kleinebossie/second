@@ -4,6 +4,7 @@ import type { ModelRunner } from '../runtime/modelRunner.js';
 import type { GenerationMetrics } from '../runtime/tokenStream.js';
 import { checkCoachText } from '../core/coachCheck.js';
 import { coachMessage, formatCoachPrompt, formatNotes } from '../core/coachNotes.js';
+import { tidyCoachText } from '../core/coachTidy.js';
 import type { CodeText } from '../core/openingSentence.js';
 import { SYSTEM_MESSAGE } from '../../../core/ts/src/prompt.js';
 import { type ExplanationRun, isCurrentRun, joinCodeText, type TextBasis } from './explanationRun.js';
@@ -48,7 +49,9 @@ export async function writeCoachText(run: ExplanationRun, runner: ModelRunner, {
       const result = await runner.generate(prompt, () => {}, { maxTokens: MAX_TOKENS, temperature, userMessage: coachMessage(notes), systemMessage: SYSTEM_MESSAGE });
       if (isLate || !isCurrentRun(run)) return null;
       const text = result.text.replace(/\s+/g, ' ').trim();
-      if (/[.!?]$/.test(text) && checkCoachText(input, text).length === 0) return { text, prompt, metrics: result.metrics };
+      if (!/[.!?]$/.test(text) || checkCoachText(input, text).length > 0) continue;
+      const tidy = tidyCoachText(text);
+      return { text: checkCoachText(input, tidy).length === 0 ? tidy : text, prompt, metrics: result.metrics };
     }
   } catch (err) {
     console.debug('No text from the model:', err);

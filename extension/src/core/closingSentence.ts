@@ -148,7 +148,8 @@ function closeGoodMove({ after, before, facts, instead, move, opening, san, verd
   const side = me === 'White' ? 'white' : 'black';
   const [bestMate, playedMate] = [mateFor(before, side), mateFor(after, side)];
   if (playedMate < 0) return join([now, bestMate === playedMate ? null : `${bestSan} lasts longer.`]);
-  if (bestMate > 0 && playedMate <= 0) return join([now, `Even faster is ${bestSan}, which forces checkmate in ${bestMate} ${bestMate === 1 ? 'move' : 'moves'}.`]);
+  if (bestMate === 1) return join([now, `Even faster is ${bestSan}, which is checkmate right away.`]);
+  if (bestMate > 0 && playedMate <= 0) return join([now, `Even faster is ${bestSan}, which forces checkmate in ${bestMate} moves.`]);
   const isEqual = chanceOf(before.pvs[0]?.score, side) - chanceOf(after.pvs[0]?.score, side) < SAME_CHANCE;
   if (!instead) return join([now, `${bestSan} is ${isEqual ? 'just as good' : 'a little stronger'}.`]);
   return join([now, isEqual ? `Just as good is ${instead.replace(' ', ', which ')}.` : `A little stronger is ${instead.replace(' ', ', which ')}.`]);

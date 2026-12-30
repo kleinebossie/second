@@ -56,7 +56,9 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   const [first, reply, second] = line.moves;
   // A piece that is taken right away does nothing more than that
   const isTaken = reply?.to === first.to;
-  const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && (!isTaken || LAST_DEEDS.includes(purpose.kind))) ?? null;
+  // An open way is worth nothing to a bishop that falls
+  const falls = ({ kind, square }: Purpose): boolean => kind === 'opens' && square !== undefined && [uciMoves[1], uciMoves[3]].some((uci) => uci?.slice(2, 4) === makeSquare(square));
+  const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && !falls(purpose) && (!isTaken || LAST_DEEDS.includes(purpose.kind))) ?? null;
   // Out of check, the second move is forced and shows no plan
   if ((top && top.weight >= 1.9) || !second || second.to === reply.to || line.all[2].isCheck()) return top;
   const plan = purposesOf(line.all[2], second).find((purpose) => !skip(purpose) && !NO_PLAN.includes(purpose.kind));
