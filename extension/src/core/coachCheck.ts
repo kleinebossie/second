@@ -193,6 +193,18 @@ const CLAUSE_RE = /(?<=[.!?;])\s+|, (?:but|though|although|so|while|because|whic
 const SUBJECT_RE = /\b(White|Black)(?:'ll| will| can| could| should| should've| plays| has to| wanted to| was looking to| wants| wants to| gets to| needs to)\b/;
 const NOT_SUBJECT_RE = /\b(after|against|to stop|stops?|prevents?|facing|threat|because|into|for|from|by)\b/;
 
+const PIECE = '(?:queen|rook|bishop|knight|pawn)';
+const HANGS = "(?: (?!and|or|with|after)[\\w']+){0,3} (?:hanging|hangs|hung|undefended|unprotected|for free)\\b";
+
+/** A piece only hangs where the notes show a capture. */
+function findWrongHanging(text: string, source: string): string[] {
+  const forms = [`\\b${PIECE} on ([a-h][1-8])${HANGS}`, `\\b([a-h][1-8]) ${PIECE}${HANGS}`];
+  const squares = forms.flatMap((form) => [...text.matchAll(new RegExp(form, 'g'))].map(([, square]) => square));
+  const isLoose = (square: string): boolean =>
+    source.includes(`x${square}`) || new RegExp(`on ${square}\\b[^.]*(?:unprotected|not defended|undefended)|(?:unprotected|undefended) \\w+ on ${square}`).test(source);
+  return squares.filter((square) => !isLoose(square)).map((square) => `hanging ${square}`);
+}
+
 /** The sides that win material in the notes. */
 function findWinners({ source, side }: CoachInput): Set<Side> {
   const winners = new Set<Side>();
@@ -279,6 +291,7 @@ export function checkCoachText(input: CoachInput, text: string): string[] {
     ...findWrongStandings(text, source),
     ...findWrongOwners(text, input, owners),
     ...findWrongWinners(text, input),
+    ...findWrongHanging(text, source),
     ...findBadStyle(text),
   ];
 }

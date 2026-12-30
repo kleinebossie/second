@@ -774,5 +774,19 @@
   },
   "text": "White starts pushing that pawn towards the Black king with h4. It's the best move and keeps everything about equal.",
   "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r2q1rk1/1pp1bppp/p1n1b3/3npP2/P2pP3/3P2PP/1PP1N1B1/R1BQ1RK1 b - - 0 12",
+   "uci": "e6c8",
+   "san": "Bc8",
+   "side": "Black",
+   "bestSan": "Ne3",
+   "verdict": "Inaccuracy",
+   "source": "The move Bc8 is an inaccuracy because it loses a knight. The knight on d5 was already under attack, and White takes it with exd5. Now the position is about equal. The best move is Ne3, which opens the way for the bishop on e6 and keeps Black clearly better.",
+   "facts": []
+  },
+  "text": "That bishop on c8 is just hanging. White'll play exd5 and win a piece, making things equal. Ne3 was the better way to go to open up the e6 bishop and keep the advantage.",
+  "problem": "hanging c8"
  }
 ]
