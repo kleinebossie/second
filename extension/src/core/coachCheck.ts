@@ -5,8 +5,8 @@ import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { parseUci } from 'chessops/util';
 import { type CoachInput, formatNotes, notesOf, sentencesOf } from './coachNotes.js';
-import { readFen } from './moveReason.js';
 import { withTurn } from './movePurpose.js';
+import { readFen } from './moveReason.js';
 
 type Side = 'White' | 'Black';
 
