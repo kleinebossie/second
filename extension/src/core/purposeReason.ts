@@ -27,6 +27,29 @@ const MIN_THREAT = 5;
 const GENERAL: PurposeKind[] = ['develops', 'castles', 'center', 'air', 'saves', 'storm', 'trade'];
 /** Every move does something like this, so it is no reason why a reply is strong. */
 export const COMMON_REPLIES: PurposeKind[] = ['answers', 'offers', 'saves', 'air', 'develops', 'castles', 'defends'];
+/** A line of moves does not end with one of these. */
+export const DULL: PurposeKind[] = ['saves', 'defends', 'air', 'develops', 'storm', 'castles', 'king walk', 'file', 'answers', 'offers', 'center'];
+
+/** A threat that the other side carries out a few moves later was not stopped by move `i` of the line. */
+export function comesAnyway({ all, moves }: Line, i: number, proven: string): boolean {
+  const threat = /^stops .* with (\S+)$/.exec(proven)?.[1];
+  return threat !== undefined && moves.some((move, j) => j > i && j < i + 6 && makeSan(all[j], move) === threat);
+}
+
+/** "Attacks the knight on f4" already tells that the move threatens to take it. */
+export function addsTo(found: Purpose | undefined, proven: string): boolean {
+  if (/^threatens \S+$/.test(proven)) return false;
+  if (!found) return true;
+  // An attack on a piece says more than a pawn
+  if (found.weight >= 2.8 && / to win a pawn with /.test(proven)) return false;
+  const target = /([a-h][1-8])\S*$/.exec(proven)?.[1];
+  const isSame = (square?: number): boolean => square !== undefined && makeSquare(square) === target;
+  if (proven.includes('checkmate')) return true;
+  if (proven.startsWith('threatens')) return found.kind !== 'fork' && !isSame(found.square);
+  if (proven.startsWith('stops')) return found.kind !== 'saves' && !(found.kind === 'defends' && isSame(found.square)) && found.kind !== 'fork';
+  return DULL.includes(found.kind) && !['saves', 'defends'].includes(found.kind);
+}
+
 /** A plan with one of these purposes is worth following. */
 const NO_PLAN: PurposeKind[] = ['answers', 'saves', 'defends', 'trade', 'air', 'castles', 'develops'];
 /** After the opening, a piece that comes out is no gift any more. */

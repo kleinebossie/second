@@ -4,14 +4,14 @@ import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
-import { makeSquare, makeUci } from 'chessops/util';
+import { makeUci } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { capturedRole, followLine, type Line } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
 import { nameAt, type Purpose, type PurposeKind, purposesOf } from './movePurpose.js';
 import { readFen } from './moveReason.js';
 import { nameWin, openGoodMove, type Search } from './openingSentence.js';
-import { readMove } from './purposeReason.js';
+import { addsTo, comesAnyway, DULL, readMove } from './purposeReason.js';
 import { doubleAttack } from './tactics.js';
 
 const MIN_WEIGHT = 1.7;
@@ -21,8 +21,6 @@ const MAX_PLIES = 4;
 const MAX_PLIES_OF_TWO = 3;
 /** Moves that only finish what the last one started. */
 const MAX_EXTRA = 3;
-/** A line does not end with one of these. */
-const DULL: PurposeKind[] = ['saves', 'defends', 'air', 'develops', 'storm', 'castles', 'king walk', 'file', 'answers', 'offers', 'center'];
 /** After one of these, the reader wants to see the answer. */
 const OPEN_ENDS: PurposeKind[] = ['attacks', 'fork', 'pins', 'hits pinned', 'break', 'mate threat'];
 const POINT = 2.6;
@@ -92,22 +90,8 @@ async function explainLine(line: Line, score: EngineScore | undefined, from: num
   // Every move of a mating line forces the mate, but once is enough
   const last = found.findLastIndex((text) => text !== null && FORCES_RE.test(text));
   return found.map((text, i) => {
-    if (text === null || (i !== last && FORCES_RE.test(text))) return null;
-    // A threat that comes anyway was not stopped
-    const threat = /^stops .* with (\S+)$/.exec(text)?.[1];
-    return threat && line.moves.some((move, j) => j > i && j < i + 6 && makeSan(line.all[j], move) === threat) ? null : text;
+    return text === null || (i !== last && FORCES_RE.test(text)) || comesAnyway(line, i, text) ? null : text;
   });
-}
-
-/** "Attacks the knight on f4" already tells that the move threatens to take it. */
-function addsTo(found: Purpose | undefined, proven: string, move: NormalMove): boolean {
-  if (!found) return true;
-  const target = /([a-h][1-8])\S*$/.exec(proven)?.[1];
-  const isSame = (square?: number): boolean => square !== undefined && makeSquare(square) === target;
-  if (proven.includes('checkmate')) return true;
-  if (proven.startsWith('threatens')) return found.kind !== 'fork' && !isSame(found.square);
-  if (proven.startsWith('stops')) return !(found.kind === 'saves' && isSame(move.from)) && !(found.kind === 'defends' && isSame(found.square)) && found.kind !== 'fork';
-  return DULL.includes(found.kind) && !['saves', 'defends'].includes(found.kind);
 }
 
 function describePly(line: Line, i: number, told: Set<string>, proven?: string | null): Ply {
@@ -118,7 +102,7 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
   const answer = answerCheck(pos, move);
   const found = mainPurpose(line, i, told);
   if (answer && found?.kind !== 'answers') return { san, deed: answer, weight: 0, kind: 'answers' };
-  if (proven && !told.has(proven) && addsTo(found, proven, move)) {
+  if (proven && !told.has(proven) && addsTo(found, proven)) {
     told.add(proven);
     const weight = PROVEN_RE.test(proven) ? 3 : PLAN_RE.test(proven) ? SMALL_POINT : 0;
     return { san, deed: proven, weight, kind: proven.startsWith('threatens') ? 'attacks' : found?.kind };

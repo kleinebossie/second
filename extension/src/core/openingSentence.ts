@@ -15,7 +15,7 @@ import type { GamePly } from './gameReview.js';
 import { findKeySquare } from './keySquare.js';
 import { type Purpose, type PurposeKind, attackersOf, nameAt, purposesOf, roleAt, withTurn } from './movePurpose.js';
 import { chanceOf, findMoveReason, type MoveReason, mateFor, readFen, wasOnlyBestGood } from './moveReason.js';
-import { COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
+import { addsTo, comesAnyway, COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
 import { findRefutedCapture } from './refutedCapture.js';
 import { makesRoom, smallPurpose } from './smallPurpose.js';
 import { departed, doubleAttack, isStillThreat, isTrapped, nameTrap, pinnedGuard, wasHanging } from './tactics.js';
@@ -396,10 +396,10 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const threat = start.isCheck() ? null : await searchFrom(withoutMove);
   const [threatPv] = threat?.pvs ?? [];
   const threatMove = threatPv && readMove(withoutMove, threatPv.moves[0]);
-  if (threat && threatMove && threatPv.moves[0] !== pv.moves[0] && chance - chanceOf(threatPv.score, mover) >= MIN_CHANCE) {
+  const mateThreat = threat ? mateFor(threat, opponent) : 0;
+  if (threat && threatMove && (threatPv.moves[0] !== pv.moves[0] || mateThreat === 1) && ((mateThreat > 0 && !san.endsWith('+')) || chance - chanceOf(threatPv.score, mover) >= MIN_CHANCE)) {
     const name = makeSan(withoutMove, threatMove);
-    const mate = mateFor(threat, opponent);
-    if (mate > 0 && mate <= MAX_MATE) return `${san} stops the threat of checkmate with ${name}.`;
+    if (mateThreat > 0 && mateThreat <= MAX_MATE) return `${san} stops the threat of checkmate with ${name}.`;
     const loss = threatGain(withoutMove, threatMove, threatPv.moves);
     if (loss && isRealThreat(withoutMove, threatMove) && !(await isThreatLeft(start, line, threatMove, loss, search))) return `${san} stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.`;
   }
@@ -619,9 +619,32 @@ async function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>, 
   return { opening: `${san} is ${name}.`, closing: rest };
 }
 
-/** An explanation without a language model. It takes one or two short searches. Null when there is no engine line. */
+/** What the best reply threatens or stops says more than what it looks like. */
+export async function proveReply(text: string, said: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string> {
+  const next = readFen(move.fenAfter);
+  const [pv] = after.pvs;
+  const reply = next && readMove(next, pv?.moves[0]);
+  if (!next || !reply || next.isCheck() || capturedRole(next, reply)) return text;
+  const san = makeSan(next, reply);
+  const sentence = new RegExp(`(best reply is ${san.replace(/[+#=]/g, '\\$&')})(?=[.,])(?:, [^.]*)?\\.`);
+  const last = playOn(next, reply);
+  if (san.endsWith('+') || !sentence.test(text) || last.isEnd() || pv.score.type === 'mate') return text;
+  const fenAfter = makeFen(last.toSetup());
+  const deed = await findDeed(san, { fenBefore: move.fenAfter, fenAfter, uci: makeUci(reply) }, { ...after, fen: fenAfter, pvs: [{ ...pv, moves: pv.moves.slice(1) }] }, search);
+  const proven = nameWin(deed?.slice(san.length + 1).replace(/\.$/, '') ?? '');
+  const [found] = purposesOf(next, reply);
+  if (!/^(?:threatens|stops)/.test(proven) || !addsTo(found, proven) || comesAnyway(followLine(next, pv.moves), 0, proven)) return text;
+  const threat = /^stops .* with (\S+)$/.exec(proven)?.[1];
+  // The text has just told what the move threatens
+  const isTold = threat !== undefined && said.includes(` ${threat}`);
+  if (isTold && /, which (?:attacks|pins|moves|chases)/.test(sentence.exec(text)![0])) return text;
+  return text.replace(sentence, `$1, which ${isTold ? 'stops that threat' : proven}.`);
+}
+
+/** An explanation without a language model. It takes a few short searches. Null when there is no engine line. */
 export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
-  const text = (await writeReasonedText(input, search)) ?? (await writePlainText(input, search));
+  const found = (await writeReasonedText(input, search)) ?? (await writePlainText(input, search));
+  const text = found && { ...found, closing: await proveReply(found.closing, found.opening, input.move, input.after, search) };
   const why = text && (await findWarning(input, text.opening, search));
   if (text && why && !text.opening.includes('checkmate')) return { opening: `${text.opening} ${why}`, closing: text.closing };
   if (!text || !isMistake(input.verdict)) return text;

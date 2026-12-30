@@ -6,7 +6,7 @@ import { describeStanding } from '../../../core/ts/src/facts.js';
 import type { EngineEval, EngineScore } from '../types.js';
 import { describeReply } from './closingSentence.js';
 import { chanceOf, mateFor, readFen } from './moveReason.js';
-import { nameWin, openGoodMove, type Search } from './openingSentence.js';
+import { nameWin, openGoodMove, proveReply, type Search } from './openingSentence.js';
 import { readMove } from './purposeReason.js';
 
 /** Win chance that the second move has to be behind before the first one is "the only good move". */
@@ -47,7 +47,8 @@ export async function writePositionText({ fen, scores, facts }: { fen: string; s
     : deed.includes('only legal move')
       ? deed
       : nameWin(deed.replace(`${san} `, `The best move is ${san}, which `));
-  const reply = describeReply(start, next, { after, move, opening }, false);
+  const replied = describeReply(start, next, { after, move, opening }, false);
+  const reply = replied && (await proveReply(replied, opening, move, after, search));
   if (mate < 0) return `${name} cannot stop checkmate in ${-mate} ${mate === -1 ? 'move' : 'moves'}. ${opening}`;
 
   const other = second && readMove(start, second.moves[0]);
