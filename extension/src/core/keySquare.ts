@@ -8,7 +8,7 @@ import { makeSquare, makeUci } from 'chessops/util';
 import type { EngineEval } from '../types.js';
 import { capturedRole, isEnPrise } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
-import { nameAt, purposesOf, roleAt, seenFrom } from './movePurpose.js';
+import { CENTER, nameAt, purposesOf, roleAt, seenFrom, withTurn } from './movePurpose.js';
 import { chanceOf, readFen } from './moveReason.js';
 import { readMove } from './purposeReason.js';
 
@@ -42,6 +42,10 @@ export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter'
   const me = start.turn;
   const better = play(start, best);
   if (better.isEnd() || better.isCheck()) return null;
+  const isCastling = next.board.getRole(reply.from) === 'king' && makeSan(next, reply).startsWith('O-O');
+  if (isCastling && better.castles.castlingRights.intersects(better.board[better.turn]) && !better.isLegal(reply)) return { text: `stops ${me === 'white' ? 'Black' : 'White'} from castling`, san: makeSan(next, reply), isReply: true };
+  // A guard that is taken right away watches nothing
+  const isGuardTaken = before.pvs[0]?.moves[1]?.slice(2, 4) === makeSquare(best.to);
   // The piece watches it now, and it did not before
   const isGuarded = (square: Square): boolean => better.board.has(best.to) && seenFrom(better, best.to).has(square) && !seenFrom(start, best.from).has(square);
   const isGuardedByPlayed = (pos: Chess, square: Square, to: Square): boolean => pos.board[me].has(to) && seenFrom(pos, to).has(square);
@@ -61,15 +65,23 @@ export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter'
     // Later in the line, only a move that does something is worth stopping
     const isUseful = index === 0 || !later || purposesOf(play(later, answer!), hit).some(({ weight }) => weight >= MIN_LATER_WEIGHT);
     const isCovered = isUseful && isGuarded(hit.to);
+    if (isCovered && isGuardTaken && !capturedRole(better, hit)) continue;
+    const isPush = index === 0 && from === 'pawn' && CENTER.includes(hit.to) && !capturedRole(better, hit) && isCovered && better.board.pawn.has(best.to);
     if (!isCovered && target === undefined) continue;
     const both = play(better, hit);
     if (both.isEnd()) continue;
     const taken = capturedRole(better, hit);
     // A square is only taken away from a piece that would fall there
-    if (isCovered && !taken && !isEnPrise(both, hit.to)) continue;
+    if (isCovered && !taken && !isPush && !isEnPrise(both, hit.to)) continue;
+    // Something else watched that square already
+    if (isCovered && !taken && !isPush && !start.isCheck()) {
+      const passed = withTurn(start, better.turn);
+      if (!passed.isCheck() && passed.isLegal(hit) && isEnPrise(play(passed, hit), hit.to)) continue;
+    }
     const score = (await search(makeFen(both.toSetup())))?.pvs[0]?.score;
     if (!score || chanceOf(score, me) < chanceOf(before.pvs[0]?.score, me) - MAX_COST) continue;
     const isReply = index === 0;
+    if (isPush && !isEnPrise(both, hit.to)) return { text: `makes it harder for ${me === 'white' ? 'Black' : 'White'} to play ${san}`, san, isReply };
     if (!isCovered) return { text: `protects the ${nameAt(better, target!)}, so that ${san} is less strong`, san, isReply };
     if (taken) return { text: `protects the ${nameAt(better, hit.to)}, so that ${san} does not work`, san, isReply };
     return { text: from === 'pawn' ? `covers ${makeSquare(hit.to)}, so that ${san} does not work` : `keeps the ${from} out of ${makeSquare(hit.to)}`, san, isReply };

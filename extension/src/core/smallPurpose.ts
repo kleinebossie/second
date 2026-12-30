@@ -29,7 +29,7 @@ function kingPurpose(start: Chess, next: Chess, { from, to }: NormalMove): strin
 }
 
 /** Whether the other side goes to that square in a line of Stockfish. */
-type IsUsed = (square: Square) => boolean;
+type IsUsed = (from: Square, to: Square) => boolean;
 
 /** "takes the square g4 away from the bishop on c8" */
 function takesSquare(start: Chess, next: Chess, { from, to }: NormalMove, isUsed: IsUsed): string | null {
@@ -37,8 +37,8 @@ function takesSquare(start: Chess, next: Chess, { from, to }: NormalMove, isUsed
   const before = withTurn(start, opponent);
   if (before.isCheck()) return null;
   for (const square of seenFrom(next, to).diff(seenFrom(start, from))) {
-    if (rowFor(square, start.turn) > 3 || start.board.has(square) || !isUsed(square)) continue;
-    const guest = attackersOf(before, square, opponent).find((piece) => ['knight', 'bishop'].includes(roleAt(before, piece)) && before.isLegal({ from: piece, to: square }));
+    if (rowFor(square, start.turn) > 3 || start.board.has(square)) continue;
+    const guest = attackersOf(before, square, opponent).find((piece) => isUsed(piece, square) && ['knight', 'bishop'].includes(roleAt(before, piece)) && before.isLegal({ from: piece, to: square }));
     if (guest !== undefined && attackersOf(start, square, start.turn).every((piece) => roleAt(start, piece) !== 'pawn')) return `takes the square ${makeSquare(square)} away from the ${nameAt(start, guest)}`;
   }
   return null;
@@ -60,8 +60,6 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = ()
   next.play(move);
   if (next.isEnd() || isEnPrise(next, move.to)) return null;
   if (role === 'king') return start.board[start.turn].has(move.to) ? null : kingPurpose(start, next, move);
-  const rooks = rooksPurpose(start, next, move);
-  if (rooks) return rooks;
   if (role === 'pawn') {
     const supported = [...seenFrom(next, move.to).intersect(next.board.pieces(start.turn, 'pawn'))].find((square) => CENTER.includes(square));
     if (supported !== undefined) return `supports the pawn on ${makeSquare(supported)}`;
@@ -76,6 +74,8 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = ()
     (square) => square !== move.from && roleAt(next, square) !== 'king' && attackersOf(next, square, opponent).length > 0 && attackersOf(start, square, start.turn).length < attackersOf(next, square, opponent).length,
   );
   if (helped !== undefined) return `adds protection to the ${nameAt(next, helped)}`;
+  const rooks = rooksPurpose(start, next, move);
+  if (rooks) return rooks;
   const room = (pos: Chess, square: Square): number => seenFrom(pos, square).diff(pos.board[start.turn]).size();
   if (next.isCheck()) return 'gives check';
   // A queen has room enough, and a capture has a better reason

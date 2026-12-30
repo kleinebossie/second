@@ -102,6 +102,9 @@ export function wasHanging(start: Chess, played: NormalMove, reply: NormalMove):
   return !start.isCheck() && !passed.isCheck() && reply.to !== played.to && capturedRole(play(start, played), reply) !== undefined && passed.isLegal(reply) && isEnPrise(passed, reply.to);
 }
 
+/** The capture still wins the piece. When something can take back now, the threat is over. */
+export const isStillThreat = (next: Chess, reply: NormalMove): boolean => capturedRole(next, reply) === undefined || isEnPrise(next, reply.to);
+
 /** "The pawn on g2 is pinned and cannot take back." Null when something can, or when nothing even aims at the square. */
 export function pinnedGuard(next: Chess, square: Square): string | null {
   const guards = attackersOf(next, square, next.turn).filter((from) => roleAt(next, from) !== 'king');
