@@ -103,7 +103,9 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const skipped = start.isCheck() || passed.isCheck() ? null : await searchFrom(passed);
   const passChance = skipped?.pvs[0] ? chance(skipped) : null;
   if (passChance !== null && skipped!.pvs[0].moves[0] === replyLine[0] && isOwnFault && bestChance - passChance >= 0.5 * gap && /[x+]/.test(replySan)) {
-    const gain = namedGain(passed, skipped!.pvs[0].moves);
+    // The threat can win something else once the move is played
+    const promised = namedGain(passed, skipped!.pvs[0].moves);
+    const gain = promised === namedGain(next, replyLine) ? promised : null;
     return { kind: 'ignores', text: `does not stop ${mover === 'white' ? 'Black' : 'White'}'s threat of ${replySan}${gain ? `, which wins ${gain}` : ''}`, line: replyMoves };
   }
 
@@ -134,7 +136,9 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const takesBack = reply.to === played.to && capturedRole(start, played) !== undefined;
   const replyIdea = await provenIdea(next, replyLine, 100 - playedChance, (purpose) =>
     (!isOwnFault && (purpose.kind === 'plan' || samePurposes.has(keyOf(purpose)))) || COMMON_REPLIES.includes(purpose.kind) || (takesBack && ['wins', 'trade'].includes(purpose.kind)));
-  const [damage] = damageOf(start, played);
+  // What the best move spoils too is not the difference
+  const sameDamage = new Set(damageOf(start, best).map(({ kind }) => kind));
+  const [damage] = damageOf(start, played).filter(({ kind }) => !sameDamage.has(kind));
 
   // A move that is worse than skipping the turn does harm. Otherwise it misses something.
   const harm = passChance === null ? 0 : passChance - playedChance - (bestChance - passChance);

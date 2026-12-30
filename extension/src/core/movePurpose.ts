@@ -115,13 +115,15 @@ const captures: Rule = (played) => {
   return { kind: 'trade', weight: 1.7, text: `trades the ${role} for the ${nameAt(before, move.to)}${attackedByCaptured(played)}`, square: move.to };
 };
 
-const targets: Rule = ({ after, move, isSafe, isCastling, newTargets: [first, second] }) => {
+const targets: Rule = ({ before, after, move, me, isSafe, isCastling, newTargets: [first, second] }) => {
   if (first === undefined || !isSafe || isCastling) return null;
   if (second !== undefined && worthOf(roleAt(after, second)) >= 3) {
     return { kind: 'fork', weight: 3.4, text: `attacks the ${nameAt(after, first)} and the ${nameAt(after, second)} at once`, square: first };
   }
   const value = worthOf(roleAt(after, first));
-  const verb = seenFrom(after, move.to).has(first) ? 'attacks' : 'uncovers an attack on';
+  const isUncovered = [...after.board[me]].some((from) => from !== move.to && seenFrom(after, from).has(first) && !seenFrom(before, from).has(first));
+  const verb = seenFrom(after, move.to).has(first) ? 'attacks' : isUncovered ? 'uncovers an attack on' : null;
+  if (!verb) return null;
   return { kind: 'attacks', weight: value >= 9 ? 3 : value >= 3 ? 2.8 : 2.1, text: `${verb} the ${nameAt(after, first)}`, square: first };
 };
 

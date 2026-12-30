@@ -23,6 +23,8 @@ interface Capture {
   san: string;
   /** "the rook on e1" */
   target: string;
+  /** The piece only gets to that square later in the line, so a reader does not see it there. */
+  isLater: boolean;
 }
 
 /** The captures of one side in a line. Taking back on the same square only counts when there is nothing else. */
@@ -34,7 +36,7 @@ function capturesOf(start: Chess, sans: string[], side: Color, takenOn?: Square)
     const move = readSan(pos, san);
     if (!move) break;
     const role = capturedRole(pos, move);
-    if (pos.turn === side && role) captures.push({ index, san, target: `the ${role} on ${makeSquare(move.to)}`, isBack: last === move.to });
+    if (pos.turn === side && role) captures.push({ index, san, target: `the ${role} on ${makeSquare(move.to)}`, isLater: start.board.getRole(move.to) !== role, isBack: last === move.to });
     last = role ? move.to : undefined;
     pos.play(move);
   }
@@ -60,6 +62,7 @@ function describeLoss(next: Chess, sans: string[], text: string, takenOn?: Squar
   const captures = capturesOf(next, sans, winner, takenOn);
   const main = mainCapture(captures, text);
   if (!main) return `${text} after ${sans[0]}`;
+  if (main.isLater) return `${text}. After ${sans[0]}, ${nameOf(winner)} wins ${main.target.split(' on ')[0]} with ${main.san}`;
   if (main.index === 0) return `${text}. ${nameOf(winner)} takes ${main.target} with ${main.san}`;
   if (captures[0].index === 0) return `${text}. ${nameOf(winner)} plays ${sans[0]} first and then takes ${main.target} with ${main.san}`;
   return `${text}. After ${sans[0]}, ${nameOf(winner)} can take ${main.target} with ${main.san}`;
@@ -138,7 +141,9 @@ export async function openGoodMove(san: string, move: Pick<GamePly, 'fenBefore' 
   }
 
   const again = withTurn(next, mover);
-  const plan = next.isCheck() ? null : await searchFrom(again);
+  // A piece that is taken right away threatens nothing
+  const isTaken = pv.moves[0]?.slice(2, 4) === move.uci.slice(2, 4);
+  const plan = next.isCheck() || isTaken ? null : await searchFrom(again);
   const [planPv] = plan?.pvs ?? [];
   const planMove = planPv && readMove(again, planPv.moves[0]);
   if (plan && planMove) {
