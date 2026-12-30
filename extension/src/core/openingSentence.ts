@@ -226,7 +226,13 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const searchFrom = async (pos: Chess): Promise<EngineEval | null> => (pos.isCheck() || pos.isEnd() ? null : search(makeFen(pos.toSetup())));
 
   const mateIn = mateFor(after, mover);
-  if (mateIn > 0) return mateIn <= MAX_MATE ? `${san} forces checkmate in ${mateIn} more ${mateIn === 1 ? 'move' : 'moves'}.` : null;
+  if (mateIn > 0) {
+    const { all, moves } = followLine(next, pv.moves);
+    const sans = moves.map((reply, i) => makeSan(all[i], reply));
+    const end = sans[mateIn * 2 - 1]?.endsWith('#') ? sans[mateIn * 2 - 1] : null;
+    if (mateIn === 1 && end) return `${san} forces checkmate: after ${sans[0]}, ${end} is mate.`;
+    return mateIn <= MAX_MATE ? `${san} forces checkmate in ${mateIn} more ${mateIn === 1 ? 'move' : 'moves'}${end ? `, ending with ${end}` : ''}.` : null;
+  }
 
   const perpetual = findPerpetual(start, line, pv.score);
   if (perpetual) return `${san} makes a draw, because ${perpetual}`;
