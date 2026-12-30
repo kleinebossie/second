@@ -35,7 +35,7 @@ const BETTER_RE = /^(?:The best move is|A little stronger is|Just as good is|The
 const EVALUATION_RE = /^(?:It is|The move keeps|Now the position|The position is|(?:White|Black) (?:is|has|would))/;
 const STANDING_RE = /^After (\S+), (?:(?:White|Black) is (?:winning|clearly better|slightly better)|the position is (?:about )?equal)\.$/;
 
-const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?])\s+(?=[A-Z0-9a-h])/).filter((sentence) => sentence.trim());
+export const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?])\s+(?=[A-Z0-9a-h])/).filter((sentence) => sentence.trim());
 
 /** Who is better after the only good move. The text from code only tells it about the alternative. */
 function standingNote({ facts, san, source }: CoachInput): string | null {

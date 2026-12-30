@@ -4,7 +4,7 @@ import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { parseUci } from 'chessops/util';
-import { type CoachInput, formatNotes, notesOf } from './coachNotes.js';
+import { type CoachInput, formatNotes, notesOf, sentencesOf } from './coachNotes.js';
 import { readFen } from './moveReason.js';
 import { withTurn } from './movePurpose.js';
 
@@ -117,6 +117,10 @@ function findOwners(input: CoachInput, wanted: Set<string>): Owners {
   const told = /(White|Black)(?:'s best reply is|'s threat of| takes the \w+ on \S+ with| plays| takes back with| play| can take the \w+ on \S+ with) (\S+?)[,.]?(?= |$)/g;
   for (const [, side, san] of input.source.matchAll(told)) put(san, side as Side);
   for (const [, san] of input.source.matchAll(/only good move: after (\S+?),/g)) put(san, input.side);
+  for (const sentence of sentencesOf(input.source)) {
+    const side = /best reply is|lets (White|Black)/.test(sentence) ? otherSide(input.side) : input.side;
+    for (const [, san] of sentence.matchAll(/ threatens (\S+?)[,.]?(?= |$)/g)) put(san, side);
+  }
 
   const start = readFen(input.fenBefore);
   const move = parseUci(input.uci) as NormalMove | undefined;
@@ -189,6 +193,29 @@ const CLAUSE_RE = /(?<=[.!?;])\s+|, (?:but|though|although|so|while|because|whic
 const SUBJECT_RE = /\b(White|Black)(?:'ll| will| can| could| should| should've| plays| has to| wanted to| was looking to| wants| wants to| gets to| needs to)\b/;
 const NOT_SUBJECT_RE = /\b(after|against|to stop|stops?|prevents?|facing|threat|because|into|for|from|by)\b/;
 
+/** The sides that win material in the notes. */
+function findWinners({ source, side }: CoachInput): Set<Side> {
+  const winners = new Set<Side>();
+  for (const sentence of sentencesOf(source)) {
+    if (!/\b(?:wins?|loses?) (?:a|an|the|two)\b/.test(sentence)) continue;
+    const taker = /\bIf (White|Black) takes/.exec(sentence)?.[1];
+    const named = /\blets (White|Black)|\b(White|Black)'s (?:threat of|best reply is)/.exec(sentence);
+    if (taker) winners.add(otherSide(taker as Side));
+    else if (named) winners.add((named[1] ?? named[2]) as Side);
+    else winners.add(/\bloses\b|only good move: after/.test(sentence) ? otherSide(side) : side);
+  }
+  return winners;
+}
+
+const WINS_RE =
+  /\b(White|Black) (?:(?:can|could|will|would|would've|would have|should have|should've|just|now|also|simply|then) )*(wins?|won|loses?|lost) (?:a|an|the|that|two|back)\b(?! (?:game|draw|chance|win|advantage|lead|initiative|edge|way))/g;
+
+function findWrongWinners(text: string, input: CoachInput): string[] {
+  const winners = findWinners(input);
+  if (winners.size === 0) return [];
+  return [...text.matchAll(WINS_RE)].flatMap(([, side, verb]) => (winners.has(verb.startsWith('w') ? (side as Side) : otherSide(side as Side)) ? [] : [`side ${side} ${verb}`]));
+}
+
 /** Every move has to belong to the side that can play it. */
 function findWrongOwners(text: string, input: CoachInput, owners: Owners): string[] {
   const problems: string[] = [];
@@ -249,6 +276,7 @@ export function checkCoachText(input: CoachInput, text: string): string[] {
     ...findLosses(text, input, source),
     ...findWrongStandings(text, source),
     ...findWrongOwners(text, input, owners),
+    ...findWrongWinners(text, input),
     ...findBadStyle(text),
   ];
 }

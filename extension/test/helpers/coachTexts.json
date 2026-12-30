@@ -693,5 +693,33 @@
   },
   "text": "The pawn on e5 needs protection, so Nc6 does the job. You could also play Nf6 to pressure e4, which is just as good. It's about equal.",
   "problem": "says you"
+ },
+ {
+  "input": {
+   "fenBefore": "r3k2r/2qpnppp/p1n1p3/2b1P3/2p5/5Q2/PPPP1PPP/R1B2RK1 w kq - 2 13",
+   "uci": "f1e1",
+   "san": "Re1",
+   "side": "White",
+   "bestSan": "d3",
+   "verdict": "Good",
+   "source": "Re1 adds protection to the pawn on e5. If Black takes the pawn on e5 with Nxe5, Qxa8+ wins a rook. Black's best reply is Bd4. Black is winning. Just as good is d3, which attacks the pawn on c4.",
+   "facts": []
+  },
+  "text": "Re1 protects e5. If Black plays Nxe5 and then Qxa8+, White loses a rook. d3 is just as good to attack c4, but Black is winning regardless.",
+  "problem": "side White loses"
+ },
+ {
+  "input": {
+   "fenBefore": "r3k2r/ppq2ppp/2p1pnb1/8/2B3P1/2N2Q1P/PPP2P2/2KRR3 w kq - 2 17",
+   "uci": "h3h4",
+   "san": "h4",
+   "side": "White",
+   "bestSan": "g5",
+   "verdict": "Good",
+   "source": "h4 threatens h5, which would win a bishop for a pawn. Black's best reply is h6. Black is slightly better. A little stronger is g5, which attacks the knight on f6.",
+   "facts": []
+  },
+  "text": "Black's bishop on f6 is under threat from h4. Playing h5 would have won a piece for a pawn, but g5 is a little stronger by attacking the knight on f6. Black remains slightly better.",
+  "problem": null
  }
 ]
