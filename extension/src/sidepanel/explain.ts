@@ -726,6 +726,7 @@ async function prepareRun(
     abortController,
     temperature: bypassCache ? REGENERATE_TEMPERATURE : 0,
     waitsForModel: false,
+    isStandIn: false,
   };
   if (bypassCache) return run;
 
@@ -782,12 +783,25 @@ function startModelLoad(run: ExplanationRun, runner: ModelRunner): Promise<unkno
   );
 }
 
+/** A reader should not wait long for a model that still starts. A new text needs it, so that one waits and shows the error. */
+async function isLoadedInTime(loading: Promise<unknown> | null, isNeeded: boolean): Promise<boolean> {
+  if (isNeeded) {
+    const loadError = await loading;
+    if (loadError) throw loadError;
+    return true;
+  }
+  const late = new Promise((resolve) => setTimeout(() => resolve('late'), MODEL_START_LIMIT_MS));
+  return loading !== null && (await Promise.race([loading, late])) === null;
+}
+
 /** The saved short text about the same move. */
 async function findShortText({ moveCtx, isPositionMode, model }: ExplanationRun): Promise<string | null> {
   const uci = isPositionMode ? undefined : moveCtx.moveUci;
   const entry = await getCachedExplanation(makeExplanationCacheKey(moveCtx.fenBefore, uci, EXPLANATION_LEVEL, 'short', model, panel.currentSettings.cloudEval));
   return entry && fitsReview(entry, moveCtx) ? entry.text : null;
 }
+
+const MODEL_START_LIMIT_MS = 5000;
 
 /** Writes an explanation of the selected move, or shows the saved one. */
 export async function runExplanation(
@@ -826,7 +840,6 @@ export async function runExplanation(
         if (!panel.lastExplanation) renderPlaceholder(`Downloading Second ${run.model}...`, 'notice');
       } else {
         panel.explainAfterDownloadKey = options.bypassCache ? null : makePreEvalKey(run.moveCtx);
-        panel.wantsModel = true;
         await checkModelBanner();
         if (!isCurrentRun(run)) return;
         needsDownload = !panel.lastExplanation;
@@ -849,10 +862,11 @@ export async function runExplanation(
     // The longer text starts with the short one that the reader already knows
     const known = detail === 'long' && !options.bypassCache ? await findShortText(run) : null;
     let coach: CoachText | null = null;
-    if (code && !known && isDownloaded && (isModelLoaded || options.bypassCache)) {
-      const loadError = await loading;
-      if (loadError) throw loadError;
-      coach = await writeCoachText(run, runner, basis, code);
+    if (code && !known && !run.isPositionMode) {
+      const isReady = isDownloaded && (isModelLoaded || (await isLoadedInTime(loading, options.bypassCache === true)));
+      if (!isCurrentRun(run)) return;
+      if (isReady) coach = await writeCoachText(run, runner, basis, code);
+      else run.isStandIn = true;
     }
     if (!isCurrentRun(run)) return;
     const shown = code && showShortText(run, known ?? coach?.text ?? joinCodeText(code), basis, coach);

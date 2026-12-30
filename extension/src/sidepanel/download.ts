@@ -229,6 +229,8 @@ async function downloadModel(): Promise<void> {
       ) {
         // With a text on screen, the user asked for a longer one
         void runExplanation(panel.lastExplanation ? 'long' : 'short');
+      } else if (panel.lastExplanation?.isStandIn && !ui.btnExplainMove.disabled) {
+        void runExplanation(panel.lastExplanation.detail);
       }
     }
     if (targetModel !== panel.currentSettings.modelSize) {

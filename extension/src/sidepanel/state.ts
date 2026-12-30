@@ -23,6 +23,8 @@ export interface ExplanationRecord {
   level: CoachLevel;
   detail: 'short' | 'long';
   model: ModelSize;
+  /** Code wrote it because the model was not ready. */
+  isStandIn?: boolean;
 }
 
 interface SessionState {
@@ -34,8 +36,6 @@ interface SessionState {
   lastKnownModelCached: boolean;
   /** True only after a cache check confirmed that the selected model is not on this device. */
   modelMissing: boolean;
-  /** The user asked for a text that only the model can write. Until then the panel does not offer the download. */
-  wantsModel: boolean;
   /** Without more to tell, there is no button for a longer text. */
   hasLongerText: boolean;
   /** A model of an older version is still on disk, so the card offers an update instead of a first download. */
@@ -107,7 +107,6 @@ const freshSession = (): SessionState => ({
   inFlightCacheModel: null,
   lastKnownModelCached: false,
   modelMissing: false,
-  wantsModel: false,
   hasLongerText: true,
   hasOldModel: false,
   explainAfterDownloadKey: null,

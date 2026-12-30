@@ -8,7 +8,7 @@ import { ui } from './elements.js';
 import { panel } from './state.js';
 import { formatBytesMb, formatEta } from './helpers.js';
 import { checkModelCachedDedup, updateSettingsModelCard } from './modelAccess.js';
-import { CLOUD_NOTE, renderIdleContent, setRestingStatus, syncShellBannerClasses } from './view.js';
+import { renderIdleContent, setRestingStatus, syncShellBannerClasses } from './view.js';
 
 export function setDownloadButtonText(label: string): void {
   const span = ui.btnDownloadModel.querySelector('span');
@@ -83,7 +83,7 @@ export function setModelBannerCopy(): void {
     return;
   }
   title.textContent = 'Download the AI model';
-  desc.textContent = `${download} Runs on your computer. ${CLOUD_NOTE}`;
+  desc.textContent = `${download} Runs on your computer. Second also looks up position scores in Lichess Cloud Eval. A switch in Settings turns that off.`;
 }
 
 export function updateModelBannerDeviceNote(): void {
@@ -210,9 +210,8 @@ export function checkModelBanner(): Promise<boolean> {
       setModelBannerCopy();
       const partial = await probePartialDownloadBytes(targetModel);
       if (targetModel !== panel.currentSettings.modelSize || panel.isDownloadingModel) return false;
-      // Most texts need no model. Offer it when one does, or when the user already chose it before.
-      const isOffered = panel.wantsModel || panel.hasOldModel || partial.hasPartial;
-      ui.modelBanner.style.display = isOffered ? 'flex' : 'none';
+      // Show the card only now, so it does not flash for people who already have the model.
+      ui.modelBanner.style.display = 'flex';
       syncShellBannerClasses();
       setModelMissing(true);
       if (

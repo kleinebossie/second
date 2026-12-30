@@ -230,9 +230,6 @@ export function setRestingStatus(): void {
   }
 }
 
-/** For people who are new here. The download card repeats it. */
-export const CLOUD_NOTE = 'Second also looks up position scores in Lichess Cloud Eval. A switch in Settings turns that off.';
-
 function formatPlaceholderHtml(message: string): string {
   const match = message.match(/^Explain (.+) \(E\)\.$/);
   if (match) {
@@ -253,7 +250,6 @@ export function renderPlaceholder(
   ui.outputText.innerHTML = `<div class="welcome-card">
     <div class="welcome-emblem" aria-hidden="true">${BRAND_EMBLEM_SVG}</div>
     <p class="commentary-placeholder">${formatPlaceholderHtml(message)}</p>
-    ${panel.modelMissing && !panel.wantsModel ? `<p class="welcome-note">${CLOUD_NOTE}</p>` : ''}
   </div>`;
 }
 

@@ -1582,13 +1582,6 @@ body {
   color: var(--text-secondary);
 }
 
-.welcome-note {
-  max-width: 260px;
-  color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-
 /* Quiet understated notice when a banner above already explains the state */
 .commentary-notice {
   padding: 4px 0 4px 12px;

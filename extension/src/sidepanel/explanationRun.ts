@@ -57,6 +57,8 @@ export interface ExplanationRun {
   temperature: number;
   /** Nothing can be shown before the model is ready, so the reading area tells how far it is. */
   waitsForModel: boolean;
+  /** Code wrote this text because the model was not ready. The model writes it when it is. */
+  isStandIn: boolean;
 }
 
 /** The model reads its long instructions once. That can take 20 seconds on a slow computer, and later texts skip it. */
@@ -401,7 +403,8 @@ export async function saveAndShowExplanation(
   const { moveCtx, isPositionMode, detail, model, cacheKey } = run;
   const { text, prompt, verdict } = written;
   const id = `exp_${Date.now()}`;
-  await putCachedExplanation({
+  // A saved text would keep the model from writing this one later
+  if (!run.isStandIn) await putCachedExplanation({
     key: cacheKey,
     fenBefore: moveCtx.fenBefore,
     fenAfter: moveCtx.fenAfter,
@@ -438,6 +441,7 @@ export async function saveAndShowExplanation(
     level: EXPLANATION_LEVEL,
     detail,
     model,
+    isStandIn: run.isStandIn,
   };
   panel.currentVote = null;
 

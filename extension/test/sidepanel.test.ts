@@ -718,8 +718,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(mockDeleteModelCache).toHaveBeenCalledTimes(1);
     expect(modal.classList.contains('open')).toBe(false);
-    // Moves can still be explained, so the panel does not ask for the model again
-    expect(document.getElementById('model-banner')!.style.display).toBe('none');
+    expect(document.getElementById('model-banner')!.style.display).toBe('flex');
   });
 
   it('falls back across currentWindow when lastFocusedWindow returns no tabs during revalidation', async () => {
@@ -2732,6 +2731,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     });
 
     describe('text from code', () => {
+      const say = (words: string) => async (_p?: string, onTok?: (t: string) => void) => {
+        onTok?.(words);
+        return { text: words } as any;
+      };
+
       beforeEach(async () => {
         codeText.isOn = true;
         const line = ['f1b5', 'a7a6', 'b5a4', 'g8f6'];
@@ -2744,13 +2748,49 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         };
       });
 
-      it('explains a move without the model', async () => {
+      it('explains a move without the model, and lets the model write it once it is there', async () => {
         mockIsModelLoaded.mockReturnValue(false);
+        mockIsModelCached.mockResolvedValue(false);
         click('btn-explain-move', 1);
         await settle(60);
         expect(text('output-text')).toMatch(/^Bb5 .*\.$/);
         expect(mockGenerate).not.toHaveBeenCalled();
-        expect(text('status-indicator')).toBe('Ready');
+
+        const words = 'White simply develops the bishop with Bb5.';
+        mockGenerate.mockImplementation(say(words));
+        mockLoadModel.mockResolvedValueOnce(undefined);
+        click('btn-download-model', 1);
+        mockIsModelLoaded.mockReturnValue(true);
+        mockIsModelCached.mockResolvedValue(true);
+        await settle(120);
+        expect(text('output-text')).toBe(words);
+      });
+
+      it('waits for a model that still starts, but not longer than five seconds', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
+        const words = 'White simply develops the bishop with Bb5.';
+        mockGenerate.mockImplementation(say(words));
+        vi.useFakeTimers();
+        try {
+          let start: () => void = () => {};
+          mockLoadModel.mockImplementation(() => new Promise<void>((resolve) => (start = resolve)));
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(4000);
+          expect(text('output-text')).not.toContain('develops');
+          await vi.advanceTimersByTimeAsync(2000);
+          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+          expect(mockGenerate).not.toHaveBeenCalled();
+          start();
+          mockIsModelLoaded.mockReturnValue(true);
+          await vi.advanceTimersByTimeAsync(100);
+          // The text from code was not saved, so the same move now gets the words of the model
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(500);
+          expect(text('output-text')).toBe(words);
+        } finally {
+          mockLoadModel.mockReset();
+          vi.useRealTimers();
+        }
       });
 
       it('explains a move before a model is downloaded, and asks for the model only for Longer', async () => {
@@ -2767,8 +2807,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(el('model-banner').style.display).not.toBe('none');
       });
 
-      it('adds the next moves in a longer text, also without the model', async () => {
-        mockIsModelLoaded.mockReturnValue(false);
+      it('adds the next moves in a longer text, also when the words of the model do not fit', async () => {
+        mockGenerate.mockImplementation(say('White pins the queen with Bb5 and wins a rook.'));
         click('btn-explain-move', 1);
         await settle(60);
         const short = text('output-text');
@@ -2777,13 +2817,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(text('output-text').startsWith(short)).toBe(true);
         expect(text('output-text').slice(short.length)).toMatch(/White .* with \S+\./);
         expect(text('btn-more-detail')).toBe('Shorter');
-        expect(mockGenerate).not.toHaveBeenCalled();
+        expect(mockGenerate).toHaveBeenCalledTimes(2);
       });
-
-      const say = (words: string) => async (_p?: string, onTok?: (t: string) => void) => {
-        onTok?.(words);
-        return { text: words } as any;
-      };
 
       it('shows the words of the model when they match the notes, and keeps them in the longer text', async () => {
         const words = 'White simply develops the bishop with Bb5.';
@@ -2837,12 +2872,13 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
       it('explains a position without the model', async () => {
         mockIsModelLoaded.mockReturnValue(false);
+        vi.mocked(resolveMoveContext).mockImplementation(() => ({ fenBefore: FEN }) as any);
         tabResponse = { ...nextMove(), selectedMoveSan: undefined, activePly: 0 };
         push(tabResponse);
         await settle(30);
         click('btn-explain-move', 1);
         await settle(60);
-        expect(text('output-text')).toMatch(/(?:a little stronger|just as good)/);
+        expect(text('output-text')).toMatch(/^The position is about equal\. The best /);
         expect(mockGenerate).not.toHaveBeenCalled();
       });
     });
@@ -3391,12 +3427,12 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       return ctl;
     };
 
-    it('offers the model only when a text needs it, and shows the engine result while it downloads', async () => {
+    it('offers the model at once, and shows the engine result while it downloads', async () => {
       await settle(600);
       const banner = document.getElementById('model-banner')!;
-      expect(banner.style.display).toBe('none');
+      expect(banner.style.display).toBe('flex');
+      expect(text('model-banner')).toContain('Lichess Cloud Eval');
       expect(text('output-text')).toMatch(/Explain .* with E/);
-      expect(text('output-text')).toContain('Lichess Cloud Eval');
       const verdict = text('selected-move-verdict');
       expect(verdict).not.toBe('');
 

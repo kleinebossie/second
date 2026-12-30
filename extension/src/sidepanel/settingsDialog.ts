@@ -268,7 +268,6 @@ export function listenToSettingsForm(): void {
     }
     try {
       const modelSize: ModelSize = ui.settingModel.value === '0.8B' ? '0.8B' : '2B';
-      panel.wantsModel = true;
       await switchModelSizeSetting(modelSize, true);
       showSettingsToast(`Model: ${modelSize}`);
     } catch {
@@ -360,7 +359,6 @@ export function listenToModelDelete(): void {
       runner.abortLoad?.();
       await runner.deleteModelCache();
       panel.lastKnownModelCached = false;
-      panel.wantsModel = false;
       updateSettingsModelCard(false);
       ui.deleteConfirmRow.style.display = 'none';
       ui.btnDeleteModel.setAttribute('aria-expanded', 'false');
