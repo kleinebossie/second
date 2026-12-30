@@ -65,6 +65,18 @@ describe('check of what the model says', () => {
     expect(checkCoachText(MOVE, text)).toContain(problem);
   });
 
+  it('knows that the better move was not played, and by whom it could be', () => {
+    expect(checkCoachText(MOVE, 'Bf4 is a mistake because it lets Black play Bd3 to protect the attacked pawn on e4, which is lost after Bxe4.')).toContain('side Black play Bd3');
+    expect(checkCoachText(MOVE, 'Bxe4 wins the attacked pawn on e4 after Bf4, so White plays Bd3 to protect it.')).toEqual(['better move as played']);
+    expect(checkCoachText(MOVE, 'Bxe4 wins the attacked pawn on e4 after Bf4. If White plays Bd3, it is protected.')).toEqual([]);
+  });
+
+  it('does not call a move fine when checkmate follows', () => {
+    const lost = { ...MOVE, verdict: 'Good', bestSan: 'Bf4', source: "After Bf4, checkmate follows in 3 more moves. Black's best reply is Bxe4." };
+    expect(checkCoachText(lost, 'Bf4 is fine, but checkmate follows in 3 more moves.')).toEqual(['fine before mate']);
+    expect(checkCoachText(lost, 'Checkmate follows in 3 more moves after Bf4.')).toEqual([]);
+  });
+
   it('tells a slight lead from a clear one', () => {
     const clear = { ...MOVE, source: MOVE.source.replace('slightly better', 'clearly better, not slightly') };
     expect(checkCoachText(clear, 'Bf4 loses the attacked pawn on e4 to Bxe4. Bd3 protects it, and White is slightly better.')).toEqual(['side White slightly better']);

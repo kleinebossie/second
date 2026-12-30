@@ -189,6 +189,8 @@ function findWrongStandings(text: string, source: string): string[] {
 const ACTS =
   "(?:'s| plays| played| takes| can play| could play| should've played| should play| gets| to play| goes| had| missed| misses| has| got| goes for| tries| could've played| would play| can take \\w+(?: \\w+)? with| responds with| replies with| captures with| follows up with)";
 const DANGER = '(?:\\bavoid(?:ing)?|\\blos(?:e|es|ing)(?: \\w+){0,2} to|\\bthreat of|\\ballows?|\\blets)';
+const LET_PLAY = '\\b(White|Black)(?: to)?(?: just| then| simply)? (?:play|take with|recapture with|respond with|reply with|answer with)';
+const IF_RE = /\b(?:[Ii]f|[Hh]ad|when|once|unless)\b[^.]*$/;
 const CLAUSE_RE = /(?<=[.!?;])\s+|, (?:but|though|although|so|while|because|which|since|and Black|and White|if)\b/;
 const SUBJECT_RE = /\b(White|Black)(?:'ll| will| can| could| should| should've| plays| has to| wanted to| was looking to| wants| wants to| gets to| needs to)\b/;
 const NOT_SUBJECT_RE = /\b(after|against|to stop|stops?|prevents?|facing|threat|because|into|for|from|by)\b/;
@@ -251,9 +253,13 @@ function findWrongOwners(text: string, input: CoachInput, owners: Owners): strin
     const own = owners.get(bare(san));
     if (own?.size === 1 && own.has(input.side)) problems.push(`own move as a danger ${san}`);
   }
-  // "White's best is d4, though Kf8 is stronger": whose Kf8?
+  for (const [, side, san] of text.matchAll(new RegExp(`${LET_PLAY} (${SAN})`, 'g'))) if (isWrong(side, san)) problems.push(`side ${side} play ${san}`);
   const best = bare(input.bestSan ?? '');
   if (!best || best === bare(input.san)) return problems;
+  for (const found of text.matchAll(new RegExp(`\\b(?:White|Black) (?:just |simply |then )?(?:plays|played) (${SAN})`, 'g'))) {
+    if (bare(found[1]) === best && !IF_RE.test(text.slice(0, found.index))) problems.push('better move as played');
+  }
+  // "White's best is d4, though Kf8 is stronger": whose Kf8?
   for (const sentence of text.split(/(?<=[.!?])\s+/)) {
     const found = new RegExp(`(?<!\\w)${escapeRe(best)}(?!\\w)`).exec(sentence);
     if (!found) continue;
@@ -265,6 +271,12 @@ function findWrongOwners(text: string, input: CoachInput, owners: Owners): strin
     if (reply && !before.slice(reply.index + reply[0].length).includes(input.side)) problems.push('whose better move');
   }
   return problems;
+}
+
+/** A move that walks into checkmate is not fine, even when nothing better was left. */
+function findWrongPraise(text: string, source: string): string[] {
+  const isFine = /\b(?:is|was|looks) (?:a )?(?:fine|good|reasonable|okay|ok)\b(?! (?:way|too))/.test(text);
+  return isFine && /checkmate follows/.test(source) ? ['fine before mate'] : [];
 }
 
 function findBadStyle(text: string): string[] {
@@ -292,6 +304,7 @@ export function checkCoachText(input: CoachInput, text: string): string[] {
     ...findWrongOwners(text, input, owners),
     ...findWrongWinners(text, input),
     ...findWrongHanging(text, source),
+    ...findWrongPraise(text, source),
     ...findBadStyle(text),
   ];
 }
