@@ -3,10 +3,10 @@
 import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { EngineEval } from '../types.js';
-import { capturedRole } from './claimBoard.js';
+import { capturedRole, isEnPrise } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
 import { type Purpose, purposesOf } from './movePurpose.js';
-import { mateFor, readFen } from './moveReason.js';
+import { chanceOf, mateFor, readFen } from './moveReason.js';
 import { COMMON_REPLIES, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
 
 type Side = 'White' | 'Black';
@@ -22,6 +22,8 @@ const LEVELS: Record<string, number> = { 'about equal': 0, 'slightly better': 1,
 const MIN_REPLY_WEIGHT = 1.5;
 /** The answer to a mistake is only worth a sentence when it does something. */
 const MIN_ANSWER_WEIGHT = 1.8;
+/** Two moves are equally good when they differ less than this in win chance. */
+const SAME_CHANCE = 1;
 
 function readStanding(facts: string[], pattern: RegExp): Standing | null {
   for (const fact of facts) {
@@ -113,6 +115,8 @@ function refuteSecond(fen: string, before: EngineEval, san: string): string | nu
   const name = makeSan(next, reply);
   const mate = mateFor({ ...before, pvs: [second] }, next.turn);
   if (mate > 0) return mate === 1 ? `${name} would be checkmate` : `${next.turn === 'white' ? 'White' : 'Black'} would force checkmate, starting with ${name}`;
+  // A trade that starts with a protected piece is hard to call a win
+  if (capturedRole(next, reply) && !isEnPrise(next, reply.to)) return null;
   const gain = namedGain(next, second.moves.slice(1));
   const played = readMove(start, best.moves[0]);
   if (!gain || !played || ONLY_PAWNS.test(gain)) return null;
@@ -121,7 +125,7 @@ function refuteSecond(fen: string, before: EngineEval, san: string): string | nu
   return after.isEnd() || namedGain(after, best.moves.slice(1)) === gain ? null : `${name} would win ${gain}`;
 }
 
-function closeGoodMove({ before, facts, instead, move, opening, san, verdict }: ClosingInput, bestSan: string, me: Side, played: Standing | null): string {
+function closeGoodMove({ after, before, facts, instead, move, opening, san, verdict }: ClosingInput, bestSan: string, me: Side, played: Standing | null): string {
   if (opening.includes('only legal move')) return '';
   const rank = ({ who, word }: Standing): number => LEVELS[word] * (who === me ? 1 : -1);
   if (verdict === 'Only move') {
@@ -138,7 +142,13 @@ function closeGoodMove({ before, facts, instead, move, opening, san, verdict }: 
   }
   const now = !played ? null : played.who === 'the position' ? 'The position is about equal.' : `${played.who} is ${played.word}.`;
   if (opening.includes(` ${bestSan}`)) return join([now]);
-  return join([now, instead ? `A little stronger is ${instead.replace(' ', ', which ')}.` : `${bestSan} is a little stronger.`]);
+  const side = me === 'White' ? 'white' : 'black';
+  const [bestMate, playedMate] = [mateFor(before, side), mateFor(after, side)];
+  if (playedMate < 0) return join([now, bestMate === playedMate ? null : `${bestSan} lasts longer.`]);
+  if (bestMate > 0 && playedMate <= 0) return join([now, `Even faster is ${bestSan}, which forces checkmate in ${bestMate} ${bestMate === 1 ? 'move' : 'moves'}.`]);
+  const isEqual = chanceOf(before.pvs[0]?.score, side) - chanceOf(after.pvs[0]?.score, side) < SAME_CHANCE;
+  if (!instead) return join([now, `${bestSan} is ${isEqual ? 'just as good' : 'a little stronger'}.`]);
+  return join([now, isEqual ? `Just as good is ${instead.replace(' ', ', which ')}.` : `A little stronger is ${instead.replace(' ', ', which ')}.`]);
 }
 
 /** Null when the position cannot be read. */

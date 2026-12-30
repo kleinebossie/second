@@ -315,6 +315,8 @@ function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>): CodeT
   }
   const closing = writeClosing({ ...input, opening: '', instead: describeBest(move, before, true) });
   if (!closing) return null;
+  const mate = mateFor(input.after, readFen(move.fenAfter)?.turn ?? 'white');
+  if (mate > 0) return { opening: `After ${san}, checkmate follows in ${mate} more ${mate === 1 ? 'move' : 'moves'}.`, closing };
   if (verdict === 'Good') return { opening: `${san} is a reasonable move.`, closing };
   const name = verdict === 'Only move' ? 'the only good move' : 'the best move';
   const rest = closing

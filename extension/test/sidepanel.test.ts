@@ -2799,7 +2799,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         await settle(30);
         click('btn-explain-move', 1);
         await settle(60);
-        expect(text('output-text')).toMatch(/\S+ is a little stronger|A little stronger is \S+/);
+        expect(text('output-text')).toMatch(/(?:a little stronger|just as good)/);
         expect(mockGenerate).not.toHaveBeenCalled();
       });
     });

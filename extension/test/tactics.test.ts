@@ -103,7 +103,7 @@ describe('small purposes', () => {
     expect(doing('8/8/4k3/8/3PK3/8/8/8 b - - 0 1', 'e6d6')).toBeNull();
     expect(doing('8/8/3k4/8/3P4/4K3/8/8 w - - 0 1', 'e3e4')).toBeNull();
     expect(doing('8/3k4/8/8/3PK3/8/8/8 w - - 0 1', 'e4d5')).toContain('takes the opposition');
-    expect(doing('r3qrk1/ppp2ppp/8/8/8/8/PPPQ1PPP/R4R1K w - - 0 1', 'a2a4')).toBe('gains space on the queenside');
+    expect(doing('r2q1rk1/ppp2ppp/8/8/8/8/PPPQ1PPP/R4R1K w - - 0 1', 'a2a4')).toBe('gains space on the queenside');
     expect(doing('rn1qkbnr/ppp1pppp/8/3p4/3P2b1/8/PPP1PPPP/RNBQKBNR w KQkq - 0 1', 'a2a3')).toBeNull();
     expect(doing('rnbqkbnr/ppp2ppp/8/3pp3/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1', 'h2h3')).toBe('takes the square g4 away from the bishop on c8');
   });

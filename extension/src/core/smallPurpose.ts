@@ -63,7 +63,7 @@ export function smallPurpose(start: Chess, move: NormalMove): string | null {
     const taken = takesSquare(start, next, move);
     if (taken) return taken;
     const file = squareFile(move.to);
-    const isSpace = rowFor(move.to, start.turn) >= 3 && (file <= 2 || file >= 5);
+    const isSpace = attackersOf(next, move.to, next.turn).length === 0 && rowFor(move.to, start.turn) >= 3 && (file <= 2 || file >= 5);
     return isSpace && start.board.occupied.diff(start.board.pawn).size() > 6 ? `gains space on the ${file <= 2 ? 'queenside' : 'kingside'}` : null;
   }
   const opponent = opposite(start.turn);
