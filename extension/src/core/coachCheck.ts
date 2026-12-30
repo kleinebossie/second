@@ -275,7 +275,7 @@ function findWrongOwners(text: string, input: CoachInput, owners: Owners): strin
 
 /** A move that walks into checkmate is not fine, even when nothing better was left. */
 function findWrongPraise(text: string, source: string): string[] {
-  const isFine = /\b(?:is|was|looks) (?:a )?(?:fine|good|reasonable|okay|ok)\b(?! (?:way|too))/.test(text);
+  const isFine = /(?:\b(?:is|was|looks|works)|'s) (?:a )?(?:fine|good|reasonable|okay|ok)\b(?! (?:way|too))/.test(text);
   return isFine && /checkmate follows/.test(source) ? ['fine before mate'] : [];
 }
 
