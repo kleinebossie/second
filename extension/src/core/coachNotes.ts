@@ -47,7 +47,9 @@ function standingNote({ facts, san, source }: CoachInput): string | null {
   return fact?.replace('is equal', 'is about equal') ?? null;
 }
 
-function labelOf(sentence: string): NoteLabel | null {
+function labelOf(sentence: string, input?: CoachInput): NoteLabel | null {
+  // "After Qd7, exf5 allows Qxf7#."
+  if (input && input.bestSan !== input.san && sentence.startsWith(`After ${input.bestSan}, `)) return 'BETTER MOVE';
   // A reply without a purpose teaches nothing
   if (REPLY_RE.test(sentence)) return /which|to follow|#/.test(sentence) ? 'REPLY (optional)' : null;
   if (BETTER_RE.test(sentence)) return sentence.startsWith('With') ? 'EVALUATION' : 'BETTER MOVE';
@@ -56,7 +58,7 @@ function labelOf(sentence: string): NoteLabel | null {
 
 export function notesOf(input: CoachInput): Note[] {
   const notes = sentencesOf(input.source).flatMap((text) => {
-    const label = labelOf(text);
+    const label = labelOf(text, input);
     return label ? [{ label, text }] : [];
   });
   const standing = standingNote(input);

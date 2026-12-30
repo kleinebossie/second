@@ -1,5 +1,6 @@
 /** The square that the better move watches and the played move leaves open. That is often the whole difference between the two. */
 
+import { between } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
@@ -23,6 +24,8 @@ export interface KeySquare {
   san: string;
   /** It is the first reply to the played move. */
   isReply: boolean;
+  /** Says little: use it only when nothing else is known. */
+  isWeak?: boolean;
 }
 
 const play = (pos: Chess, move: NormalMove): Chess => {
@@ -44,6 +47,8 @@ export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter'
   if (better.isEnd() || better.isCheck()) return null;
   const isCastling = next.board.getRole(reply.from) === 'king' && makeSan(next, reply).startsWith('O-O');
   if (isCastling && better.castles.castlingRights.intersects(better.board[better.turn]) && !better.isLegal(reply)) return { text: `stops ${me === 'white' ? 'Black' : 'White'} from castling`, san: makeSan(next, reply), isReply: true };
+  // The better move stands in the way
+  if (!better.isLegal(reply) && between(reply.from, reply.to).has(best.to) && better.board.getRole(reply.from) === next.board.getRole(reply.from) && !isEnPrise(better, best.to)) return { text: `keeps the ${roleAt(better, reply.from)} out of ${makeSquare(reply.to)}`, san: makeSan(next, reply), isReply: true, isWeak: true };
   // A guard that is taken right away watches nothing
   const isGuardTaken = before.pvs[0]?.moves[1]?.slice(2, 4) === makeSquare(best.to);
   // The piece watches it now, and it did not before

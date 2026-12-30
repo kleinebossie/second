@@ -163,7 +163,7 @@ function closeGoodMove({ after, before, facts, instead, move, opening, san, verd
   const [bestMate, playedMate] = [mateFor(before, side), mateFor(after, side)];
   if (playedMate < 0) return join([now, bestMate === playedMate ? null : `${bestSan} lasts longer.`]);
   if (bestMate === 1) return join([now, `Even faster is ${bestSan}, which is checkmate right away.`]);
-  if (bestMate > 0 && playedMate <= 0) return join([now, `Even faster is ${bestSan}, which forces checkmate in ${bestMate} moves.`]);
+  if (bestMate > 0 && (playedMate <= 0 || playedMate > bestMate + 1)) return join([now, `Even faster is ${bestSan}, which forces checkmate in ${bestMate} moves.`]);
   const isEqual = chanceOf(before.pvs[0]?.score, side) - chanceOf(after.pvs[0]?.score, side) < SAME_CHANCE;
   if (!instead) return join([now, `${bestSan} is ${isEqual ? 'just as good' : 'a little stronger'}.`]);
   const other = instead.includes(' prepares ') ? instead.replace(' prepares ', ', to follow with ') : instead.replace(' ', ', which ');

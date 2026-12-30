@@ -71,17 +71,27 @@ export function outcomeOf(line: Line, had: number, side: Color): Outcome | null 
   const sizes = gains.map((x) => x * Math.sign(gain));
   let i = gains.length - 1;
   for (let j = i; j >= 0 && sizes[j] >= size * 0.6; j--) if (sizes[j] <= Math.max(size + 1, size * 1.25)) i = j;
+  // The price of a queen is what was given for her, not what happens next
+  const queen = line.moves.findIndex((move, ply) => line.all[ply].turn === (gain > 0 ? side : opposite(side)) && capturedRole(line.all[ply], move) === 'queen');
+  const paid = queen < 0 ? -1 : line.quiet.findIndex((pos, at) => line.all.indexOf(pos) > queen && sizes[at] >= size);
+  if (paid >= 0 && paid < i && line.all.indexOf(line.quiet[i]) <= MAX_PLIES) i = paid;
   const plies = line.all.indexOf(line.quiet[i]);
   return { gain, plies, isUnsettled: size < 2 && canTakeBack(line, plies, gain > 0 ? side : opposite(side)) };
 }
 
+/** Win chance of a position where nobody is really better. */
+const FAIR_CHANCE = 42;
+
 /** Two moves are about as good when they differ less than this in win chance. */
 export const AS_GOOD = 3;
+
+/** Nobody follows a longer line. */
+const MAX_PLIES = 8;
 
 /** Little material at the end of a long line says little: the other side can have a better way by then. */
 export function isConvincing({ gain, plies, isUnsettled }: Outcome): boolean {
   const size = Math.abs(gain);
-  return plies > 0 && plies <= (size < 2 ? 4 : size < 5 ? 6 : 8) && !isUnsettled;
+  return plies > 0 && plies <= (size < 2 ? 4 : size < 5 ? 6 : MAX_PLIES) && !isUnsettled;
 }
 
 /** The gain, or 0 when the line does not settle it. What the played move took itself (0 plies) is settled. */
@@ -276,6 +286,8 @@ export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'u
     // The better move can lose something too. Then only a much bigger loss is the fault of this move.
     const isOwnFault = bestGain >= 0 || (bestGain >= -1 && replyGain <= -3) || bestGain - replyGain >= 5;
     if (!isConvincing(afterReply) || !isOwnFault) return null;
+    // A piece down and still about equal, from a position that was not won: that is a sacrifice, and the piece is not the reason
+    if (replyGain <= -3 && had < 2 && chanceOf(after.pvs[0]?.score, mover) >= FAIR_CHANCE && chanceOf(before.pvs[0]?.score, mover) < 100 - FAIR_CHANCE / 2) return findThreat(move, start, best, reply);
     // Once the queen falls, what the loser gives up next is no part of the reason
     const isQueenGone = replyGain <= -6 && capturedRole(next, reply.moves[0]) === 'queen' && !isEnPrise(reply.all[1], reply.moves[0].to);
     const plies = isQueenGone ? 1 : afterReply.plies;

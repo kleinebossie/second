@@ -310,7 +310,7 @@ export const purposesOf = (pos: Chess, move: NormalMove): Purpose[] => apply(RUL
 
 const leavesPiece: Rule = ({ before, after, captured, move, me, role }) => {
   const old = hanging(before, me);
-  const [left] = hanging(after, me).filter((square) => (square !== move.to || (role === 'pawn' && !captured)) && !old.includes(square)).sort(byValue(after));
+  const [left] = hanging(after, me).filter((square) => (square !== move.to || (role === 'pawn' && !captured && squareFile(move.from) === squareFile(move.to))) && !old.includes(square)).sort(byValue(after));
   return left === undefined ? null : { kind: 'leaves', weight: 2.8, text: `leaves the ${nameAt(after, left)} without enough protection`, square: left };
 };
 
