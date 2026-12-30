@@ -262,6 +262,11 @@ export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'u
     // What the move itself took counts too
     const whole = { all: [start, ...reply.all], moves: [played, ...reply.moves] };
     const { pieces, promotions } = changes(whole, plies + 1, mover);
+    // The piece that takes the rook can be taken back, also when the line of Stockfish has something better first
+    const last = reply.moves[plies - 1];
+    const taker = last && reply.all[plies - 1].board.getRole(last.from);
+    const isRook = last && capturedRole(reply.all[plies - 1], last) === 'rook' && reply.all[plies - 1].turn !== mover;
+    if (isRook && (taker === 'knight' || taker === 'bishop') && pieces.get(taker) === 0 && isEnPrise(reply.all[plies], last.to)) pieces.set(taker, 1);
     const text = promotions < 0 ? 'lets a pawn promote' : `loses ${nameLoss(pieces)}`;
     return { kind: 'loses', text, line: formatPlies(move.fenAfter, reply, plies) };
   }

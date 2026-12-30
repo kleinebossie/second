@@ -4,7 +4,7 @@ import type { Chess } from 'chessops/chess';
 import type { NormalMove, Square } from 'chessops/types';
 import { makeSquare, opposite, squareFile, squareRank } from 'chessops/util';
 import { isEnPrise } from './claimBoard.js';
-import { attackersOf, nameAt, roleAt, seenFrom, withTurn } from './movePurpose.js';
+import { attackersOf, CENTER, nameAt, roleAt, seenFrom, withTurn } from './movePurpose.js';
 import { passedPawns, rowFor } from './pawnFeatures.js';
 
 const distance = (a: Square, b: Square): number => Math.max(Math.abs(squareFile(a) - squareFile(b)), Math.abs(squareRank(a) - squareRank(b)));
@@ -60,6 +60,8 @@ export function smallPurpose(start: Chess, move: NormalMove): string | null {
   const rooks = rooksPurpose(start, next, move);
   if (rooks) return rooks;
   if (role === 'pawn') {
+    const supported = [...seenFrom(next, move.to).intersect(next.board.pieces(start.turn, 'pawn'))].find((square) => CENTER.includes(square));
+    if (supported !== undefined) return `supports the pawn on ${makeSquare(supported)}`;
     const taken = takesSquare(start, next, move);
     if (taken) return taken;
     const file = squareFile(move.to);
@@ -68,7 +70,7 @@ export function smallPurpose(start: Chess, move: NormalMove): string | null {
   }
   const opponent = opposite(start.turn);
   const helped = [...seenFrom(next, move.to).diff(seenFrom(start, move.from)).intersect(next.board[start.turn])].find(
-    (square) => square !== move.from && roleAt(next, square) !== 'king' && attackersOf(next, square, opponent).length > 0,
+    (square) => square !== move.from && roleAt(next, square) !== 'king' && attackersOf(next, square, opponent).length > 0 && attackersOf(start, square, start.turn).length < attackersOf(next, square, opponent).length,
   );
   if (helped !== undefined) return `adds protection to the ${nameAt(next, helped)}`;
   const room = (pos: Chess, square: Square): number => seenFrom(pos, square).diff(pos.board[start.turn]).size();

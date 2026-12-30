@@ -1,0 +1,74 @@
+/** The square that the better move watches and the played move leaves open. That is often the whole difference between the two. */
+
+import type { Chess } from 'chessops/chess';
+import { makeFen } from 'chessops/fen';
+import { makeSan } from 'chessops/san';
+import type { NormalMove, Square } from 'chessops/types';
+import { makeSquare, makeUci } from 'chessops/util';
+import type { EngineEval } from '../types.js';
+import { capturedRole, isEnPrise } from './claimBoard.js';
+import type { GamePly } from './gameReview.js';
+import { nameAt, purposesOf, roleAt, seenFrom } from './movePurpose.js';
+import { chanceOf, readFen } from './moveReason.js';
+import { readMove } from './purposeReason.js';
+
+/** Win chance that the same reply may still cost after the better move. */
+const MAX_COST = 6;
+
+export interface KeySquare {
+  /** Follows the name of the better move: "covers c4, so that Bc4+ does not work". */
+  text: string;
+  /** The move of the other side that it stops. */
+  san: string;
+  /** It is the first reply to the played move. */
+  isReply: boolean;
+}
+
+const play = (pos: Chess, move: NormalMove): Chess => {
+  const next = pos.clone();
+  next.play(move);
+  return next;
+};
+
+/** Null when the better move guards nothing that the line after the played move uses. */
+export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, before: EngineEval, after: EngineEval, search: (fen: string) => Promise<EngineEval | null>): Promise<KeySquare | null> {
+  const start = readFen(move.fenBefore);
+  const next = readFen(move.fenAfter);
+  const best = start && readMove(start, before.pvs[0]?.moves[0]);
+  const line = after.pvs[0]?.moves ?? [];
+  const reply = next && readMove(next, line[0]);
+  if (!start || !next || !best || !reply || makeUci(best) === move.uci) return null;
+  const me = start.turn;
+  const better = play(start, best);
+  if (better.isEnd() || better.isCheck()) return null;
+  // The piece watches it now, and it did not before
+  const isGuarded = (square: Square): boolean => better.board.has(best.to) && seenFrom(better, best.to).has(square) && !seenFrom(start, best.from).has(square);
+  const isGuardedByPlayed = (pos: Chess, square: Square, to: Square): boolean => pos.board[me].has(to) && seenFrom(pos, to).has(square);
+  const playedTo = readMove(start, move.uci)?.to;
+
+  const later = play(next, reply);
+  const answer = readMove(later, line[1]);
+  const third = answer && readMove(play(later, answer), line[2]);
+  for (const [index, hit] of [reply, third].entries()) {
+    if (!hit || !better.isLegal(hit) || (playedTo !== undefined && isGuardedByPlayed(next, hit.to, playedTo))) continue;
+    const from = roleAt(better, hit.from);
+    // Later in the line another piece can stand there
+    if (index > 0 && next.board.getRole(hit.from) !== from) continue;
+    const san = makeSan(better, hit);
+    const target = index > 0 ? undefined : purposesOf(next, hit).find(({ kind, square }) => ['attacks', 'fork', 'hits pinned'].includes(kind) && square !== undefined && next.board[me].has(square) && better.board[me].has(square) && isGuarded(square))?.square;
+    const isCovered = isGuarded(hit.to);
+    if (!isCovered && target === undefined) continue;
+    const both = play(better, hit);
+    if (both.isEnd()) continue;
+    const taken = capturedRole(better, hit);
+    // A square is only taken away from a piece that would fall there
+    if (isCovered && !taken && !isEnPrise(both, hit.to)) continue;
+    const score = (await search(makeFen(both.toSetup())))?.pvs[0]?.score;
+    if (!score || chanceOf(score, me) < chanceOf(before.pvs[0]?.score, me) - MAX_COST) continue;
+    const isReply = index === 0;
+    if (!isCovered) return { text: `protects the ${nameAt(better, target!)}, so that ${san} is less strong`, san, isReply };
+    if (taken) return { text: `protects the ${nameAt(better, hit.to)}, so that ${san} does not work`, san, isReply };
+    return { text: from === 'pawn' ? `covers ${makeSquare(hit.to)}, so that ${san} does not work` : `keeps the ${from} out of ${makeSquare(hit.to)}`, san, isReply };
+  }
+  return null;
+}

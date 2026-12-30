@@ -3,8 +3,8 @@
 import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
-import { type Color, isNormal } from 'chessops/types';
-import { opposite } from 'chessops/util';
+import { type Color, isNormal, type NormalMove } from 'chessops/types';
+import { opposite, parseUci } from 'chessops/util';
 import type { EngineEval } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line } from './claimBoard.js';
@@ -85,13 +85,15 @@ export async function findThreatReason(move: Pick<GamePly, 'fenBefore' | 'fenAft
   if (best.moves.length === 0 || reply.moves.length === 0) return null;
 
   const isMissed = wasOnlyBestGood(move.uci, before, after, mover);
-  const allowed = !isMissed && isQuiet(reply) ? await threatOf(reply.all[1], opponent, search) : null;
+  // Taking back is part of the exchange, and what it attacks next is seldom the point
+  const isTakingBack = reply.moves[0].to === (parseUci(move.uci) as NormalMove).to;
+  const allowed = !isMissed && !isTakingBack && isQuiet(reply) ? await threatOf(reply.all[1], opponent, search) : null;
   if (allowed?.isClear && allowed.gain >= MIN_DIFFERENCE) {
     const usual = best.all[2] ? await threatOf(best.all[2], opponent, search) : NO_THREAT;
     // What was threatened before the move already is not something that it allows. In check, nobody can tell.
     const known = await threatOf(start, opponent, search);
     if (usual && allowed.gain - Math.max(usual.gain, known?.gain ?? 0) >= MIN_DIFFERENCE) {
-      return { kind: 'threat', text: allowed.name === 'mate' ? 'allows a mate threat' : `allows a threat ${allowed.name}`, line: `${firstOf(move.fenAfter, reply)}, then ${allowed.moves}` };
+      return { kind: 'threat', isMinor: allowed.name !== 'mate', text: allowed.name === 'mate' ? 'allows a mate threat' : `allows a threat ${allowed.name}`, line: `${firstOf(move.fenAfter, reply)}, then ${allowed.moves}` };
     }
   }
   const missed = isMissed && isQuiet(best) ? await threatOf(best.all[1], mover, search) : null;

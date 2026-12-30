@@ -76,6 +76,10 @@ export function departed(start: Chess, played: NormalMove, reply: NormalMove, ta
   if (passed.isCheck()) return null;
   const isLineOpened = between(reply.from, reply.to).has(played.from) || (target !== undefined && target !== reply.to && between(reply.to, target).has(played.from));
   if (isLineOpened && !between(reply.from, reply.to).has(played.to)) return phrase;
+  const blocked = [...start.board[start.turn]].find((from) => from !== played.from && between(from, reply.to).has(played.to) && seenFrom(start, from).has(reply.to));
+  if (blocked !== undefined && capturedRole(next, reply) !== undefined && isEnPrise(next, reply.to) && !(passed.isLegal(reply) && isEnPrise(passed, reply.to))) {
+    return `now that the ${roleAt(start, played.from)} on ${makeSquare(played.to)} blocks the ${nameAt(start, blocked)}`;
+  }
   // The moved piece watched the square of the reply, and nothing else does
   if (!passed.isLegal(reply) || !seenFrom(start, played.from).has(reply.to) || seenFrom(next, played.to).has(reply.to)) return null;
   if (capturedRole(next, reply) !== undefined) return isEnPrise(next, reply.to) && !isEnPrise(passed, reply.to) ? phrase : null;

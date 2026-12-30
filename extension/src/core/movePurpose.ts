@@ -40,7 +40,7 @@ interface Played {
 }
 
 const LAST_OPENING_MOVE = 18;
-const CENTER = [27, 28, 35, 36];
+export const CENTER = [27, 28, 35, 36];
 const worthOf = (role: Role): number => (role === 'king' ? 100 : PIECE_VALUES[role]);
 const isMinor = (role: Role | undefined): boolean => role === 'knight' || role === 'bishop';
 export const roleAt = (pos: Chess, square: Square): Role => pos.board.getRole(square)!;
@@ -129,6 +129,16 @@ const targets: Rule = ({ before, after, move, me, isSafe, isCastling, newTargets
   const verb = isHit(first) ? 'attacks' : isUncovered(first) ? 'uncovers an attack on' : null;
   if (!verb) return null;
   return { kind: 'attacks', weight: value >= 9 ? 3 : value >= 3 ? 2.8 : 2.1, text: `${verb} the ${nameAt(after, first)}`, square: first };
+};
+
+/** The other side has to answer the check first, so what the piece attacks too is in danger. */
+const checksAndHits: Rule = ({ before, after, move, me, opponent, isSafe }) => {
+  if (!isSafe || !after.isCheck()) return null;
+  const old = hanging(before, opponent);
+  const free = withTurn(after, me);
+  const [hit] = [...seenFrom(after, move.to).intersect(after.board[opponent]).diff(after.board.king)].filter((square) => !old.includes(square) && isEnPrise(free, square)).sort(byValue(after));
+  if (hit === undefined) return null;
+  return { kind: 'fork', weight: worthOf(roleAt(after, hit)) >= 3 ? 3.2 : 2.5, text: `gives check and attacks the ${nameAt(after, hit)}`, square: hit };
 };
 
 /** The name of a move that is checkmate, for the side to move. */
@@ -260,7 +270,7 @@ const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, is
   return givesAir ? { kind: 'air', weight: 1.2, text: 'gives the king room to move' } : null;
 };
 
-const RULES = [captures, threatensMate, targets, pins, hitsPinned, saves, defends, develops, offersQueens, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, pawnSpace, opensBishop, blocksPawn, pressure, kingMoves];
+const RULES = [captures, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, offersQueens, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, pawnSpace, opensBishop, blocksPawn, pressure, kingMoves];
 
 function apply(rules: Rule[], pos: Chess, move: NormalMove): Purpose[] {
   if (!pos.board.has(move.from)) return [];

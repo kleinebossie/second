@@ -7,6 +7,7 @@ import { capturedRole, isEnPrise } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
 import { type Purpose, purposesOf } from './movePurpose.js';
 import { chanceOf, mateFor, readFen } from './moveReason.js';
+import { pinnedGuard } from './tactics.js';
 import { COMMON_REPLIES, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
 
 type Side = 'White' | 'Black';
@@ -60,8 +61,9 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
   const stillAhead = played !== null && rank(played) > 0;
 
   let now: string | null = null;
-  if (played && !isSame && !opening.includes('allows mate')) {
-    if (played.who === 'the position') now = 'Now the position is about equal.';
+  if (played && !opening.includes('allows mate')) {
+    if (isSame) now = `${played.who === 'the position' ? 'The position' : played.who} is still ${played.word}.`;
+    else if (played.who === 'the position') now = 'Now the position is about equal.';
     else now = `${played.who} is now ${played.who === me ? lessThan(played) : played.word}.`;
   }
 
@@ -79,7 +81,7 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
     return join([now, `The best move is ${bestSan}, to follow with ${idea.slice('prepares '.length)}.`, result]);
   }
   // "attacks the pawn on h4, stops the threat of Rxd5 and keeps the position about equal"
-  const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(' and ');
+  const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(idea?.includes(', so that ') ? ', and ' : ' and ');
   if (deeds) return join([now, `The best move is ${bestSan}, which ${deeds}${better?.who === opponent ? `, although ${opponent} is still ${better.word}` : ''}.`]);
   if (better) return join([now, `The best move is ${bestSan}, after which ${opponent} is ${lessThan(better)}.`]);
   const avoids = facts.some((fact) => fact.startsWith('Unlike ') && fact.endsWith('avoids losing material.')) ? 'avoids losing material' : null;
@@ -98,7 +100,12 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
   const isTakingBack = reply.to === played.to && capturedRole(start, played) !== undefined;
   if (isMistake && isTakingBack) return null;
   const idea = ideaOf(next, line, (purpose) => own.has(keyOf(purpose)) || (isMistake && COMMON_REPLIES.includes(purpose.kind)));
-  if (isMistake && (!idea || idea.weight < MIN_ANSWER_WEIGHT)) return null;
+  if (isMistake && (!idea || idea.weight < MIN_ANSWER_WEIGHT)) {
+    const after = next.clone();
+    after.play(reply);
+    const guard = after.isEnd() ? null : pinnedGuard(after, reply.to);
+    return guard && `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}. ${guard.replace('take back.', 'take it.')}`;
+  }
   const deed = !idea || idea.weight < MIN_REPLY_WEIGHT ? '' : idea.kind === 'plan' ? `, to follow with ${idea.text}` : `, which ${idea.text}`;
   return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}${deed}.`;
 }
@@ -134,6 +141,12 @@ function closeGoodMove({ after, before, facts, instead, move, opening, san, verd
   const rank = ({ who, word }: Standing): number => LEVELS[word] * (who === me ? 1 : -1);
   if (verdict === 'Only move') {
     const second = readStanding(facts, /^After the second-best move (\S+), (the position|White|Black) would be (.*)\.$/);
+    const isBad = played !== null && rank(played) < -1;
+    if (isBad && second) {
+      const why = refuteSecond(move.fenBefore, before, second.san);
+      if (why) return `${played.who} is ${played.word}, but other moves are worse: after ${second.san}, ${why}.`;
+      return `${played.who} is ${played.word}, but other moves are worse${rank(second) < rank(played) ? `: after ${second.san}, ${second.who} would be ${second.word}` : ''}.`;
+    }
     if (!second || !played || rank(second) >= rank(played)) return 'It is the only good move.';
     const refuted = refuteSecond(move.fenBefore, before, second.san);
     if (refuted) return `It is the only good move: after ${second.san}, ${refuted}.`;

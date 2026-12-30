@@ -14,6 +14,11 @@ import { doubleAttack } from './tactics.js';
 /** Win chance that the capture has to cost. */
 const MIN_COST = 10;
 const MAX_MATE = 4;
+/** Win chance of a lost position. */
+const LOST = 12;
+
+/** In a lost position, no capture costs much win chance any more. */
+const isCostly = (before: number, after: number, takesPiece: boolean): boolean => before - after >= (after < LOST && takesPiece ? 1 : MIN_COST);
 
 /** The capture that looks best on the board, by what it takes and what comes back on that square. */
 function naturalCapture(pos: Chess, bestUci: string | undefined): NormalMove | null {
@@ -54,7 +59,7 @@ export async function findRefutedCapture(pos: Chess, scores: Pick<EngineEval, 'p
   const answer = await search(makeFen(next.toSetup()));
   const [pv] = answer?.pvs ?? [];
   const reply = pv && readMove(next, pv.moves[0]);
-  if (!answer || !reply || chanceOf(best.score, taker) - chanceOf(pv.score, taker) < MIN_COST) return null;
+  if (!answer || !reply || !isCostly(chanceOf(best.score, taker), chanceOf(pv.score, taker), capturedRole(pos, move) !== 'pawn')) return null;
   const start = `If ${taker === 'white' ? 'White' : 'Black'} takes the ${capturedRole(pos, move)} on ${makeSquare(move.to)} with ${makeSan(pos, move)}`;
   const san = makeSan(next, reply);
   const mate = mateFor(answer, next.turn);
@@ -63,7 +68,8 @@ export async function findRefutedCapture(pos: Chess, scores: Pick<EngineEval, 'p
   // Taking back on the same square is no surprise, and what was already possible is not the fault of the capture
   if (reply.to === move.to || wasPossible(pos, reply)) return null;
   const gain = namedGain(next, pv.moves);
-  if (!gain || ONLY_PAWNS.test(gain)) return null;
+  // A quiet move can be the answer. Then only a won position proves it.
+  if (!gain || ONLY_PAWNS.test(gain)) return chanceOf(pv.score, taker) < LOST ? `${start}, ${san} leaves ${taker === 'white' ? 'Black' : 'White'} winning.` : null;
   const target = pv.moves[2] ? parseSquare(pv.moves[2].slice(2, 4)) : undefined;
   const double = target === undefined ? null : doubleAttack(next, reply, target);
   return double ? `${start}, ${san} ${double}.` : `${start}, ${san} wins ${gain}.`;
