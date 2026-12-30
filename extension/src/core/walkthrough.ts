@@ -66,6 +66,8 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number): number {
   return end;
 }
 
+/** Both sides can castle, so that name alone is not clear. */
+const nameMove = (san: string, side: string): string => (san.startsWith('O-O') ? `${side}'s ${san}` : san);
 const listMoves = (moves: string[]): string => (moves.length < 2 ? moves.join('') : `${moves.slice(0, -1).join(', ')} and ${moves.at(-1)}`);
 
 /** One line of moves in words, and who plays each move. */
@@ -88,7 +90,7 @@ function walk(line: Line, from: number, begin: { after?: string; with?: string }
   for (const ply of plies.slice(from, last + 1)) {
     const { deed, san, side } = ply!;
     if (!deed) {
-      named.push(san);
+      named.push(nameMove(san, side));
       continue;
     }
     const step = `${side} ${deed} with ${san}`;
@@ -98,7 +100,7 @@ function walk(line: Line, from: number, begin: { after?: string; with?: string }
       continue;
     }
     const isFirst = sentences.length === 0;
-    const after = isFirst && begin.after ? [begin.after, ...named] : named;
+    const after = isFirst && begin.after ? [nameMove(begin.after, sideOf(line.all[from]) === 'White' ? 'Black' : 'White'), ...named] : named;
     const start = [isFirst && begin.with ? `with ${begin.with} instead` : '', after.length > 0 ? `after ${listMoves(after)}` : ''].filter(Boolean).join(', ');
     sentences.push(start ? `${start[0].toUpperCase()}${start.slice(1)}, ${step}.` : `${step}.`);
     named = [];
