@@ -298,6 +298,10 @@ function describeBest(move: PlayedMove, before: EngineEval, isGood = false): str
     const idea = ideaOf(start, line, ({ kind }) => own.has(kind) || (isProven && !PROVEN.includes(kind)));
     return idea && idea.kind !== 'plan' ? idea.text : null;
   };
+  const passed = withTurn(start, opposite(start.turn));
+  const after = start.clone();
+  after.play(best);
+  if (!start.isCheck() && !passed.isCheck() && hasMateInOne(passed) && !after.isEnd() && !hasMateInOne(after)) return `${makeSan(start, best)} stops the threat of checkmate`;
   const text = (isGood ? null : find(true)) ?? find(false) ?? smallPurpose(start, best);
   return text && text !== 'gives check' ? `${makeSan(start, best)} ${text}` : undefined;
 }

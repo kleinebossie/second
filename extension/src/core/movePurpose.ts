@@ -226,12 +226,12 @@ const pressure: Rule = ({ before, after, move, me, opponent, role, isSafe, isCas
   return weak === undefined ? null : { kind: 'weak pawn', weight: 1.6, text: `puts pressure on the weak pawn on ${makeSquare(weak)}`, square: weak };
 };
 
-const kingMoves: Rule = ({ before, after, move, me, role, captured, isCastling }) => {
+const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, isCastling }) => {
   const isEndgame = before.board.occupied.diff(before.board.pawn).diff(before.board.king).size() <= 6;
   const toCenter = (square: Square) => Math.max(Math.abs(squareFile(square) - 3.5), Math.abs(squareRank(square) - 3.5));
   if (role === 'king' && !isCastling && isEndgame && !before.isCheck() && toCenter(move.to) < toCenter(move.from)) return { kind: 'king walk', weight: 1.7, text: 'brings the king towards the centre' };
   const king = after.board.kingOf(me)!;
-  const givesAir = role === 'pawn' && !captured && !isEndgame && rowFor(king, me) === 0 && kingAttacks(king).has(move.from) && ![3, 4].includes(squareFile(king));
+  const givesAir = role === 'pawn' && !captured && !isEndgame && rowFor(king, me) === 0 && kingAttacks(king).has(move.from) && ![3, 4].includes(squareFile(king)) && attackersOf(after, move.from, opponent).length === 0;
   return givesAir ? { kind: 'air', weight: 1.2, text: 'gives the king room to move' } : null;
 };
 
