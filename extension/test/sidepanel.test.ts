@@ -2745,6 +2745,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       });
 
       it('explains a move without the model', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
         click('btn-explain-move', 1);
         await settle(60);
         expect(text('output-text')).toMatch(/^Bb5 .*\.$/);
@@ -2767,6 +2768,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       });
 
       it('adds the next moves in a longer text, also without the model', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
         click('btn-explain-move', 1);
         await settle(60);
         const short = text('output-text');
@@ -2778,22 +2780,63 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(mockGenerate).not.toHaveBeenCalled();
       });
 
-      it('lets the model add a sentence only after Regenerate', async () => {
+      const say = (words: string) => async (_p?: string, onTok?: (t: string) => void) => {
+        onTok?.(words);
+        return { text: words } as any;
+      };
+
+      it('shows the words of the model when they match the notes, and keeps them in the longer text', async () => {
+        const words = 'White simply develops the bishop with Bb5.';
+        mockGenerate.mockImplementationOnce(say(words));
         click('btn-explain-move', 1);
         await settle(60);
-        const short = text('output-text');
-        mockGenerate.mockImplementationOnce(async (_p?: string, onTok?: (t: string) => void) => {
-          onTok?.(' Black defends the pawn with Nc6.');
-          return { text: 'Black defends the pawn with Nc6.' };
-        });
+        expect(mockGenerate.mock.calls[0][0]).toContain('MAIN POINT: Bb5 develops the bishop.');
+        expect(text('output-text')).toBe(words);
+        click('btn-more-detail', 1);
+        await settle(60);
+        expect(text('output-text').startsWith(words)).toBe(true);
+        expect(text('output-text').length).toBeGreaterThan(words.length);
+        expect(mockGenerate).toHaveBeenCalledTimes(1);
+      });
+
+      it('tries once more after a false text, and then shows the text from code', async () => {
+        mockGenerate.mockImplementation(say('White pins the queen with Bb5 and wins a rook.'));
+        click('btn-explain-move', 1);
+        await settle(60);
+        expect(mockGenerate.mock.calls.map((call: any[]) => call[2].temperature)).toEqual([0, 0.7]);
+        expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+      });
+
+      it('shows the text from code when the model needs more than five seconds', async () => {
+        vi.useFakeTimers();
+        try {
+          let end: (err: Error) => void = () => {};
+          mockGenerate.mockImplementationOnce(() => new Promise((_resolve, reject) => (end = reject)));
+          mockStop.mockImplementation(() => end(new Error('Generation aborted')));
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(4000);
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+          expect(text('output-text')).not.toContain('develops');
+          await vi.advanceTimersByTimeAsync(2000);
+          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+        } finally {
+          mockStop.mockReset();
+          vi.useRealTimers();
+        }
+      });
+
+      it('finds other words after Regenerate', async () => {
+        mockGenerate.mockImplementationOnce(say('White simply develops the bishop with Bb5.'));
+        click('btn-explain-move', 1);
+        await settle(60);
+        mockGenerate.mockImplementationOnce(say('With Bb5, White develops the bishop.'));
         click('btn-regenerate', 1);
         await settle(60);
-        const again = text('output-text');
-        expect(again).toContain('Black defends the pawn with Nc6.');
-        expect(again.replace(' Black defends the pawn with Nc6.', '')).toBe(short);
+        expect(text('output-text')).toBe('With Bb5, White develops the bishop.');
       });
 
       it('explains a position without the model', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
         tabResponse = { ...nextMove(), selectedMoveSan: undefined, activePly: 0 };
         push(tabResponse);
         await settle(30);

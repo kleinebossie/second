@@ -42,13 +42,15 @@ import {
   resetExplanation,
   saveAndShowExplanation,
   scrollToModelBanner,
-  showCodeText,
+  joinCodeText,
+  showShortText,
   showExplanationError,
   showNoUsableText,
   showWasmBlocked,
   writeLongerText,
   writeWithModel,
 } from './explanationRun.js';
+import { type CoachText, writeCoachText } from './coachText.js';
 import { isPlayingInOtherTab } from './otherTabs.js';
 import { applyAccessResult, revalidateFreshTabState } from './pageAccess.js';
 import { resetCopyButtonIcon } from './sharing.js';
@@ -780,6 +782,13 @@ function startModelLoad(run: ExplanationRun, runner: ModelRunner): Promise<unkno
   );
 }
 
+/** The saved short text about the same move. */
+async function findShortText({ moveCtx, isPositionMode, model }: ExplanationRun): Promise<string | null> {
+  const uci = isPositionMode ? undefined : moveCtx.moveUci;
+  const entry = await getCachedExplanation(makeExplanationCacheKey(moveCtx.fenBefore, uci, EXPLANATION_LEVEL, 'short', model, panel.currentSettings.cloudEval));
+  return entry && fitsReview(entry, moveCtx) ? entry.text : null;
+}
+
 /** Writes an explanation of the selected move, or shows the saved one. */
 export async function runExplanation(
   detail: 'short' | 'long',
@@ -837,9 +846,18 @@ export async function runExplanation(
     const basis = prepareText(run, evals, promptBuilder);
     const code = await findCodeText(run, evals, basis);
     if (!isCurrentRun(run)) return;
-    const shown = code && showCodeText(run, code, basis);
-    if (shown && mayNeedNoModel) return await saveAndShowExplanation(run, shown, evals);
-    const longer = shown && !options.bypassCache && writeLongerText(run.moveCtx, evals, shown.text, shown.verdict?.verdict);
+    // The longer text starts with the short one that the reader already knows
+    const known = detail === 'long' && !options.bypassCache ? await findShortText(run) : null;
+    let coach: CoachText | null = null;
+    if (code && !known && isDownloaded && (isModelLoaded || options.bypassCache)) {
+      const loadError = await loading;
+      if (loadError) throw loadError;
+      coach = await writeCoachText(run, runner, basis, code);
+    }
+    if (!isCurrentRun(run)) return;
+    const shown = code && showShortText(run, known ?? coach?.text ?? joinCodeText(code), basis, coach);
+    if (shown && detail === 'short' && (mayNeedNoModel || coach)) return await saveAndShowExplanation(run, shown, evals);
+    const longer = shown && (!options.bypassCache || coach) && writeLongerText(run.moveCtx, evals, shown.text, shown.verdict?.verdict);
     if (longer) {
       renderCommentary(longer, run.moveCtx);
       return await saveAndShowExplanation(run, { ...shown, text: longer }, evals);

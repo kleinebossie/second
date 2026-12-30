@@ -279,13 +279,14 @@ export async function findCodeText(run: ExplanationRun, { evalBefore, evalAfter 
   return inTime(writeCodeText(input, search));
 }
 
-/** Shows the text from code. A long one still waits for the model. */
-export function showCodeText(run: ExplanationRun, { opening, closing }: CodeText, { request, verdict }: TextBasis): WrittenExplanation {
-  const text = [opening, closing].filter(Boolean).join(' ');
+export const joinCodeText = ({ opening, closing }: CodeText): string => [opening, closing].filter(Boolean).join(' ');
+
+/** Shows the short text from code or from the model. A long one can still wait for the model. */
+export function showShortText(run: ExplanationRun, text: string, { request, verdict }: TextBasis, coach: Pick<WrittenExplanation, 'prompt' | 'metrics'> | null): WrittenExplanation {
   run.waitsForModel = false;
   ui.outputText.setAttribute('aria-busy', 'false');
   renderCommentary(text, run.moveCtx);
-  return { text, prompt: request.prompt, verdict };
+  return { text, prompt: coach?.prompt ?? request.prompt, metrics: coach?.metrics, verdict };
 }
 
 /** The short text from code and the moves that Stockfish expects next. Null when there is nothing to add. */

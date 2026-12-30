@@ -1,0 +1,254 @@
+/** Checks that the text of the language model says the same as the notes. One problem is enough to show the text from code instead. */
+
+import type { Chess } from 'chessops/chess';
+import { makeSan } from 'chessops/san';
+import type { NormalMove } from 'chessops/types';
+import { parseUci } from 'chessops/util';
+import { type CoachInput, formatNotes, notesOf } from './coachNotes.js';
+import { readFen } from './moveReason.js';
+import { withTurn } from './movePurpose.js';
+
+type Side = 'White' | 'Black';
+
+const SAN = '(?<![A-Za-z0-9])(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)[+#]?';
+const STANDING = '(?:about equal|winning|clearly better|slightly better|better)';
+const MAX_WORDS = 60;
+const MIN_WORDS = 5;
+
+/** Words that say the same thing about chess. A text may only use a theme that is in the notes. */
+const THEMES: Record<string, RegExp> = {
+  pin: /\bpin(s|ned|ning)?\b/i,
+  fork: /\bfork|at once|at the same time|\bboth\b|double attack/i,
+  skewer: /\bskewer/i,
+  threat: /\bthreat|\bwants? to\b|\bis (about|ready) to\b|was going to|\bwant(s|ed)\b|\bprevent|\bstops?\b|\baims? to\b/i,
+  attack: /\battack|\bhit(s|ting)?\b|\bchas|\bharass|\bpressur|\btarget|\bgo(es|ing)? after|\bkick|under fire|\bdriv(e|es|ing)\b|\bnibbl|\beyeing|\baims? at/i,
+  defend: /\bdefen[ds]|\bprotect|\bguard|\bcover|\bsupport/i,
+  check: /\bcheck(s|ed|ing)?\b/i,
+  mate: /\b(check)?mat(e|es|ed|ing)\b|#/i,
+  trap: /\btrap/i,
+  sacrifice: /\bsacrific/i,
+  passed: /\bpassed/i,
+  outpost: /\boutpost|no pawn can/i,
+  develop: /\bdevelop/i,
+  centre: /\bcent(er|re|ral)|\bin the middle/i,
+  open: /\bopen(s|ing|ed)?\b(?! up a)|half-open|\b[a-h]-file\b|into the game/i,
+  space: /\bspace/i,
+  active: /\bactiv|\bmobil/i,
+  kingSafety: /king.{0,12}(safe|exposed|shelter)|\bcastl|O-O/i,
+  control: /\bcontrol|\bdominat/i,
+  initiative: /\binitiative|\btempo|\bmomentum/i,
+  weak: /\bweak|\bisolated|\bdoubled|\bhole/i,
+  escape: /\bescap|\bflee|out of danger|\bsafety\b|\bsecures? the king|\bis safe\b|\bsafer?\b|\baway\b|\bsav(e|es|ing)\b/i,
+  trade: /\btrad|\bexchang|\bswap/i,
+  free: /\bfree\b|\bhang(s|ing)?\b|\bhung\b|\bundefended|not defended|unprotected/i,
+  winning: /\bwinning\b(?! (the|a|an|two|that|it)\b)|\bwins? on the spot|\bthe win\b|\bcompletely lost/i,
+  lost: /\blos(t|es|ing|e)\b/i,
+  gain: /\b(win(s|ning)?|won) (a|an|the|that|two|it)\b(?! (game|draw))/i,
+  equal: /\bequal|\beven\b(?= (again|position|material))|\blevel\b|\bbalanced?\b/i,
+  clear: /\bclearly|\bmuch better|\bfar better/i,
+  slight: /\bslight|\ba little better|\ba bit better|\btiny|\bsmall edge/i,
+  evenPosition: /(stay|keep|keeps|remain|stays|things?|game|position)\b.{0,24}\b(equal|balanced?|even(?! if)|level)\b(?! again)|\bequality\b(?! in)/i,
+  material: /\bmaterial/i,
+  plan: /\bplan\b|\bprepar|\bsets? up|to follow with|with the idea|followed by|\baims? for/i,
+  draw: /\bdraw(s|n)?\b|\bstalemate|\bhalf a point/i,
+  gaveUp: /\b(gave|gives|giving|give) up\b|\bthr(ew|ows?) away|\bblew\b/i,
+  block: /\bblock/i,
+  must: /\bmust\b|\bha(s|ve|d) to\b|\bforc(e|es|ed|ing)\b|\bonly (move|good|way|reply|legal|real)|no choice/i,
+  asGood: /(just as|equally|as) good|\bworks? (too|as well)|also fine/i,
+  little: /(little|bit|touch|slightly) (stronger|sharper)/i,
+  queenside: /\bqueenside/i,
+  kingside: /\bkingside/i,
+  phase: /\bendgame|\bmiddlegame|\bopening\b(?! the)/i,
+  uncover: /\buncover|\bdiscover/i,
+  trick: /\btrick|\bcombination|\bbrilliant|\bbeautiful|\bdanger(ous)?\b/i,
+};
+/** Themes that another theme in the notes also covers: a piece that hangs is under attack. */
+const COVERED_BY: Record<string, string[]> = {
+  control: ['open', 'space', 'centre'],
+  lost: ['winning', 'free', 'gain'],
+  gain: ['lost', 'free', 'winning'],
+  winning: ['lost'],
+  free: ['lost', 'defend'],
+  attack: ['threat', 'fork', 'free'],
+  threat: ['attack'],
+  escape: ['attack'],
+  trick: ['escape'],
+  defend: ['free'],
+  clear: ['winning'],
+};
+/** A theme of the main point that has to come back in the text. */
+const LASTING = ['mate', 'fork', 'pin', 'threat', 'trap', 'lost', 'check', 'trade', 'weak', 'passed', 'open', 'defend', 'develop', 'centre', 'space', 'block', 'escape', 'uncover', 'attack'];
+const PIECES: Record<string, string> = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', O: 'king' };
+
+const bare = (san: string): string => san.replace(/[+#]+$/, '');
+const themesOf = (text: string): Set<string> => new Set(Object.keys(THEMES).filter((theme) => THEMES[theme].test(text)));
+const covers = (themes: Set<string>, theme: string): boolean => themes.has(theme) || (COVERED_BY[theme] ?? []).some((other) => themes.has(other));
+const movesIn = (text: string): Set<string> => new Set((text.match(new RegExp(SAN, 'g')) ?? []).map(bare));
+const squaresIn = (text: string): Set<string> => new Set(text.match(/[a-h][1-8]/g));
+const piecesIn = (text: string): string[] => [...text.matchAll(/\b(king|queen|rook|bishop|knight|pawn)s?\b/gi)].map(([, piece]) => piece.toLowerCase());
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\=#-]/g, '\\$&');
+const otherSide = (side: Side): Side => (side === 'White' ? 'Black' : 'White');
+
+/** Every legal move of the side to move, by name. */
+function legalNames(pos: Chess): string[] {
+  const names: string[] = [];
+  for (const [from, squares] of pos.allDests()) {
+    for (const to of squares) {
+      const isPromotion = pos.board.pawn.has(from) && (to < 8 || to >= 56);
+      const promotions = isPromotion ? (['queen', 'rook', 'bishop', 'knight'] as const) : [undefined];
+      for (const promotion of promotions) names.push(bare(makeSan(pos, { from, to, promotion })));
+    }
+  }
+  return names;
+}
+
+type Owners = Map<string, Set<Side>>;
+
+/** Which side plays each move in the notes. First what the notes say, then who can play it on the board. */
+function findOwners(input: CoachInput, wanted: Set<string>): Owners {
+  const owners: Owners = new Map();
+  const put = (san: string, side: Side) => {
+    const name = bare(san);
+    if (!owners.has(name)) owners.set(name, new Set());
+    owners.get(name)!.add(side);
+  };
+  put(input.san, input.side);
+  if (input.bestSan) put(input.bestSan, input.side);
+  const told = /(White|Black)(?:'s best reply is|'s threat of| takes the \w+ on \S+ with| plays| takes back with| play| can take the \w+ on \S+ with) (\S+?)[,.]?(?= |$)/g;
+  for (const [, side, san] of input.source.matchAll(told)) put(san, side as Side);
+  for (const [, san] of input.source.matchAll(/only good move: after (\S+?),/g)) put(san, input.side);
+
+  const start = readFen(input.fenBefore);
+  const move = parseUci(input.uci) as NormalMove | undefined;
+  if (!start || !move) return owners;
+  const next = start.clone();
+  next.play(move);
+  const positions = [start, next];
+  const addLegal = (open: Set<string>, all: Chess[]) => {
+    for (const pos of all) for (const name of legalNames(pos)) if (open.has(name)) put(name, pos.turn === 'white' ? 'White' : 'Black');
+  };
+  addLegal(new Set([...wanted].filter((san) => !owners.has(san))), positions);
+  const left = new Set([...wanted].filter((san) => !owners.has(san)));
+  if (left.size > 0) addLegal(left, positions.filter((pos) => !pos.isCheck()).map((pos) => withTurn(pos, pos.turn === 'white' ? 'black' : 'white')));
+  return owners;
+}
+
+function findNewClaims(text: string, allowed: string): string[] {
+  const problems: string[] = [];
+  const [squares, moves] = [squaresIn(allowed), movesIn(allowed)];
+  if ([...squaresIn(text)].some((square) => !squares.has(square))) problems.push('square');
+  if ([...movesIn(text)].some((san) => !moves.has(san) && !squares.has(san))) problems.push('move');
+  const pieces = new Set([...piecesIn(allowed), ...[...moves].map((san) => PIECES[san[0]] ?? 'pawn')]);
+  if (piecesIn(text).some((piece) => !pieces.has(piece))) problems.push('piece');
+  const themes = themesOf(allowed);
+  for (const theme of themesOf(text)) if (!covers(themes, theme)) problems.push(`claim ${theme}`);
+  return problems;
+}
+
+function findLosses(text: string, input: CoachInput, source: string): string[] {
+  const notes = notesOf(input);
+  const textOf = (label: string): string => notes.filter((note) => note.label === label).map((note) => note.text).join(' ');
+  const [main, better] = [textOf('MAIN POINT'), textOf('BETTER MOVE')];
+  const [moves, themes] = [movesIn(text), themesOf(text)];
+  const problems: string[] = [];
+  for (const san of movesIn(main)) if (san !== bare(input.san) && san.length > 2 && !moves.has(san)) problems.push(`lost ${san}`);
+  const best = bare(input.bestSan ?? '');
+  if (better || (best !== bare(input.san) && movesIn(source).has(best))) {
+    if (!moves.has(best)) problems.push('lost best move');
+    const reasons = [...themesOf(better)].filter((theme) => LASTING.includes(theme));
+    if (reasons.length > 0 && !reasons.some((theme) => covers(themes, theme))) problems.push('lost reason of best move');
+  }
+  for (const theme of themesOf(main)) if (LASTING.includes(theme) && !covers(themes, theme)) problems.push(`lost ${theme}`);
+  return problems;
+}
+
+/** Who stands better has to match the notes. */
+function findWrongStandings(text: string, source: string): string[] {
+  const told = new Set<string>();
+  const forms = [`(White|Black)(?: is| would be| would still be| would only be| has)?(?: now| still| only)*(?: be)? (${STANDING})`, `keeps (White|Black) (${STANDING})`];
+  for (const form of forms) for (const [, side, word] of source.matchAll(new RegExp(form, 'g'))) told.add(`${side} ${word}`);
+  const isAhead = (side: string): boolean => [...told].some((entry) => entry.startsWith(side));
+  const problems: string[] = [];
+  const said = new RegExp(`(White|Black)(?:'s| is| stays| remains| was| would be| would've been| keeps)(?: (?!slightly|clearly|about)\\w+){0,2} (${STANDING})\\b`, 'g');
+  for (const [, side, word] of text.matchAll(said)) {
+    if (word !== 'about equal' && !told.has(`${side} ${word}`) && !(word === 'better' && isAhead(side))) problems.push(`side ${side} ${word}`);
+  }
+  const edge = /\b(White|Black)(?:'s)? (?:maintains|has|holds|keeps|enjoys|retains|gets|with) (?:\w+ )?(clear|slight|small|winning|big|decisive)(?: \w+)? (?:advantage|edge)/g;
+  for (const [, side, size] of text.matchAll(edge)) {
+    const word = size === 'clear' ? 'clearly better' : size === 'slight' || size === 'small' ? 'slightly better' : 'winning';
+    if (!told.has(`${side} ${word}`)) problems.push(`side ${side} ${word}`);
+  }
+  if (/(White|Black)'s position is[^.]* for (?!\1)(White|Black)/.test(text)) problems.push('muddled');
+  return problems;
+}
+
+const ACTS =
+  "(?:'s| plays| played| takes| can play| could play| should've played| should play| gets| to play| goes| had| missed| misses| has| got| goes for| tries| could've played| would play| can take \\w+(?: \\w+)? with| responds with| replies with| captures with| follows up with)";
+const DANGER = '(?:\\bavoid(?:ing)?|\\blos(?:e|es|ing)(?: \\w+){0,2} to|\\bthreat of|\\ballows?|\\blets)';
+const CLAUSE_RE = /(?<=[.!?;])\s+|, (?:but|though|although|so|while|because|which|since|and Black|and White|if)\b/;
+const SUBJECT_RE = /\b(White|Black)(?:'ll| will| can| could| should| should've| plays| has to| wanted to| was looking to| wants| wants to| gets to| needs to)\b/;
+const NOT_SUBJECT_RE = /\b(after|against|to stop|stops?|prevents?|facing|threat|because|into|for|from|by)\b/;
+
+/** Every move has to belong to the side that can play it. */
+function findWrongOwners(text: string, input: CoachInput, owners: Owners): string[] {
+  const problems: string[] = [];
+  const isWrong = (side: string, san: string): boolean => {
+    const own = owners.get(bare(san));
+    return own !== undefined && !own.has(side as Side);
+  };
+  for (const [, side, san] of text.matchAll(new RegExp(`(White|Black)${ACTS}(?: \\w+){0,2}? (${SAN})`, 'g'))) if (isWrong(side, san)) problems.push(`side ${side} ${san}`);
+  // The subject of a clause also owns the moves after "or" and "and then"
+  for (const clause of text.split(CLAUSE_RE)) {
+    const subject = SUBJECT_RE.exec(clause);
+    if (!subject || new Set(clause.match(/\b(?:White|Black)\b/g)).size > 1) continue;
+    const rest = clause.slice(subject.index + subject[0].length);
+    for (const { 0: san } of rest.matchAll(new RegExp(SAN, 'g'))) {
+      if (isWrong(subject[1], san) && !NOT_SUBJECT_RE.test(rest.slice(0, rest.indexOf(san)))) problems.push(`subject ${subject[1]} ${san}`);
+    }
+  }
+  for (const [, san] of text.matchAll(new RegExp(`${DANGER} (${SAN})`, 'g'))) {
+    const own = owners.get(bare(san));
+    if (own?.size === 1 && own.has(input.side)) problems.push(`own move as a danger ${san}`);
+  }
+  // "White's best is d4, though Kf8 is stronger": whose Kf8?
+  const best = bare(input.bestSan ?? '');
+  if (!best || best === bare(input.san)) return problems;
+  for (const sentence of text.split(/(?<=[.!?])\s+/)) {
+    const found = new RegExp(`(?<!\\w)${escapeRe(best)}(?!\\w)`).exec(sentence);
+    if (!found) continue;
+    const before = sentence.slice(0, found.index);
+    const reply = [...before.matchAll(new RegExp(SAN, 'g'))].filter(({ 0: san }) => {
+      const own = owners.get(bare(san));
+      return own?.size === 1 && own.has(otherSide(input.side));
+    }).at(-1);
+    if (reply && !before.slice(reply.index + reply[0].length).includes(input.side)) problems.push('whose better move');
+  }
+  return problems;
+}
+
+function findBadStyle(text: string): string[] {
+  const count = text.split(/\s+/).filter(Boolean).length;
+  const problems: string[] = [];
+  if (count > MAX_WORDS || count < MIN_WORDS) problems.push('length');
+  if (/\byou/i.test(text)) problems.push('says you');
+  if (/[—–"*]| - /.test(text)) problems.push('mark');
+  if (/\b(solid|great|powerful|excellent|amazing|fantastic|nice|perfect)\b/i.test(text)) problems.push('praise');
+  if (/(^|[.!?] )[A-H][1-8]\b/.test(text) && !/(^|[.!?] )[a-h]\d? /.test(text)) problems.push('capital square');
+  return problems;
+}
+
+/** What is wrong with the text. An empty list means that it can be shown. */
+export function checkCoachText(input: CoachInput, text: string): string[] {
+  const notes = formatNotes(input);
+  if (!notes) return ['no notes'];
+  const standing = notesOf(input).at(-1)?.text ?? '';
+  const source = input.source.includes(standing) ? input.source : `${input.source} ${standing}`;
+  const owners = findOwners(input, movesIn(`${source} ${input.san}`));
+  return [
+    ...findNewClaims(text, `${notes} ${input.san}`),
+    ...findLosses(text, input, source),
+    ...findWrongStandings(text, source),
+    ...findWrongOwners(text, input, owners),
+    ...findBadStyle(text),
+  ];
+}

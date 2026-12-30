@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { checkCoachText } from '../src/core/coachCheck.js';
+import { type CoachInput, formatCoachPrompt, formatNotes } from '../src/core/coachNotes.js';
+import texts from './helpers/coachTexts.json' with { type: 'json' };
+
+// Bf4 leaves the pawn on e4 to the bishop on f5
+const MOVE: CoachInput = {
+  fenBefore: 'rn1qkbnr/ppp1pppp/8/5b2/3PP3/8/PP3PPP/RNBQKBNR w KQkq - 0 4',
+  uci: 'c1f4',
+  san: 'Bf4',
+  side: 'White',
+  bestSan: 'Bd3',
+  verdict: 'Mistake',
+  source: 'The move Bf4 is a mistake because it loses a pawn. The pawn on e4 was already under attack, and Black takes it with Bxe4. The best move is Bd3, which protects the pawn on e4 and keeps White slightly better.',
+  facts: [],
+};
+
+describe('notes for the model', () => {
+  it('sorts the text from code by what each sentence is for', () => {
+    expect(formatNotes(MOVE)).toBe(
+      [
+        'White played Bf4, a mistake.',
+        'MAIN POINT: The move Bf4 is a mistake because it loses a pawn. The pawn on e4 was already under attack, and Black takes it with Bxe4.',
+        'BETTER MOVE: The best move is Bd3, which protects the pawn on e4 and keeps White slightly better.',
+      ].join('\n')
+    );
+  });
+
+  it('leaves out a reply without a purpose, and every reply next to a better move', () => {
+    const good = { ...MOVE, verdict: 'Good' };
+    expect(formatNotes({ ...good, source: "Bf4 develops the bishop. Black's best reply is e6." })).not.toContain('REPLY');
+    const source = "Bf4 develops the bishop. Black's best reply is Bxe4, which takes the pawn on e4.";
+    expect(formatNotes({ ...good, source })).toContain('REPLY (optional)');
+    expect(formatNotes({ ...good, source: `${source} Bd3 is just as good.` })).not.toContain('REPLY');
+  });
+
+  it('has no notes for a verdict that the model did not learn', () => {
+    expect(formatNotes({ ...MOVE, verdict: 'Checkmate' })).toBeNull();
+    expect(checkCoachText({ ...MOVE, verdict: 'Checkmate' }, 'White mates.')).toEqual(['no notes']);
+  });
+
+  it('writes the prompt of the training data', () => {
+    expect(formatCoachPrompt('NOTES')).toBe(
+      '<|im_start|>system\nYou are Second, a chess assistant. You explain chess positions and moves clearly using the provided facts.<|im_end|>\n<|im_start|>user\ntask: say_it\nNOTES<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n'
+    );
+  });
+});
+
+describe('check of what the model says', () => {
+  it('accepts natural words for the same facts', () => {
+    const text = "Black's bishop was already hitting the e4 pawn, and Bf4 just leaves it there, so Bxe4 wins a pawn. Bd3 would have protected it and kept White slightly better.";
+    expect(checkCoachText(MOVE, text)).toEqual([]);
+  });
+
+  it.each([
+    ['another square', 'Bf4 loses the pawn on d4 to Bxe4. Bd3 protects it.', 'square'],
+    ['another move', 'Bf4 loses a pawn to Qxd4 after Bxe4. Bd3 protects it.', 'move'],
+    ['a claim that is not in the notes', 'Bf4 pins the bishop, but Bxe4 takes the attacked pawn and it is lost. Bd3 protects it.', 'claim pin'],
+    ['no better move', 'Bf4 loses the pawn on e4, which was under attack, to Bxe4.', 'lost best move'],
+    ['a move of the other player', 'Black plays Bd3 to protect the pawn on e4. It was under attack and lost after Bxe4.', 'side Black Bd3'],
+    ['another evaluation', 'Bf4 loses the attacked pawn on e4 to Bxe4. Bd3 protects it, and Black is slightly better.', 'side Black slightly better'],
+    ['the reader as a player', 'You lose the attacked pawn on e4 to Bxe4. Bd3 protects it.', 'says you'],
+  ])('finds %s', (_name, text, problem) => {
+    expect(checkCoachText(MOVE, text)).toContain(problem);
+  });
+
+  it('tells a slight lead from a clear one', () => {
+    const clear = { ...MOVE, source: MOVE.source.replace('slightly better', 'clearly better, not slightly') };
+    expect(checkCoachText(clear, 'Bf4 loses the attacked pawn on e4 to Bxe4. Bd3 protects it, and White is slightly better.')).toEqual(['side White slightly better']);
+  });
+
+  it.each(texts.map(({ text, problem, input }) => [problem ?? 'fine', text, input] as const))('%s: %s', (problem, text, input) => {
+    const problems = checkCoachText(input as CoachInput, text);
+    if (problem === 'fine') expect(problems).toEqual([]);
+    else expect(problems.length).toBeGreaterThan(0);
+  });
+});
