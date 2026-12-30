@@ -53,7 +53,7 @@ export interface ClosingInput {
   instead?: string;
 }
 
-function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string, me: Side, played: Standing | null, best: Standing | null): string {
+function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string, me: Side, played: Standing | null, best: Standing | null, isShared: boolean): string {
   const opponent: Side = me === 'White' ? 'Black' : 'White';
   const rank = ({ who, word }: Standing): number => LEVELS[word] * (who === me ? 1 : -1);
   const isSame = played !== null && best !== null && rank(played) === rank(best);
@@ -67,7 +67,9 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
     else now = `${played.who} is now ${played.who === me ? lessThan(played) : played.word}.`;
   }
 
-  if (opening.includes(` ${bestSan}`)) {
+  // Both sides can play e5. Then the text has to say whose move is meant
+  const theBest = isShared ? `The best move for ${me} is` : 'The best move is';
+  if (!isShared && opening.includes(` ${bestSan}`)) {
     if (!better) return join([now]);
     const { who, word } = better;
     const then = who === 'the position' ? 'the position would be about equal' : who === me ? `${me} would ${stillAhead ? 'still ' : ''}be ${word}` : `${opponent} would be ${lessThan(better)}`;
@@ -78,14 +80,14 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
   const keeps = !better ? null : better.who === me ? `keeps ${me} ${better.word}` : better.who === 'the position' ? 'keeps the position about equal' : null;
   if (idea?.startsWith('prepares ')) {
     const result = keeps ? `It ${keeps}.` : better ? `${opponent} is then ${lessThan(better)}.` : null;
-    return join([now, `The best move is ${bestSan}, to follow with ${idea.slice('prepares '.length)}.`, result]);
+    return join([now, `${theBest} ${bestSan}, to follow with ${idea.slice('prepares '.length)}.`, result]);
   }
   // "attacks the pawn on h4, stops the threat of Rxd5 and keeps the position about equal"
   const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(idea?.includes(', ') && !idea.includes(', stops the threat') ? ', and ' : ' and ');
-  if (deeds) return join([now, `The best move is ${bestSan}, which ${deeds}${better?.who === opponent ? `, although ${opponent} is still ${better.word}` : ''}.`]);
-  if (better) return join([now, `The best move is ${bestSan}, after which ${opponent} is ${lessThan(better)}.`]);
+  if (deeds) return join([now, `${theBest} ${bestSan}, which ${deeds}${better?.who === opponent ? `, although ${opponent} is still ${better.word}` : ''}.`]);
+  if (better) return join([now, `${theBest} ${bestSan}, after which ${opponent} is ${lessThan(better)}.`]);
   const avoids = facts.some((fact) => fact.startsWith('Unlike ') && fact.endsWith('avoids losing material.')) ? 'avoids losing material' : null;
-  return join([now, `The best move is ${bestSan}, which ${avoids ?? (stillAhead ? `keeps more of ${me}'s advantage` : 'gives better chances')}.`]);
+  return join([now, `${theBest} ${bestSan}, which ${avoids ?? (stillAhead ? `keeps more of ${me}'s advantage` : 'gives better chances')}.`]);
 }
 
 export function describeReply(start: Chess, next: Chess, { after, move, opening }: Pick<ClosingInput, 'after' | 'move' | 'opening'>, isMistake: boolean): string | null {
@@ -181,8 +183,10 @@ export function writeClosing(input: ClosingInput): string | null {
   const bestSan = makeSan(start, best);
   const playedStanding = readStanding(facts, /^After (\S+), (the position|White|Black) is (.*)\.$/);
   const bestStanding = readStanding(facts, /^After (\S+), (the position|White|Black) would be (.*)\.$/);
+  const reply = readMove(next, input.after.pvs[0]?.moves[0]);
+  const isShared = reply !== null && makeSan(next, reply) === bestSan && !/ misses | better move /.test(input.opening);
   if (['Inaccuracy', 'Mistake', 'Blunder'].includes(verdict)) {
-    return join([describeReply(start, next, input, true), closeMistake(input, bestSan, me, playedStanding, bestStanding)]);
+    return join([describeReply(start, next, input, true), closeMistake(input, bestSan, me, playedStanding, bestStanding, isShared)]);
   }
   return join([describeReply(start, next, input, false), closeGoodMove(input, bestSan, me, playedStanding)]);
 }
