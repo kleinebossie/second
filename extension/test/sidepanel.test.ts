@@ -2817,7 +2817,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(text('output-text').startsWith(short)).toBe(true);
         expect(text('output-text').slice(short.length)).toMatch(/White .* with \S+\./);
         expect(text('btn-more-detail')).toBe('Shorter');
-        expect(mockGenerate).toHaveBeenCalledTimes(2);
+        expect(mockGenerate).toHaveBeenCalledTimes(4);
       });
 
       it('shows the words of the model when they match the notes, and keeps them in the longer text', async () => {
@@ -2827,11 +2827,13 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         await settle(60);
         expect(mockGenerate.mock.calls[0][0]).toContain('MAIN POINT: Bb5 develops the bishop.');
         expect(text('output-text')).toBe(words);
+        const next = 'Black then hits the bishop on b5 with a6.';
+        mockGenerate.mockImplementation(say(next));
         click('btn-more-detail', 1);
         await settle(60);
-        expect(text('output-text').startsWith(words)).toBe(true);
-        expect(text('output-text').length).toBeGreaterThan(words.length);
-        expect(mockGenerate).toHaveBeenCalledTimes(1);
+        const [, prompt] = mockGenerate.mock.calls.map((call: any[]) => call[0]);
+        expect(prompt).toContain(`task: go_on\nWhite played Bb5, the best move.\nALREADY SAID: ${words}\nWHAT COMES NEXT: `);
+        expect(text('output-text')).toBe(`${words}${next}`);
       });
 
       it('tries once more after a false text, and then shows the text from code', async () => {

@@ -17,7 +17,7 @@ const POINT = 2.6;
 const SMALL_POINT = 1.7;
 const IS_BAD = ['Inaccuracy', 'Mistake', 'Blunder'];
 
-const sideOf = (pos: Chess): string => (pos.turn === 'white' ? 'White' : 'Black');
+const sideOf = (pos: Chess): 'White' | 'Black' => (pos.turn === 'white' ? 'White' : 'Black');
 
 function describePly(line: Line, i: number, told: Set<string>): { san: string; deed: string | null; weight: number } {
   const [pos, move, next, last] = [line.all[i], line.moves[i], line.moves[i + 1], line.moves[i - 1]];
@@ -32,8 +32,16 @@ function describePly(line: Line, i: number, told: Set<string>): { san: string; d
 
 const listMoves = (moves: string[]): string => (moves.length < 2 ? moves.join('') : `${moves.slice(0, -1).join(', ')} and ${moves.at(-1)}`);
 
+/** One line of moves in words, and who plays each move. */
+export interface Walk {
+  /** What happens after the played move, or after the better one. */
+  kind: 'next' | 'instead';
+  text: string;
+  moves: { san: string; side: 'White' | 'Black' }[];
+}
+
 /** "After fxe4, White takes the knight on c6 with dxc6, and Black trades queens with Qxd1+." It ends with the last move that matters. */
-function walk(line: Line, from: number, begin: { after?: string; with?: string }, told: Set<string>, minPoint: number): string | null {
+function walk(line: Line, from: number, begin: { after?: string; with?: string }, told: Set<string>, minPoint: number, kind: Walk['kind'] = 'next'): Walk | null {
   const plies = line.moves.slice(0, from + MAX_PLIES).map((_move, i) => (i < from ? null : { ...describePly(line, i, told), side: sideOf(line.all[i]) }));
   const last = plies.findLastIndex((ply) => ply !== null && ply.weight >= minPoint);
   if (last < 0) return null;
@@ -59,7 +67,8 @@ function walk(line: Line, from: number, begin: { after?: string; with?: string }
     named = [];
     isPair = false;
   }
-  return sentences.join(' ');
+  const moves = line.moves.slice(0, last + 1).map((move, i) => ({ san: makeSan(line.all[i], move), side: sideOf(line.all[i]) }));
+  return { kind, text: sentences.join(' '), moves };
 }
 
 export interface WalkInput {
@@ -74,34 +83,36 @@ export interface WalkInput {
 const readTold = (shown: string): Set<string> => new Set([...shown.matchAll(/(?:which|and|it|to) ([a-z][^.,]*)/g)].map(([, text]) => text));
 
 /** The best line of a position, from the reply on. */
-export function writePositionWalkthrough(fen: string, scores: EngineEval, shown: string): string {
+export function walkPosition(fen: string, scores: EngineEval, shown: string): Walk[] {
   const start = readFen(fen);
   const line = start && followLine(start, scores.pvs[0]?.moves ?? []);
-  if (!line || line.moves.length < 3) return '';
+  if (!line || line.moves.length < 3) return [];
   const [best, reply] = line.moves;
   const replySan = makeSan(line.all[1], reply);
   const isReplyTold = shown.includes(replySan);
   const after = isReplyTold ? replySan : makeSan(line.all[0], best);
-  const write = (minPoint: number): string | null => walk(line, isReplyTold ? 2 : 1, { after }, readTold(shown), minPoint);
-  return write(POINT) ?? write(SMALL_POINT) ?? '';
+  const write = (minPoint: number): Walk | null => walk(line, isReplyTold ? 2 : 1, { after }, readTold(shown), minPoint);
+  const found = write(POINT) ?? write(SMALL_POINT);
+  return found ? [found] : [];
 }
 
 /** The sentences that make a short explanation longer, or an empty text. */
-export function writeWalkthrough({ move, verdict, before, after, shown }: WalkInput): string {
+export function walkMove({ move, verdict, before, after, shown }: WalkInput): Walk[] {
   const start = readFen(move.fenBefore);
   const next = readFen(move.fenAfter);
-  if (!start || !next) return '';
+  if (!start || !next) return [];
   const told = readTold(shown);
   const reply = followLine(next, after.pvs[0]?.moves ?? []);
   const best = followLine(start, before.pvs[0]?.moves ?? []);
   const [first] = reply.moves;
   const isReplyTold = first !== undefined && shown.includes(makeSan(next, first));
-  const write = (minPoint: number): string =>
+  const write = (minPoint: number): Walk[] =>
     [
       walk(reply, isReplyTold ? 1 : 0, isReplyTold ? { after: makeSan(next, first) } : {}, new Set(told), minPoint),
-      IS_BAD.includes(verdict) && best.moves[0] ? walk(best, 1, { with: makeSan(start, best.moves[0]) }, new Set(told), minPoint) : null,
-    ]
-      .filter(Boolean)
-      .join(' ');
-  return write(POINT) || write(SMALL_POINT);
+      IS_BAD.includes(verdict) && best.moves[0] ? walk(best, 1, { with: makeSan(start, best.moves[0]) }, new Set(told), minPoint, 'instead') : null,
+    ].filter((found) => found !== null);
+  const points = write(POINT);
+  return points.length > 0 ? points : write(SMALL_POINT);
 }
+
+export const joinWalks = (walks: Walk[]): string => walks.map(({ text }) => text).join(' ');

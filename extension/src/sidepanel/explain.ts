@@ -47,10 +47,11 @@ import {
   showExplanationError,
   showNoUsableText,
   showWasmBlocked,
-  writeLongerText,
+  walkOn,
   writeWithModel,
 } from './explanationRun.js';
-import { type CoachText, writeCoachText } from './coachText.js';
+import { writeCoachNext, writeCoachText } from './coachText.js';
+import { joinWalks } from '../core/walkthrough.js';
 import { isPlayingInOtherTab } from './otherTabs.js';
 import { applyAccessResult, revalidateFreshTabState } from './pageAccess.js';
 import { resetCopyButtonIcon } from './sharing.js';
@@ -861,18 +862,19 @@ export async function runExplanation(
     if (!isCurrentRun(run)) return;
     // The longer text starts with the short one that the reader already knows
     const known = detail === 'long' && !options.bypassCache ? await findShortText(run) : null;
-    let coach: CoachText | null = null;
-    if (code && !known && !run.isPositionMode) {
-      const isReady = isDownloaded && (isModelLoaded || (await isLoadedInTime(loading, options.bypassCache === true)));
-      if (!isCurrentRun(run)) return;
-      if (isReady) coach = await writeCoachText(run, runner, basis, code);
-      else run.isStandIn = true;
-    }
+    const isReady = code !== null && isDownloaded && (isModelLoaded || (await isLoadedInTime(loading, options.bypassCache === true)));
+    if (!isCurrentRun(run)) return;
+    run.isStandIn = code !== null && !isReady;
+    const bestUci = isReady ? evals.evalBefore?.pvs[0]?.moves[0] : undefined;
+    const coach = isReady && !known ? await writeCoachText(run, runner, basis, bestUci, code) : null;
     if (!isCurrentRun(run)) return;
     const shown = code && showShortText(run, known ?? coach?.text ?? joinCodeText(code), basis, coach);
     if (shown && detail === 'short' && (mayNeedNoModel || coach)) return await saveAndShowExplanation(run, shown, evals);
-    const longer = shown && (!options.bypassCache || coach) && writeLongerText(run.moveCtx, evals, shown.text, shown.verdict?.verdict);
-    if (longer) {
+    const walks = shown && (!options.bypassCache || coach) ? walkOn(run.moveCtx, evals, shown.text, shown.verdict?.verdict) : [];
+    if (shown && walks.length > 0) {
+      const next = isReady ? await writeCoachNext(run, runner, basis, bestUci, shown.text, walks) : null;
+      if (!isCurrentRun(run)) return;
+      const longer = `${shown.text}\n\n${next ?? joinWalks(walks)}`;
       renderCommentary(longer, run.moveCtx);
       return await saveAndShowExplanation(run, { ...shown, text: longer }, evals);
     }

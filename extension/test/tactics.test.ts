@@ -7,7 +7,7 @@ import { writePositionText } from '../src/core/positionText.js';
 import { findRefutedCapture } from '../src/core/refutedCapture.js';
 import { smallPurpose } from '../src/core/smallPurpose.js';
 import { departed, doubleAttack, isTrapped, pinnedGuard, wasHanging } from '../src/core/tactics.js';
-import { writePositionWalkthrough, writeWalkthrough } from '../src/core/walkthrough.js';
+import { joinWalks, walkMove, walkPosition } from '../src/core/walkthrough.js';
 
 const move = (uci: string) => parseUci(uci) as NormalMove;
 const at = (name: string) => parseSquare(name)!;
@@ -63,13 +63,13 @@ describe('longer texts', () => {
     const fen = 'r2qkbnr/pp4pp/2n1p1b1/5p2/3PP3/2N2N2/PP3PPP/R1BQKB1R w KQkq - 0 8';
     const start = readFen(fen)!;
     start.play(move('d4d5'));
-    const text = writeWalkthrough({
+    const text = joinWalks(walkMove({
       move: { fenBefore: fen, fenAfter: makeFen(start.toSetup()), uci: 'd4d5' },
       verdict: 'Inaccuracy',
       before: line('f3g5 d8d4 d1b3 d4b4 b3e6', 507),
       after: line('f5e4 d5c6 d8d1 e1d1 e4f3', 351),
       shown: "Black's best reply is fxe4, which attacks the knight on f3.",
-    });
+    }));
     expect(text).toBe(
       'After fxe4, White takes the knight on c6 with dxc6, and Black trades queens with Qxd1+. White takes back with Kxd1, and Black takes the knight on f3 with exf3. ' +
         'With Ng5 instead, Black takes the pawn on d4 with Qxd4, and White attacks the pawn on b7 with Qb3. Black pins the knight on c3 to the king with Qb4.'
@@ -77,7 +77,7 @@ describe('longer texts', () => {
   });
 
   it('is empty when the next moves have no point', () => {
-    expect(writePositionWalkthrough('8/8/4k3/8/8/4K3/8/8 w - - 0 1', line('e3e4 e6d6 e4d4', 0), '')).toBe('');
+    expect(joinWalks(walkPosition('8/8/4k3/8/8/4K3/8/8 w - - 0 1', line('e3e4 e6d6 e4d4', 0), ''))).toBe('');
   });
 });
 

@@ -14,7 +14,7 @@ import { createExtendedDraft, createModelDraft } from '../core/explanationDraft.
 import { describeGameEnd } from '../core/moveReason.js';
 import { type CodeText, writeCodeText } from '../core/openingSentence.js';
 import { writePositionText } from '../core/positionText.js';
-import { writePositionWalkthrough, writeWalkthrough } from '../core/walkthrough.js';
+import { type Walk, walkMove, walkPosition } from '../core/walkthrough.js';
 import type { EngineEval } from '../types.js';
 import { applyDefaultBoardArrows } from './board.js';
 import { ui } from './elements.js';
@@ -130,7 +130,7 @@ export function applyCachedEntryToUi(
     model: (entry.modelKey === '0.8B' ? '0.8B' : '2B') as ModelSize,
   };
   panel.currentVote = entry.vote ?? null;
-  panel.hasLongerText = panel.lastExplanation.detail === 'long' || writeLongerText(moveCtx, entry, entry.text, entry.verdict) !== null;
+  panel.hasLongerText = panel.lastExplanation.detail === 'long' || walkOn(moveCtx, entry, entry.text, entry.verdict).length > 0;
   setDockMode(true);
   setRatingVoteState(panel.currentVote, true);
   setLongerButtonState(panel.lastExplanation.detail === 'long' ? 'longer-complete' : 'ready');
@@ -291,14 +291,11 @@ export function showShortText(run: ExplanationRun, text: string, { request, verd
   return { text, prompt: coach?.prompt ?? request.prompt, metrics: coach?.metrics, verdict };
 }
 
-/** The short text from code and the moves that Stockfish expects next. Null when there is nothing to add. */
-export function writeLongerText({ fenBefore, fenAfter, moveUci }: MoveContext, { evalBefore, evalAfter }: Pick<CachedExplanationEntry, 'evalBefore' | 'evalAfter'> | MoveEvals, text: string, verdict?: string): string | null {
-  if (!evalBefore) return null;
-  const more =
-    fenAfter && moveUci && evalAfter && verdict
-      ? writeWalkthrough({ move: { fenBefore, fenAfter, uci: moveUci }, verdict, before: evalBefore, after: evalAfter, shown: text })
-      : moveUci ? '' : writePositionWalkthrough(fenBefore, evalBefore, text);
-  return more ? `${text}\n\n${more}` : null;
+/** The moves that Stockfish expects next, in words. Empty when there is nothing to add to the short text. */
+export function walkOn({ fenBefore, fenAfter, moveUci }: MoveContext, { evalBefore, evalAfter }: Pick<CachedExplanationEntry, 'evalBefore' | 'evalAfter'> | MoveEvals, text: string, verdict?: string): Walk[] {
+  if (!evalBefore) return [];
+  if (!moveUci) return walkPosition(fenBefore, evalBefore, text);
+  return fenAfter && evalAfter && verdict ? walkMove({ move: { fenBefore, fenAfter, uci: moveUci }, verdict, before: evalBefore, after: evalAfter, shown: text }) : [];
 }
 
 /** For a position or a move that cannot be read. No sentence can be checked then, so none is shown. */
@@ -448,7 +445,7 @@ export async function saveAndShowExplanation(
   // The dock makes the reading area shorter. Keep the last lines in view for a reader who followed the text.
   const prose = ui.proseScrollContainer;
   const followsText = prose.scrollTop > 0 && isNearBottom(prose);
-  panel.hasLongerText = detail === 'long' || writeLongerText(moveCtx, { evalBefore, evalAfter }, text, verdict?.verdict) !== null;
+  panel.hasLongerText = detail === 'long' || walkOn(moveCtx, { evalBefore, evalAfter }, text, verdict?.verdict).length > 0;
   setDockMode(true);
   if (followsText) prose.scrollTop = prose.scrollHeight;
   setRatingVoteState(null, true);

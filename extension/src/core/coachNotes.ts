@@ -1,6 +1,7 @@
 /** The notes that the language model puts into words. They are the text from code, sorted by what each sentence is for. */
 
 import { formatQwenChatPrompt, SYSTEM_MESSAGE } from '../../../core/ts/src/prompt.js';
+import type { Walk } from './walkthrough.js';
 
 type NoteLabel = 'MAIN POINT' | 'REPLY (optional)' | 'BETTER MOVE' | 'EVALUATION';
 export interface Note {
@@ -19,6 +20,8 @@ export interface CoachInput {
   source: string;
   /** The facts of the prompt, one sentence each. */
   facts: string[];
+  /** No move is played yet, so the text is about the position. `san` is the best move then. */
+  isPosition?: boolean;
 }
 
 const ORDER: NoteLabel[] = ['MAIN POINT', 'REPLY (optional)', 'BETTER MOVE', 'EVALUATION'];
@@ -63,8 +66,31 @@ export function notesOf(input: CoachInput): Note[] {
   return hidesReply ? notes.filter(({ label }) => label !== 'REPLY (optional)') : notes;
 }
 
+/** "White is up a pawn. The best move is Rd1, which takes the open d-file." No move is played yet. */
+function formatPositionNotes({ side, source }: CoachInput): string {
+  const sentences = sentencesOf(source);
+  const pick = (test: (text: string) => boolean): string => sentences.filter(test).join(' ');
+  const isReply = (text: string): boolean => REPLY_RE.test(text);
+  const isMove = (text: string): boolean => !isReply(text) && /\bmove\b|checkmate|^Then /.test(text);
+  const lines = [
+    ['WHO IS BETTER', pick((text) => !isReply(text) && !isMove(text))],
+    ['BEST MOVE', pick(isMove)],
+    ['REPLY (optional)', pick((text) => isReply(text) && labelOf(text) !== null)],
+  ];
+  return [`${side} is to move.`, ...lines.filter(([, text]) => text).map(([label, text]) => `${label}: ${text}`)].join('\n');
+}
+
+/** What the model may use to go on after the short text. */
+export const formatNextNotes = (input: CoachInput, walks: Walk[]): string =>
+  [
+    input.isPosition ? `${input.side} is to move.` : `${input.side} played ${input.san}, ${VERDICTS[input.verdict] ?? 'a move'}.`,
+    `ALREADY SAID: ${input.source}`,
+    ...walks.map(({ kind, text }) => `${kind === 'next' ? 'WHAT COMES NEXT' : 'WITH THE BETTER MOVE'}: ${text}`),
+  ].join('\n');
+
 /** Everything that the model may use. Null for a verdict that it did not learn, such as checkmate. */
 export function formatNotes(input: CoachInput): string | null {
+  if (input.isPosition) return formatPositionNotes(input);
   const verdict = VERDICTS[input.verdict];
   if (!verdict) return null;
   const notes = notesOf(input);
@@ -75,5 +101,7 @@ export function formatNotes(input: CoachInput): string | null {
   return [`${input.side} played ${input.san}, ${verdict}.`, ...lines].join('\n');
 }
 
-export const coachMessage = (notes: string): string => `task: say_it\n${notes}`;
-export const formatCoachPrompt = (notes: string): string => formatQwenChatPrompt(coachMessage(notes), SYSTEM_MESSAGE);
+/** A short text about a move, one about a position, or what comes after the short text. */
+export type CoachTask = 'say_it' | 'say_position' | 'go_on';
+export const coachMessage = (notes: string, task: CoachTask = 'say_it'): string => `task: ${task}\n${notes}`;
+export const formatCoachPrompt = (notes: string, task: CoachTask = 'say_it'): string => formatQwenChatPrompt(coachMessage(notes, task), SYSTEM_MESSAGE);

@@ -6,6 +6,7 @@ import type { NormalMove } from 'chessops/types';
 import { parseUci } from 'chessops/util';
 import { type CoachInput, formatNotes, notesOf, sentencesOf } from './coachNotes.js';
 import { withTurn } from './movePurpose.js';
+import type { Walk } from './walkthrough.js';
 import { readFen } from './moveReason.js';
 
 type Side = 'White' | 'Black';
@@ -291,16 +292,59 @@ function findBadStyle(text: string): string[] {
   return problems;
 }
 
+/** Nothing is played yet, so the text may not tell it as done. */
+function findWrongTime(text: string, input: CoachInput): string[] {
+  const problems: string[] = [];
+  if (!movesIn(text).has(bare(input.san)) && movesIn(input.source).has(bare(input.san))) problems.push('lost best move');
+  if (new RegExp(`\\b(?:played|took|chose|went|just|missed|misses|mistake|blunder)\\b|should(?:'ve| have)|\\bThis move\\b|\\bThat move\\b`).test(text)) problems.push('told as played');
+  return problems;
+}
+
+const FIRST_RE = /\b(?:after|once|when|if|following|against|answers?|to|meets?|instead of)\s+(?:\w+(?:'s)?\s+)?$/i;
+
+/** The moves of a line come in the order in which they are played, except in "White takes with Bxd5 after Rf8". */
+function findWrongOrder(text: string, walks: Walk[]): string[] {
+  const problems: string[] = [];
+  const names = walks.map(({ moves }) => moves.map(({ san }) => bare(san)));
+  for (const [i, line] of names.entries()) {
+    if (!text.includes(line.at(-1)!)) problems.push(`lost ${line.at(-1)}`);
+    const others = new Set(names.flatMap((other, j) => (i === j ? [] : other)));
+    const spots = line.filter((san) => !others.has(san) && line.indexOf(san) === line.lastIndexOf(san)).map((san) => ({ san, at: new RegExp(`(?<!\\w)${escapeRe(san)}(?!\\w)`).exec(text)?.index ?? -1 }));
+    const said = spots.filter(({ at }) => at >= 0);
+    for (let k = 1; k < said.length; k++) {
+      if (said[k].at < said[k - 1].at && !FIRST_RE.test(text.slice(0, said[k - 1].at))) problems.push(`order ${said[k - 1].san} ${said[k].san}`);
+    }
+  }
+  return problems;
+}
+
+/** What is wrong with the sentences that go on after the short text. */
+export function checkNextText(input: CoachInput, walks: Walk[], text: string): string[] {
+  const notes = walks.map((walk) => walk.text).join(' ');
+  const allowed = `${notes} ${input.source} ${input.san} ${walks.flatMap(({ moves }) => moves.map(({ san }) => san)).join(' ')}`;
+  const owners = findOwners(input, movesIn(input.source));
+  for (const { san, side } of walks.flatMap(({ moves }) => moves)) owners.set(bare(san), new Set([...(walks.length > 1 ? (owners.get(bare(san)) ?? []) : []), side]));
+  return [
+    ...findNewClaims(text, allowed),
+    ...findWrongOrder(text, walks),
+    ...findWrongStandings(text, input.source),
+    // Further on in a line, every move can be bad news for the other side
+    ...findWrongOwners(text, { ...input, bestSan: null }, owners).filter((problem) => !problem.startsWith('own move')),
+    ...findWrongHanging(text, allowed),
+    ...findBadStyle(text),
+  ];
+}
+
 /** What is wrong with the text. An empty list means that it can be shown. */
 export function checkCoachText(input: CoachInput, text: string): string[] {
   const notes = formatNotes(input);
   if (!notes) return ['no notes'];
-  const standing = notesOf(input).at(-1)?.text ?? '';
+  const standing = input.isPosition ? '' : (notesOf(input).at(-1)?.text ?? '');
   const source = input.source.includes(standing) ? input.source : `${input.source} ${standing}`;
   const owners = findOwners(input, movesIn(`${source} ${input.san}`));
   return [
     ...findNewClaims(text, `${notes} ${input.san}`),
-    ...findLosses(text, input, source),
+    ...(input.isPosition ? findWrongTime(text, input) : findLosses(text, input, source)),
     ...findWrongStandings(text, source),
     ...findWrongOwners(text, input, owners),
     ...findWrongWinners(text, input),
