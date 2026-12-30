@@ -215,7 +215,7 @@ function openSimpleMove(san: string, start: Chess, played: NormalMove, next: Che
     const then = isTakenBack ? nextCapture(next, line, played.to) : null;
     const deed = hit ? (hit.text.startsWith('gives check and ') ? `, gives check and ${hit.text.slice('gives check and '.length)}` : ` and ${hit.text}`) : '';
     const isFree = !hit && !isTakenBack && !isLevel && captured !== 'pawn' && isUndefended(start, played.to);
-    return `${san} takes the ${captured} on ${makeSquare(played.to)}${deed}${isFree ? ', which has no protection' : ''}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : isLevel ? ', so material is even again' : ''}.${guard ? ` ${guard}` : then ? ` ${then}` : ''}${losesCastling(next, reply)}`;
+    return `${san} takes the ${isFree ? 'unprotected ' : ''}${captured} on ${makeSquare(played.to)}${deed}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : isLevel ? ', so material is even again' : ''}.${guard ? ` ${guard}` : then ? ` ${then}` : ''}${losesCastling(next, reply)}`;
   }
   if (start.isCheck()) return `${san} gets out of check.`;
   const falls = fallenIn(next, line);

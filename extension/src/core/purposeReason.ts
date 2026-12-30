@@ -188,7 +188,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     const now = kind === 'plan' || deed !== text ? null : departed(start, played, reply, square);
     const follow = kind === 'plan' ? `, to follow with ${text}` : `, which ${deed}${now ? ` ${now}` : ''}`;
     const guard = pinnedGuard(after(next, reply), reply.to)?.replace('take back.', role ? 'take back' : 'take it');
-    return { kind: 'lets', instead, isMinor: weight < 2, text: `lets ${opponent} play ${replySan}${follow}${guard ? `. ${guard}` : ''}`, line: replyMoves };
+    return { kind: 'lets', instead, isMinor: weight < 2 || takesBack, text: `lets ${opponent} play ${replySan}${follow}${guard ? `. ${guard}` : ''}`, line: replyMoves };
   };
   if (replyIdea && replyWeight >= MIN_REPLY_WEIGHT && replyWeight >= damageWeight * 0.9 && replyWeight >= betterWeight * 0.75) return lets();
   if (damage && damageWeight >= MIN_REPLY_WEIGHT && damageWeight >= betterWeight * 0.75) return { kind: 'spoils', isMinor: !['leaves', 'own king'].includes(damage.kind), text: damage.text, instead, line: replyMoves };

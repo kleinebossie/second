@@ -98,7 +98,9 @@ export function formatNotes(input: CoachInput): string | null {
     const texts = notes.filter((note) => note.label === label).map(({ text }) => text);
     return texts.length > 0 ? [`${label}: ${texts.join(' ')}`] : [];
   });
-  return [`${input.side} played ${input.san}, ${verdict}.`, ...lines].join('\n');
+  // In a lost position the only move is not a good one
+  const name = input.verdict === 'Only move' && input.source.includes('other moves are worse') ? VERDICTS.Best : verdict;
+  return [`${input.side} played ${input.san}, ${name}.`, ...lines].join('\n');
 }
 
 /** A short text about a move, one about a position, or what comes after the short text. */

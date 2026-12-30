@@ -81,7 +81,7 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
     return join([now, `The best move is ${bestSan}, to follow with ${idea.slice('prepares '.length)}.`, result]);
   }
   // "attacks the pawn on h4, stops the threat of Rxd5 and keeps the position about equal"
-  const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(idea?.includes(', so that ') ? ', and ' : ' and ');
+  const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(idea?.includes(', ') && !idea.includes(', stops the threat') ? ', and ' : ' and ');
   if (deeds) return join([now, `The best move is ${bestSan}, which ${deeds}${better?.who === opponent ? `, although ${opponent} is still ${better.word}` : ''}.`]);
   if (better) return join([now, `The best move is ${bestSan}, after which ${opponent} is ${lessThan(better)}.`]);
   const avoids = facts.some((fact) => fact.startsWith('Unlike ') && fact.endsWith('avoids losing material.')) ? 'avoids losing material' : null;
@@ -166,7 +166,8 @@ function closeGoodMove({ after, before, facts, instead, move, opening, san, verd
   if (bestMate > 0 && playedMate <= 0) return join([now, `Even faster is ${bestSan}, which forces checkmate in ${bestMate} moves.`]);
   const isEqual = chanceOf(before.pvs[0]?.score, side) - chanceOf(after.pvs[0]?.score, side) < SAME_CHANCE;
   if (!instead) return join([now, `${bestSan} is ${isEqual ? 'just as good' : 'a little stronger'}.`]);
-  return join([now, isEqual ? `Just as good is ${instead.replace(' ', ', which ')}.` : `A little stronger is ${instead.replace(' ', ', which ')}.`]);
+  const other = instead.includes(' prepares ') ? instead.replace(' prepares ', ', to follow with ') : instead.replace(' ', ', which ');
+  return join([now, `${isEqual ? 'Just as good' : 'A little stronger'} is ${other}.`]);
 }
 
 /** Null when the position cannot be read. */

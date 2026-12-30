@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { checkCoachText } from '../src/core/coachCheck.js';
-import { type CoachInput, formatCoachPrompt, formatNotes } from '../src/core/coachNotes.js';
+import { checkCoachText, checkNextText } from '../src/core/coachCheck.js';
+import { type CoachInput, formatCoachPrompt, formatNextNotes, formatNotes } from '../src/core/coachNotes.js';
 import { tidyCoachText } from '../src/core/coachTidy.js';
+import type { Walk } from '../src/core/walkthrough.js';
 import texts from './helpers/coachTexts.json' with { type: 'json' };
 
 // Bf4 leaves the pawn on e4 to the bishop on f5
@@ -91,6 +92,62 @@ describe('check of what the model says', () => {
     const problems = checkCoachText(input as CoachInput, text);
     if (problem === 'fine') expect(problems).toEqual([]);
     else expect(problems.length).toBeGreaterThan(0);
+  });
+});
+
+describe('text about a position', () => {
+  const position: CoachInput = {
+    ...MOVE,
+    uci: 'f1d3',
+    san: 'Bd3',
+    verdict: 'Best',
+    source: "White is slightly better. The best move is Bd3, which protects the pawn on e4. Black's best reply is Bxd3, which trades bishops on d3.",
+    isPosition: true,
+  };
+
+  it('writes notes in which nothing is played yet', () => {
+    expect(formatNotes(position)).toBe(
+      [
+        'White is to move.',
+        'WHO IS BETTER: White is slightly better.',
+        'BEST MOVE: The best move is Bd3, which protects the pawn on e4.',
+        "REPLY (optional): Black's best reply is Bxd3, which trades bishops on d3.",
+      ].join('\n')
+    );
+  });
+
+  it.each([
+    ['good words', "White is slightly better here. Bd3 is the move, because it protects the pawn on e4.", []],
+    ['a move that is told as played', 'White played Bd3 and protects the pawn on e4. White is slightly better.', ['told as played']],
+    ['no best move', 'White is slightly better, but the pawn on e4 needs protection.', ['lost best move']],
+  ])('judges %s', (_name, text, problems) => {
+    expect(checkCoachText(position, text)).toEqual(problems);
+  });
+});
+
+describe('text that goes on after the short one', () => {
+  const walks: Walk[] = [
+    { kind: 'next', text: 'After Bxe4, White attacks the bishop on e4 with Nc3, and Black attacks the pawn on g2 with Bc6.', moves: [{ san: 'Bxe4', side: 'Black' }, { san: 'Nc3', side: 'White' }, { san: 'Bc6', side: 'Black' }] },
+    { kind: 'instead', text: 'With Bd3 instead, Black trades bishops with Bxd3.', moves: [{ san: 'Bd3', side: 'White' }, { san: 'Bxd3', side: 'Black' }] },
+  ];
+  const GOOD = 'White can hit the bishop with Nc3, but Black simply attacks the g2 pawn with Bc6. After Bd3 instead, Black would trade bishops with Bxd3.';
+
+  it('tells the model what is said already', () => {
+    const lines = formatNextNotes(MOVE, walks).split('\n');
+    expect(lines.map((line) => line.split(':')[0])).toEqual(['White played Bf4, a mistake.', 'ALREADY SAID', 'WHAT COMES NEXT', 'WITH THE BETTER MOVE']);
+    expect(formatNextNotes({ ...MOVE, isPosition: true }, walks)).toMatch(/^White is to move\./);
+  });
+
+  it.each([
+    ['accepts natural words', GOOD, null],
+    ['wants the last move of every line', GOOD.replace(' with Bc6', ''), 'lost Bc6'],
+    ['wants the moves in order', 'Black attacks the g2 pawn with Bc6 and White hits the bishop with Nc3. After Bd3 instead, Black would trade bishops with Bxd3.', 'order Nc3 Bc6'],
+    ['knows who plays a move', GOOD.replace('White can hit', 'Black can hit'), 'side Black with Nc3'],
+    ['finds a new claim', GOOD.replace('simply attacks', 'pins'), 'claim pin'],
+  ])('%s', (_name, text, problem) => {
+    const problems = checkNextText(MOVE, walks, text);
+    if (problem === null) expect(problems).toEqual([]);
+    else expect(problems).toContain(problem);
   });
 });
 
