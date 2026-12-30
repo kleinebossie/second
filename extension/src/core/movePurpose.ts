@@ -118,12 +118,15 @@ const captures: Rule = (played) => {
 
 const targets: Rule = ({ before, after, move, me, isSafe, isCastling, newTargets: [first, second] }) => {
   if (first === undefined || !isSafe || isCastling) return null;
+  const isHit = (square: Square) => seenFrom(after, move.to).has(square);
+  const isUncovered = (square: Square) => [...after.board[me]].some((from) => from !== move.to && seenFrom(after, from).has(square) && !seenFrom(before, from).has(square));
   if (second !== undefined && worthOf(roleAt(after, second)) >= 3) {
-    return { kind: 'fork', weight: 3.4, text: `attacks the ${nameAt(after, first)} and the ${nameAt(after, second)} at once`, square: first };
+    if (isHit(first) && isHit(second)) return { kind: 'fork', weight: 3.4, text: `attacks the ${nameAt(after, first)} and the ${nameAt(after, second)} at once`, square: first };
+    const [hit, uncovered] = isHit(first) ? [first, second] : [second, first];
+    if (isHit(hit) && isUncovered(uncovered)) return { kind: 'fork', weight: 3.4, text: `attacks the ${nameAt(after, hit)} and uncovers an attack on the ${nameAt(after, uncovered)}`, square: hit };
   }
   const value = worthOf(roleAt(after, first));
-  const isUncovered = [...after.board[me]].some((from) => from !== move.to && seenFrom(after, from).has(first) && !seenFrom(before, from).has(first));
-  const verb = seenFrom(after, move.to).has(first) ? 'attacks' : isUncovered ? 'uncovers an attack on' : null;
+  const verb = isHit(first) ? 'attacks' : isUncovered(first) ? 'uncovers an attack on' : null;
   if (!verb) return null;
   return { kind: 'attacks', weight: value >= 9 ? 3 : value >= 3 ? 2.8 : 2.1, text: `${verb} the ${nameAt(after, first)}`, square: first };
 };
@@ -165,10 +168,12 @@ const develops: Rule = ({ before, move, me, role, isCastling }) => {
 const offersQueens: Rule = ({ after, move, role, captured, opponent, isSafe }) =>
   role === 'queen' && !captured && isSafe && seenFrom(after, move.to).intersects(after.board.pieces(opponent, 'queen')) ? { kind: 'offers', weight: 2.1, text: 'offers a queen trade' } : null;
 
-const takesFile: Rule = ({ after, move, me, role, isSafe, isCastling }) => {
+const takesFile: Rule = ({ before, after, move, me, role, isSafe, isCastling }) => {
   if (role !== 'rook' || isCastling || !isSafe || squareFile(move.from) === squareFile(move.to)) return null;
   const pawns = after.board.pawn.intersect(fileSquares(squareFile(move.to)));
   if (pawns.intersects(after.board[me])) return null;
+  // The rook already had an open file
+  if (before.board.pawn.intersect(fileSquares(squareFile(move.from))).isEmpty()) return null;
   return { kind: 'file', weight: pawns.isEmpty() ? 2.1 : 1.7, text: `takes the ${pawns.isEmpty() ? 'open' : 'half-open'} ${makeSquare(move.to)[0]}-file` };
 };
 
@@ -184,8 +189,8 @@ const placesKnight: Rule = ({ after, move, me, role, captured, isSafe }) => {
   return isCentral && !captured && rowFor(move.from, me) > 0 ? { kind: 'center', weight: 1.5, text: 'brings the knight to the centre' } : null;
 };
 
-const passedPawn: Rule = ({ after, move, me, role }) => {
-  if (role !== 'pawn' || !passedPawns(after, me).includes(move.to)) return null;
+const passedPawn: Rule = ({ after, move, me, role, isSafe }) => {
+  if (role !== 'pawn' || !isSafe || !passedPawns(after, me).includes(move.to)) return null;
   // Taken en passant
   if (after.epSquare !== undefined && [...after.allDests().entries()].some(([from, dests]) => after.board.pawn.has(from) && dests.has(after.epSquare!))) return null;
   const text = squareFile(move.from) === squareFile(move.to) ? 'pushes the passed pawn' : `creates a passed pawn on ${makeSquare(move.to)}`;

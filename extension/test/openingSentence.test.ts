@@ -65,3 +65,17 @@ describe('what a move does', () => {
     expect(damage('r1bq1rk1/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQ1RK1 w - - 0 6', 'g2g4')).toContain('weakens the pawns in front of its own king');
   });
 });
+
+describe('purposes that looked true but were not', () => {
+  it('tells an attack by the moved piece from an attack that it uncovers', () => {
+    expect(purposes('1k1r2nr/p1pnqp2/1p2p2p/2P3p1/8/1P2PQP1/Pb1N1PNP/1R3RK1 b - - 1 16', 'd7e5')).toContain('attacks the queen on f3 and uncovers an attack on the knight on d2');
+  });
+
+  it('gives a rook no credit for an open file when it already had one', () => {
+    expect(purposes('8/8/7k/5p1p/5NpP/6P1/1r6/5K2 b - - 13 66', 'b2d2').join()).not.toContain('file');
+  });
+
+  it('calls no pawn a passed pawn when it falls at once', () => {
+    expect(purposes('r2qk2r/1p6/p2p2p1/2p1pP2/2P4P/2NP1Q2/PP5R/2K5 b kq - 0 21', 'g6f5').join()).not.toContain('passed pawn');
+  });
+});
