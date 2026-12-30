@@ -185,7 +185,7 @@ function findWrongStandings(text: string, source: string): string[] {
   for (const form of forms) for (const [, side, word] of source.matchAll(new RegExp(form, 'g'))) told.add(`${side} ${word}`);
   const isAhead = (side: string): boolean => [...told].some((entry) => entry.startsWith(side));
   const problems: string[] = [];
-  const said = new RegExp(`(White|Black)(?:'s| is| stays| remains| was| would be| would've been| keeps)(?: (?!slightly|clearly|about)\\w+){0,2} (${STANDING})\\b`, 'g');
+  const said = new RegExp(`(White|Black)(?:'s| is| stays| remains| was| would(?: \\w+)? be| would've(?: \\w+)? been| keeps)(?: (?!slightly|clearly|about)\\w+){0,2} (${STANDING})\\b`, 'g');
   for (const [, side, word] of text.matchAll(said)) {
     if (word !== 'about equal' && !told.has(`${side} ${word}`) && !(word === 'better' && isAhead(side))) problems.push(`side ${side} ${word}`);
   }
@@ -306,11 +306,48 @@ function findWrongRank(text: string, { bestSan, source }: CoachInput): string[] 
   return new RegExp(`${best}[+#]?(?: (?!as |just )[\\w']+){0,4} (?:better|stronger|superior|best)\\b(?! than nothing)`).test(text) || new RegExp(`\\b(?:better|stronger|best) (?:\\w+ ){0,3}${best}`).test(text) ? ['only as good'] : [];
 }
 
+const DUTY = "(?:miss(?:es|ed|ing)?|should(?:'ve)?|needs?|needed|has to|had to|must|wants?|wanted|could(?:'ve| have)|tried|tries|chose)";
+
+/** What a side missed, had to do or wanted: that is the player, unless the sentence names a move of the other side. */
+function findWrongDuty(text: string, input: CoachInput, owners: Owners): string[] {
+  const other = otherSide(input.side);
+  return sentencesOf(text).flatMap((sentence) => {
+    const found = new RegExp(`\\b${other} (?:just |also |really |now |then |still |simply )?(${DUTY})\\b`).exec(sentence);
+    if (!found) return [];
+    const rest = sentence.slice(found.index);
+    const isTheirs = (rest.match(new RegExp(SAN, 'g')) ?? []).some((san) => owners.get(bare(san))?.has(other));
+    return isTheirs && !/^miss|^chose/.test(found[1]) ? [] : [`side ${other} ${found[1]}`];
+  });
+}
+
+/** Smaller things that a text may not turn around: what was only better, what is already played, what was only a check. */
+function findTwists(text: string, input: CoachInput, notes: string): string[] {
+  const { side, isPosition, source } = input;
+  const other = otherSide(side);
+  const problems: string[] = [];
+  const has = (form: string): boolean => new RegExp(form).test(text);
+  const matesIn = (words: string): string[] => words.match(new RegExp(`${SAN.slice(0, -5)}#`, 'g')) ?? [];
+  if (matesIn(text).some((san) => !notes.includes(san))) problems.push('check as mate');
+  if (/\bwins? (?:it|them|that) back\b/.test(text) && !/back|again/.test(notes)) problems.push('wins back');
+  if (/better, but not winning/.test(source) && has(`\\b(?:is|'s|are) (?:still |now |clearly )*winning\\b`) && !/ (?:is|are) (?:now |still )*winning/.test(source)) problems.push('too strong');
+  if (has(`\\bcan only play ${SAN}`) && !/only (?:legal|good) move/.test(notes)) problems.push('only move');
+  if (/\bup (?:a|two|three) pawn/.test(notes) && has(`\\bhas (?:a|two|three) pawns?\\b`)) problems.push('pawns left');
+  if (has(`which is why (?:White|Black) miss|(?:better|winning|equal)(?: here| now)?, so ${SAN} is (?:needed|forced)`)) problems.push('false link');
+  if (isPosition) return problems;
+  if (/\bmisses\b/.test(source) && has(`\\b(?:lets|allows|letting|allowing) ${other} (?:to )?(?:grab|win|pick up)`)) problems.push(`side ${other} wins`);
+  // "Qe6 was the right way to stay slightly better" is about the player
+  const best = /to stay (?:only )?(?:slightly |clearly )?(?:better|winning)/.exec(text);
+  const holds = new RegExp(`(?:although|though|but) ${other} is still|keeps ${other}|${other} (?:would (?:still )?be|is) only`).test(source);
+  if (best && holds && !new RegExp(`${other}[^.]*$`).test(text.slice(0, best.index).split(/[.!?] /).at(-1)!)) problems.push('whose standing');
+  return problems;
+}
+
 function findBadStyle(text: string): string[] {
   const count = text.split(/\s+/).filter(Boolean).length;
   const problems: string[] = [];
   if (count > MAX_WORDS || count < MIN_WORDS) problems.push('length');
   if (/\byou/i.test(text)) problems.push('says you');
+  if (/\b(?:he|she|his|her|him)\b/i.test(text)) problems.push('he or she');
   if (/[—–"*]| - /.test(text)) problems.push('mark');
   if (/\b(solid|great|powerful|excellent|amazing|fantastic|nice|perfect)\b/i.test(text)) problems.push('praise');
   if (/(^|[.!?] )[A-H][1-8]\b/.test(text) && !/(^|[.!?] )[a-h]\d? /.test(text)) problems.push('capital square');
@@ -372,6 +409,8 @@ export function checkCoachText(input: CoachInput, text: string): string[] {
     ...(input.isPosition ? findWrongTime(text, input) : findLosses(text, input, source)),
     ...findWrongStandings(text, source),
     ...findWrongOwners(text, input, owners),
+    ...findWrongDuty(text, input, owners),
+    ...findTwists(text, input, `${notes} ${source}`),
     ...findWrongWinners(text, input),
     ...findWrongHanging(text, source),
     ...findWrongPraise(text, source),
