@@ -721,5 +721,58 @@
   },
   "text": "Black's bishop on f6 is under threat from h4. Playing h5 would have won a piece for a pawn, but g5 is a little stronger by attacking the knight on f6. Black remains slightly better.",
   "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "5rk1/p4ppp/5p2/2bB4/2P5/Q3N1P1/1r3PKP/4R3 b - - 0 21",
+   "uci": "c5a3",
+   "san": "Bxa3",
+   "side": "Black",
+   "bestSan": "Bxa3",
+   "verdict": "Only move",
+   "source": "Bxa3 takes the queen on a3. White's best reply is g4, to follow with Ra1, which attacks the pawn on a7. It is the only good move: after Rxf2+, White would be winning.",
+   "facts": [
+    "After Bxa3, Black is winning.",
+    "After the second-best move Rxf2+, White would be winning.",
+    "After Bxa3, White's best reply is g4."
+   ]
+  },
+  "text": "White's queen is gone. Black plays Bxa3 to stay winning, because anything else lets White win with Rxf2+. White's best try is g4 and then Ra1, but Black is just winning here.",
+  "problem": "side White with Rxf2+"
+ },
+ {
+  "input": {
+   "fenBefore": "2k5/1p1r4/p2p1p2/Q1pPp3/2P5/2P5/PPN1q3/1K2R3 b - - 4 41",
+   "uci": "e2d2",
+   "san": "Qd2",
+   "side": "Black",
+   "bestSan": "Qxc4",
+   "verdict": "Blunder",
+   "source": "The move Qd2 is a blunder because it misses a chance to win two pawns with Qxc4, followed by Qxd5. White is now winning. With Qxc4, White would be better, but not winning.",
+   "facts": [
+    "After Qd2, White is winning.",
+    "After Qxc4, White would be clearly better.",
+    "After Qd2, White's best reply is Qb6."
+   ]
+  },
+  "text": "That Qd2 is a blunder because it lets White grab two pawns with Qxc4 and then Qxd5. White is winning now, though Qxc4 was just better.",
+  "problem": "side White with Qxc4"
+ },
+ {
+  "input": {
+   "fenBefore": "2r1r1k1/1QP2p2/1p4p1/p6p/8/P5B1/2q2PPP/6RK w - - 0 25",
+   "uci": "h2h4",
+   "san": "h4",
+   "side": "White",
+   "bestSan": "h4",
+   "verdict": "Best",
+   "source": "h4 pushes a pawn towards the black king. Black's best reply is Kh7. It is the best move and keeps the position about equal.",
+   "facts": [
+    "After h4, the position is about equal.",
+    "After h4, Black's best reply is Kh7."
+   ]
+  },
+  "text": "White starts pushing that pawn towards the Black king with h4. It's the best move and keeps everything about equal.",
+  "problem": null
  }
 ]

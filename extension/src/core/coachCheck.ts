@@ -224,6 +224,8 @@ function findWrongOwners(text: string, input: CoachInput, owners: Owners): strin
     return own !== undefined && !own.has(side as Side);
   };
   for (const [, side, san] of text.matchAll(new RegExp(`(White|Black)${ACTS}(?: \\w+){0,2}? (${SAN})`, 'g'))) if (isWrong(side, san)) problems.push(`side ${side} ${san}`);
+  const withMove = new RegExp(`\\b(White|Black) (?!king|queen|rook|bishop|knight|pawn)(?:(?!White|Black|after|because|by|when|if)[\\w']+ ){0,5}?with (${SAN})`, 'g');
+  for (const [, side, san] of text.matchAll(withMove)) if (isWrong(side, san)) problems.push(`side ${side} with ${san}`);
   // The subject of a clause also owns the moves after "or" and "and then"
   for (const clause of text.split(CLAUSE_RE)) {
     const subject = SUBJECT_RE.exec(clause);
