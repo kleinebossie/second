@@ -11,7 +11,7 @@ import { isEnPrise } from './claimBoard.js';
 import { backwardPawns, fileSquares, isolatedPawns, isStrongSquare, kingShield, passedPawns, piecesAtHome, rowFor, squareInFront } from './pawnFeatures.js';
 
 export type PurposeKind =
-  | 'attacks' | 'fork' | 'hits pinned' | 'pins' | 'wins' | 'trade' | 'offers' | 'defends' | 'saves' | 'castles' | 'develops' | 'file' | 'seventh'
+  | 'mate threat' | 'attacks' | 'fork' | 'hits pinned' | 'pins' | 'wins' | 'trade' | 'offers' | 'defends' | 'saves' | 'castles' | 'develops' | 'file' | 'seventh'
   | 'outpost' | 'center' | 'passed' | 'break' | 'blocks' | 'aims' | 'weak pawn' | 'opens' | 'storm' | 'king walk' | 'air' | 'plan'
   | 'leaves' | 'blocks own' | 'own king' | 'own pawns' | 'misplaces' | 'slow';
 
@@ -131,6 +131,24 @@ const targets: Rule = ({ before, after, move, me, isSafe, isCastling, newTargets
   return { kind: 'attacks', weight: value >= 9 ? 3 : value >= 3 ? 2.8 : 2.1, text: `${verb} the ${nameAt(after, first)}`, square: first };
 };
 
+/** The name of a move that is checkmate, for the side to move. */
+function findMate(pos: Chess): string | null {
+  for (const [from, squares] of pos.allDests()) {
+    for (const to of squares) {
+      const isPromotion = pos.board.pawn.has(from) && (to < 8 || to >= 56);
+      const move: NormalMove = { from, to, ...(isPromotion ? { promotion: 'queen' as const } : {}) };
+      if (playMove(pos, move).after.isCheckmate()) return makeSan(pos, move);
+    }
+  }
+  return null;
+}
+
+const threatensMate: Rule = ({ before, after, me, isSafe }) => {
+  if (!isSafe || after.isCheck()) return null;
+  const mate = findMate(withTurn(after, me));
+  return mate && !findMate(before) ? { kind: 'mate threat', weight: 3.6, text: `threatens checkmate with ${mate}` } : null;
+};
+
 const pins: Rule = ({ after, move, opponent, isSafe, newTargets }) => {
   if (!isSafe) return null;
   for (const target of seenFrom(after, move.to).intersect(after.board[opponent]).diff(after.board.pawn).diff(after.board.king)) {
@@ -242,7 +260,7 @@ const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, is
   return givesAir ? { kind: 'air', weight: 1.2, text: 'gives the king room to move' } : null;
 };
 
-const RULES = [captures, targets, pins, hitsPinned, saves, defends, develops, offersQueens, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, pawnSpace, opensBishop, blocksPawn, pressure, kingMoves];
+const RULES = [captures, threatensMate, targets, pins, hitsPinned, saves, defends, develops, offersQueens, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, pawnSpace, opensBishop, blocksPawn, pressure, kingMoves];
 
 function apply(rules: Rule[], pos: Chess, move: NormalMove): Purpose[] {
   if (!pos.board.has(move.from)) return [];

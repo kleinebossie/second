@@ -73,5 +73,7 @@ export function smallPurpose(start: Chess, move: NormalMove): string | null {
   if (helped !== undefined) return `adds protection to the ${nameAt(next, helped)}`;
   const room = (pos: Chess, square: Square): number => seenFrom(pos, square).diff(pos.board[start.turn]).size();
   if (next.isCheck()) return 'gives check';
+  // A queen has room enough, and a capture has a better reason
+  if (role === 'queen' || start.board.has(move.to)) return null;
   return room(next, move.to) - room(start, move.from) >= MIN_ROOM ? `gives the ${role} more room` : null;
 }

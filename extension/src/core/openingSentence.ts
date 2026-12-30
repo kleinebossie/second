@@ -317,7 +317,8 @@ function describeBest(move: PlayedMove, before: EngineEval, isGood = false): str
   after.play(best);
   if (!start.isCheck() && !passed.isCheck() && hasMateInOne(passed) && !after.isEnd() && !hasMateInOne(after)) return `${makeSan(start, best)} stops the threat of checkmate`;
   const text = (isGood ? null : find(true)) ?? find(false) ?? smallPurpose(start, best);
-  return text && text !== 'gives check' ? `${makeSan(start, best)} ${text}` : undefined;
+  // More room is true, but it does not tell why the move is better
+  return text && text !== 'gives check' && !text.endsWith('more room') ? `${makeSan(start, best)} ${text}` : undefined;
 }
 
 export interface CodeText {
