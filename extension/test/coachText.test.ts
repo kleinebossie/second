@@ -71,6 +71,11 @@ describe('check of what the model says', () => {
     expect(checkCoachText(MOVE, 'Bxe4 wins the attacked pawn on e4 after Bf4. If White plays Bd3, it is protected.')).toEqual([]);
   });
 
+  it('knows that a check is on the king', () => {
+    const input = { ...MOVE, verdict: 'Good', bestSan: 'Bf4', source: 'Bf4 gets out of check. It is the best move and keeps White winning.' };
+    expect(checkCoachText(input, 'Bf4 gets the king out of check and keeps White winning.')).toEqual([]);
+  });
+
   it('does not call a move fine when checkmate follows', () => {
     const lost = { ...MOVE, verdict: 'Good', bestSan: 'Bf4', source: "After Bf4, checkmate follows in 3 more moves. Black's best reply is Bxe4." };
     expect(checkCoachText(lost, 'Bf4 is fine, but checkmate follows in 3 more moves.')).toEqual(['fine before mate']);

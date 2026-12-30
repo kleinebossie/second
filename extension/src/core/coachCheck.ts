@@ -143,6 +143,7 @@ function findNewClaims(text: string, allowed: string): string[] {
   if ([...squaresIn(text)].some((square) => !squares.has(square))) problems.push('square');
   if ([...movesIn(text)].some((san) => !moves.has(san) && !squares.has(san))) problems.push('move');
   const pieces = new Set([...piecesIn(allowed), ...[...moves].map((san) => PIECES[san[0]] ?? 'pawn')]);
+  if (/\bcheck\b/.test(allowed)) pieces.add('king');
   if (piecesIn(text).some((piece) => !pieces.has(piece))) problems.push('piece');
   const themes = themesOf(allowed);
   for (const theme of themesOf(text)) if (!covers(themes, theme)) problems.push(`claim ${theme}`);
