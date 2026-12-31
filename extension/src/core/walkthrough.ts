@@ -22,6 +22,8 @@ const MAX_PLIES = 4;
 const MAX_PLIES_OF_TWO = 3;
 /** Moves that only finish what the last one started. */
 const MAX_EXTRA = 3;
+/** No text goes on for longer than this to show what falls. */
+const MAX_STEPS = 6;
 /** After one of these, the reader wants to see the answer. */
 const OPEN_ENDS: PurposeKind[] = ['attacks', 'fork', 'pins', 'hits pinned', 'break', 'mate threat'];
 const POINT = 2.6;
@@ -132,7 +134,7 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
 }
 
 /** A line does not stop in the middle of an exchange, and not on a threat when the next move answers it. */
-function findEnd(line: Line, plies: (Ply | null)[], last: number): number {
+function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number): number {
   let end = last;
   const isCapture = (i: number): boolean => line.moves[i] !== undefined && capturedRole(line.all[i], line.moves[i]) !== undefined;
   const { kind, deed } = plies[last]!;
@@ -141,7 +143,16 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number): number {
   // Whoever has stopped a threat then has to deal with the next one
   if (end === last && deed?.startsWith('stops') && (plies[last + 1]?.weight ?? 0) >= SMALL_POINT) end += 1;
   // Go on while something falls, but not through moves that nobody can explain
-  while (plies[end + 1]?.deed && isCapture(end + 1)) end += 1;
+  const finish = (): void => {
+    while (plies[end + 1]?.deed && isCapture(end + 1)) end += 1;
+  };
+  finish();
+  // A piece that falls right after it is what the line was about
+  const isPiece = (i: number): boolean => line.moves[i] !== undefined && ![undefined, 'pawn'].includes(capturedRole(line.all[i], line.moves[i]));
+  if (end - from < MAX_STEPS - 2 && !isPiece(end) && isPiece(end + 2) && plies[end + 1]?.deed && plies[end + 2]?.kind === 'wins') {
+    end += 2;
+    finish();
+  }
   // Stepping out of a check says nothing by itself
   return end === last + 1 && plies[end]?.kind === 'answers' ? last : end;
 }
@@ -185,7 +196,7 @@ function walk(line: Line, from: number, begin: { after?: string; with?: string; 
   const lasting = near.findLastIndex((ply, i) => isPoint(ply) && !isParried(i));
   const point = mate >= 0 ? mate : minPoint < POINT && falls >= 0 ? falls : lasting >= 0 ? lasting : near.findIndex(isPoint);
   if (point < 0) return null;
-  const last = findEnd(line, plies, point);
+  const last = findEnd(line, plies, point, from);
   if (last === from && line.moves[from - 1] === undefined && plies[from]?.kind === 'wins' && kind === 'next') return null;
   const sentences: string[] = [];
   for (const [i, ply] of plies.slice(from, last + 1).entries()) {
