@@ -36,7 +36,9 @@ def answer_loss(model: Any, batch: list[tuple[list[int], list[int]]], pad: int) 
     length = max(len(prompt) + len(answer) for prompt, answer in batch)
     ids = torch.full((len(batch), length), pad)
     mask = torch.zeros(len(batch), length, dtype=torch.long)
-    row, column, target = [], [], []
+    row: list[int] = []
+    column: list[int] = []
+    target: list[int] = []
     for i, (prompt, answer) in enumerate(batch):
         tokens = prompt + answer
         ids[i, : len(tokens)] = torch.tensor(tokens)

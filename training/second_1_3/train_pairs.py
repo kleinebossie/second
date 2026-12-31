@@ -30,7 +30,9 @@ def chances(model: Any, rows: list[tuple[list[int], list[int]]], pad: int) -> tu
     length = max(len(prompt) + len(answer) for prompt, answer in rows)
     ids = torch.full((len(rows), length), pad)
     mask = torch.zeros(len(rows), length, dtype=torch.long)
-    row, column, target = [], [], []
+    row: list[int] = []
+    column: list[int] = []
+    target: list[int] = []
     for i, (prompt, answer) in enumerate(rows):
         tokens = prompt + answer
         ids[i, : len(tokens)] = torch.tensor(tokens)
