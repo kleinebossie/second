@@ -40,6 +40,7 @@ describe('how the text tells its notes', () => {
   it('wants a reason, every step of an exchange and no plan told as a move', () => {
     const walk = line('next', 'After c6, Black attacks the pawn on c6 with Rc1, and White plays Rc5, which prepares Kg3. Black trades rooks on c5 with Rxc5, and White takes back with dxc5.', 'c6 Rc1 Rc5 Rxc5 dxc5');
     expect(findLostThread('Black plays Rc1, White plays Rc5, Black plays Rxc5, White plays dxc5.', '', [walk])).toEqual(['bare list']);
+    expect(findLostThread('Black hits the pawn with Rc1, White plays Rc5, Black plays Rxc5, White plays dxc5, and then White plays Kg3 and Kf4.', '', [walk])).toContain('bare list');
     expect(findLostThread('Black hits the pawn with Rc1, and after Rxc5, White takes with dxc5.', '', [walk])).toEqual(['lost step Rc5']);
     expect(findLostThread('White plays Rc5, then plays Kg3. Black trades with Rxc5 and dxc5.', '', [walk])).toEqual(['plan as played Kg3']);
   });

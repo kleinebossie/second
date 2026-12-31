@@ -21,9 +21,9 @@ const THEMES: Record<string, RegExp> = {
   pin: /\bpin(s|ned|ning)?\b/i,
   fork: /\bfork|at once|at the same time|\bboth\b|double attack/i,
   skewer: /\bskewer/i,
-  threat: /\bthreat|\bwants? to\b|\bis (about|ready) to\b|was going to|\bwant(s|ed)\b|\bprevent|\bstops?\b|\baims? to\b/i,
+  threat: /\bthreat|\bwants? to\b|\bis (about|ready) to\b|was going to|\bwant(s|ed)\b|\bprevent|\bstops?\b|\baims? to\b|\bdefend\w* against\b/i,
   attack: /\battack|\bhit(s|ting)?\b|\bchas|\bharass|\bpressur|\btarget|\bgo(es|ing)? after|\bkick|under fire|\bdriv(e|es|ing)\b|\bnibbl|\beyeing|\baims? at|\bchalleng/i,
-  defend: /\bdefen[ds]|\bprotect|\bguard|\bcover|\bsupport/i,
+  defend: /\bdefen[ds](?!\w* against)|\bprotect|\bguard|\bcover|\bsupport/i,
   check: /\bcheck(s|ed|ing)?\b/i,
   mate: /\b(check)?mat(e|es|ed|ing)\b|#/i,
   trap: /\btrap/i,
@@ -394,8 +394,10 @@ export function checkNextText(input: CoachInput, walks: Walk[], text: string): s
   for (const { san, side } of played) put(san, side);
   // The move of a threat is not played, but it has a side too
   for (const [, side, san] of notes.matchAll(/(White|Black)(?: plays \S+ and threatens |'s threat to )[^.,]*? with (\S+?)[,.]?(?= |$)/g)) put(san, side as Side);
+  // Whoever is under attack has to do something about it
+  const isAnswer = /\bstops (?:that|the threat)|\banswers that|out of danger|out of the check/.test(notes);
   return [
-    ...findNewClaims(text, allowed),
+    ...findNewClaims(text, allowed).filter((problem) => !(isAnswer && problem === 'claim must')),
     ...findWrongOrder(text, walks),
     ...findWrongStandings(text, input.source),
     // Further on in a line, every move can be bad news for the other side

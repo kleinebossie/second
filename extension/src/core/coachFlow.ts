@@ -31,6 +31,11 @@ const FILLER_RE = new RegExp(
     '\\bcomfortable',
     '\\bespecially (?:if|since|because)\\b',
     '\\bcareful\\b',
+    '\\bthe goal is\\b',
+    '\\bhold (?:things|it) together\\b',
+    '\\beventually\\b',
+    '\\bripe for\\b',
+    '\\bfinish(?:es)? with\\b',
     '\\bbetter(?: here)?, so expect\\b',
     `\\bleav(?:e|es|ing) (?:the position|White|Black) (?:with|open for|to) ${SAN}`,
     `\\boffers? ${SAN}`,
@@ -54,14 +59,17 @@ export function findMixedSides(text: string, owners: Owners): string[] {
 /** "It's winning." For whom? */
 export const findNoSide = (text: string): string[] => (/(?:^|[.!?] )(?:It's|It is|That's|This is) (?:\w+ )?(?:winning|better)[.,]|\bthings (?:only |clearly |slightly |much )*better\b(?! for)/.test(text) ? ['whose standing'] : []);
 
-const REASON_RE = /\b(?:to \w+(?! [KQRBN]?[a-h][1-8])|\w+ing|threat|attacks?|hits?|traps?|trades?|defends?|protects?|saves?|pins?|forks?|kicks?|targets?|stops?|wins?|grabs?|picks? up|chases?|because|check(?:mate)?|castles?|develops?|prepares?|challenges?|blocks?|opens?|loses?|room|mate|takes?|under fire)\b/;
+/** Words that tell what a move does. "White plays Nf3 and Black responds with e5" has none of them. */
+const REASON_RE = /\b(?:to (?!play|respond|reply|follow|then|go|move)\w+(?! [KQRBN]?[a-h][1-8])|(?!play|respond|reply|follow|leav|mov|go|continu)\w+ing\b|threat\w*|attacks?|hits?|traps?|trades?|defends?|protects?|saves?|pins?|forks?|kicks?|targets?|stops?|wins?|grabs?|picks? up|chases?|because|check(?:mate)?|castles?|develops?|prepares?|challenges?|blocks?|opens?|loses?|room|mate|takes?|uncovers?|gains?|pushes|supports?|connects?|doubles?|allows?|lets?)\b/g;
+/** A longer text needs a reason for at least one in so many moves. */
+const MOVES_PER_REASON = 3;
 
 /** What has gone wrong in the longer text, next to the lines that it tells. */
 export function findLostThread(text: string, source: string, walks: Walk[]): string[] {
   const problems: string[] = [];
   const said = findMoves(text);
   const names = new Set(said.map(({ san }) => san));
-  if (names.size >= 4 && !REASON_RE.test(text)) problems.push('bare list');
+  if (names.size >= 4 && (text.match(REASON_RE)?.length ?? 0) * MOVES_PER_REASON < said.length - 1) problems.push('bare list');
   const notes = walks.map((walk) => walk.text).join(' ');
   const played = new Set(walks.flatMap(({ moves }) => moves.map(({ san }) => bare(san))));
 
