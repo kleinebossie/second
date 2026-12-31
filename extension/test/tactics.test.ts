@@ -120,6 +120,13 @@ describe('a position without a language model', () => {
     expect(await writePositionText({ fen, scores: scores('g1e2 g8f6 d2d4 e5d4', { type: 'cp', value: 10 }), facts: [] }, noSearch)).toContain('Nge2, which develops the knight and prepares d4.');
   });
 
+  it('tells how a quiet move wins something', async () => {
+    const trap = 'rn3rk1/pppq1ppp/8/2bpp3/4n1bQ/3B3N/PPPP1PPP/RNB1K2R b KQ - 1 10';
+    expect(await writePositionText({ fen: trap, scores: scores('c5e7 h4e7 d7e7 d3e4 d5e4', { type: 'cp', value: -889 }), facts: [] }, noSearch)).toContain('The best move is Be7, which traps the queen on h4 and wins it for a knight.');
+    const later = '3rr1k1/1p2qpbp/2p5/1pn5/5B2/2P1PN2/PP2RPPP/R1Q3K1 b - - 0 17';
+    expect(await writePositionText({ fen: later, scores: scores('c5d3 c1c2 d3f4 e2d2 d8d2 c2d2 f4e6 a2a3', { type: 'cp', value: -449 }), facts: [] }, noSearch)).toContain('The best move is Nd3, which wins a bishop, because Nxf4 comes next.');
+  });
+
   it('counts the moves until checkmate', async () => {
     const fen = '6k1/5ppp/8/8/8/8/8/K3R3 w - - 0 1';
     expect(await writePositionText({ fen, scores: scores('e1e8', { type: 'mate', value: 1 }), facts: [] }, noSearch)).toBe('White can give checkmate with Re8#.');

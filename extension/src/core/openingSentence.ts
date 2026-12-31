@@ -342,6 +342,27 @@ function winningAttack(start: Chess, line: string[]): string | null {
   return taken === undefined ? null : doubleAttack(start, moves[0], taken);
 }
 
+/** The captures of the side that moves first, in a line of Stockfish. */
+function ownCaptures(start: Chess, line: string[]): Capture[] {
+  const { all, moves } = followLine(start, line.slice(0, 6));
+  return capturesOf(start, moves.map((move, i) => makeSan(all[i], move)), start.turn);
+}
+
+/** "attacks the rook on h1": the piece that falls later is attacked by the move itself. */
+function hitTarget(start: Chess, played: NormalMove, line: string[]): string | null {
+  const origins = ownCaptures(start, line).map(({ origin }) => origin);
+  const hit = purposesOf(start, played).find(({ kind, square }) => ['attacks', 'fork', 'hits pinned', 'pins'].includes(kind) && square !== undefined && origins.includes(square));
+  return hit ? nameTrap(hit.text, start, played) : null;
+}
+
+/** "Nxa8": the next move takes what the gain names. */
+function nextTake(start: Chess, line: string[], gain: string): string | null {
+  const next = ownCaptures(start, line).find(({ index }) => index === 2);
+  const role = next?.target.split(' ')[1];
+  const isTakingBack = line[1]?.slice(2, 4) === line[0].slice(2, 4);
+  return next && role && !next.isTraded && !next.isLater && !isTakingBack && (gain.includes(role) || (gain.includes('exchange') && role === 'rook')) ? next.san : null;
+}
+
 /** A quiet move is only a threat when it attacks something itself. */
 function isRealThreat(pos: Chess, move: NormalMove): boolean {
   if (capturedRole(pos, move) || move.promotion || makeSan(pos, move).endsWith('+')) return true;
@@ -390,8 +411,13 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const isTakingBack = start.halfmoves === 0 && played !== null && capturedRole(start, played) !== undefined;
   if (gain && !wasWonAlready(start, line, gain)) {
     if (isTakingBack || gain === 'a new queen') return null;
-    const double = played && winningAttack(start, line);
-    return `${san} ${double ? `${double} and ` : ''}wins ${nameTaken(gain, played ? capturedRole(start, played) : undefined)}.`;
+    const taken = played ? capturedRole(start, played) : undefined;
+    const how = played && !taken ? (winningAttack(start, line) ?? hitTarget(start, played, line)) : null;
+    const follow = how || taken ? null : nextTake(start, line, gain);
+    // "attacks the knight on f3 and wins it for a pawn"
+    const target = / the (\w+) on \w\d$/.exec(how ?? '')?.[1];
+    const won = nameTaken(gain, taken).replace(new RegExp(`^(?:a|the) ${target}\\b`), 'it');
+    return `${san} ${how ? `${how} and ` : ''}wins ${won}${follow ? `, because ${follow} comes next` : ''}.`;
   }
 
   const withoutMove = withTurn(start, opponent);
@@ -436,7 +462,8 @@ export const nameWin = (text: string): string =>
 export async function openGoodMove(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);
   const deed = start && countMoves(start) === 1 ? null : await findDeed(san, move, after, search);
-  if (deed) return start?.isCheck() && !deed.includes('checkmate in') ? deed.replace(`${san} `, `${san} gets out of check and `) : deed;
+  if (deed && start?.isCheck() && !deed.includes('checkmate in')) return deed.replace(`${san} `, `${san} gets out of check${/ and (?:wins|threatens) /.test(deed) ? ',' : ' and'} `);
+  if (deed) return deed;
   const next = readFen(move.fenAfter);
   const played = start && readMove(start, move.uci);
   if (!start || !next || !played) return null;

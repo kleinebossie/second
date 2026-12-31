@@ -221,7 +221,7 @@ function findWrongHanging(text: string, source: string): string[] {
 function findWinners({ bestSan, san, source, side }: CoachInput): Set<Side> {
   const winners = new Set<Side>();
   for (const sentence of sentencesOf(source)) {
-    if (!/\b(?:wins?|loses?) (?:a|an|the|two)\b/.test(sentence)) continue;
+    if (!/\b(?:wins?|loses?) (?:a|an|the|two|it)\b/.test(sentence)) continue;
     const taker = /\bIf (White|Black) takes/.exec(sentence)?.[1];
     const named = /\blets (White|Black)|\b(White|Black)'s (?:threat of|best reply is)/.exec(sentence);
     if (bestSan !== san && sentence.startsWith(`After ${bestSan}, `) && / loses /.test(sentence)) winners.add(side);

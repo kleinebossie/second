@@ -4,6 +4,7 @@ import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { EngineEval } from '../types.js';
 import { countMoves, capturedRole, isEnPrise } from './claimBoard.js';
+import { escapeRe } from './coachFlow.js';
 import type { GamePly } from './gameReview.js';
 import { type Purpose, purposesOf } from './movePurpose.js';
 import { chanceOf, mateFor, readFen } from './moveReason.js';
@@ -96,7 +97,7 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
   const played = readMove(start, move.uci);
   if (!reply || !played) return null;
   const san = makeSan(next, reply);
-  if (opening.includes(san)) return null;
+  if (new RegExp(`(?<![\\w=])${escapeRe(san)}(?![\\w=])`).test(opening)) return null;
   if (countMoves(next) === 1) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which is the only legal move.`;
   const keyOf = ({ kind, square }: Purpose): string => `${kind} ${square ?? ''}`;
   const own = new Set(purposesOf(start, played).map(keyOf));
