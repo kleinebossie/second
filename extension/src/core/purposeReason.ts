@@ -22,6 +22,8 @@ type Search = (fen: string) => Promise<EngineEval | null>;
 /** A purpose below this weight is too small to be the reason. */
 const MIN_WEIGHT = 1.4;
 const MIN_REPLY_WEIGHT = 1.6;
+/** What a move spoils is worth telling next to a small thing that the better move does. */
+const MIN_ALSO_WEIGHT = 1.7;
 /** Developing a piece is a good idea, but its absence alone is seldom why a move is bad. */
 const MIN_CAUSE_WEIGHT = 2.05;
 /** Win chance that a threat has to be worth. */
@@ -126,7 +128,9 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   // A piece that is taken right away does nothing more than that
   const isTaken = reply?.to === first.to || (reply !== undefined && line.all[2] !== undefined && !line.all[2].board[pos.turn].has(first.to) && reply.to !== first.to);
   // An open way is worth nothing to a bishop that falls
-  const falls = ({ kind, square }: Purpose): boolean => kind === 'opens' && square !== undefined && ([uciMoves[1], uciMoves[3]].some((uci) => uci?.slice(2, 4) === makeSquare(square)) || (uciMoves.length > 4 && !uciMoves.some((uci) => uci.startsWith(makeSquare(square)))));
+  const castles = (move: NormalMove, i: number): boolean => i % 2 === 1 && makeSan(full.all[i], move).startsWith('O-O');
+  const full = followLine(pos, uciMoves.slice(0, 6));
+  const falls = ({ kind, square }: Purpose): boolean => (kind === 'bars' && full.moves.some(castles)) || kind === 'opens' && square !== undefined && ([uciMoves[1], uciMoves[3]].some((uci) => uci?.slice(2, 4) === makeSquare(square)) || (uciMoves.length > 4 && !uciMoves.some((uci) => uci.startsWith(makeSquare(square)))));
   const takesPawn: Purpose | null = !isTaken && capturedRole(pos, first) === 'pawn' ? { kind: 'takes', weight: 1.6, text: `takes the pawn on ${makeSquare(takenAt(pos, first))}`, square: first.to } : null;
   // Bb5 attacks the queen, and she goes away instead of taking it, so a tactic protects the bishop
   const chased = reply && !isTaken && first.to !== reply.to && line.all[1].board.has(first.to) && !line.all[1].isCheck() && !capturedRole(pos, first) && !capturedRole(line.all[1], reply) && seenFrom(line.all[1], first.to).has(reply.from) && !seenFrom(pos, first.from).has(reply.from) ? roleAt(line.all[1], reply.from) : undefined;
@@ -166,7 +170,7 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   const later = purposesOf(line.all[2], second);
   // A piece that has to run away follows no plan
   if (later.some(({ kind }) => kind === 'saves') && !(line.all[1].isCheck() && later[0].kind === 'fork')) return top;
-  const plan = later.find((purpose) => !skip(purpose) && !NO_PLAN.includes(purpose.kind));
+  const plan = later.find((purpose) => !skip(purpose) && !NO_PLAN.includes(purpose.kind) && !(purpose.kind === 'bars' && full.moves.some(castles)));
   if (!plan || plan.weight < 2) return thirdMove(pos, uciMoves, skip) ?? top;
   // Nothing has to prepare a move that is there already
   const isThere = (move: NormalMove): boolean => pos.isLegal(move) && purposesOf(pos, move).some(({ text }) => text === plan.text);
@@ -382,7 +386,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     });
     // 13. Bb5 loses to something, and not because 13. g4 was good
     const isLosing = playedChance < 25 && bestChance < 65 && gap >= 25 && !['wins', 'mate threat', 'saves', 'defends'].includes(better.kind);
-    return { kind: 'better', isMinor: better.weight < MIN_CAUSE_WEIGHT || isOneOfMany || isLosing, text: `misses ${bestSan}${idea}`, line: formatStart(move.fenBefore, start, bestLine) };
+    return { kind: 'better', also: damage && damage.weight >= MIN_ALSO_WEIGHT ? damage.text : undefined, isMinor: better.weight < MIN_CAUSE_WEIGHT || isOneOfMany || isLosing, text: `misses ${bestSan}${idea}`, line: formatStart(move.fenBefore, start, bestLine) };
   }
   if (replyIdea && replyIdea.weight >= MIN_WEIGHT) return lets();
   // 8. dxc6 Nxc6 only helps Black

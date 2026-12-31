@@ -16,6 +16,8 @@ export interface MoveReason {
   text: string;
   /** What the better move does instead: "Bd4 blocks the passed pawn on d5". */
   instead?: string;
+  /** What the played move spoils, next to a small thing that the better move does. */
+  also?: string;
   /** True but small: a sentence should not call it the cause. */
   isMinor?: boolean;
   /** The moves that show it. After "misses" they start with the better move. */

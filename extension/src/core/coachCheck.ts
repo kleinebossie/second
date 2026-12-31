@@ -117,6 +117,11 @@ function findOwners(input: CoachInput, wanted: Set<string>): Owners {
   const told = /(White|Black)(?:'s best reply is|'s threat of| takes the \w+ on \S+ with| plays| takes back with| play| can take the \w+ on \S+ with) (\S+?)[,.]?(?= |$)/g;
   for (const [, side, san] of input.source.matchAll(told)) put(san, side as Side);
   for (const [, san] of input.source.matchAll(/only good move: after (\S+?),/g)) put(san, input.side);
+  // "White cannot take the knight on e4 with fxe4, because Qxf4 wins the queen."
+  for (const [, side, take, punish] of input.source.matchAll(/(White|Black) cannot take the \w+ on \S+ with (\S+?), because (\S+) wins/g)) {
+    put(take, side as Side);
+    put(punish, otherSide(side as Side));
+  }
   // "After Bf5, Ba3 loses a bishop to Bxa3." "After Qd7, exf5 allows Qxf7#." "After h3, if Black plays Bd4, hxg4 wins a bishop."
   const against = /After \S+, (?:if (?:White|Black) plays |the \w+ can answer )?(\S+?),? (?:loses .* to|allows(?: checkmate, starting with)?|with|(?=\S+ wins)) ?(\S+?)[,.]?(?= |$)/;
   if (input.bestSan !== input.san) {

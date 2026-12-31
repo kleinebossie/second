@@ -65,16 +65,29 @@ function wonPiece(before: Chess, line: Line, count: number, winner: Color): stri
   return fallen.length === 1 && start.board.getRole(square) === 'pawn' && start.board[loser].has(square) ? `the pawn on ${makeSquare(square)}` : 'a pawn';
 }
 
+/** The pawns that a side pushes on the wing of the other king, when the two kings stand on different wings. */
+function stormMoves({ all, moves }: Line, side: Color): number {
+  const pushes = moves.slice(0, MAX_PLIES).filter((move, i) => {
+    const pos = all[i];
+    const [own, other] = [squareFile(pos.board.kingOf(side)!), squareFile(pos.board.kingOf(opposite(side))!)];
+    const isApart = (own >= 5 && other <= 2) || (own <= 2 && other >= 5);
+    const isSameWing = other >= 5 ? squareFile(move.to) >= 5 : squareFile(move.to) <= 2;
+    return isApart && isSameWing && pos.turn === side && pos.board.pawn.has(move.from) && !capturedRole(pos, move) && rowFor(pos.board.kingOf(opposite(side))!, opposite(side)) <= 1;
+  });
+  return pushes.some(({ to }) => rowFor(to, side) >= 3) ? pushes.length : 0;
+}
+
 /**
  * "White wins the pawn on b5". `next` is the position after the mistake, with the line from there.
  * `start` is the position before it, with the line of the better move.
  */
 export function describeOutcome(start: Chess, bestLine: string[], next: Chess, replyLine: string[]): string | null {
   const [played, better] = [followLine(next, replyLine.slice(0, MAX_PLIES)), followLine(start, bestLine.slice(0, MAX_PLIES + 1))];
-  const [count, other] = [lastQuiet(played), lastQuiet(better)];
-  if (count === null || other === null) return null;
   const me = start.turn;
   const opponent = next.turn;
+  const storm = hasQueen(next, opponent) && stormMoves(played, opponent) >= 2 && stormMoves(better, opponent) < 2 ? `${nameOf(opponent)} pushes the pawns towards the ${me} king` : null;
+  const [count, other] = [lastQuiet(played), lastQuiet(better)];
+  if (count === null || other === null) return storm;
   const [end, usual] = [played.all[count], better.all[other]];
 
   const won = wonPiece(start, played, count, opponent);
@@ -83,6 +96,7 @@ export function describeOutcome(start: Chess, bestLine: string[], next: Chess, r
   if (balance(end, me) > balance(start, me)) return null;
 
   const isAtHome = (pos: Chess): boolean => rowFor(pos.board.kingOf(me)!, me) <= 1 && ![3, 4].includes(squareFile(pos.board.kingOf(me)!));
+  if (storm) return storm;
   if (hasQueen(end, opponent) && isAtHome(next) && isAtHome(end) && coverOf(next, me) >= 2 && coverOf(end, me) === 0 && coverOf(usual, me) > 0) return `the pawns in front of the ${me} king are gone`;
 
   const fresh = (now: Square[], before: Square[], instead: Square[]): Square | undefined => (now.length > before.length && now.length > instead.length ? now.find((square) => !before.includes(square)) : undefined);

@@ -18,6 +18,7 @@ import { type Purpose, type PurposeKind, attackedByCaptured, attackersOf, nameAt
 import { changes, chanceOf, findMoveReason, type MoveReason, mateFor, readFen, wasOnlyBestGood } from './moveReason.js';
 import { addsTo, comesAnyway, COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
 import { describeOutcome } from './lineOutcome.js';
+import { compareSameMoves } from './sameMoves.js';
 import { findRefutedCapture } from './refutedCapture.js';
 import { headsFor, makesRoom, preparesPush, smallPurpose } from './smallPurpose.js';
 import { departed, doubleAttack, isStillThreat, isTrapped, nameTrap, pinnedGuard, wasHanging } from './tactics.js';
@@ -232,6 +233,7 @@ function openMistake(san: string, verdict: string, reason: MoveReason, move: Pla
   if (!reason.isMinor) return `${start} because it ${said}.`;
   const better = /^misses (\S+), (?:which|with the idea of) (.*)$/.exec(said);
   if (!better) return `${start}. It ${said}.`;
+  if (reason.also) return `${start}. It ${reason.also}. The better move ${better[1]} ${said.includes(', with the idea of ') ? 'prepares ' : ''}${better[2]}.`;
   return `${start}. The better move ${better[1]} ${said.includes(', with the idea of ') ? 'prepares ' : ''}${better[2]}.`;
 }
 
@@ -924,8 +926,11 @@ export async function proveReply(text: string, said: string, move: PlayedMove, a
 /** An explanation without a language model. It takes a few short searches. Null when there is no engine line. */
 export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
   const text = await composeText(input, search);
-  return text && { opening: nameTactics(text.opening), closing: nameTactics(text.closing) };
+  return text && { opening: tellGuard(nameTactics(text.opening)), closing: tellGuard(nameTactics(text.closing)) };
 }
+
+/** Why a pawn cannot take back gets its own sentence, right after the one that names the attack. */
+const tellGuard = (text: string): string => text.replace(/, and (the pawn on \w\d cannot take back) (because the \w+ on \w\d would fall)([^.]*\.)/, (_all, guard: string, why: string, rest: string) => `${rest.replace(/^, and /, ' and ')} T${guard.slice(1)}, ${why}.`);
 
 /** A player knows these tactics by name: "Nc7+ forks the king and the rook on a8". */
 export const nameTactics = (text: string): string => text.replace(/\buncovers an attack on (the (?:queen|rook|bishop|knight)) /g, 'opens a discovered attack on $1 ').replace(/\buncovers a check\b/g, 'gives a discovered check').replace(/\battack(s?) (the (?:king|\w+ on \w\d) and the (?:king|\w+ on \w\d)) at once\b/g, 'fork$1 $2');
@@ -937,6 +942,10 @@ async function composeText(input: Omit<ClosingInput, 'opening' | 'instead'>, sea
   if (text && why && !text.opening.includes('checkmate')) return { opening: `${text.opening} ${why}`, closing: text.closing };
   if (!text || !isMistake(input.verdict)) return text;
   const answered = await addAnswer(text, input, search);
+  // The same moves of the other side, and what fails only after the played move
+  const same = BIG_REASON.test(text.opening) ? null : await compareSameMoves(input.move, input.before, input.after, search);
+  // "threatens to win a pawn with Bxc4+" has told that already
+  if (same && !new RegExp(`threatens to win [^.]* with \\S*${same.square}`).test(`${text.opening} ${text.closing}`)) return { opening: `${text.opening} ${same.played}`, closing: join([text.closing, same.better]) };
   const stop = answered === text ? await explainStop(text.closing, input.move.fenBefore, search) : null;
   return addOutcome(stop ? { ...text, closing: join([text.closing, stop]) } : answered, input);
 }
@@ -961,12 +970,19 @@ function addOutcome(text: CodeText, { after, before, move }: Omit<ClosingInput, 
 /** After these, a pawn or a weak square a few moves later is not the point. */
 const BIG_REASON = /mate|and later|takes? the pawn|loses|costs|gives up|wins|to win|takes the (?!pawn)|exchange|under attack|threat|traps|pins|at once|attack on the king|attacks the (?:queen|rook|bishop|knight)|a draw|promot|chance/;
 
+/** "The move Nc3 is a blunder." with no word about why. */
+const BARE_RE = /^(The move \S+ is an? \w+)\.(?= The better move| (?:White|Black) is| Now| The position|$)/;
+
 async function addAnswer(text: CodeText, input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText> {
   const answer = await describeAnswer(input, `${text.opening} ${text.closing}`, search);
   if (!answer) return text;
   // "makes room for Nc6 ... with Nc6, because c6 is free" would tell it twice
   const room = / makes room for (\S+?)[, .]/.exec(text.closing)?.[1];
-  return { opening: text.opening, closing: join([text.closing, room && answer.includes(` with ${room}, `) ? answer.replace(/, because \S+ is free/, '') : answer]) };
+  const next = readFen(input.move.fenAfter);
+  const reply = next && readMove(next, input.after.pvs[0]?.moves[0]);
+  const isNew = reply && !`${text.opening} ${text.closing}`.includes(` ${makeSan(next, reply)}`);
+  const opening = isNew ? text.opening.replace(BARE_RE, `$1 because it lets ${nameOf(next.turn)} play ${makeSan(next, reply)}.`) : text.opening;
+  return { opening, closing: join([text.closing, room && answer.includes(` with ${room}, `) ? answer.replace(/, because \S+ is free/, '') : answer]) };
 }
 
 const join = (sentences: string[]): string => sentences.filter(Boolean).join(' ');
@@ -975,7 +991,8 @@ const join = (sentences: string[]): string => sentences.filter(Boolean).join(' '
 async function describeAnswer({ after, before, move }: Omit<ClosingInput, 'opening' | 'instead'>, said: string, search: Search): Promise<string | null> {
   const next = readFen(move.fenAfter);
   const reply = next && readMove(next, after.pvs[0]?.moves[0]);
-  if (!next || !reply || !said.includes(` ${makeSan(next, reply)}`) || / so that | does not stop | stops the threat | out of [a-h]\d|checkmate|already under attack/.test(said)) return null;
+  // Without any reason, what happens after the same reply is worth telling too
+  if (!next || !reply || (!said.includes(` ${makeSan(next, reply)}`) && !BARE_RE.test(said)) || / so that | does not stop | stops the threat | out of [a-h]\d|checkmate|already under attack/.test(said)) return null;
   const answer = await findBestAnswer(move, before, after, search);
   // What the better move threatens is clear when the text has told what it does
   return answer?.includes(', if ') && !/The best move is \S+, (?:after which|which (?:keeps (?:White|Black|the position|more)|takes the pawn|gives better|develops|brings|connects))/.test(said) ? null : answer;

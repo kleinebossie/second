@@ -202,9 +202,35 @@ function findWrongMoment(text: string, { san, source }: Pick<CoachInput, 'san' |
   return problems;
 }
 
+/** Reasons that need two steps are easy to turn around: "since the pawn can't take back, the rook will fall". */
+function findTurnedReasons(text: string, { bestSan, source }: Pick<CoachInput, 'bestSan' | 'source'>): string[] {
+  const problems: string[] = [];
+  const best = bare(bestSan ?? '');
+  const guard = /cannot take back, because the (\w+) on \w\d would fall/.exec(source);
+  if (guard) {
+    const back = /\b(?:tak(?:e|ing) (?:it )?back|recaptur\w+)\b/.exec(text);
+    const isTold = back !== null && new RegExp(`\\b(?:because|since|or|without|as)\\b[^.]*\\b${guard[1]}\\b`).test(text.slice(back.index).split('.')[0]);
+    if (back ? !isTold : new RegExp(`\\b${guard[1]}\\b[^.]*\\b(?:falls?|falling|drops?|hangs?|lost)\\b`).test(text)) problems.push('take back turned around');
+    // The pawn cannot take back after the better move, and not after the reply
+    const isBetter = new RegExp(`(?:best move is|better move) ${escapeRe(best)}`).test(source.slice(0, guard.index).split(/(?<=\.) /).at(-2) ?? '');
+    if (back && isBetter && !text.slice(0, back.index).includes(best)) problems.push('take back in the wrong line');
+  }
+  if (/After \S+, \S+ loses /.test(source) && /\b(?:That|This) (?:(?:would(?:'ve| have)?|could(?:'ve| have)?|just) )?(?:lost|loses?)\b/.test(text)) problems.push('that loses');
+  if (/cannot take [^.]*, because \S+ wins/.test(source) && /\b(?:because|since|as) (?:it|that|this) (?:just |simply )?(?:wins|would win)\b/.test(text)) problems.push('who wins');
+  // The rook that stayed on f1 protects the queen, and not the better move Rae1
+  const protector = /can take the \w+, because the \w+ on (\w\d) protects/.exec(source)?.[1];
+  if (protector && !best.includes(protector) && /\b(?:by|while|and) (?:protecting|defending|guarding)\b|\b(?:because|since|as) it (?:protects|defends|guards)\b|\bto (?:protect|defend|guard)\b/.test(text)) problems.push('who protects');
+  const reply = bare(/best reply is (\S+?)[,.](?= |$)/.exec(source)?.[1] ?? '');
+  if (reply && new RegExp(`${escapeRe(reply)}(?!\\w)[^.]*\\bbut (?:it|that)(?:'s| is) not (?:the|a) `).test(text)) problems.push('best reply doubted');
+  if (/without enough protection/.test(source) && /\b(?:un(?:protected|defended|guarded)|hanging|no protection|not protected)\b/.test(text)) problems.push('protected once');
+  if (/pushes the pawns towards the/.test(source) && !/\bpush/.test(text)) problems.push('lost the pawns');
+  if (/\bking for the pawns\b|\bneeds to be used\b|\beven then\b/.test(text)) problems.push('odd words');
+  return problems;
+}
+
 /** Slips in the short text about a move or a position. */
 export function findShortSlips(text: string, { side, san, bestSan, source, isPosition }: CoachInput): string[] {
-  const problems = [...findCommonSlips(text, source), ...findWrongMoment(text, { san, source })];
+  const problems = [...findCommonSlips(text, source), ...findWrongMoment(text, { san, source }), ...findTurnedReasons(text, { bestSan, source })];
   const own = escapeRe(bare(san));
   const isKing = san.startsWith('K') || san.startsWith('O');
   if (!isKing && /\bstep(?:s|ping)? out of (?:the )?check\b/.test(text)) problems.push('blocks the check');
