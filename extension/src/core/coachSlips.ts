@@ -157,9 +157,48 @@ function findTurnedFacts(text: string, notes: string): string[] {
   return problems;
 }
 
+const LATER_RE = /\b(?:later|eventually|soon|will|would|leads?|leading|then|allow(?:s|ing)?|lets?|letting|gets?|leav(?:es|ing)|ends? up|once|after)\b/i;
+/** What only happens a few moves later, in the notes and in the text. */
+const LATER_FACTS: [RegExp, RegExp][] = [
+  [/ controls the centre with/, /\bcontrol\w*\b[^.]*\bcent(?:er|re)\b|\bcent(?:er|re)\b[^.]*\bcontrol/],
+  [/ isolated pawn/, /\bisolated\b/],
+  [/ passed pawn/, /\bpassed pawn\b/],
+  [/ are pushed back/, /\bpushed back\b/],
+];
+
+/** Things that are true a few moves later, or for the other side, told as if they are true now. */
+function findWrongMoment(text: string, { san, source }: Pick<CoachInput, 'san' | 'source'>): string[] {
+  const problems: string[] = [];
+  const later = [...source.matchAll(/(?:and later|Later,) [^.]*/g)].map(([part]) => part).join(' ');
+  for (const [fact, said] of LATER_FACTS) {
+    if (!fact.test(later) || fact.test(source.replace(later, ''))) continue;
+    // "After a6, White controls the center": the played move is not what it takes
+    for (const sentence of sentencesOf(text)) if (said.test(sentence) && (!LATER_RE.test(sentence.replace(new RegExp(`\\bafter ${escapeRe(bare(san))}\\S*`, 'i'), '')) || /\b(?:is|are) [^.]*\bnow\b/.test(sentence))) problems.push('later as now');
+  }
+  // "After Qxe6, if White plays Qd3, Be2 forks": Be2 needs Qd3 first
+  const [, best, first, answer] = new RegExp(`After (\\S+), if (?:White|Black) (?:plays|takes [^.]*? with) (\\S+?), (${SAN})`).exec(source) ?? [];
+  const sentence = answer ? sentencesOf(text).find((part) => movesOf(part).includes(bare(answer))) : undefined;
+  if (sentence) {
+    const isTold = bare(first) !== bare(best) && movesOf(sentence).includes(bare(first));
+    if (!isTold && !/\b(?:if|when|once) (?:White|Black|they|it|that)\b|\bsince\b|\bbecause\b|\bthen\b|\(|\btakes? back\b|\brecapture/.test(sentence)) problems.push(`no condition for ${bare(answer)}`);
+  }
+  // "Black's best response is Nxf2 to fork their own rooks"
+  if (/\b(?:fork|skewer|attack|hit|target|pin|trap)\w* (?:both )?(?:their|its|his|her) own\b/.test(text)) problems.push('own pieces');
+  const [, side, reply] = new RegExp(`(White|Black)'s best reply is (${SAN})`).exec(source) ?? [];
+  for (const [, other, move] of text.matchAll(new RegExp(`(White|Black)'s best (?:reply|response|answer|move|option|try|bet|attempt) (?:is|was) (${SAN})`, 'g'))) if (reply && bare(move) === bare(reply) && other !== side) problems.push('reply of the wrong side');
+  if (/\bbetter than before\b/.test(text)) problems.push('better than before');
+  if (/ together with the /.test(source) && /\bboth the \w+ and the pawn\b/.test(text)) problems.push('wrong partner');
+  // O-O is the short one
+  if (san.startsWith('O-O') && (san.startsWith('O-O-O') ? /\bshort castl|\bkingside castl|\bcastl\w* (?:short|kingside)/i : /\blong castl|\bqueenside castl|\bcastl\w* (?:long|queenside)/i).test(text)) problems.push('wrong castling');
+  // The better move leaves the other side clearly better, which is less than winning
+  const [, ahead] = /although (White|Black) is still (?:clearly|slightly) better/.exec(source) ?? [];
+  if (ahead && new RegExp(`\\bbetter\\b[^.]*, (?:but|though|although|even if) ${ahead} is still (?:clearly )?winning\\b`).test(text)) problems.push('standing of best');
+  return problems;
+}
+
 /** Slips in the short text about a move or a position. */
 export function findShortSlips(text: string, { side, san, bestSan, source, isPosition }: CoachInput): string[] {
-  const problems = findCommonSlips(text, source);
+  const problems = [...findCommonSlips(text, source), ...findWrongMoment(text, { san, source })];
   const own = escapeRe(bare(san));
   const isKing = san.startsWith('K') || san.startsWith('O');
   if (!isKing && /\bstep(?:s|ping)? out of (?:the )?check\b/.test(text)) problems.push('blocks the check');

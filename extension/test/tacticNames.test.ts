@@ -3,8 +3,8 @@ import type { NormalMove } from 'chessops/types';
 import { describe, expect, it } from 'vitest';
 import { explainStop } from '../src/core/bestAnswer.js';
 import { purposesOf } from '../src/core/movePurpose.js';
-import { readFen } from '../src/core/moveReason.js';
-import { nameForks } from '../src/core/openingSentence.js';
+import { findMoveReason, readFen } from '../src/core/moveReason.js';
+import { nameTactics } from '../src/core/openingSentence.js';
 import type { EngineEval } from '../src/types.js';
 
 const textsOf = (fen: string, uci: string): string[] => purposesOf(readFen(fen)!, parseUci(uci) as NormalMove).map(({ text }) => text);
@@ -21,7 +21,23 @@ describe('names of tactics', () => {
   });
 
   it('names a fork', () => {
-    expect(nameForks('Nc7+ attacks the king and the rook on a8 at once.')).toBe('Nc7+ forks the king and the rook on a8.');
+    expect(nameTactics('Nc7+ attacks the king and the rook on a8 at once.')).toBe('Nc7+ forks the king and the rook on a8.');
+  });
+
+  it('names a discovered attack', () => {
+    expect(nameTactics('Ne4 uncovers an attack on the knight on h4.')).toBe('Ne4 opens a discovered attack on the knight on h4.');
+    expect(nameTactics('Na2+ attacks the rook on c1 and uncovers a check.')).toBe('Na2+ attacks the rook on c1 and gives a discovered check.');
+    // For a pawn, that is a big word
+    expect(nameTactics('d5 uncovers an attack on the pawn on g4.')).toBe('d5 uncovers an attack on the pawn on g4.');
+  });
+
+  it('names a mate on the back rank', () => {
+    const start = '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1';
+    const score = (type: 'cp' | 'mate', value: number, moves: string[]): EngineEval => ({ fen: '', source: 'local', pvs: [{ score: { type, value }, moves }] });
+    const after = '6k1/5ppp/8/8/8/7P/5PP1/3R2K1 b - - 0 1';
+    expect(findMoveReason({ fenBefore: start, fenAfter: after, uci: 'h2h3' }, score('mate', 1, ['d1d8']), score('cp', 500, ['h7h6']))?.text).toBe('misses mate in 1 on the back rank');
+    // With an open window for the king, it is no mate at all, and another mate has no name
+    expect(findMoveReason({ fenBefore: '7k/8/6K1/8/8/8/8/R7 w - - 0 1', fenAfter: '7k/8/6K1/8/8/8/1R6/8 b - - 0 1', uci: 'a1b1' }, score('mate', 1, ['a1a8']), score('cp', 500, ['h8g8']))?.text).toBe('misses mate in 1');
   });
 
   it('names two pieces that attack on one line', () => {

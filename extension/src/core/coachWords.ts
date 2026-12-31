@@ -62,7 +62,7 @@ const WORDS = new Set(
     "vital vulnerable wait waiting walk walked walking wandering want wanted wants was wasn't waste wasting watch way we we're weak weakened weakens weaker",
     "weakness wedge well went were weren't what what's when where whereas which while white white'll white's who whole why wide will win winner winning",
     "wins with without won won't work worked working works worrying worse worth would would've wouldn't wrong yet you're zugzwang",
-    "unavoidable forked skewered skewering prevented started farther future ignored indeed itself maintained never plenty reduced release time",
+    "unavoidable discovered defender defenders forked skewered skewering prevented started farther future ignored indeed itself maintained never plenty reduced release time",
     "causes choose detaches discovers dual failing joins meeting shelter significant slide slides steal stealing steals strengthen strengthens thwart thwarts times triggers trigger watching",
   ].flatMap((line) => line.split(' '))
 );

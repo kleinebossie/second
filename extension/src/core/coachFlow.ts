@@ -96,11 +96,11 @@ export function findLostThread(text: string, source: string, walks: Walk[]): str
     if (!/threat|prepar|\bset|room|allow|stop|\bfor\b|\baim|idea|\bplan|want|follow|prevent|\bto\b|looking|eye|ready|if\b|via|avoid|against|defen|meet|mate|\bafter $/i.test(before) || /\b(?:plays|responds with|then|follows (?:up )?with) (?:\S+ and )?$/.test(before)) problems.push(`plan as played ${san}`);
   }
 
-  for (const [, san] of notes.matchAll(/uncovers an attack on [^.]*? with (\S+?)[.,]?(?= |$)/g)) {
+  for (const [, san] of notes.matchAll(/(?:uncovers an|discovered) attack on [^.]*? with (\S+?)[.,]?(?= |$)/g)) {
     const sentence = splitSentences(text).find((part) => part.includes(bare(san)));
     if (sentence && /attack|\bhits?\b|target/.test(sentence) && !/uncover|discover|open|reveal|unleash/.test(sentence)) problems.push('lost discovery');
   }
-  if (/\bremov/.test(text) && !/ takes the (?:queen|rook|bishop|knight|pawn)/.test(notes)) problems.push('removes');
+  if (/\bremov/.test(text) && !/removes the defender| takes the (?:queen|rook|bishop|knight|pawn)/.test(notes)) problems.push('removes');
   const taken = /\b(?:pick(?:s|ing)? up|grab(?:s|bing)?|win(?:s|ning)?|tak(?:es?|ing)) (?:the|that|a) (?:[a-h][1-8] )?(queen|rook|bishop|knight|pawn)\b/g;
   for (const [, role] of text.matchAll(taken)) if (!new RegExp(`\\b(?:takes|wins?|trades|takes back)\\b[^.]*\\b${role}`).test(`${notes} ${source}`)) problems.push(`takes the ${role}`);
   return problems;

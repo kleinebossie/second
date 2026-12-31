@@ -1,10 +1,11 @@
 /** The concrete reason why a move is a mistake: a mate or lost material, read from the lines of Stockfish. */
 
+import { kingAttacks } from 'chessops/attacks';
 import { Chess } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import { type Color, isNormal, type NormalMove, type Square } from 'chessops/types';
-import { opposite, parseUci } from 'chessops/util';
+import { opposite, parseUci, squareRank } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line, takingGain } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
@@ -161,6 +162,18 @@ export function nameLoss(change: Map<Piece, number>): string {
 
 export const negate = (change: Map<Piece, number>) => new Map([...change].map(([role, n]) => [role, -n]));
 
+/** A rook or queen gives mate on the king's own back rank, and only its own pieces stand on the squares in front of it. */
+function isBackRankMate({ all }: Line): boolean {
+  const end = all[all.length - 1];
+  if (!end.isCheckmate()) return false;
+  const king = end.board.kingOf(end.turn)!;
+  const row = squareRank(king);
+  const attackers = [...end.ctx().checkers];
+  if (row !== (end.turn === 'white' ? 0 : 7) || attackers.length !== 1 || squareRank(attackers[0]) !== row) return false;
+  const front = [...kingAttacks(king)].filter((square) => squareRank(square) !== row);
+  return front.every((square) => end.board[end.turn].has(square));
+}
+
 /** The first mate in one that this side has if the other side passes. */
 function findMateInOne(pos: Chess, side: Color): { san: string } | null {
   if (pos.turn !== side && pos.isCheck()) return null;
@@ -272,10 +285,10 @@ export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'u
   const mateBefore = mateFor(before, mover);
   const mateAfter = mateFor(after, mover);
   if (mateAfter < 0) {
-    return mateBefore < 0 ? null : { kind: 'allows mate', text: `allows mate in ${-mateAfter}`, line: formatPlies(move.fenAfter, reply, 7) };
+    return mateBefore < 0 ? null : { kind: 'allows mate', text: `allows mate in ${-mateAfter}${isBackRankMate(reply) ? ' on the back rank' : ''}`, line: formatPlies(move.fenAfter, reply, 7) };
   }
   if (mateBefore > 0 && mateAfter === 0) {
-    return { kind: 'misses mate', text: `misses mate in ${mateBefore}`, line: formatPlies(move.fenBefore, best, 7) };
+    return { kind: 'misses mate', text: `misses mate in ${mateBefore}${isBackRankMate(best) ? ' on the back rank' : ''}`, line: formatPlies(move.fenBefore, best, 7) };
   }
   if (mateBefore !== 0 || mateAfter !== 0) return null;
 

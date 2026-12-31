@@ -162,7 +162,10 @@ function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[
     const now = departed(start, played, reply);
     return `${text}. ${nameOf(winner)} takes ${main.target} with ${main.san}${now ? `, ${now}` : ''}`;
   }
-  if (captures[0].index === 0) return `${text}. ${nameOf(winner)} plays ${sans[0]} first and then takes ${main.target} with ${main.san}`;
+  if (captures[0].index === 0) {
+    const isGuard = reply !== undefined && isDefenderGone(next, reply, main);
+    return `${text}. ${nameOf(winner)} plays ${sans[0]} first${isGuard ? `, which removes the defender of ${main.target}, and then takes it` : ` and then takes ${main.target}`} with ${main.san}`;
+  }
   // The line can only get there because of an answer in between
   const first = next.clone();
   if (reply) first.play(reply);
@@ -170,6 +173,14 @@ function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[
   const take = readSan(free, main.san);
   if (!first.isCheck() && (!take || !isEnPrise(free, main.square))) return `${text} after ${sans[0]}`;
   return `${text}. After ${sans[0]}, ${nameOf(winner)} can take ${main.target} with ${main.san}`;
+}
+
+/** 1. Nxf6 takes the only piece that protects the rook on d8. */
+function isDefenderGone(next: Chess, reply: NormalMove, main: Capture): boolean {
+  const owner = opposite(next.turn);
+  if (!next.board[owner].has(main.square) || !next.board[owner].has(reply.to) || !next.board.has(main.origin)) return false;
+  const guards = attackersOf(next, main.square, owner);
+  return guards.length === 1 && guards[0] === reply.to;
 }
 
 function describeMissedWin(start: Chess, sans: string[], text: string): string | null {
@@ -913,11 +924,11 @@ export async function proveReply(text: string, said: string, move: PlayedMove, a
 /** An explanation without a language model. It takes a few short searches. Null when there is no engine line. */
 export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
   const text = await composeText(input, search);
-  return text && { opening: nameForks(text.opening), closing: nameForks(text.closing) };
+  return text && { opening: nameTactics(text.opening), closing: nameTactics(text.closing) };
 }
 
-/** A player knows this tactic by its name: "Nc7+ forks the king and the rook on a8". */
-export const nameForks = (text: string): string => text.replace(/\battack(s?) (the (?:king|\w+ on \w\d) and the (?:king|\w+ on \w\d)) at once\b/g, 'fork$1 $2');
+/** A player knows these tactics by name: "Nc7+ forks the king and the rook on a8". */
+export const nameTactics = (text: string): string => text.replace(/\buncovers an attack on (the (?:queen|rook|bishop|knight)) /g, 'opens a discovered attack on $1 ').replace(/\buncovers a check\b/g, 'gives a discovered check').replace(/\battack(s?) (the (?:king|\w+ on \w\d) and the (?:king|\w+ on \w\d)) at once\b/g, 'fork$1 $2');
 
 async function composeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
   const found = (await writeReasonedText(input, search)) ?? (await writePlainText(input, search));

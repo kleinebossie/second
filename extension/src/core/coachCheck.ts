@@ -34,7 +34,7 @@ const THEMES: Record<string, RegExp> = {
   outpost: /\boutpost|no pawn can/i,
   develop: /\bdevelop/i,
   centre: /\bcent(er|re|ral)|\bin the middle/i,
-  open: /\bopen(s|ing|ed)?\b(?! up a)|half-open|\b[a-h]-file\b|into the game/i,
+  open: /\bopen(s|ing|ed)?\b(?! up a| (?:up )?(?:a |the )?discovered)|half-open|\b[a-h]-file\b|into the game/i,
   space: /\bspace/i,
   active: /\bactiv|\bmobil/i,
   kingSafety: /king.{0,12}(safe|exposed|shelter)|\bcastl|O-O/i,
