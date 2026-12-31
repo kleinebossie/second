@@ -21,7 +21,7 @@ const MAX_PLIES = 4;
 /** With two lines, both are shorter. */
 const MAX_PLIES_OF_TWO = 3;
 /** Moves that only finish what the last one started. */
-const MAX_EXTRA = 3;
+const MAX_EXTRA = 4;
 /** No text goes on for longer than this to show what falls. */
 const MAX_STEPS = 6;
 /** After one of these, the reader wants to see the answer. */
@@ -204,6 +204,23 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number, 
   return end === last + 1 && plies[end]?.kind === 'answers' ? last : end;
 }
 
+/** The reader is not left with a check, an attack or a piece that falls next. A line runs on to a quiet move, or stops at an earlier win. */
+function settle(line: Line, plies: (Ply | null)[], end: number, from: number, max: number): number {
+  const isOpen = (i: number): boolean => {
+    const next = line.moves[i + 1];
+    const { san, kind } = plies[i]!;
+    if (!next || san.endsWith('#')) return false;
+    const falls = capturedRole(line.all[i + 1], next);
+    return san.endsWith('+') || (kind !== undefined && OPEN_ENDS.includes(kind)) || (falls !== undefined && (falls !== 'pawn' || next.to === line.moves[i].to));
+  };
+  if (!isOpen(end)) return end;
+  for (let i = end + 1; i <= max && plies[i]?.deed; i += 1) if (!isOpen(i)) return i;
+  // A win that the other side makes up for is no place to stop
+  const isLasting = (i: number): boolean => !line.moves.some((move, j) => j > i && j <= end + 2 && j % 2 !== i % 2 && ![undefined, 'pawn'].includes(capturedRole(line.all[j], move)));
+  for (let i = end - 1; i > from; i -= 1) if (plies[i]?.kind === 'wins' && plies[i]!.weight >= POINT && !isOpen(i) && isLasting(i)) return i;
+  return end;
+}
+
 const otherOf = (side: 'White' | 'Black'): 'White' | 'Black' => (side === 'White' ? 'Black' : 'White');
 
 /** Every move has a side, also when nobody can say what it is for. */
@@ -250,8 +267,9 @@ function walk(line: Line, from: number, begin: { after?: string; with?: string; 
   const lasting = near.findLastIndex((ply, i) => isPoint(ply) && !isParried(i));
   const point = mate >= 0 ? mate : minPoint < POINT && falls >= 0 ? falls : lasting >= 0 ? lasting : near.findIndex(isPoint);
   if (point < 0) return null;
-  const last = findEnd(line, plies, point, from, count === MAX_PLIES);
-  if (last === from && line.moves[from - 1] === undefined && plies[from]?.kind === 'wins' && kind === 'next') return null;
+  const end = findEnd(line, plies, point, from, count === MAX_PLIES);
+  if (end === from && line.moves[from - 1] === undefined && plies[from]?.kind === 'wins' && kind === 'next') return null;
+  const last = settle(line, plies, end, from, from + (count === MAX_PLIES ? MAX_STEPS : MAX_STEPS - 2));
   const sentences: string[] = [];
   for (const [i, ply] of plies.slice(from, last + 1).entries()) {
     const { deed, san, side } = ply!;
