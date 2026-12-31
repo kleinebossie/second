@@ -14,8 +14,9 @@ import { type ExplanationRun, isCurrentRun, joinCodeText, type TextBasis } from 
 const COACH_LIMIT_MS = 5000;
 const MAX_TOKENS = 100;
 const MAX_NEXT_TOKENS = 140;
-/** The second try needs other words than the first one. */
+/** The first try uses the best words. Every later one needs other words. */
 const RETRY_TEMPERATURE = 0.7;
+const MAX_TRIES = 4;
 
 export interface CoachText {
   text: string;
@@ -31,7 +32,7 @@ function readInput(run: ExplanationRun, { facts, request, verdict }: TextBasis, 
   return moveUci && moveSan && verdict ? { fenBefore, uci: moveUci, san: moveSan, side, bestSan, verdict: verdict.verdict, source, facts } : null;
 }
 
-/** Asks twice at most. Null when the model fails or is too slow, or when what it says does not match the notes. */
+/** Asks again until a text matches the notes. Null when the model fails, is too slow or never gets it right. */
 async function ask(run: ExplanationRun, runner: ModelRunner, task: CoachTask, notes: string, maxTokens: number, check: (text: string) => string[]): Promise<CoachText | null> {
   const prompt = formatCoachPrompt(notes, task);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -43,7 +44,8 @@ async function ask(run: ExplanationRun, runner: ModelRunner, task: CoachTask, no
     }, COACH_LIMIT_MS);
   });
   try {
-    for (const temperature of [run.temperature, RETRY_TEMPERATURE]) {
+    for (let tries = 0; tries < MAX_TRIES; tries++) {
+      const temperature = tries === 0 ? run.temperature : RETRY_TEMPERATURE;
       const writing = runner.generate(prompt, () => {}, { maxTokens, temperature, userMessage: coachMessage(notes, task), systemMessage: SYSTEM_MESSAGE });
       const result = await Promise.race([writing, late]);
       if (!result || !isCurrentRun(run)) return null;

@@ -795,6 +795,16 @@ async function findShortText({ moveCtx, isPositionMode }: ExplanationRun): Promi
   return entry && fitsReview(entry, moveCtx) ? entry.text : null;
 }
 
+/** Regenerate must not replace a good text with the plain one from code. True when nothing else has to be shown. */
+async function showEarlierText(run: ExplanationRun): Promise<boolean> {
+  if (!run.needsModel) return false;
+  const earlier = await getCachedExplanation(run.cacheKey);
+  if (!isCurrentRun(run)) return true;
+  if (!earlier || !fitsReview(earlier, run.moveCtx)) return false;
+  applyCachedEntryToUi(earlier, run.moveCtx);
+  return true;
+}
+
 /**
  * Lets the model put the text from code into other words, and shows it. Without a runner, or when the model fails, the
  * text from code stays as it is. Null when the run was stopped.
@@ -808,6 +818,7 @@ async function writeText(run: ExplanationRun, runner: ModelRunner | null, evals:
   const coach = runner && !known ? await writeCoachText(run, runner, basis, bestUci, code) : null;
   if (!isCurrentRun(run)) return null;
   requireModel(run);
+  if (!coach && run.detail === 'short' && (await showEarlierText(run))) return null;
   const shown = showShortText(run, known ?? coach?.text ?? joinCodeText(code), basis, coach);
   if (run.detail === 'short') return shown;
 
@@ -817,6 +828,7 @@ async function writeText(run: ExplanationRun, runner: ModelRunner | null, evals:
   const next = canGoOn ? await writeCoachNext(run, runner, basis, bestUci, shown.text, walks) : null;
   if (!isCurrentRun(run)) return null;
   requireModel(run);
+  if (!coach && !next && (await showEarlierText(run))) return null;
   const text = [shown.text, next ?? joinWalks(walks)].filter(Boolean).join('\n\n');
   renderCommentary(text, run.moveCtx);
   return { ...shown, text };

@@ -457,7 +457,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('shows the text from code when the model gives no text', async () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
-    mockGenerate.mockResolvedValueOnce({ text: '' }).mockResolvedValueOnce({ text: '' });
+    for (let i = 0; i < 4; i++) mockGenerate.mockResolvedValueOnce({ text: '' });
     document.getElementById('btn-explain-move')!.click();
     const text = () => document.getElementById('output-text')!.textContent;
     await vi.waitFor(() => expect(text()).toBe(CODE_TEXT));
@@ -2697,7 +2697,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(text('output-text').startsWith(short)).toBe(true);
         expect(text('output-text').slice(short.length)).toMatch(/White .* with \S+\./);
         expect(text('btn-more-detail')).toBe('Shorter');
-        expect(mockGenerate).toHaveBeenCalledTimes(4);
+        expect(mockGenerate).toHaveBeenCalledTimes(8);
       });
 
       it('shows the words of the model when they match the notes, and keeps them in the longer text', async () => {
@@ -2716,11 +2716,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(text('output-text')).toBe(`${words}${next}`);
       });
 
-      it('tries once more after a false text, and then shows the text from code', async () => {
+      it('tries four times after false texts, and then shows the text from code', async () => {
         mockGenerate.mockImplementation(say('White pins the queen with Bb5 and wins a rook.'));
         click('btn-explain-move', 1);
         await settle(60);
-        expect(mockGenerate.mock.calls.map((call: any[]) => call[2].temperature)).toEqual([0, 0.7]);
+        expect(mockGenerate.mock.calls.map((call: any[]) => call[2].temperature)).toEqual([0, 0.7, 0.7, 0.7]);
         expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
       });
 
@@ -2750,6 +2750,18 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         click('btn-regenerate', 1);
         await settle(60);
         expect(text('output-text')).toBe('With Bb5, White develops the bishop.');
+      });
+
+      it('keeps the text when Regenerate finds no better words', async () => {
+        mockGenerate.mockImplementationOnce(say('White simply develops the bishop with Bb5.'));
+        click('btn-explain-move', 1);
+        await settle(60);
+        mockGenerate.mockImplementation(say('White pins the queen with Bb5 and wins a rook.'));
+        click('btn-regenerate', 1);
+        await settle(60);
+        expect(mockGenerate).toHaveBeenCalledTimes(5);
+        expect(text('output-text')).toBe('White simply develops the bishop with Bb5.');
+        expect((el('btn-regenerate') as HTMLButtonElement).disabled).toBe(false);
       });
 
       it('explains a position without the model', async () => {
