@@ -194,6 +194,8 @@ function findWrongStandings(text: string, source: string): string[] {
     const word = size === 'clear' ? 'clearly better' : size === 'slight' || size === 'small' ? 'slightly better' : 'winning';
     if (!told.has(`${side} ${word}`)) problems.push(`side ${side} ${word}`);
   }
+  // "Black keeps a reasonable edge", when White is better
+  for (const [, side] of text.matchAll(/\b(White|Black) (?:maintains|has|holds|keeps|enjoys|retains|gets) (?:an?|the|some|\w+'s) (?:\w+ )?(?:advantage|edge|lead)\b/g)) if (told.size > 0 && !isAhead(side)) problems.push(`side ${side} ahead`);
   if (/\b(?:clearly|slightly) better,? and (?:is |now |still )*winning/.test(text)) problems.push('two standings');
   if (/(White|Black)'s position is[^.]* for (?!\1)(White|Black)/.test(text)) problems.push('muddled');
   return problems;

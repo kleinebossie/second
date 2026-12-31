@@ -61,6 +61,7 @@ describe('check of what the model says', () => {
     ['no better move', 'Bf4 loses the pawn on e4, which was under attack, to Bxe4.', 'lost best move'],
     ['a move of the other player', 'Black plays Bd3 to protect the pawn on e4. It was under attack and lost after Bxe4.', 'side Black Bd3'],
     ['another evaluation', 'Bf4 loses the attacked pawn on e4 to Bxe4. Bd3 protects it, and Black is slightly better.', 'side Black slightly better'],
+    ['an edge for the wrong side', 'Bf4 loses the attacked pawn on e4 to Bxe4. Bd3 protects it, and Black keeps a reasonable edge.', 'side Black ahead'],
     ['the reader as a player', 'You lose the attacked pawn on e4 to Bxe4. Bd3 protects it.', 'says you'],
   ])('finds %s', (_name, text, problem) => {
     expect(checkCoachText(MOVE, text)).toContain(problem);

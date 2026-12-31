@@ -71,7 +71,7 @@ function findCommonSlips(text: string, notes: string, shown = ''): string[] {
   if (has(text, '\\bhits with\\b', '\\bcatches it with\\b', '\\bGetting the king to safety is (?:the|a)\\b', "\\bthat's the main idea\\b", '\\bwins? them for\\b', '\\bplays it otherwise\\b', '\\ba pair of bishops\\b', '\\broom for \\S+ exists\\b', '\\bfor a moment\\b', '\\bking is gone\\b')) problems.push('odd words');
   // "White takes dxe6", "Black takes Rd8"
   if (new RegExp(`\\btak(?:es?|ing) (?:back )?(?=\\S*[KQRBNOx])${SAN}`).test(text)) problems.push('takes a move');
-  problems.push(...findWrongIt(text, notes));
+  problems.push(...findWrongIt(text, notes), ...findTurnedFacts(text, notes));
   // "White offers a queen trade with Qg3+", when Qg3 is no check
   for (const [named] of text.matchAll(new RegExp(`${SAN}[+#]`, 'g'))) if (!`${shown} ${notes}`.includes(named) && new RegExp(`(?<!\\w)${escapeRe(bare(named))}(?![\\w+#-])`).test(notes)) problems.push('no check');
   // "Qg4 to grab a pawn before Qxh5 comes in", when Qxh5 is what takes the pawn
@@ -128,6 +128,26 @@ function findCommonSlips(text: string, notes: string, shown = ''): string[] {
       if (/\bstop(?:s|ping)?\b/.test(part) && moves.length > 0 && !moves.some((san) => stoppers.has(san))) problems.push('wrong stop');
     }
   }
+  return problems;
+}
+
+/** Slips about who takes what, who attacks what, and who was already better. */
+function findTurnedFacts(text: string, notes: string): string[] {
+  const problems: string[] = [];
+  // "Rxf2 to take the queen with Kxf2", when Kxf2 takes the rook
+  for (const [, role, back] of notes.matchAll(new RegExp(`takes the (?:unprotected )?(${ROLE}) on [a-h][1-8](?: with ${SAN})?, and (?:White|Black) takes back with (${SAN})`, 'g'))) {
+    // Both sides can take with a move of the same name
+    if (movesOf(notes).filter((san) => san === bare(back)).length > 1) continue;
+    if (new RegExp(`\\b(?:takes?|taking|grabs?|wins?) (?:the|that|a) ${role}(?: on [a-h][1-8])? with ${escapeRe(bare(back))}(?!\\w)`).test(text)) problems.push(`${bare(back)} takes another piece`);
+  }
+  // "Nxd4 to harass that c2 pawn", when Nxd4 takes the knight that attacks it
+  for (const [, square] of notes.matchAll(/takes the \w+ on [a-h][1-8] that attacks the \w+ on ([a-h][1-8])/g)) if (new RegExp(`\\bto (?:harass|attack|hit|target|pressure|threaten|eye) [^.,]{0,14}\\b${square}\\b`).test(text)) problems.push(`attacks its own ${square}`);
+  // "Bh6 to drive the bishop away", when that is the bishop that moves
+  for (const [, role] of notes.matchAll(new RegExp(`moves the (${ROLE}) out of danger`, 'g'))) if (!new RegExp(`(?:attacks|chases away|drives away|challenges) the ${role}`).test(notes) && new RegExp(`\\b(?:drive|chase|kick|push)s? (?:the|that) ${role} away\\b`).test(text)) problems.push(`drives away its own ${role}`);
+  // "kept White better instead of losing", "allowing White to stay clearly better" from an equal position
+  if (/\bbetter,? (?:instead of|rather than|and not) losing\b/.test(text)) problems.push('better or losing');
+  if (/keeps the position about equal/.test(notes) && /\b(?:allow|let)(?:s|ing|ting)? (?:White|Black) (?:to )?(?:stay|remain|keep)\b/.test(text)) problems.push('stays what it was not');
+  for (const [, side] of text.matchAll(/\b(White|Black) (?:to )?takes? the lead\b/g)) if (new RegExp(`${side} would (?:still )?be (?:clearly |slightly )?(?:better|winning)|keeps ${side} `).test(notes)) problems.push(`${side} had the lead`);
   return problems;
 }
 

@@ -35,6 +35,11 @@ describe('slips in the short text', () => {
     ['starts with another', 'White misses a mate in 4 with Qd5 starting Ka4.', { san: 'Ka4', side: 'White', source: 'Ka4 misses a mate in 4, starting with Qd5.' }],
     ['lost Qa6', 'White should play Ne2, which would lose the queen after Qxa6.', { san: 'Ne2', side: 'White', source: 'The best move is Ne2. After Qa6, Black loses the queen and a knight to Qxa6.' }],
     ['allows, not stops', 'White should play Ne2, forbidding Qxa6 from taking the queen.', { san: 'Ne2', side: 'White', source: 'The best move is Ne2. After Qa6, Black loses the queen and a knight to Qxa6.' }],
+    ['Kxf2 takes another piece', "That's why Rxf2 is the only good choice to take the queen with Kxf2.", { san: 'Rxf2', source: 'Rxf2 takes the queen on f2, and White takes back with Kxf2.' }],
+    ['attacks its own c2', 'White takes the knight with Nxd4 to harass that c2 pawn.', { san: 'Nxd4', side: 'White', source: 'Nxd4 takes the knight on d4 that attacks the pawn on c2, and Black takes back with Bxd4.' }],
+    ['better or losing', 'Nd7 was better to challenge that knight, which would have kept White better instead of losing.', { san: 'Qg7', bestSan: 'Nd7' }],
+    ['stays what it was not', 'Qa5+ is an inaccuracy, allowing White to stay clearly better.', { san: 'Qa5+', bestSan: 'Nd7', source: 'The best move is Nd7, which keeps the position about equal.' }],
+    ['White had the lead', 'Black missed Kxg7, but Rc8 lets White take the lead and win.', { san: 'Rc8', bestSan: 'Kxg7', source: 'White is now winning. With Kxg7, White would be better, but not winning.' }],
     ['not in the notes', 'Developing two minor pieces while playing Ng4 is difficult.', { san: 'Ng4', source: 'Ng4 does not help development.' }],
   ])('finds %s', (problem, text, input) => {
     expect(findShortSlips(text, inputOf(input))).toContain(problem);
@@ -98,6 +103,10 @@ describe('slips in the longer text', () => {
     ['invented try', 'White stops it with Qf3 when Black tries to push c5.', walkOf('White stops Black from playing c5 with Qf3.', 'Qf3')],
   ])('finds %s', (problem, text, walk) => {
     expect(findNextSlips(text, '', [walk])).toContain(problem);
+  });
+
+  it('finds who drives a piece away', () => {
+    expect(findNextSlips('White can play Bh6 to drive the bishop away, and Black plays Re8.', '', [walkOf('White moves the bishop out of danger and attacks the rook on f8 with Bh6. Black plays Re8.', 'Bh6', 'Re8')])).toContain('drives away its own bishop');
   });
 
   it('accepts the same words when they are right', () => {
