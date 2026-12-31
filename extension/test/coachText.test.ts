@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkCoachText, checkNextText } from '../src/core/coachCheck.js';
 import { type CoachInput, formatCoachPrompt, formatNextNotes, formatNotes } from '../src/core/coachNotes.js';
-import { tidyCoachText } from '../src/core/coachTidy.js';
+import { mendCoachText, tidyCoachText } from '../src/core/coachTidy.js';
 import type { Walk } from '../src/core/walkthrough.js';
 import texts from './helpers/coachTexts.json' with { type: 'json' };
 
@@ -51,6 +51,26 @@ describe('notes for the model', () => {
     const source = 'The move Ne5 is a blunder because it lets Black play f6, which attacks the knight on e5. Now the position is about equal. The best move is f5, which threatens to win the queen with f6 and keeps White winning.';
     const input: CoachInput = { ...MOVE, fenBefore: 'r4rk1/pbn1qppp/4p3/1p6/1PNN1P2/P1P3QP/6P1/4RRK1 w - - 0 24', uci: 'c4e5', san: 'Ne5', bestSan: 'f5', verdict: 'Blunder', source };
     expect(checkCoachText(input, 'Black can just play f6 to attack that knight because White played Ne5. The position is equal now, but White should have played f5 to threaten the queen with f6.')).toEqual([]);
+  });
+
+  it('keeps the king in an attack on the king', () => {
+    const source = 'The move exd4 is a blunder because it does not stop Qa4, which joins the knight on b5 in the attack on the king. White is now winning. The best move is e4, which threatens to win a bishop with exd3, although White is still slightly better.';
+    const input: CoachInput = { ...MOVE, fenBefore: '1k1r1b1r/1bp1qppp/1p3n2/1N1pp3/1P1P4/P2BP3/3P1PPP/R1BQ1RK1 b - - 0 13', uci: 'e5d4', san: 'exd4', side: 'Black', bestSan: 'e4', verdict: 'Blunder', source };
+    expect(checkCoachText(input, 'exd4 is a blunder because it does not stop Qa4, which joins the knight on b5. White is winning now, but e4 was better to threaten win the bishop with exd3.')).toEqual(expect.arrayContaining(['lost the king', 'grammar']));
+    expect(checkCoachText(input, 'exd4 is a blunder because it does not stop Qa4, which joins the knight on b5 in the attack on the king. White is winning now, but e4 was better to threaten the bishop with exd3.')).toEqual([]);
+  });
+
+  it('knows that the reply is about the move that was played', () => {
+    const source = "The move Rxc2 is a blunder. White's best reply is Ra1, which takes the open a-file and prepares Ra8+. Black is now only slightly better. The best move is Bxc2, which keeps Black winning.";
+    const input: CoachInput = { ...MOVE, fenBefore: '6k1/3n1p1p/4p3/8/3B4/2PbKP2/1rB3PP/2R5 b - - 8 28', uci: 'b2c2', san: 'Rxc2', side: 'Black', bestSan: 'Bxc2', verdict: 'Blunder', source };
+    expect(checkCoachText(input, 'Rxc2 is a blunder. White should play Ra1 to take the a-file and prepare Ra8+, which would leave Black only slightly better. Bxc2 was the better way to keep the win.')).toEqual([]);
+    expect(checkCoachText(input, 'Rxc2 is a blunder. White can play Ra1 to take the a-file and prepare Ra8+. Bxc2 would leave Black only slightly better.')).toContain('standing of the other move Black slightly better');
+  });
+
+  it('mends slips that have one right form', () => {
+    expect(mendCoachText('e4 was better to threaten win the bishop\n with exd3.')).toBe('e4 was better to threaten to win the bishop with exd3.');
+    expect(mendCoachText('Black gives up a pair of bishops with Bxf3.')).toBe('Black gives up the pair of bishops with Bxf3.');
+    expect(mendCoachText('White threatens to win a pawn and takes on e5.')).toBe('White threatens to win a pawn and takes on e5.');
   });
 
   it('keeps the point of a check that wins nothing', () => {

@@ -4,7 +4,7 @@ import type { ModelRunner } from '../runtime/modelRunner.js';
 import type { GenerationMetrics } from '../runtime/tokenStream.js';
 import { checkCoachText, checkNextText } from '../core/coachCheck.js';
 import { type CoachInput, type CoachTask, coachMessage, formatCoachPrompt, formatNextNotes, formatNotes } from '../core/coachNotes.js';
-import { tidyCoachText } from '../core/coachTidy.js';
+import { mendCoachText, tidyCoachText } from '../core/coachTidy.js';
 import type { CodeText } from '../core/openingSentence.js';
 import type { Walk } from '../core/walkthrough.js';
 import { SYSTEM_MESSAGE } from '../../../core/ts/src/prompt.js';
@@ -52,7 +52,7 @@ async function ask(run: ExplanationRun, runner: ModelRunner, task: CoachTask, no
       const writing = runner.generate(prompt, () => {}, { maxTokens, temperature, userMessage: coachMessage(notes, task), systemMessage: SYSTEM_MESSAGE });
       const result = await Promise.race([writing, late]);
       if (!result || !isCurrentRun(run)) return null;
-      const text = result.text.replace(/\s+/g, ' ').trim();
+      const text = mendCoachText(result.text);
       if (/[.!?]$/.test(text) && check(text).length === 0) return { text, prompt, metrics: result.metrics };
     }
   } catch (err) {

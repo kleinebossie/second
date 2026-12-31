@@ -16,3 +16,11 @@ export function tidyCoachText(text: string): string {
   const isClumsy = tidy.split(/(?<=[.!?])\s+/).some((sentence) => (sentence.match(new RegExp(`, ${LINK} `, 'g')) ?? []).length > 1);
   return isClumsy || tidy.split(/\s+/).length < MIN_WORDS ? text : tidy;
 }
+
+/** Small slips of the model that have only one right form. The checks read the text after this. */
+export const mendCoachText = (text: string): string =>
+  text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b(threaten(?:s|ing)?) (?=(?:win|take|trap|grab)\b)/g, '$1 to ')
+    .replace(/\b(giv(?:es?|ing)|gave) up a pair of bishops\b/g, '$1 up the pair of bishops');

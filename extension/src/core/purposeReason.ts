@@ -8,6 +8,7 @@ import { type Color, isNormal, type NormalMove, type Role } from 'chessops/types
 import { makeSquare, opposite, parseSquare, parseUci, squareFile } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
+import { chasesToEdge, findKingAttack, findTrap, isTrapAfter, opensCentre } from './boardReason.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line, takenAt } from './claimBoard.js';
 import { nextCheck } from './followUp.js';
 import { formatLine, type GamePly } from './gameReview.js';
@@ -119,6 +120,9 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   const line = followLine(pos, uciMoves.slice(0, 3));
   if (!line.moves[0]) return null;
   const [first, reply, second] = line.moves;
+  const trap = findTrap(pos, uciMoves);
+  const caught: Purpose | null = trap && { kind: 'attacks', weight: 3, ...trap };
+  if (caught && !skip(caught)) return caught;
   // A piece that is taken right away does nothing more than that
   const isTaken = reply?.to === first.to || (reply !== undefined && line.all[2] !== undefined && !line.all[2].board[pos.turn].has(first.to) && reply.to !== first.to);
   // An open way is worth nothing to a bishop that falls
@@ -134,6 +138,14 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   // The bishop goes on with the next move, so it does not keep the pin
   const isPassing = ({ kind, text }: Purpose): boolean => kind === 'pins' && text.startsWith('keeps ') && second?.from === first.to;
   const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && !falls(purpose) && !isPassing(purpose) && (isTaken ? LAST_DEEDS.includes(purpose.kind) : purpose.kind !== 'sacrifice')) ?? takesPawn;
+  const attack = (top?.weight ?? 0) < 2.6 ? findKingAttack(pos, uciMoves) : null;
+  if (attack) return { kind: 'aims', weight: 2.6, text: attack };
+  if (top?.kind === 'break') {
+    const chase = chasesToEdge(pos, uciMoves);
+    const centre = top.text.startsWith('challenges') ? opensCentre(pos, uciMoves) : null;
+    if (chase) return { ...top, weight: 2.4, text: chase };
+    if (centre) return { ...top, weight: 2.4, text: centre };
+  }
   // exf4 is no trade when nobody takes back
   if (top?.kind === 'trade' && reply && reply.to !== first.to && !/queens/.test(top.text)) top.text = `takes the ${capturedRole(pos, first)} on ${makeSquare(takenAt(pos, first))}`;
   const won = second && wonNext(line, uciMoves);
@@ -197,6 +209,8 @@ const formatStart = (fen: string, pos: Chess, uciMoves: string[]): string => {
 };
 
 /** In a won or lost position, even a piece hardly changes the win chance. */
+/** Win chance that an attack on the king has to cost. */
+const MIN_ATTACK_GAP = 12;
 const MIN_JUMP = 200;
 function isBigJump(score: EngineScore, usual: EngineEval, side: Color): boolean {
   const base = usual.pvs[0]?.score;
@@ -255,7 +269,8 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const isReal = async (purpose: Purpose, pos: Chess, first: NormalMove, base: number): Promise<boolean> => {
     // A piece is only saved when Stockfish would take it
     if (purpose.kind === 'saves' && pos === start && skipped?.pvs[0]) return skipped.pvs[0].moves.slice(0, 5).some((uci, i) => i % 2 === 0 && uci.slice(2, 4) === makeSquare(first.from));
-    if (!['attacks', 'fork', 'hits pinned'].includes(purpose.kind)) return true;
+    // The line has shown already that a trapped piece falls
+    if (!['attacks', 'fork', 'hits pinned'].includes(purpose.kind) || purpose.text.startsWith('traps ')) return true;
     const quiet = after(pos, first);
     const again = withTurn(quiet, pos.turn);
     const moves = pos === start ? bestLine : replyLine;
@@ -289,8 +304,16 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const ownKinds = new Set(own.map((purpose) => purpose.kind));
   const betterIdea = await provenIdea(start, bestLine, bestChance, (purpose) => ownKeys.has(keyOf(purpose)) || (purpose.kind === 'defends' && purpose.square === played.from) || (purpose.kind === 'saves' && next.board[mover].has(best.from) && !isEnPrise(next, best.from)) || (GENERAL.includes(purpose.kind) && ownKinds.has(purpose.kind)));
   const takesBack = reply.to === played.to && capturedRole(start, played) !== undefined;
+  // The same piece is trapped after the better move
+  const isNoTrap = ({ square, text }: Purpose): boolean => text.startsWith('traps ') && square !== undefined && isTrapAfter(afterBest, reply, square);
   const replyIdea = await provenIdea(next, replyLine, 100 - playedChance, (purpose) =>
-    (!isOwnFault && (purpose.kind === 'plan' || samePurposes.has(keyOf(purpose)))) || COMMON_REPLIES.includes(purpose.kind) || (takesBack && ['wins', 'trade'].includes(purpose.kind)));
+    isNoTrap(purpose) || (!isOwnFault && !purpose.text.startsWith('traps ') && (purpose.kind === 'plan' || samePurposes.has(keyOf(purpose)))) || COMMON_REPLIES.includes(purpose.kind) || (takesBack && ['wins', 'trade'].includes(purpose.kind)));
+  // A queen that comes in next to the king says more than what the better move does
+  const attack = isOwnFault && gap >= MIN_ATTACK_GAP && (replyIdea?.weight ?? 0) < 2.9 ? findKingAttack(next, replyLine) : null;
+  if (attack) {
+    const isOld = !passed.isCheck() && passed.isLegal(reply) && isStillThreat(next, reply);
+    return { kind: isOld ? 'ignores' : 'lets', text: `${isOld ? 'does not stop' : `lets ${mover === 'white' ? 'Black' : 'White'} play`} ${replySan}, which ${attack}`, line: replyMoves };
+  }
   // What the best move spoils too is not the difference
   const damageKey = (purpose: Purpose): string => (purpose.kind === 'leaves' ? keyOf(purpose) : purpose.kind);
   const sameDamage = new Set(damageOf(start, best).map(damageKey));
@@ -319,8 +342,8 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     if (kind === 'wins' && role && answer && answer.to !== reply.to && capturedRole(after(next, reply), answer) === role) {
       return { kind: 'lets', instead, text: `lets ${opponent} trade ${role}s with ${replySan}`, line: replyMoves };
     }
-    const deed = sharpenAttack(text, after(next, reply));
-    const now = kind === 'plan' || deed !== text ? null : departed(start, played, reply, square);
+    const deed = text.startsWith('traps ') ? (findTrap(next, replyLine, played.to)?.text ?? text) : sharpenAttack(text, after(next, reply));
+    const now = kind === 'plan' || kind === 'break' || deed !== text ? null : departed(start, played, reply, square);
     const follow = kind === 'plan' ? `, to follow with ${text}` : `, which ${now ? deed.replace(/ that (?:attacks|gives) .*$/, '') : deed}${now ? ` ${now}` : ''}`;
     const guard = pinnedGuard(after(next, reply), reply.to)?.replace('take back.', role ? 'take back' : 'take it');
     return { kind: 'lets', instead, isMinor: weight < 2 || takesBack, text: `lets ${opponent} play ${replySan}${follow}${guard ? `. ${guard}` : ''}`, line: replyMoves };

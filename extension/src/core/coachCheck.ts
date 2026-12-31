@@ -172,6 +172,8 @@ function findLosses(text: string, input: CoachInput, source: string): string[] {
   // A pawn move looks like a square, so the loop above skips it. As the only reason, it has to stay
   const reply = /best reply is ([a-h][1-8]),/.exec(main)?.[1];
   if (reply && !moves.has(reply)) problems.push(`lost ${reply}`);
+  // "joins the knight on b5 in the attack on the king": without the king, this says nothing
+  if (/ in the attack on the king/.test(main) && !/\bking\b/.test(text)) problems.push('lost the king');
   // The point of a check that wins nothing is the move after it
   const plan = input.bestSan?.endsWith('+') ? new RegExp(`^The best move is \\S+, to follow with (${SAN})`).exec(better)?.[1] : null;
   if (plan && !moves.has(bare(plan))) problems.push(`lost ${bare(plan)}`);
@@ -221,9 +223,10 @@ function findSwappedStanding(text: string, { bestSan, isPosition, san, source }:
   // "White can play g4, which would leave White clearly better" is about the move that was played
   const reply = /best reply is (\S+?)[+#]?,/.exec(source)?.[1];
   const now = [...read(sentences.filter((sentence) => !isBetter(sentence)))].find((entry) => entry !== 'equal');
-  const played = reply && now ? new RegExp(`(?<=${escapeRe(reply)}[+#]?)(?:, which)? would leave ${now}`) : /(?!)/;
+  const isPlayedLine = (sentence: string): boolean => reply !== undefined && sentence.includes(reply) && !sentence.includes(bare(bestSan));
+  const other = sentencesOf(text).map((sentence) => (now && isPlayedLine(sentence) ? sentence.replace(new RegExp(`would leave (${now.split(' ')[0]}) (?:only |still )?${now.slice(6)}`), '') : sentence)).join(' ');
   const said = [
-    ...text.replace(played, '').matchAll(new RegExp(`would(?:'ve| have)?(?: \\w+)? (?:keep|kept|leave|left) (White|Black|it|things|the game|the position)(?: still| only| just)? (${STANDING}|equal|even|balanced)\\b(?: for (White|Black))?`, 'g')),
+    ...other.matchAll(new RegExp(`would(?:'ve| have)?(?: \\w+)? (?:keep|kept|leave|left) (White|Black|it|things|the game|the position)(?: still| only| just)? (${STANDING}|equal|even|balanced)\\b(?: for (White|Black))?`, 'g')),
     ...text.matchAll(new RegExp(`(White|Black|position|it) would(?:'ve| have)?(?: \\w+)? (?:be|been|stay|stayed)(?: still| only| just)? (${STANDING}|equal|even|balanced)\\b`, 'g')),
   ];
   return said.flatMap(([, subject, word, owner]) => {

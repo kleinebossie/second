@@ -64,7 +64,7 @@ function findCommonSlips(text: string, notes: string, shown = ''): string[] {
   // "stop the mate with Qc8+", when the notes have Qc8#
   for (const [, san] of text.matchAll(new RegExp(`\\b(?:mate|checkmate) with (${SAN}\\+)`, 'g'))) if (notes.includes(`${bare(san)}#`)) problems.push('mate as check');
   // "Black can uncovers an attack"
-  if (MODAL_RE.test(text)) problems.push('grammar');
+  if (MODAL_RE.test(text) || /\bthreaten(?:s|ing)? (?:win|take|trap|play|grab)\b/.test(text)) problems.push('grammar');
   // "Kh1 to tuck it away" after a sentence about the knight
   for (const sentence of sentencesOf(text)) if (/\btuck(?:s|ing)? (?:it|them|that) away\b/.test(sentence) && !/\bking\b[^.]*\btuck/.test(sentence)) problems.push('tucks what');
   // "threatening Qc8# check", "White takes Nxb5 with Nxb5", "g3 and room for Bg2"
