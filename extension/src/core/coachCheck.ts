@@ -6,6 +6,7 @@ import type { NormalMove } from 'chessops/types';
 import { parseUci } from 'chessops/util';
 import { bare, escapeRe, findFalseLink, findFiller, findLostThread, findMixedSides, findNoSide, NOT_A_SQUARE, type Owners, SAN, type Side } from './coachFlow.js';
 import { type CoachInput, formatNotes, notesOf, sentencesOf } from './coachNotes.js';
+import { findNextSlips, findShortSlips } from './coachSlips.js';
 import { withTurn } from './movePurpose.js';
 import type { Walk } from './walkthrough.js';
 import { readFen } from './moveReason.js';
@@ -186,6 +187,7 @@ function findWrongStandings(text: string, source: string): string[] {
   for (const [, side, word] of text.matchAll(said)) {
     if (word !== 'about equal' && !told.has(`${side} ${word}`) && !(word === 'better' && isAhead(side))) problems.push(`side ${side} ${word}`);
   }
+  for (const [, side] of text.matchAll(/(White|Black)(?:'s| is| stays| remains)(?: \w+){0,3} worse\b/g)) if (!isAhead(otherSide(side as Side))) problems.push(`side ${side} worse`);
   const edge = /\b(White|Black)(?:'s)? (?:maintains|has|holds|keeps|enjoys|retains|gets|with) (?:\w+ )?(clear|slight|small|winning|big|decisive)(?: \w+)? (?:advantage|edge)/g;
   for (const [, side, size] of text.matchAll(edge)) {
     const word = size === 'clear' ? 'clearly better' : size === 'slight' || size === 'small' ? 'slightly better' : 'winning';
@@ -367,6 +369,8 @@ function findWrongTime(text: string, input: CoachInput): string[] {
 const FIRST_RE = /\b(?:after|once|when|if|following|against|answers?|to|meets?|instead of)\s+(?:\w+(?:'s)?\s+)?$/i;
 
 /** The moves of a line come in the order in which they are played, except in "White takes with Bxd5 after Rf8". */
+const countOf = (text: string, san: string): number => text.split(new RegExp(`(?<!\\w)${escapeRe(san)}(?!\\w)`)).length - 1;
+
 function findWrongOrder(text: string, walks: Walk[]): string[] {
   const problems: string[] = [];
   const names = walks.map(({ moves }) => moves.map(({ san }) => bare(san)));
@@ -378,6 +382,8 @@ function findWrongOrder(text: string, walks: Walk[]): string[] {
     for (let k = 1; k < said.length; k++) {
       // "Black plays Qd8, which prepares f5" names a move before its turn
       if (said[k].last < said[k - 1].at && !FIRST_RE.test(text.slice(0, said[k - 1].at))) problems.push(`order ${said[k - 1].san} ${said[k].san}`);
+      // "White blocks with Qd2 and offers a trade with Qxc3", when Qxc3 comes two moves later and is told there too
+      else if (said[k].at < said[k - 1].at && countOf(text, said[k].san) > Math.max(1, countOf(walks[i].text, said[k].san))) problems.push(`early ${said[k].san}`);
     }
   }
   return problems;
@@ -405,6 +411,7 @@ export function checkNextText(input: CoachInput, walks: Walk[], text: string): s
     ...findWrongHanging(text, allowed),
     ...findMixedSides(text, owners),
     ...findLostThread(text, `${input.source} ${input.san}`, walks),
+    ...findNextSlips(text, input.source, walks),
     ...findFiller(text, allowed),
     ...findNoSide(text),
     ...findBadStyle(text, MAX_NEXT_WORDS),
@@ -431,6 +438,7 @@ export function checkCoachText(input: CoachInput, text: string): string[] {
     ...findWrongRank(text, input),
     ...findMixedSides(text, owners),
     ...findFalseLink(text, source),
+    ...findShortSlips(text, { ...input, source }),
     ...findFiller(text, source),
     ...findNoSide(text),
     ...findBadStyle(text),

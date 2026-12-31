@@ -50,7 +50,7 @@ export function findFiller(text: string, notes: string): string[] {
 
 /** "White follows with h4 and Kg8": the second move is not White's. */
 export function findMixedSides(text: string, owners: Owners): string[] {
-  const pair = new RegExp(`\\b(White|Black)\\b(?!'s)((?:(?!\\b(?:White|Black|after|against|stop|because|when|if|threat\\w*)\\b)[^.;,])*?)(${SAN})((?:,? and(?: then)?|,? then) (${SAN}))+`, 'gi');
+  const pair = new RegExp(`\\b(White|Black)\\b(?!'s)((?:(?!\\b(?:White|Black|after|against|stop|because|when|if|threat\\w*)\\b)[^.;,])*?)(${SAN})((?:,? and(?: then)?|,? then| before(?: playing)?) (${SAN}))+`, 'gi');
   return [...text.matchAll(pair)].flatMap(([all, side]) =>
     findMoves(all).filter(({ san }) => owners.has(san) && !owners.get(san)!.has(side as Side)).map(({ san }) => `side ${side} and ${san}`)
   );
