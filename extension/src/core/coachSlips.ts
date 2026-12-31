@@ -22,6 +22,7 @@ const EMPTY_AIMS = [
 /** Slips that can be in every kind of text. */
 function findCommonSlips(text: string, notes: string): string[] {
   const problems: string[] = [];
+  if (/<\/?\w|<\|/.test(text)) problems.push('has a tag');
   if (has(text, '\\b(?:White|Black)\'ll\\b', '\\bplays something else\\b', `\\beven if ${SAN}\\S* follows\\b`, `\\bOtherwise, ${SAN}\\S* leaves\\b`, `\\bchased by ${SAN}`)) problems.push('odd words');
   if (/\bcastles (?:with )?O-O/.test(text)) problems.push('castles twice');
   if (/\b(?:grab|take|win|pick up)s? both\b/.test(text) && !/ both\b/.test(notes)) problems.push('takes both');
@@ -74,6 +75,10 @@ export function findNextSlips(text: string, source: string, walks: Walk[]): stri
     const isBack = walks.some(({ moves }) => moves.some((move, i) => bare(move.san) === name && (i > 0 ? moves[i - 1].san : source).includes(`x${name.slice(-2)}`)));
     if (!isBack && !new RegExp(`back with ${escapeRe(name)}(?!\\w)`).test(`${notes} ${source}`)) problems.push('takes back nothing');
   }
+  // The model starts over: "If it were f5 instead, White would play Bc2. With f5 instead, White plays Bc2"
+  const [said, told] = [movesOf(text), movesOf(notes)];
+  const countIn = (moves: string[], san: string): number => moves.filter((other) => other === san).length;
+  if ([...new Set(said)].filter((san) => countIn(said, san) > Math.max(1, countIn(told, san))).length >= 2) problems.push('told twice');
   // A move that is left out between two others makes the next one impossible to follow
   for (const { moves } of walks) {
     const said = moves.map(({ san }) => new RegExp(`(?<!\\w)${escapeRe(bare(san))}(?!\\w)`).test(text) || text.includes(`to ${bare(san).slice(-2)}`));
