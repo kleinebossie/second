@@ -137,6 +137,8 @@ export function preparesPush(start: Chess, uciMoves: string[]): string | null {
     if (isPush && roleAt(all[i], move.from) !== 'pawn' && !isLostThere(start, move)) continue;
     // The pawn falls there anyway
     if (all[i + 1] && isEnPrise(all[i + 1], move.to)) continue;
+    // Nothing can go to a square where an enemy piece still stands
+    if (all[1].board.has(move.to)) continue;
     if (!isPush || seenFrom(start, first.from).has(move.to) || !(seenFrom(all[i], first.to).has(move.to) || (all[i + 1] && seenFrom(all[i + 1], first.to).has(move.to)))) continue;
     if (attackersOf(all[i], move.to, opposite(start.turn)).length > 0) return `prepares ${makeSan(all[i], move)}`;
   }
@@ -151,6 +153,8 @@ export function headsFor(start: Chess, uciMoves: string[]): string | null {
   const i = moves.findIndex(({ from }, ply) => ply > 0 && ply % 2 === 0 && from === first.to);
   // A queen can go anywhere, so only her next move counts
   if (i < 0 || (i > 2 && roleAt(start, first.from) === 'queen') || moves.slice(1, i).some(({ to }) => to === first.to) || start.isLegal({ ...moves[i], from: first.from }) || moves[i].to === first.from) return null;
+  // Be3 and then back to f2: that is no plan
+  if (rowFor(moves[i].to, start.turn) < rowFor(first.to, start.turn) && rowFor(first.to, start.turn) < 4) return null;
   if (isEnPrise(withTurn(all[i], opposite(start.turn)), first.to) || all[i].isCheck() || capturedRole(all[i], moves[i])) return null;
   return `prepares ${makeSan(all[i], moves[i])}`;
 }

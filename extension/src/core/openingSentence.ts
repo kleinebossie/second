@@ -127,7 +127,10 @@ function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[
   const main = mainCapture(captures, text);
   if (!main) return `${text} after ${sans[0]}`;
   const double = findDoubleAttack(next, sans, main);
-  if (double) return `${text}. ${double.index > 0 ? `${nameOf(winner)} plays ${sans[0]} first, and then ` : ''}${sans[double.index]} ${double.text}`;
+  // Kg4 f5+ Bxf5+: without f5, the bishop has nothing to take there
+  const placeOf = (san?: string): string | undefined => /[a-h][1-8](?=\D*$)/.exec(san ?? '')?.[0];
+  const isInvited = double !== null && double.index === 2 && !sans[0].includes('x') && placeOf(sans[1]) === placeOf(sans[2]);
+  if (double && !isInvited) return `${text}. ${double.index > 0 ? `${nameOf(winner)} plays ${sans[0]} first, and then ` : ''}${sans[double.index]} ${double.text}`;
   const reply = readSan(next, sans[0]);
   if (reply && main.index > 0 && !capturedRole(next, reply)) {
     const after = next.clone();
@@ -525,6 +528,12 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
       if (threat && mate > 0 && mate <= MAX_MATE) return `${san} threatens checkmate${mate === 1 ? ' with' : ', starting with'} ${makeSan(withTurn(next, mover), threat)}.`;
     }
     const isEven = played !== null && capturedRole(start, played) === 'pawn' && balance(start, mover) < 0 && balance(next, mover) === 0;
+    // Re1+ skewers the queen, and only then a pawn walks in
+    const {
+      all,
+      moves: [, answered, second],
+    } = followLine(start, line.slice(0, 3));
+    if (gain === 'a new queen' && !how && second && second.to !== answered.to && capturedRole(all[2], second) === 'queen' && worthOf(roleAt(all[2], second.from)) < worthOf('queen')) return `${san} wins the queen on ${makeSquare(second.to)}, because ${makeSan(all[2], second)} comes next.`;
     if (isTakingBack || gain === 'a new queen' || (isEven && ONLY_PAWNS.test(gain))) return null;
     const taken = played ? capturedRole(start, played) : undefined;
     // Bxd2 Kxd2 is a trade. What falls after it is the gain, and that has its own sentence

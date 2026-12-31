@@ -1,6 +1,6 @@
 /** What a move does right now, in words. Every purpose is checked on the board, and the weight says what a coach would mention first. */
 
-import { attacks, between, kingAttacks, pawnAttacks, ray } from 'chessops/attacks';
+import { attacks, between, bishopAttacks, kingAttacks, pawnAttacks, ray } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import { SquareSet } from 'chessops/squareSet';
@@ -235,6 +235,9 @@ const offersTrade: Rule = ({ before, after, move, me, role, captured, opponent, 
   // A bishop likes to keep away from a knight
   const [bishop] = role === 'knight' ? fresh.intersect(after.board.pieces(opponent, 'bishop')) : [];
   if (bishop !== undefined && attackersOf(after, move.to, me).length > 0) return { kind: 'offers', weight: 2.15, text: `attacks the ${nameAt(after, bishop)}`, square: bishop };
+  // A knight far up the board is worth a move
+  const outpost = role === 'knight' && attackersOf(after, move.to, me).length > 0 ? [...fresh.intersect(after.board.pieces(opponent, 'knight'))].find((square) => rowFor(square, opponent) >= 4 && isFree(square)) : undefined;
+  if (outpost !== undefined) return { kind: 'offers', weight: 1.85, text: `challenges the ${nameAt(after, outpost)}`, square: outpost };
   return isNew && attackersOf(after, move.to, me).length > 0 ? { kind: 'offers', weight: 1.35, text: `offers a ${role} trade` } : null;
 };
 
@@ -293,6 +296,26 @@ const hindersPush: Rule = ({ before, me, opponent, move: { to }, role, captured 
     const isPush = [...before.board.pieces(opponent, 'pawn')].some((pawn) => squareFile(pawn) === squareFile(square) && passed.isLegal({ from: pawn, to: square }));
     const isHit = [...pawnAttacks(opponent, square).intersect(before.board[me])].some((piece) => !['pawn', 'king'].includes(roleAt(before, piece)));
     if (isPush && isHit && !pawnAttacks(opponent, square).intersects(before.board.pieces(me, 'pawn'))) return { kind: 'hinders', weight: 1.65, text: `makes it harder for ${opponent === 'white' ? 'White' : 'Black'} to play ${makeSquare(square)}`, square };
+  }
+  return null;
+};
+
+/** h6 "gives the bishop on g6 the square h7", when a pawn could trap it. */
+const givesFlight: Rule = ({ before, after, me, opponent, move: { from }, role, captured }) => {
+  if (role !== 'pawn' || captured || after.isCheck()) return null;
+  for (const bishop of before.board.pieces(me, 'bishop')) {
+    if (!bishopAttacks(bishop, before.board.occupied).has(from)) continue;
+    const isTrapped = (pos: Chess): boolean => {
+      const turn = withTurn(pos, opponent);
+      return !turn.isCheck() && [...pos.board.pieces(opponent, 'pawn')].some((pawn) => {
+        const push = squareInFront(pawn, opponent);
+        if (push === undefined || !pawnAttacks(opponent, push).has(bishop) || !turn.isLegal({ from: pawn, to: push })) return false;
+        const pushed = playMove(turn, { from: pawn, to: push }).after;
+        if (isEnPrise(pushed, push)) return false;
+        return [...seenFrom(pushed, bishop).diff(pushed.board[me])].every((square) => attackersOf(pushed, square, opponent).length > 0 && !(pushed.board[opponent].has(square) && square !== push && roleAt(pushed, square) !== 'pawn'));
+      });
+    };
+    if (isTrapped(before) && !isTrapped(after)) return { kind: 'air', weight: 2.4, text: `gives the ${nameAt(before, bishop)} the square ${makeSquare(from)}`, square: bishop };
   }
   return null;
 };
@@ -376,16 +399,17 @@ const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, is
 
 /** Kh8 "frees the bishop on g7 from the pin", when it stood between its king and a rook. */
 const unpins: Rule = ({ before, after, me, opponent, role, isCastling }) => {
-  if (role !== 'king' || isCastling || before.isCheck()) return null;
+  if (role !== 'king' || before.isCheck()) return null;
   const isPinned = (pos: Chess, square: Square): boolean => {
     const king = pos.board.kingOf(me)!;
     return [...pos.board[opponent]].some((from) => ['bishop', 'rook', 'queen'].includes(roleAt(pos, from)) && attacks(pos.board.get(from)!, from, SquareSet.empty()).has(king) && between(from, king).has(square) && between(from, king).intersect(pos.board.occupied).size() === 1);
   };
   const freed = [...before.board[me]].find((square) => !['king', 'pawn'].includes(roleAt(before, square)) && after.board[me].has(square) && isPinned(before, square) && !isPinned(after, square));
+  if (freed !== undefined && isCastling) return { kind: 'castles', weight: 2.55, text: `brings the king to safety and frees the ${nameAt(before, freed)} from the pin`, square: freed };
   return freed === undefined ? null : { kind: 'unpins', weight: 2.3, text: `frees the ${nameAt(before, freed)} from the pin`, square: freed };
 };
 
-const RULES = [unpins, captures, sacrifices, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, blocksCheck, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, hindersPush, pawnSpace, opensBishop, blocksPawn, getsBehind, pressure, kingMoves];
+const RULES = [unpins, captures, sacrifices, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, blocksCheck, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, givesFlight, hindersPush, pawnSpace, opensBishop, blocksPawn, getsBehind, pressure, kingMoves];
 
 function apply(rules: Rule[], pos: Chess, move: NormalMove): Purpose[] {
   if (!pos.board.has(move.from)) return [];

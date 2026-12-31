@@ -243,4 +243,21 @@ describe('what reviewers found wrong', () => {
     const texts = walkPosition(fen, { fen, depth: 16, source: 'local', pvs: [{ moves, score: { type: 'cp', value: 368 } }] }, '').map(({ text }) => text);
     expect(texts.join()).not.toContain('from castling');
   });
+
+  it('names the pin that castling ends', () => {
+    expect(textsOf('r3kb1Q/ppp1n2p/6p1/1q6/3p4/3P4/PP3PPP/R1B1R1K1 b q - 1 17', 'e8c8')[0]).toBe('brings the king to safety and frees the knight on e7 from the pin');
+  });
+
+  it('gives a bishop the square that it needs', () => {
+    const f4 = 'rn1q1rk1/bp3ppp/p1pp1nb1/8/2PP1PP1/1PN4P/P3N1B1/R1BQ1RK1 b - - 0 13';
+    expect(textsOf(f4, 'h7h6')).toContain('gives the bishop on g6 the square h7');
+    // Without the pawn on g4, f5 only loses a pawn
+    expect(textsOf(f4.replace('2PP1PP1', '2PP1P2'), 'h7h6')).not.toContain('gives the bishop on g6 the square h7');
+  });
+
+  it('challenges a knight far up the board, and prepares no pawn move to its square', () => {
+    const fen = 'rnbqkb1r/1pp1pppp/1n6/p3N3/P1PP4/8/1P3PPP/RNBQKB1R b KQkq - 0 7';
+    expect(textsOf(fen, 'b6d7')).toContain('challenges the knight on e5');
+    expect(preparesPush(readFen(fen)!, ['b6d7', 'e5f3', 'e7e5'])).toBeNull();
+  });
 });
