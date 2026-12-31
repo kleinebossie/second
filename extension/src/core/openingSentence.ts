@@ -14,7 +14,7 @@ import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
 import { findKeySquare } from './keySquare.js';
 import { type Purpose, type PurposeKind, attackedByCaptured, attackersOf, nameAt, purposesOf, roleAt, withTurn } from './movePurpose.js';
-import { chanceOf, findMoveReason, type MoveReason, mateFor, readFen, wasOnlyBestGood } from './moveReason.js';
+import { changes, chanceOf, findMoveReason, type MoveReason, mateFor, readFen, wasOnlyBestGood } from './moveReason.js';
 import { addsTo, comesAnyway, COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
 import { findRefutedCapture } from './refutedCapture.js';
 import { makesRoom, preparesPush, smallPurpose } from './smallPurpose.js';
@@ -637,6 +637,23 @@ function describeAllowed(plain: string, move: PlayedMove, after: EngineEval, pro
   return `${plain} because it lets ${nameOf(next.turn)} play ${san}${idea && idea.kind !== 'plan' && idea.weight >= MIN_SIMPLE_WEIGHT ? `, which ${idea.text}` : ''}.`;
 }
 
+/** "gives up a bishop for two pawns": the piece is taken, and only pawns come back. */
+function describeGift(move: PlayedMove, after: EngineEval): string | null {
+  const [start, next] = [readFen(move.fenBefore), readFen(move.fenAfter)];
+  const played = start && readMove(start, move.uci);
+  if (!start || !next || !played) return null;
+  const role = roleAt(start, played.from);
+  const line = followLine(next, after.pvs[0]?.moves.slice(0, 6) ?? []);
+  if (!['knight', 'bishop'].includes(role) || line.moves[0]?.to !== played.to) return null;
+  // Only the captures that follow each other belong to the deal
+  const plain = line.moves.findIndex((other, i) => capturedRole(line.all[i], other) === undefined);
+  const plies = plain < 0 ? line.moves.length : plain;
+  const { pieces, promotions } = changes({ all: [start, ...line.all], moves: [played, ...line.moves] }, plies + 1, start.turn);
+  const pawns = pieces.get('pawn') ?? 0;
+  const isOnlyPiece = [...pieces].every(([piece, count]) => piece === 'pawn' || count === (piece === role ? -1 : 0));
+  return promotions === 0 && isOnlyPiece && (pawns === 1 || pawns === 2) ? `gives up a ${role} for ${pawns === 1 ? 'a pawn' : 'two pawns'}` : null;
+}
+
 /** Code finds no reason: tell only what Stockfish shows. In that case a language model makes up a reason. */
 async function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
   const { after, before, move, san, verdict } = input;
@@ -648,6 +665,11 @@ async function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>, 
     const ignored = /^(\S+) stops (.*?'s threat) (?:to win (.*) with|of) (\S+)$/.exec(proven ?? '');
     const opening = ignored ? `${plain} because it does not stop ${ignored[2]} of ${ignored[4]}${ignored[3] ? `, which wins ${ignored[3]}` : ''}.` : `${plain}.`;
     const small = known && !/ (?:prepares|stops) /.test(known) ? `${known},` : ignored?.[1];
+    const gift = describeGift(move, after);
+    if (gift) {
+      const said = `${plain} because it ${gift}.`;
+      return { opening: said, closing: writeClosing({ ...input, opening: said, instead: proven }) ?? '' };
+    }
     const allowed = ignored ? null : describeAllowed(plain, move, after, proven);
     if (allowed) return { opening: allowed, closing: writeClosing({ ...input, opening: allowed, instead: proven }) ?? '' };
     const missed = /^(\S+) (threatens (?:checkmate|to win (?!a pawn|\w+ pawns)).*)$/.exec(proven ?? '');
