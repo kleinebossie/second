@@ -41,7 +41,7 @@ tags:
 
 # Second Demo
 
-Saved `Second-1.2-2B` examples plus optional in-browser inference (`wllama` + Stockfish WASM, `Second-1.3-0.8B`) for any PGN or FEN, with shareable `#preset=` and `#fen=&move=` links. No telemetry. Explanations come from a small AI model and can get details wrong.
+Saved `Second-1.2-2B` examples plus explanations for any PGN or FEN in the browser. Stockfish and code find the reason, and `Second-1.3-0.8B` (`wllama`, optional) puts it into natural words, with shareable `#preset=` and `#fen=&move=` links. No telemetry. Explanations come from a small AI model and can get details wrong.
 
 - **Chrome / Edge Extension:** [Chrome Web Store](https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb)
 - **Landing Page:** [kleinebossie.github.io/second](https://kleinebossie.github.io/second)

@@ -4,8 +4,8 @@
  * Supports:
  * 1. Instant <100 ms verified preset examples (zero model download).
  * 2. Shareable #preset= and #fen=&move= hash deep-links.
- * 3. Full client-side Stockfish WASM + Second-1.3-0.8B (wllama WASM) inference
- *    for any user-pasted PGN or FEN.
+ * 3. Stockfish WASM and code explain any pasted PGN or FEN. With Second-1.3-0.8B
+ *    (wllama WASM), the same text gets more natural words.
  */
 
 import { Chess } from 'chessops/chess';
@@ -13,12 +13,7 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { parsePgn, startingPosition } from 'chessops/pgn';
 import { makeSan, parseSan } from 'chessops/san';
 import { makeUci, parseUci } from 'chessops/util';
-import { type ClaimContext, createClaimGuard } from '../../../extension/src/core/claimGuard.js';
-import {
-  SYSTEM_MESSAGE,
-  buildPromptForInference,
-  type Verdict,
-} from '../../../extension/src/core/promptBuilder.js';
+import { SYSTEM_MESSAGE } from '../../../extension/src/core/promptBuilder.js';
 import { classifyMoveVerdict, evalToWhiteWinChance, formatEngineScore } from '../../../extension/src/core/analysisInsights.js';
 import { describeGameEnd } from '../../../extension/src/core/moveReason.js';
 import { StockfishEngine } from '../../../extension/src/engine/stockfish.js';
@@ -32,6 +27,7 @@ import {
   type DemoDetail,
   type DemoLevel,
 } from './deepLink.js';
+import { type Ask, findWalks, joinWalks, type Question, sayNext, sayShort, writeFromCode } from './explain.js';
 import { SVG_PIECES } from './pieces.js';
 import { INSTANT_PRESETS, type InstantPreset } from './presets.js';
 
@@ -566,48 +562,47 @@ async function ensureModelReady(): Promise<boolean> {
   return true;
 }
 
-/** isJudged: Stockfish has given its verdict, and only the words need the model. */
-function showDownloadRequiredCallout(isJudged = false): void {
-  if (!isJudged) {
-    setVerdictBadge('Custom game');
-    sourceBadgeEl.textContent = 'Custom PGN / FEN';
-  }
-  statusEl.textContent = `Download ${MODEL_NAME} (${MODEL_SIZE}) for custom positions.`;
-  outputEl.innerHTML = '';
-
+/** The text is there without the model, so this only offers nicer words. */
+function offerModel(): void {
   const box = document.createElement('div');
   box.className = 'output-callout';
   const p = document.createElement('div');
-  p.textContent = isJudged
-    ? `Download ${MODEL_NAME} (${MODEL_SIZE}, cached once in your browser) to explain why.`
-    : `Click Explain move for the verdict of Stockfish. For the words, download ${MODEL_NAME} (${MODEL_SIZE}, cached once in your browser), or pick a saved example above.`;
-
-  const actions = document.createElement('div');
-  actions.style.display = 'flex';
-  actions.style.flexWrap = 'wrap';
-  actions.style.gap = '8px';
-
+  p.textContent = `This text comes from code. ${MODEL_NAME} (${MODEL_SIZE}, saved in your browser) says it in more natural words.`;
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'emerald';
-  btn.textContent = `Download ${MODEL_NAME} and explain`;
+  btn.textContent = `Download ${MODEL_NAME}`;
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     btn.textContent = 'Downloading...';
-    const ok = await startModelDownload();
-    if (ok) {
+    if (await startModelDownload()) {
       explainBtn.click();
     } else {
       btn.disabled = false;
-      btn.textContent = 'Retry download and explain';
+      btn.textContent = 'Retry download';
     }
   });
-  actions.appendChild(btn);
-
-  box.appendChild(p);
-  box.appendChild(actions);
+  box.append(p, btn);
   outputEl.appendChild(box);
 }
+
+function showTexts(texts: string[]): void {
+  outputEl.replaceChildren(
+    ...texts.map((text) => {
+      const p = document.createElement('p');
+      p.textContent = text;
+      return p;
+    })
+  );
+}
+
+const CODE_SEARCH = { depth: 12, timeMs: 150, multiPv: 1, priority: 'high' } as const;
+const search = (fen: string): Promise<EngineEval | null> => stockfish.evaluate(fen, CODE_SEARCH).catch(() => null);
+const ask: Ask = async (prompt, userMessage, options) => {
+  promptDebugEl.textContent = userMessage;
+  const { text } = await runner.generate(prompt, () => {}, { ...options, userMessage, systemMessage: SYSTEM_MESSAGE });
+  return text;
+};
 
 function selectInstantPreset(preset: InstantPreset, updateHash = false): void {
   activePreset = preset;
@@ -665,13 +660,7 @@ function selectSamplePgn(): void {
   sourceBadgeEl.textContent = 'Local model';
   promptDebugEl.textContent = '(click Explain move)';
   syncUrlHash(true);
-  if (runner.isModelLoaded()) {
-    outputEl.textContent = 'Click Explain move to analyze.';
-  } else if (isCached) {
-    outputEl.textContent = `${MODEL_NAME} is cached. Click Explain move.`;
-  } else {
-    showDownloadRequiredCallout();
-  }
+  outputEl.textContent = 'Click Explain move to analyze.';
 }
 
 function applyDeepLink(rawHash: string): boolean {
@@ -722,13 +711,7 @@ function applyDeepLink(rawHash: string): boolean {
       sourceBadgeEl.textContent = 'Shared link';
       promptDebugEl.textContent = '(click Explain move)';
 
-      if (runner.isModelLoaded()) {
-        outputEl.textContent = 'Shared position loaded. Click Explain move to analyze.';
-      } else if (isCached) {
-        outputEl.textContent = `${MODEL_NAME} is cached. Click Explain move to analyze this position.`;
-      } else {
-        showDownloadRequiredCallout();
-      }
+      outputEl.textContent = 'Shared position loaded. Click Explain move to analyze.';
       if (built.moveError) {
         statusEl.textContent = built.moveError;
       } else {
@@ -787,16 +770,7 @@ parseBtn.addEventListener('click', () => {
       ? `Loaded ${currentMoves.length} moves.`
       : 'Loaded FEN position.';
     syncUrlHash(true);
-    if (!runner.isModelLoaded()) {
-      void runner.isModelCached().then((cached) => {
-        isCached = cached;
-        refreshDownloadButton();
-        if (!cached) showDownloadRequiredCallout();
-        else outputEl.textContent = `${MODEL_NAME} is cached. Click Explain move.`;
-      });
-    } else {
-      outputEl.textContent = 'Click Explain move to analyze.';
-    }
+    outputEl.textContent = 'Click Explain move to analyze.';
   } catch (err) {
     statusEl.textContent = err instanceof Error ? err.message : String(err);
   }
@@ -837,7 +811,6 @@ explainBtn.addEventListener('click', async () => {
   explainBtn.disabled = true;
 
   try {
-    const level = currentLevel;
     const detail = getSelectedDetail();
     const sel = moveSelect.value;
 
@@ -851,7 +824,7 @@ explainBtn.addEventListener('click', async () => {
     setVerdictBadge('Analyzing...');
     sourceBadgeEl.textContent = `Live · ${ready ? MODEL_NAME : 'Stockfish'}`;
     statusEl.textContent = 'Running Stockfish evaluation...';
-    let position: Omit<ClaimContext, 'facts' | 'verdict'> & { verdict?: Verdict };
+    let question: Question;
 
     if (sel === POSITION_ONLY) {
       const [evalBefore] = await evaluateFens(currentBaseFen);
@@ -859,7 +832,7 @@ explainBtn.addEventListener('click', async () => {
       const bestCoords = sqIndexFromUci(evalBefore.pvs?.[0]?.moves?.[0]);
       renderBoard(currentBaseFen, [], bestCoords);
       setVerdictBadge('Position overview', 'best');
-      position = { fen: currentBaseFen, evalBefore };
+      question = { fen: currentBaseFen, evalBefore };
     } else {
       const entry = currentMoves[Number(sel)];
       if (!entry) throw new Error('Select a valid move first.');
@@ -879,44 +852,29 @@ explainBtn.addEventListener('click', async () => {
         statusEl.textContent = 'Done.';
         return;
       }
-      position = { fen: entry.fenBefore, moveUci: entry.moveUci, evalBefore, evalAfter, verdict };
+      question = { fen: entry.fenBefore, evalBefore, played: { uci: entry.moveUci, san: entry.moveSan, fenAfter: entry.fenAfter, evalAfter, verdict } };
     }
 
-    if (!ready) {
-      showDownloadRequiredCallout(true);
+    const input = await writeFromCode(question, search);
+    if (!input) {
+      outputEl.textContent = 'There is nothing to explain here.';
       return;
     }
-
-    const { prompt, userMessage } = buildPromptForInference({
-      ...position,
-      task: position.moveUci ? 'explain_move' : 'explain_position',
-      level,
-      detail,
-    });
-    const facts = userMessage.split('\n').filter((line) => line.startsWith('- ')).map((line) => line.slice(2));
-    // As in the extension: sentences that the board proves false never reach the screen
-    const claimGuard = createClaimGuard({ ...position, facts });
-    let written = '';
-    const showChecked = (final: boolean): void => {
-      outputEl.textContent = claimGuard ? claimGuard.check(written, final).text : written;
-    };
-    promptDebugEl.textContent = userMessage;
-    outputEl.textContent = '';
-    statusEl.textContent = 'Explaining...';
-
-    await runner.generate(
-      prompt,
-      (token) => {
-        written += token;
-        showChecked(false);
-      },
-      {
-        maxTokens: detail === 'long' ? 450 : 256,
-        userMessage,
-        systemMessage: SYSTEM_MESSAGE,
-      }
-    );
-    showChecked(true);
+    let short = input.source;
+    promptDebugEl.textContent = short;
+    showTexts([short]);
+    if (ready) {
+      statusEl.textContent = 'Explaining...';
+      short = (await sayShort(ask, input)) ?? short;
+      showTexts([short]);
+    }
+    const walks = detail === 'long' ? await findWalks(question, short, search) : [];
+    if (walks.length > 0) {
+      showTexts([short, joinWalks(walks)]);
+      const next = ready ? await sayNext(ask, input, short, walks) : null;
+      if (next) showTexts([short, next]);
+    }
+    if (!ready) offerModel();
     statusEl.textContent = 'Done.';
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -963,11 +921,4 @@ refreshDownloadButton();
 void runner.isModelCached().then((cached) => {
   isCached = cached;
   refreshDownloadButton();
-  if (outputEl.querySelector('.output-callout')) {
-    if (isCached) {
-      outputEl.textContent = `${MODEL_NAME} is cached. Click Explain move.`;
-    } else {
-      showDownloadRequiredCallout();
-    }
-  }
 });
