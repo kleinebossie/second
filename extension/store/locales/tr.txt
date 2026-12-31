@@ -1,16 +1,16 @@
 Second, biten satranç oyunlarındaki hamleleri incelemeniz için ücretsiz ve açık kaynaklı bir yan paneldir. Lichess ve Chess.com'daki bitmiş oyunlarda, analiz tahtalarında ve Lichess çalışmalarında çalışır. Bitmiş oyunlarda tüm oyunu inceleyebilir ve kendi hatalarınız üzerinde pratik yapabilirsiniz. Başta belirtelim: arayüz ve tüm açıklamalar yalnızca İngilizcedir.
 
 Nasıl çalışır
-Bir hamle seçip açıklama istersiniz; hamle açıklamaları her seferinde tek bir hamle için çalışır. Stockfish değerlendirmeyi, yargıyı (büyük hata, hata gibi) ve en iyi hamleyi verir. Ardından bilgisayarınızda çalışan küçük bir yapay zeka modeli, hamlenin neden iyi ya da kötü olduğunu birkaç cümleyle yazar. Daha fazla ayrıntı için Longer düğmesine basabilirsiniz. Açıklamaları düz metin, Lichess çalışma yorumu veya Discord kartı olarak kopyalamak da mümkündür.
+Bir hamle seçip açıklama istersiniz; hamle açıklamaları her seferinde tek bir hamle için çalışır. Stockfish değerlendirmeyi, yargıyı (büyük hata, hata gibi) ve en iyi hamleyi verir. Ardından Second, satranç kuralları ve kısa Stockfish hesaplamalarıyla hamlenin nedenini kendisi bulur ve birkaç cümleyle açıklar. Bilgisayarınızdaki küçük yapay zeka modeli isteğe bağlıdır: yalnızca bu cümlelerin daha doğal okunmasını sağlar ve Second metindeki her hamleyi, kareyi ve taşı denetler. Devam hamlelerini adım adım görmek için Longer düğmesine basabilirsiniz. Açıklamaları düz metin, Lichess çalışma yorumu veya Discord kartı olarak kopyalamak da mümkündür.
 
 Oyunlarınızı inceleyin
 Lichess ve Chess.com'daki bitmiş oyunlarda Review game düğmesine basarak bilgisayarınızdaki Stockfish'in tüm oyunu taramasını sağlayabilirsiniz. Kazanma olasılığı grafiği, iki oyuncunun doğruluk oranı ve tekrar bakmaya değer hamlelerin kısa bir listesi gösterilir; her biri hatanın neye mal olduğunu tek satırda belirtir. Practice ile kendi hatalarınızın konumlarını yeniden oynayıp ipucu ve yanıt eşliğinde daha iyi bir hamle arayabilirsiniz; ilk denemede çözülemeyen hatalar 1, 4 ve 14 gün sonra geri gelir. İncelemeler ücretsizdir, sınırsızdır ve hiçbir yere bir şey göndermez. Practice bazen bir konumu (Chess.com'dan, bir çalışmadan veya daha eski bir hata için) Lichess analiz tahtasında açar; bu durumda Lichess o konumu alır. Tarayıcınız en fazla 30 inceleme ve 200 hata saklar; bunları Settings üzerinden silebilirsiniz.
 
-Yapay zekanın sınırları
-Yapay zeka modeli küçüktür ve hata yapar. 1.2 sürümünün kör testinde, sıkı ölçütlerle incelendiğinde açıklamaların üçte birinden fazlasında yanlış bir ayrıntı vardı. Değerlendirme, yargı ve en iyi hamle konusunda Stockfish'e güvenin.
+Sınırlar
+1.3 sürümünün kör testinde kısa açıklamaların %7'sinde yanlış bir ayrıntı vardı; 1.2 sürümünde bu oran %38'di. Second ayrıca ikincil bir nedeni öne çıkarıp asıl nedeni gözden kaçırabilir. Değerlendirme, yargı ve en iyi hamle konusunda Stockfish'e güvenin.
 
 İndirme, çevrimdışı kullanım ve gizlilik
-Second ücretsizdir ve açık kaynaklıdır; hesap, API anahtarı, abonelik ya da telemetri yoktur. İlk kullanımda tek seferlik bir model indirilir (yaklaşık 510 MB). İstediğiniz zaman Settings üzerinden silebilirsiniz. İndirme bittikten sonra motor ve model çevrimdışı çalışır. Second yalnızca oyunun bitip bitmediğini kontrol etmek için Lichess veya Chess.com'a, ayrıca kapatabileceğiniz Cloud Eval özelliği için Lichess'e bağlanır. Chess.com için tarayıcınız bir kez izin ister.
+Second ücretsizdir ve açık kaynaklıdır; hesap, API anahtarı, abonelik ya da telemetri yoktur. Hiçbir şey indirmeden hemen başlayabilirsiniz. Yapay zeka modeli tek seferlik, isteğe bağlı bir indirmedir (yaklaşık 510 MB) ve istediğiniz zaman Settings üzerinden silebilirsiniz. Motor ve model çevrimdışı çalışır. Second yalnızca oyunun bitip bitmediğini kontrol etmek için Lichess veya Chess.com'a, ayrıca kapatabileceğiniz Cloud Eval özelliği için Lichess'e bağlanır. Chess.com için tarayıcınız bir kez izin ister.
 
 Kısayollar: Windows'ta paneli açmak için Ctrl+Shift+2, seçili hamleyi açıklamak için Ctrl+Shift+9 kullanılır. Linux ve macOS'ta Alt+Shift+S ve Alt+Shift+E geçerlidir.
 

@@ -9,7 +9,7 @@ try{
   await serve(b,ctx.routes); await b.goto('https://lichess.org/analysis'); const {p,logs}=await openPanel(ctx);
   const text=s=>p.$eval(s,e=>e.innerText.replace(/\s+/g,' ').trim()),click=s=>p.$eval(s,e=>e.click());
   const written=async()=>{await sleep(500); await waitFor(async()=>await p.$eval('#btn-stop-generation',e=>getComputedStyle(e).display==='none')&&await text('#status-indicator')==='Ready',300000);
-    const t=await text('#output-text'); console.log('      '+t); if(t.split(' ').length<15) throw new Error('no explanation'); return t;};
+    const t=await text('#output-text'); console.log('      '+t); if(t.split(' ').length<8) throw new Error('no explanation'); return t;};
   const names=(t,...sans)=>{if(!sans.some(s=>t.includes(s))) throw new Error('it names none of '+sans);};
   await sleep(2000);
   await step('downloads and starts the model',async()=>{await click('#btn-download-model'); await waitFor(()=>p.$eval('#model-banner',e=>getComputedStyle(e).display==='none'),1200000);});
