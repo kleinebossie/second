@@ -319,7 +319,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const free = capturedRole(next, reply);
   // The same piece falls after the best move
   const isLostAnyway = free !== undefined && readMove(afterBest, bestLine[1]) !== null && capturedRole(afterBest, readMove(afterBest, bestLine[1])!) === free;
-  if (free && !isLostAnyway && !takesBack && isOwnFault && (better?.weight ?? 0) < 2.6 && ![replyLine[1], replyLine[3]].some((uci) => uci?.slice(2, 4) === makeSquare(reply.to))) {
+  if (free && !isLostAnyway && !takesBack && isOwnFault && (better?.weight ?? 0) < 2.6 && !replyLine.some((uci, i) => i % 2 === 1 && uci.slice(2, 4) === makeSquare(reply.to))) {
     const opponent = mover === 'white' ? 'Black' : 'White';
     return { kind: 'lets', instead, isMinor: false, text: `lets ${opponent} take the ${free} on ${makeSquare(reply.to)} with ${replySan}`, line: replyMoves };
   }

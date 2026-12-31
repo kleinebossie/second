@@ -67,13 +67,15 @@ function isPossibleAfter(start: Chess, played: NormalMove, move: NormalMove): bo
 export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false, played?: NormalMove): string | null {
   const { all, moves } = followLine(start, uciMoves.slice(0, 7));
   const [first] = moves;
-  if (!first || capturedRole(start, first) || makeSan(start, first).startsWith('O-O')) return null;
+  if (!first || capturedRole(start, first) || roleAt(start, first.from) === 'king') return null;
   for (const i of [2, 4, 6]) {
     const move = moves[i];
     // Only a piece that still stands on its first square was kept in by the other one
     if (!move || move.from === first.to || !all[i].board.has(move.from) || start.board.getRole(move.from) !== all[i].board.getRole(move.from) || !start.board[start.turn].has(move.from)) continue;
     if (moves.slice(0, i).some(({ from, to }) => from === move.from || to === move.from)) continue;
     if (!isForRooks && ['rook', 'queen'].includes(roleAt(all[i], move.from))) continue;
+    // A piece rarely moves away for a pawn that goes there much later, and a king has better reasons
+    if (roleAt(all[i], move.from) === 'pawn' && i > 2 && roleAt(start, first.from) !== 'pawn') continue;
     // The king goes there because it has to, except when a pawn makes the room
     if (roleAt(all[i], move.from) === 'king' && !makeSan(all[i], move).startsWith('O-O') && roleAt(start, first.from) !== 'pawn') continue;
     const isInWay = move.to === first.from || between(move.from, move.to).has(first.from);
@@ -113,6 +115,7 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = ()
     const isSpace = attackersOf(next, move.to, next.turn).length === 0 && rowFor(move.to, start.turn) >= 3 && (file <= 2 || file >= 5);
     return isSpace && start.board.occupied.diff(start.board.pawn).size() > 6 ? `gains space on the ${file <= 2 ? 'queenside' : 'kingside'}` : null;
   }
+  if (next.isCheck()) return 'gives check';
   const opponent = opposite(start.turn);
   const helped = [...seenFrom(next, move.to).diff(seenFrom(start, move.from)).intersect(next.board[start.turn])].find(
     (square) => square !== move.from && roleAt(next, square) !== 'king' && attackersOf(next, square, opponent).length > 0 && attackersOf(start, square, start.turn).length < attackersOf(next, square, opponent).length,
@@ -121,7 +124,6 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = ()
   const rooks = rooksPurpose(start, next, move);
   if (rooks) return rooks;
   const room = (pos: Chess, square: Square): number => seenFrom(pos, square).diff(pos.board[start.turn]).size();
-  if (next.isCheck()) return 'gives check';
   // A queen has room enough, and a capture has a better reason
   if (role === 'queen' || start.board.has(move.to)) return null;
   return room(next, move.to) - room(start, move.from) >= MIN_ROOM ? `gives the ${role} more room` : null;

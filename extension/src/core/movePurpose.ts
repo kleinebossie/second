@@ -168,12 +168,13 @@ const threatensMate: Rule = ({ before, after, me, isSafe }) => {
   return mate && !findMate(before) ? { kind: 'mate threat', weight: 3.6, text: `threatens checkmate with ${mate}` } : null;
 };
 
-const pins: Rule = ({ after, move, opponent, isSafe, newTargets }) => {
+const pins: Rule = ({ before, after, move, opponent, isSafe, newTargets }) => {
   if (!isSafe) return null;
   for (const target of seenFrom(after, move.to).intersect(after.board[opponent]).diff(after.board.pawn).diff(after.board.king)) {
     // A bishop on the same line can take the bishop that pins it
     if (roleAt(after, target) === roleAt(after, move.to)) continue;
     const behind = pinnedTo(after, move.to, target);
+    if (behind !== undefined && pinnedTo(before, move.from, target) === behind) return { kind: 'pins', weight: 2.2, text: `keeps the ${nameAt(after, target)} pinned to the ${roleAt(after, behind)}`, square: target };
     if (behind !== undefined) return { kind: 'pins', weight: newTargets.includes(target) ? 3.1 : 2.6, text: `pins the ${nameAt(after, target)} to the ${roleAt(after, behind)}`, square: target };
   }
   return null;
@@ -221,8 +222,9 @@ const offersTrade: Rule = ({ before, after, move, me, role, captured, opponent, 
   return isNew && attackersOf(after, move.to, me).length > 0 ? { kind: 'offers', weight: 1.35, text: `offers a ${role} trade` } : null;
 };
 
-const takesFile: Rule = ({ before, after, move, me, role, isSafe, isCastling }) => {
-  if (role !== 'rook' || isCastling || !isSafe || squareFile(move.from) === squareFile(move.to)) return null;
+const takesFile: Rule = ({ before, after, move, me, role, captured, isSafe, isCastling }) => {
+  // A check or a capture has a better reason
+  if (role !== 'rook' || isCastling || !isSafe || captured || after.isCheck() || squareFile(move.from) === squareFile(move.to)) return null;
   const pawns = after.board.pawn.intersect(fileSquares(squareFile(move.to)));
   if (pawns.intersects(after.board[me])) return null;
   // The rook already had an open file

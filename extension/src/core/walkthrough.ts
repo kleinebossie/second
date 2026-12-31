@@ -11,6 +11,7 @@ import type { GamePly } from './gameReview.js';
 import { nameAt, type Purpose, type PurposeKind, purposesOf } from './movePurpose.js';
 import { readFen } from './moveReason.js';
 import { nameWin, openGoodMove, type Search } from './openingSentence.js';
+import { preparesPush } from './smallPurpose.js';
 import { addsTo, comesAnyway, DULL, readMove } from './purposeReason.js';
 import { doubleAttack } from './tactics.js';
 
@@ -47,7 +48,7 @@ function mainPurpose(line: Line, i: number, told: Set<string>): Purpose | undefi
   const [pos, move, next, second] = [line.all[i], line.moves[i], line.moves[i + 1], line.moves[i + 2]];
   const isTaken = next?.to === move.to;
   const isWonBack = second !== undefined && capturedRole(line.all[i + 2], second) !== undefined;
-  const found = purposesOf(pos, move).filter(({ kind, weight, text }) => weight >= MIN_WEIGHT && !told.has(text) && !(kind === 'sacrifice' && isWonBack) && (!isTaken || ['wins', 'trade', 'break', 'opens'].includes(kind)));
+  const found = purposesOf(pos, move).filter(({ kind, weight, text }) => weight >= MIN_WEIGHT && !told.has(text) && !(kind === 'sacrifice' && (isWonBack || !isTaken)) && (!isTaken || ['wins', 'trade', 'break', 'opens'].includes(kind)));
   const isFork = found[0]?.kind === 'fork' && found[0].weight >= 3;
   const first = capturedRole(pos, move) && !isFork ? found.find(({ kind }) => kind === 'wins') : pos.isCheck() ? found.find(({ kind }) => kind === 'answers') : undefined;
   if (first) return first;
@@ -84,6 +85,10 @@ async function explainLine(line: Line, score: EngineScore | undefined, from: num
       const text = await openGoodMove(san, { fenBefore: makeFen(pos.toSetup()), fenAfter, uci: makeUci(move) }, after, search);
       // A check puts off every threat
       if (san.endsWith('+') && text?.includes(' stops ')) return null;
+      // A move that was there already needs no preparation
+      const idea = / prepares (\S+?)[,.]/.exec(text ?? '')?.[1];
+      const later = line.moves[i + 2];
+      if (idea && later && pos.isLegal(later) && makeSan(pos, later) === idea && preparesPush(pos, line.moves.slice(i).map(makeUci)) === null) return null;
       return text?.startsWith(`${san} `) && !text.includes('only legal move') ? nameWin(text.slice(san.length + 1).replace(/\.$/, '')).replace(/, (?:which|because) .*/, '') : null;
     })
   );

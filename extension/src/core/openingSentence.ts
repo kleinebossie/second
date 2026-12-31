@@ -318,6 +318,8 @@ function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null
   if (!role && gain && ONLY_PAWNS.test(gain) && !makeSan(pos, move).endsWith('+')) return null;
   // Bd6+ wins a knight only because White gives it up to stop something worse
   if (gain && !role && !ONLY_PAWNS.test(gain) && isGivenUp(pos, line)) return null;
+  // After a check, only the piece that falls first is sure
+  if (gain && !role && /^two (?!pawns)/.test(gain)) return gain.replace(/^two (\w+)s\b.*/, 'a $1');
   if (!gain || !role || role === 'pawn') return gain;
   if (!isEnPrise(pos, move.to)) return null;
   const isLong = (gain.includes(' and ') && !gain.includes(' for ')) || /^two (?!pawns)/.test(gain);
@@ -361,6 +363,14 @@ function nextTake(start: Chess, line: string[], gain: string): string | null {
   const role = next?.target.split(' ')[1];
   const isTakingBack = line[1]?.slice(2, 4) === line[0].slice(2, 4);
   return next && role && !next.isTraded && !next.isLater && !isTakingBack && (gain.includes(role) || (gain.includes('exchange') && role === 'rook')) ? next.san : null;
+}
+
+/** The other side gives something later by choice, or it was there to take already. Then a quiet move did not win it. */
+function isGift(start: Chess, line: string[], gain: string): boolean {
+  const { all, moves } = followLine(start, line);
+  if (!moves[0] || capturedRole(start, moves[0]) || moves[0].promotion) return false;
+  if (nextTake(start, line, gain) === null) return !all[1]?.isCheck();
+  return start.isLegal(moves[2]) && isEnPrise(start, moves[2].to);
 }
 
 /** A quiet move is only a threat when it attacks something itself. */
@@ -407,12 +417,12 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const sacrifice = played && describeSacrifice(san, start, played, next, pv.moves);
   if (sacrifice) return sacrifice;
   const gain = namedGain(start, line);
+  const how = gain && played && !capturedRole(start, played) ? (winningAttack(start, line) ?? hitTarget(start, played, line)) : null;
   // A piece that takes back wins nothing
   const isTakingBack = start.halfmoves === 0 && played !== null && capturedRole(start, played) !== undefined;
-  if (gain && !wasWonAlready(start, line, gain)) {
+  if (gain && !wasWonAlready(start, line, gain) && (how || !isGift(start, line, gain))) {
     if (isTakingBack || gain === 'a new queen') return null;
     const taken = played ? capturedRole(start, played) : undefined;
-    const how = played && !taken ? (winningAttack(start, line) ?? hitTarget(start, played, line)) : null;
     const follow = how || taken ? null : nextTake(start, line, gain);
     // "attacks the knight on f3 and wins it for a pawn"
     const target = / the (\w+) on \w\d$/.exec(how ?? '')?.[1];
@@ -435,7 +445,8 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   // The other side would take the piece, so the move saves it too
   const role = played && start.board.getRole(played.from);
   const isSaving = played !== null && !capturedRole(start, played) && purposesOf(start, played).some(({ kind }) => kind === 'saves') && (threatPv?.moves.slice(0, 5).some((uci, i) => i % 2 === 0 && uci.slice(2, 4) === makeSquare(played.from)) ?? false);
-  const saves = isSaving ? `moves the ${role} out of danger and ` : '';
+  const taken = played ? capturedRole(start, played) : undefined;
+  const saves = isSaving ? `moves the ${role} out of danger and ` : played && taken && taken !== 'pawn' && !isTakingBack ? `takes the ${taken} on ${makeSquare(takenAt(start, played))} and ` : '';
   const again = withTurn(next, mover);
   // A piece that is taken right away threatens nothing
   const isTaken = pv.moves[0]?.slice(2, 4) === move.uci.slice(2, 4);
