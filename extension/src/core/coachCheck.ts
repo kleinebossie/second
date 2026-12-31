@@ -122,6 +122,7 @@ function findOwners(input: CoachInput, wanted: Set<string>): Owners {
     put(take, side as Side);
     put(punish, otherSide(side as Side));
   }
+  for (const [, san, king] of input.source.matchAll(/ater,? (\S+) keeps the (white|black) king from castling/g)) put(san, king === 'white' ? 'Black' : 'White');
   // "After Bf5, Ba3 loses a bishop to Bxa3." "After Qd7, exf5 allows Qxf7#." "After h3, if Black plays Bd4, hxg4 wins a bishop."
   const against = /After \S+, (?:if (?:White|Black) plays |the \w+ can answer )?(\S+?),? (?:loses .* to|allows(?: checkmate, starting with)?|with|(?=\S+ wins)) ?(\S+?)[,.]?(?= |$)/;
   if (input.bestSan !== input.san) {

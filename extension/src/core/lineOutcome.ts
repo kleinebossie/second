@@ -1,14 +1,18 @@
 /** What the best reply leads to a few moves later, when that does not happen after the better move. For mistakes with a small reason or none. */
 
+import { between } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
+import { makeSan } from 'chessops/san';
 import type { Color, Square } from 'chessops/types';
 import { makeSquare, opposite, squareFile } from 'chessops/util';
 import { balance, capturedRole, followLine, isEnPrise, type Line, takenAt } from './claimBoard.js';
-import { withTurn } from './movePurpose.js';
+import { seenFrom, withTurn } from './movePurpose.js';
 import { isolatedPawns, passedPawns, rowFor } from './pawnFeatures.js';
 
 const MIN_PLIES = 3;
 const MAX_PLIES = 9;
+/** In a shorter line, the king may still castle one move later. */
+const MIN_STUCK_PLIES = 7;
 /** With fewer pawns, every pawn is alone. */
 const MIN_PAWNS = 5;
 
@@ -65,6 +69,24 @@ function wonPiece(before: Chess, line: Line, count: number, winner: Color): stri
   return fallen.length === 1 && start.board.getRole(square) === 'pawn' && start.board[loser].has(square) ? `the pawn on ${makeSquare(square)}` : 'a pawn';
 }
 
+const isCastlingAt = ({ all, moves }: Line, side: Color) => (i: number): boolean => all[i].turn === side && all[i].board.getRole(moves[i].from) === 'king' && (all[i].board[side].has(moves[i].to) || Math.abs(moves[i].to - moves[i].from) === 2);
+const canCastle = (pos: Chess, side: Color): boolean => pos.castles.castlingRights.intersects(pos.board[side]);
+
+/** The king still wants to castle, and a piece of the other side watches the squares that it has to cross: "Ba3". */
+function kingStopper(line: Line, side: Color): string | null {
+  const { all, moves } = line;
+  const last = all[all.length - 1];
+  if (!canCastle(all[0], side) || !hasQueen(last, opposite(side)) || moves.length < MIN_STUCK_PLIES || moves.some((_, i) => isCastlingAt(line, side)(i))) return null;
+  const king = all[0].board.kingOf(side)!;
+  if (last.board.kingOf(side) !== king) return null;
+  const isBarred = (pos: Chess, from: Square): boolean => [...pos.castles.castlingRights.intersect(pos.board[side])].some((rook) => {
+    const step = rook > king ? 1 : -1;
+    return between(king, rook).isDisjoint(pos.board.occupied) && [king + step, king + 2 * step].some((square) => seenFrom(pos, from).has(square));
+  });
+  const at = moves.findIndex((move, i) => all[i].turn !== side && !all[i + 1].isCheck() && canCastle(all[i + 1], side) && all[i + 1].board[opposite(side)].has(move.to) && isBarred(all[i + 1], move.to) && moves.slice(i + 1).every(({ from, to }) => from !== move.to && to !== move.to));
+  return at < 0 ? null : makeSan(all[at], moves[at]);
+}
+
 /** The pawns that a side pushes on the wing of the other king, when the two kings stand on different wings. */
 function stormMoves({ all, moves }: Line, side: Color): number {
   const pushes = moves.slice(0, MAX_PLIES).filter((move, i) => {
@@ -86,17 +108,20 @@ export function describeOutcome(start: Chess, bestLine: string[], next: Chess, r
   const me = start.turn;
   const opponent = next.turn;
   const storm = hasQueen(next, opponent) && stormMoves(played, opponent) >= 2 && stormMoves(better, opponent) < 2 ? `${nameOf(opponent)} pushes the pawns towards the ${me} king` : null;
+  const stopper = better.moves.some((_, i) => isCastlingAt(better, me)(i)) ? kingStopper(played, me) : null;
+  const danger = stopper ? `${stopper} keeps the ${me} king from castling` : storm;
   const [count, other] = [lastQuiet(played), lastQuiet(better)];
-  if (count === null || other === null) return storm;
+  if (count === null || other === null) return danger;
   const [end, usual] = [played.all[count], better.all[other]];
 
   const won = wonPiece(start, played, count, opponent);
   if (won && balance(usual, me) >= balance(start, me)) return `${nameOf(opponent)} wins ${won}`;
+  // A king in danger matters more than a pawn
+  if (danger) return danger;
   // Someone who is a pawn up has other things to be happy about
   if (balance(end, me) > balance(start, me)) return null;
 
   const isAtHome = (pos: Chess): boolean => rowFor(pos.board.kingOf(me)!, me) <= 1 && ![3, 4].includes(squareFile(pos.board.kingOf(me)!));
-  if (storm) return storm;
   if (hasQueen(end, opponent) && isAtHome(next) && isAtHome(end) && coverOf(next, me) >= 2 && coverOf(end, me) === 0 && coverOf(usual, me) > 0) return `the pawns in front of the ${me} king are gone`;
 
   const fresh = (now: Square[], before: Square[], instead: Square[]): Square | undefined => (now.length > before.length && now.length > instead.length ? now.find((square) => !before.includes(square)) : undefined);

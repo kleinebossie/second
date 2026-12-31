@@ -91,3 +91,19 @@ describe('pawns that run at the other king', () => {
     expect(describeOutcome(start, ['e8a8', ...reply], next, reply)).toBeNull();
   });
 });
+
+describe('a king that can no longer castle', () => {
+  const start = readFen('r1b1k2r/pp1p1ppp/1qn1p3/4P3/3P4/5N2/P3QPPP/R1B2RK1 b kq - 0 12')!;
+  const next = start.clone();
+  next.play(moveOf('c6d4'));
+  const reply = 'f3d4 b6d4 c1a3 b7b6 f1d1 d4f4 e2b5 f4g5 a1c1'.split(' ');
+
+  it('names the piece that stops it, when the better move leaves time to castle', () => {
+    expect(describeOutcome(start, 'd7d5 c1a3 c6b4 f1b1 a7a5 e2d2 e8g8 a3b4'.split(' '), next, reply)).toBe('Ba3 keeps the black king from castling');
+  });
+
+  it('says nothing about it when the king stays there in both lines, or when the piece leaves', () => {
+    expect(describeOutcome(start, 'd7d5 c1a3 c6b4 f1b1 a7a5 e2d2 a5a4 a3b4'.split(' '), next, reply) ?? '').not.toContain('castling');
+    expect(describeOutcome(start, 'd7d5 c1a3 c6b4 f1b1 a7a5 e2d2 e8g8 a3b4'.split(' '), next, 'f3d4 b6d4 c1a3 b7b6 f1d1 d4f4 a3b2 f4g5 a1c1'.split(' ')) ?? '').not.toContain('castling');
+  });
+});

@@ -960,7 +960,8 @@ function addOutcome(text: CodeText, { after, before, move }: Omit<ClosingInput, 
   if (!outcome) return text;
   const san = makeSan(next, reply);
   const name = `${nameOf(next.turn)}'s best reply is ${san}`;
-  if (text.opening.includes(` ${san}`)) return { ...text, opening: `${text.opening} Later, ${outcome}.` };
+  // Both sides can play Nxd4, and the first sentence names the one of the player
+  if (text.opening.replace(/^The move \S+/, '').includes(` ${san}`)) return { ...text, opening: `${text.opening} Later, ${outcome}.` };
   if (!text.closing.includes(name)) return { ...text, opening: `${text.opening} ${name}, and later ${outcome}.` };
   const from = text.closing.indexOf(name);
   const at = `${text.closing} `.indexOf('. ', from);
