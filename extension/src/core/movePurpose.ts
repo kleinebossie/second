@@ -254,6 +254,7 @@ const placesKnight: Rule = ({ after, move, me, role, captured, isSafe }) => {
 };
 
 const passedPawn: Rule = ({ after, move, me, role, isSafe }) => {
+  if (move.promotion) return { kind: 'passed', weight: 3, text: `gets a new ${move.promotion}`, square: move.to };
   if (role !== 'pawn' || !isSafe || !passedPawns(after, me).includes(move.to)) return null;
   // Taken en passant
   if (after.epSquare !== undefined && [...after.allDests().entries()].some(([from, dests]) => after.board.pawn.has(from) && dests.has(after.epSquare!))) return null;

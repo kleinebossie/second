@@ -24,7 +24,9 @@ function hasOpposition(next: Chess): boolean {
 function kingPurpose(start: Chess, next: Chess, { from, to }: NormalMove): string | null {
   if (hasOpposition(next)) return 'takes the opposition, so the other king has to step aside';
   const isEndgame = start.board.occupied.diff(start.board.pawn).diff(start.board.king).size() <= 4;
-  if (!isEndgame) return null;
+  const isEdge = [0, 1, 6, 7].includes(squareFile(to)) && squareRank(to) === squareRank(from) && Math.min(squareFile(to), 7 - squareFile(to)) < Math.min(squareFile(from), 7 - squareFile(from));
+  const isHome = squareRank(from) === (start.turn === 'white' ? 0 : 7);
+  if (!isEndgame) return isHome && isEdge && !start.isCheck() && next.board.queen.intersects(next.board[next.turn]) ? `tucks the king away on ${makeSquare(to)}` : null;
   const nearer = (pawns: Square[]): Square | undefined => pawns.filter((pawn) => distance(to, pawn) < distance(from, pawn)).sort((a, b) => distance(to, a) - distance(to, b))[0];
   const theirs = nearer(passedPawns(next, opposite(start.turn)));
   if (theirs !== undefined) return `brings the king closer to the passed pawn on ${makeSquare(theirs)}`;
@@ -142,6 +144,7 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = is
   if (helped !== undefined) return `adds protection to the ${nameAt(next, helped)}`;
   const rooks = rooksPurpose(start, next, move);
   if (rooks) return rooks;
+  if (role === 'knight' && [0, 7].includes(squareFile(move.from)) && ![0, 7].includes(squareFile(move.to)) && !capturedRole(start, move)) return 'brings the knight back from the edge of the board';
   const room = (pos: Chess, square: Square): number => seenFrom(pos, square).diff(pos.board[start.turn]).size();
   // A queen has room enough, and a capture has a better reason
   if (role === 'queen' || start.board.has(move.to)) return null;

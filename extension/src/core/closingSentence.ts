@@ -2,8 +2,9 @@
 
 import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
+import { makeSquare } from 'chessops/util';
 import type { EngineEval } from '../types.js';
-import { countMoves, capturedRole, isEnPrise, isNamed } from './claimBoard.js';
+import { countMoves, capturedRole, isEnPrise, isNamed, takenAt } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
 import { type Purpose, purposesOf } from './movePurpose.js';
 import { chanceOf, mateFor, readFen } from './moveReason.js';
@@ -113,7 +114,9 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
   // Bxe6+ takes a pawn, but the point is that the queen falls next
   const gain = idea && /^takes the pawn on \w\d$/.test(idea.text) ? namedGain(next, line) : null;
   if (gain && !ONLY_PAWNS.test(gain) && !gain.includes(' and ')) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which ${idea!.text} and wins ${gain}.`;
-  const deed = !idea || idea.weight < MIN_REPLY_WEIGHT ? '' : idea.kind === 'plan' ? `, to follow with ${idea.text}` : `, which ${idea.text}`;
+  const taken = capturedRole(next, reply);
+  const small = idea?.kind === 'trade' ? idea.text : `takes the ${taken} on ${makeSquare(takenAt(next, reply))}`;
+  const deed = !idea || idea.weight < MIN_REPLY_WEIGHT ? (taken ? `, which ${small}` : '') : idea.kind === 'plan' ? `, to follow with ${idea.text}` : `, which ${idea.text}`;
   return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}${deed}.`;
 }
 

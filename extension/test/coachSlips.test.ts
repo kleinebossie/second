@@ -14,6 +14,13 @@ describe('slips in the short text', () => {
     ['threat as gain', 'White can win a bishop for a pawn with Rxc7.', { san: 'Rxc7', side: 'White', source: 'Rxc7 threatens Bg7+, which would win a bishop for a pawn.' }],
     ['lost Nd5', 'White can then reply with Qb5 to target the queen and bishop.', { source: "White's best reply is Qb5, to follow with Nd5, which attacks the queen on f6 and the bishop on b6 at once." }],
     ['odd words', 'Black should play Qg4 to pick up a pawn, even if Qxh5 follows.', {}],
+    ['has a tag', 'Qb4+ gives a check. </think> Qb4+ gives a check.', {}],
+    ['in danger', 'Qe2 puts the queen in danger.', { san: 'Qe2', source: 'Qe2 moves the queen out of danger.' }],
+    ['takes its own', 'Black plays Bxh2+ to open up the king by taking that bishop.', { source: 'It lets Black play Bxh2+, which gives up the bishop to open up the king.' }],
+    ['mate as check', 'Black can play f6 to stop the mate with Qc8+.', { source: 'f6 stops the threat of checkmate with Qc8#.' }],
+    ['two moves', 'Black takes on d6 with Rxd6, then White takes back with Bxd6 and follows up with Qxd6+.', { source: 'Rxd6 takes the pawn on d6, and White takes back with Bxd6. Then Qxd6+ takes the bishop there.' }],
+    ['which move', 'Black misses Nb4. Instead, Bb4 is a blunder, and Black would be better with that move.', { san: 'Bb4', bestSan: 'Nb4' }],
+    ['only survives', 'Take the knight with Nxe5 to stay in the game.', { san: 'Nxe5', source: 'White is up a pawn, but Black is winning.' }],
   ])('finds %s', (problem, text, input) => {
     expect(findShortSlips(text, inputOf(input))).toContain(problem);
   });
@@ -21,6 +28,7 @@ describe('slips in the short text', () => {
   it('accepts the same words when they are right', () => {
     expect(findShortSlips('Go for Kf1 to step out of check.', inputOf({ san: 'Kf1', isPosition: true }))).toEqual([]);
     expect(findShortSlips('Black wanted to give a check with Qb4+.', inputOf({}))).toEqual([]);
+    expect(findShortSlips('It lets White play d6 and follow up with Rd2.', inputOf({ source: "White's best reply is d6, to follow with Rd2." }))).toEqual([]);
   });
 });
 
@@ -32,7 +40,14 @@ describe('slips in the longer text', () => {
   const gap = walkOf('Black attacks the bishop on d5 with c6, and White attacks the knight on e5 with d4. Black takes the bishop on d5 with cxd5.', 'c6', 'd4', 'cxd5');
   const push = walkOf('White pushes a pawn towards the black king with h4, and Black plays Qd6 and offers a queen trade with Qd6.', 'h4', 'Qd6');
 
+  const king = walkOf('White plays f3, which makes room for Kf2, and Black plays Qd8.', 'f3', 'Qd8');
+  const offer = walkOf('White blocks the check and offers a queen trade with Qd2, and Black attacks the queen on d2 with Ne4. White trades queens with Qxc3.', 'Qd2', 'Ne4', 'Qxc3');
+
   it.each<[string, string, Walk]>([
+    ['room for the other', 'White plays f3, giving Black room to move the king, and Black plays Qd8.', king],
+    ['wrong offer', 'White blocks with Qd2 and Black plays Ne4, then White offers a queen trade with Qxc3.', offer],
+    ['wrong order', 'White plays Qd2. Then White plays Qxc3 after Black plays Ne4.', offer],
+    ['told twice', 'White plays Qd2 and Black plays Ne4, then White plays Qxc3. White plays Qd2, Black plays Ne4 and White plays Qxc3.', offer],
     ['takes nothing', 'White plays Qh4 and Black takes with Rd8.', file],
     ['to a move', 'White moves the queen to Qh4, then Black plays Rd8.', file],
     ['empty aim', 'White plays Qh4 to keep the pressure, then Black plays Rd8.', file],
