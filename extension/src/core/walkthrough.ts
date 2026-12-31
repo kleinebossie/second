@@ -89,8 +89,8 @@ async function explainLine(line: Line, score: EngineScore | undefined, from: num
       const fenAfter = makeFen(next.toSetup());
       const after: EngineEval = { fen: fenAfter, depth: 0, source: 'local', pvs: [{ moves: line.moves.slice(i + 1).map(makeUci), score: scoreAfter(line, score, i + 1) }] };
       const text = await openGoodMove(san, { fenBefore: makeFen(pos.toSetup()), fenAfter, uci: makeUci(move) }, after, search);
-      // A check puts off every threat
-      if (san.endsWith('+') && text?.includes(' stops ')) return null;
+      // A check puts off every threat, and it says more than an open way
+      if (san.endsWith('+') && / (?:stops|opens the way|makes room) /.test(text ?? '')) return null;
       // Qxd1 Nf6+ does not win the queen: she falls in the trade that is still going on
       const before = line.moves[i - 1];
       if (before && capturedRole(line.all[i - 1], before) && /^\S+ wins /.test(text ?? '')) return null;
@@ -155,6 +155,8 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
   // Two knights can fall on the same square
   if (purpose && !capturedRole(pos, move)) told.add(purpose.text);
   const taken = capturedRole(pos, move);
+  // "attacks the bishop on d4 with Rxd8" hides the rook that falls, and "opens the way" hides the check
+  if (purpose && ((taken && taken !== 'pawn' && /^(?:attacks|uncovers|pins|opens|adds) /.test(purpose.text)) || (san.endsWith('+') && /^(?:opens|makes room|gives|adds) (?!check)/.test(purpose.text)))) return { san, deed: taken ? `takes the ${taken} on ${makeSquare(takenAt(pos, move))}` : 'gives check', weight: purpose.weight, kind: taken ? 'wins' : 'answers' };
   const plain = taken ? `takes the ${taken} on ${makeSquare(takenAt(pos, move))}` : null;
   return { san, deed: purpose?.text.replace(/ that (?:attacks|gives) .*$/, '') ?? plain, weight: purpose && (!DULL.includes(purpose.kind) || purpose.text.includes(' and attacks ')) ? purpose.weight : 0, kind: purpose?.text.includes(' and attacks ') && purpose.kind === 'saves' ? 'attacks' : purpose?.kind };
 }

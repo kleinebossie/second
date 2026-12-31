@@ -160,7 +160,8 @@ function refuteSecond(fen: string, before: EngineEval, san: string): string | nu
 }
 
 function closeGoodMove({ after, before, facts, instead, move, opening, san, verdict }: ClosingInput, bestSan: string, me: Side, played: Standing | null): string {
-  if (opening.includes('only legal move')) return '';
+  const now = !played ? null : played.who === 'the position' ? 'The position is about equal.' : `${played.who} is ${played.word}.`;
+  if (opening.includes('only legal move')) return now ?? '';
   const rank = ({ who, word }: Standing): number => LEVELS[word] * (who === me ? 1 : -1);
   if (verdict === 'Only move') {
     const second = readStanding(facts, /^After the second-best move (\S+), (the position|White|Black) would be (.*)\.$/);
@@ -180,7 +181,6 @@ function closeGoodMove({ after, before, facts, instead, move, opening, san, verd
     if (played.who === me) return `It is the best move and keeps ${me} ${played.word}.`;
     return played.who === 'the position' ? 'It is the best move and keeps the position about equal.' : `It is the best move, but ${played.who} is still ${played.word}.`;
   }
-  const now = !played ? null : played.who === 'the position' ? 'The position is about equal.' : `${played.who} is ${played.word}.`;
   if (opening.includes(` ${bestSan}`)) return join([now]);
   const side = me === 'White' ? 'white' : 'black';
   const [bestMate, playedMate] = [mateFor(before, side), mateFor(after, side)];

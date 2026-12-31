@@ -160,6 +160,7 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   if ((second.from === first.to && second.to === first.from) || isThere(second) || (second.from === first.to && pos.isLegal({ ...second, from: first.from })) || (second.from === first.to && isThere({ ...second, from: first.from }))) return top;
   // The reply can make it possible, and then the reader does not see it on the board
   const alone = withTurn(line.all[1], pos.turn);
+  if (!line.all[1].isCheck() && !line.all[1].board.has(second.to) && !alone.isLegal(second)) return top;
   const holds = line.all[1].isCheck() || (alone.isLegal(second) && purposesOf(alone, second).some(({ text }) => text === plan.text));
   // 34. exd5 Rxe1 takes a rook, and so does the answer
   const answer = readMove(after(line.all[2], second), uciMoves[3]);
