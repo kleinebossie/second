@@ -75,6 +75,31 @@ export function pinnedTo(pos: Chess, attacker: Square, target: Square): Square |
   });
 }
 
+/**
+ * "skewers the queen on e4 and the rook on h1": the first piece has to leave the line, and the one behind it falls.
+ * `pos` is the position after the move, and `from` is the square of the attacker.
+ */
+export function skewerFrom(pos: Chess, from: Square): { text: string; front: Square; behind: Square } | null {
+  const piece = pos.board.get(from);
+  if (!piece || !['bishop', 'rook', 'queen'].includes(piece.role) || isEnPrise(pos, from)) return null;
+  const enemy = pos.board[opposite(piece.color)];
+  const worth = (square: Square): number => worthOf(roleAt(pos, square));
+  for (const front of seenFrom(pos, from).intersect(enemy)) {
+    const behind = [...ray(from, front).intersect(enemy)].find((square) => between(from, square).has(front) && between(from, square).intersect(pos.board.occupied).size() === 1);
+    if (behind === undefined || roleAt(pos, behind) === 'pawn' || roleAt(pos, behind) === 'king') continue;
+    const isKing = roleAt(pos, front) === 'king';
+    // A queen that is attacked by a queen can just take it, and so can a rook on its own line
+    const isForced = isKing || (worth(front) > worthOf(piece.role) && worth(front) >= worth(behind));
+    const gone = pos.clone();
+    gone.board.take(front);
+    const isLoose = worth(behind) > worthOf(piece.role) || attackersOf(gone, behind, opposite(piece.color)).length === 0;
+    // Rg1 blocks the check, and the queen behind the king is safe
+    const isBlocked = isKing && pos.isCheck() && [...pos.allDests()].some(([square, dests]) => square !== front && dests.intersect(between(from, front)).nonEmpty());
+    if (isForced && isLoose && !isBlocked) return { text: `skewers the ${isKing ? 'king' : nameAt(pos, front)} and the ${nameAt(pos, behind)}`, front, behind };
+  }
+  return null;
+}
+
 function playMove(before: Chess, move: NormalMove): Played {
   const after = before.clone();
   after.play(move);
@@ -139,8 +164,20 @@ const targets: Rule = ({ before, after, move, me, isSafe, isCastling, newTargets
   }
   const value = worthOf(roleAt(after, first));
   const verb = isHit(first) ? 'attacks' : isUncovered(first) ? 'uncovers an attack on' : null;
-  if (!verb) return null;
+  if (!verb) {
+    // Qc2 behind the bishop on d3: together they attack h7
+    const path = between(move.to, first).intersect(after.board.occupied);
+    const [partner] = path;
+    const isBattery = path.size() === 1 && !(roleAt(after, move.to) === 'rook' && roleAt(after, partner) === 'rook') && after.board[me].has(partner) && attacks(after.board.get(move.to)!, move.to, SquareSet.empty()).has(first) && ['bishop', 'rook', 'queen'].includes(roleAt(after, partner)) && seenFrom(after, partner).has(first);
+    return isBattery ? { kind: 'attacks', weight: value >= 3 ? 2.8 : 2.1, text: `attacks the ${nameAt(after, first)} together with the ${nameAt(after, partner)}`, square: first } : null;
+  }
   return { kind: 'attacks', weight: value >= 9 ? 3 : value >= 3 ? 2.8 : 2.1, text: `${verb} the ${nameAt(after, first)}`, square: first };
+};
+
+const skewers: Rule = ({ before, after, move, isSafe, isCastling }) => {
+  const found = isSafe && !isCastling ? skewerFrom(after, move.to) : null;
+  if (!found || (seenFrom(before, move.from).has(found.front) && skewerFrom(withTurn(before, after.turn), move.from)?.behind === found.behind)) return null;
+  return { kind: 'fork', weight: 3.5, text: found.text, square: found.behind };
 };
 
 /** The other side has to answer the check first, so what the piece attacks too is in danger. */
@@ -416,7 +453,7 @@ const unpins: Rule = ({ before, after, me, opponent, role, isCastling }) => {
   return freed === undefined ? null : { kind: 'unpins', weight: 2.3, text: `frees the ${nameAt(before, freed)} from the pin`, square: freed };
 };
 
-const RULES = [unpins, captures, sacrifices, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, blocksCheck, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, givesFlight, hindersPush, pawnSpace, opensBishop, blocksPawn, getsBehind, pressure, kingMoves];
+const RULES = [unpins, captures, sacrifices, threatensMate, skewers, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, blocksCheck, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, givesFlight, hindersPush, pawnSpace, opensBishop, blocksPawn, getsBehind, pressure, kingMoves];
 
 function apply(rules: Rule[], pos: Chess, move: NormalMove): Purpose[] {
   if (!pos.board.has(move.from)) return [];

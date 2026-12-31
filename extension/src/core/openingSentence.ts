@@ -9,7 +9,7 @@ import { makeSquare, makeUci, opposite, parseSquare, parseUci } from 'chessops/u
 import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { balance, capturedRole, countMoves, followLine, hasMateInOne, isEnPrise, isUndefended, readSan, takenAt, takingGain } from './claimBoard.js';
-import { findBestAnswer } from './bestAnswer.js';
+import { explainStop, findBestAnswer } from './bestAnswer.js';
 import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
 import { followUp } from './followUp.js';
@@ -912,12 +912,22 @@ export async function proveReply(text: string, said: string, move: PlayedMove, a
 
 /** An explanation without a language model. It takes a few short searches. Null when there is no engine line. */
 export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
+  const text = await composeText(input, search);
+  return text && { opening: nameForks(text.opening), closing: nameForks(text.closing) };
+}
+
+/** A player knows this tactic by its name: "Nc7+ forks the king and the rook on a8". */
+export const nameForks = (text: string): string => text.replace(/\battack(s?) (the (?:king|\w+ on \w\d) and the (?:king|\w+ on \w\d)) at once\b/g, 'fork$1 $2');
+
+async function composeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
   const found = (await writeReasonedText(input, search)) ?? (await writePlainText(input, search));
   const text = found && { ...found, closing: await proveReply(found.closing, found.opening, input.move, input.after, search) };
   const why = text && (await findWarning(input, text.opening, search));
   if (text && why && !text.opening.includes('checkmate')) return { opening: `${text.opening} ${why}`, closing: text.closing };
   if (!text || !isMistake(input.verdict)) return text;
-  return addOutcome(await addAnswer(text, input, search), input);
+  const answered = await addAnswer(text, input, search);
+  const stop = answered === text ? await explainStop(text.closing, input.move.fenBefore, search) : null;
+  return addOutcome(stop ? { ...text, closing: join([text.closing, stop]) } : answered, input);
 }
 
 /** What the reply leads to, for a mistake with a small reason: "White's best reply is a4, and later White wins the pawn on b5." */

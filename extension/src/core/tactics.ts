@@ -6,7 +6,7 @@ import type { NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, opposite, parseSquare } from 'chessops/util';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { capturedRole, isEnPrise, isUndefended, takingGain } from './claimBoard.js';
-import { attackersOf, nameAt, pinnedTo, roleAt, seenFrom, withTurn } from './movePurpose.js';
+import { attackersOf, nameAt, pinnedTo, roleAt, seenFrom, skewerFrom, withTurn } from './movePurpose.js';
 
 const worthOf = (role: Role): number => (role === 'king' ? 100 : PIECE_VALUES[role]);
 
@@ -21,6 +21,8 @@ export function doubleAttack(pos: Chess, move: NormalMove, won: Square): string 
   const after = play(pos, move);
   const me = pos.turn;
   if (after.isEnd() || isEnPrise(after, move.to)) return null;
+  const line = skewerFrom(after, move.to);
+  if (line && [line.front, line.behind].includes(won)) return line.text;
   const opponent = opposite(me);
   const isDirect = (square: Square): boolean => seenFrom(after, move.to).has(square);
   const isTarget = (square: Square): boolean => {

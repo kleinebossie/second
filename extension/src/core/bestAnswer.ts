@@ -3,8 +3,8 @@
 import { between } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
-import { makeSan } from 'chessops/san';
-import type { NormalMove } from 'chessops/types';
+import { makeSan, parseSan } from 'chessops/san';
+import { isNormal, type NormalMove } from 'chessops/types';
 import { makeSquare } from 'chessops/util';
 import type { EngineEval } from '../types.js';
 import { capturedRole, isEnPrise } from './claimBoard.js';
@@ -24,6 +24,30 @@ const play = (pos: Chess, move: NormalMove): Chess => {
   next.play(move);
   return next;
 };
+
+const STOP_RE = /(?:The best move is )?(\S+?),? (?:which )?(?:also )?(?:stops (?:White|Black) from playing|makes it harder for (?:White|Black) to play|(?:covers|protects the \w+ on) \w\d, so that) (\S+?)(?= does not work|[ ,.])/;
+
+/** Why "Bd3 stops Black from playing f6": "After Bd3, if Black plays f6, Qc2 attacks the pawn on h7." */
+export async function explainStop(text: string, fenBefore: string, search: (fen: string) => Promise<EngineEval | null>): Promise<string | null> {
+  const start = readFen(fenBefore);
+  const [, bestSan, threatSan] = STOP_RE.exec(text) ?? [];
+  const best = start && bestSan ? parseSan(start, bestSan) : undefined;
+  if (!start || !best || !isNormal(best)) return null;
+  const better = play(start, best);
+  const threat = better.isEnd() ? undefined : parseSan(better, threatSan);
+  if (!threat || !isNormal(threat)) return null;
+  const both = play(better, threat);
+  if (both.isEnd() || both.isCheck()) return null;
+  const pv = (await search(makeFen(both.toSetup())))?.pvs[0];
+  const answer = pv && readMove(both, pv.moves[0]);
+  if (!answer || pv.score.type === 'mate') return null;
+  const san = makeSan(both, answer);
+  const head = `After ${bestSan}, if ${better.turn === 'white' ? 'White' : 'Black'} plays ${threatSan}, ${san}`;
+  const gain = namedGain(both, pv.moves);
+  if (capturedRole(both, answer)) return gain && !capturedRole(better, threat) ? `${head} wins ${gain}.` : null;
+  const deed = purposesOf(both, answer).find(({ kind, text: said }) => ['attacks', 'fork', 'hits pinned', 'pins'].includes(kind) && !said.startsWith('keeps '));
+  return deed ? `${head} ${deed.text}.` : null;
+}
 
 /** "After Qd7, exf5 allows Qxf7#." Null when the reply is not possible there, or when the answer shows nothing. */
 export async function findBestAnswer(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, before: EngineEval, after: EngineEval, search: (fen: string) => Promise<EngineEval | null>): Promise<string | null> {

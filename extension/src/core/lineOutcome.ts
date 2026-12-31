@@ -5,10 +5,12 @@ import type { Color, Square } from 'chessops/types';
 import { makeSquare, opposite, squareFile } from 'chessops/util';
 import { balance, capturedRole, followLine, isEnPrise, type Line, takenAt } from './claimBoard.js';
 import { withTurn } from './movePurpose.js';
-import { passedPawns, rowFor } from './pawnFeatures.js';
+import { isolatedPawns, passedPawns, rowFor } from './pawnFeatures.js';
 
 const MIN_PLIES = 3;
 const MAX_PLIES = 9;
+/** With fewer pawns, every pawn is alone. */
+const MIN_PAWNS = 5;
 
 const nameOf = (side: Color): string => (side === 'white' ? 'White' : 'Black');
 const hasQueen = (pos: Chess, side: Color): boolean => pos.board.pieces(side, 'queen').nonEmpty();
@@ -33,10 +35,19 @@ function coverOf(pos: Chess, side: Color): number {
   return [...pos.board.pieces(side, 'pawn')].filter((square) => Math.abs(squareFile(square) - squareFile(king)) <= 1 && rowFor(square, side) <= 3).length;
 }
 
-function keepsCastling(line: Line, count: number, side: Color): boolean {
-  // Castling can be written as e1g1 and as e1h1
-  const hasCastled = line.moves.slice(0, count).some(({ from, to }, i) => line.all[i].turn === side && line.all[i].board.king.has(from) && (Math.abs(squareFile(from) - squareFile(to)) > 1 || line.all[i].board[side].has(to)));
-  return hasCastled || line.all[count].castles.castlingRights.intersects(line.all[count].board[side]);
+/** Two pawns side by side in the centre, on the fourth row or further, with nothing against them. */
+function centrePawns(pos: Chess, side: Color): [Square, Square] | null {
+  const isFar = (owner: Color) => (square: Square): boolean => rowFor(square, owner) >= 3 && [2, 3, 4, 5].includes(squareFile(square));
+  if ([...pos.board.pieces(opposite(side), 'pawn')].some((square) => isFar(opposite(side))(square) && [3, 4].includes(squareFile(square)))) return null;
+  const pawns = [...pos.board.pieces(side, 'pawn')].filter(isFar(side));
+  const left = pawns.find((square) => pawns.includes(square + 1) && [square, square + 1].some((one) => [3, 4].includes(squareFile(one))));
+  return left === undefined ? null : [left, left + 1];
+}
+
+/** Pieces that had to go back, not counting the king and captures. */
+function retreats({ all, moves }: Line, count: number, side: Color): number {
+  const back = moves.slice(0, count).filter(({ from, to }, i) => all[i].turn === side && !['pawn', 'king'].includes(all[i].board.getRole(from)!) && !capturedRole(all[i], moves[i]) && rowFor(to, side) < rowFor(from, side));
+  return new Set(back.map(({ from }) => from)).size;
 }
 
 /** The pawn or piece that falls and that nobody takes back for. */
@@ -71,13 +82,17 @@ export function describeOutcome(start: Chess, bestLine: string[], next: Chess, r
   // Someone who is a pawn up has other things to be happy about
   if (balance(end, me) > balance(start, me)) return null;
 
-  const isKingInPlay = hasQueen(end, opponent);
-  if (isKingInPlay && next.castles.castlingRights.intersects(next.board[me]) && !keepsCastling(played, count, me) && keepsCastling(better, other, me)) return `${nameOf(me)} gives up the right to castle`;
-
   const isAtHome = (pos: Chess): boolean => rowFor(pos.board.kingOf(me)!, me) <= 1 && ![3, 4].includes(squareFile(pos.board.kingOf(me)!));
-  if (isKingInPlay && isAtHome(next) && isAtHome(end) && coverOf(next, me) >= 2 && coverOf(end, me) === 0 && coverOf(usual, me) > 0) return `the pawns in front of the ${me} king are gone`;
+  if (hasQueen(end, opponent) && isAtHome(next) && isAtHome(end) && coverOf(next, me) >= 2 && coverOf(end, me) === 0 && coverOf(usual, me) > 0) return `the pawns in front of the ${me} king are gone`;
 
   const fresh = (now: Square[], before: Square[], instead: Square[]): Square | undefined => (now.length > before.length && now.length > instead.length ? now.find((square) => !before.includes(square)) : undefined);
   const passer = fresh(passedPawns(end, opponent), passedPawns(next, opponent), passedPawns(usual, opponent));
-  return passer !== undefined && rowFor(passer, opponent) >= 3 ? `${nameOf(opponent)} gets a passed pawn on ${makeSquare(passer)}` : null;
+  if (passer !== undefined && rowFor(passer, opponent) >= 3) return `${nameOf(opponent)} gets a passed pawn on ${makeSquare(passer)}`;
+
+  const centre = centrePawns(end, opponent);
+  if (centre && !centrePawns(next, opponent) && !centrePawns(usual, opponent)) return `${nameOf(opponent)} controls the centre with the pawns on ${makeSquare(centre[0])} and ${makeSquare(centre[1])}`;
+  if (retreats(played, count, me) >= 2 && retreats(better, other, me) === 0) return `the pieces of ${nameOf(me)} are pushed back`;
+
+  const alone = fresh(isolatedPawns(end, me), isolatedPawns(next, me), isolatedPawns(usual, me));
+  return alone !== undefined && end.board.pieces(me, 'pawn').size() >= MIN_PAWNS && ![0, 7].includes(squareFile(alone)) ? `${nameOf(me)} is left with an isolated pawn on ${makeSquare(alone)}` : null;
 }

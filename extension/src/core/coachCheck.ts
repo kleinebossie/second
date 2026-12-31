@@ -158,7 +158,7 @@ function findNewClaims(text: string, allowed: string): string[] {
   if (/\bcheck\b/.test(allowed)) pieces.add('king');
   if (piecesIn(text).some((piece) => !pieces.has(piece))) problems.push('piece');
   const themes = themesOf(allowed);
-  for (const theme of themesOf(isRelease ? text.replace(/\bfree (?:up )?(?=(?:the|that|its) )/g, 'release ') : text)) if (!covers(themes, theme)) problems.push(`claim ${theme}`);
+  for (const theme of themesOf(isRelease ? text.replace(/\bfree (?:up )?(?=(?:the|that|its) )/g, 'release ') : text)) if (!covers(themes, theme) && !(theme === 'fork' && allowed.includes(' together with the '))) problems.push(`claim ${theme}`);
   return problems;
 }
 
@@ -177,6 +177,9 @@ function findLosses(text: string, input: CoachInput, source: string): string[] {
   // The point of a check that wins nothing is the move after it
   const plan = input.bestSan?.endsWith('+') ? new RegExp(`^The best move is \\S+, to follow with (${SAN})`).exec(better)?.[1] : null;
   if (plan && !moves.has(bare(plan))) problems.push(`lost ${bare(plan)}`);
+  // "After Bd3, if Black plays f6, Qc2 attacks the pawn on h7": without Qc2, nobody knows why Bd3 is better
+  const answer = new RegExp(`After \\S+, if (?:White|Black) plays \\S+, (${SAN}) (?!forks)`).exec(better)?.[1];
+  if (answer && !moves.has(bare(answer))) problems.push(`lost ${bare(answer)}`);
   const best = bare(input.bestSan ?? '');
   if (better || (best !== bare(input.san) && movesIn(source).has(best))) {
     if (!moves.has(best)) problems.push('lost best move');

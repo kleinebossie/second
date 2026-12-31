@@ -26,4 +26,5 @@ export const mendCoachText = (text: string): string =>
     .replace(/\b(giv(?:es?|ing)|gave) up a pair of bishops\b/g, '$1 up the pair of bishops')
     .replace(/\bcast(?:ing|el|le)ling\b/g, 'castling')
     .replace(/(?<=[a-z,] )(?:One|Two|Three|That|This|The)(?= [a-z])/g, (word) => word.toLowerCase())
+    .replace(/\bif ((?:[KQRBN][a-h]?[1-8]?x?)?[a-h][1-8]\+?) plays\b/g, 'if $1 is played')
     .replace(/\bto win of the\b/g, 'to win the');
