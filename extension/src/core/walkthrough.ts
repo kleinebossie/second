@@ -28,6 +28,8 @@ const MAX_STEPS = 6;
 const OPEN_ENDS: PurposeKind[] = ['attacks', 'fork', 'pins', 'hits pinned', 'break', 'mate threat'];
 const POINT = 2.6;
 const SMALL_POINT = 1.7;
+/** An attack on a piece, or more. */
+const BIG_POINT = 2.8;
 const IS_BAD = ['Inaccuracy', 'Mistake', 'Blunder'];
 
 /** What a search shows about a move: a threat, or what it stops or prepares. */
@@ -158,7 +160,7 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
 }
 
 /** A line does not stop in the middle of an exchange, and not on a threat when the next move answers it. */
-function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number): number {
+function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number, isAlone: boolean): number {
   let end = last;
   const isCapture = (i: number): boolean => line.moves[i] !== undefined && capturedRole(line.all[i], line.moves[i]) !== undefined;
   const { kind, deed } = plies[last]!;
@@ -190,6 +192,12 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number):
   // The answer attacks two things at once
   if (plies[end + 1]?.kind === 'fork' && plies[end + 1]!.weight >= 3 && end - from < MAX_STEPS - 1) {
     end += 1;
+    finish();
+  }
+  // The next move makes the point of the line, and then its answer matters too
+  const following = plies[end + 1];
+  if (isAlone && end - from < MAX_STEPS - 3 && following?.deed && following.weight >= BIG_POINT && following.kind && [...OPEN_ENDS, 'wins'].includes(following.kind)) {
+    end += plies[end + 2]?.deed && following.kind !== 'wins' ? 2 : 1;
     finish();
   }
   // Stepping out of a check says nothing by itself
@@ -242,7 +250,7 @@ function walk(line: Line, from: number, begin: { after?: string; with?: string; 
   const lasting = near.findLastIndex((ply, i) => isPoint(ply) && !isParried(i));
   const point = mate >= 0 ? mate : minPoint < POINT && falls >= 0 ? falls : lasting >= 0 ? lasting : near.findIndex(isPoint);
   if (point < 0) return null;
-  const last = findEnd(line, plies, point, from);
+  const last = findEnd(line, plies, point, from, count === MAX_PLIES);
   if (last === from && line.moves[from - 1] === undefined && plies[from]?.kind === 'wins' && kind === 'next') return null;
   const sentences: string[] = [];
   for (const [i, ply] of plies.slice(from, last + 1).entries()) {
