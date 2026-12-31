@@ -20,6 +20,10 @@ describe('slips in the short text', () => {
     ['mate as check', 'Black can play f6 to stop the mate with Qc8+.', { source: 'f6 stops the threat of checkmate with Qc8#.' }],
     ['two moves', 'Black takes on d6 with Rxd6, then White takes back with Bxd6 and follows up with Qxd6+.', { source: 'Rxd6 takes the pawn on d6, and White takes back with Bxd6. Then Qxd6+ takes the bishop there.' }],
     ['which move', 'Black misses Nb4. Instead, Bb4 is a blunder, and Black would be better with that move.', { san: 'Bb4', bestSan: 'Nb4' }],
+    ['attack turned around', 'White takes the knight on d5 to harass the rook on c3.', { san: 'Nxd5', source: 'Nxd5 takes the knight on d5 that attacks the rook on c3.' }],
+    ['mistake that helps', 'g6 is a blunder that keeps Black winning.', { san: 'g6', bestSan: 'Nb4' }],
+    ['who loses', 'White should have played d4, which keeps White clearly better and loses the exchange after Ree2.', { san: 'Bxa6', bestSan: 'd4' }],
+    ['before its own move', 'Black should play Qg4 to grab a pawn before Qxh5 comes in.', { san: 'Qg4', source: 'The best move is Qg4, which wins a pawn, because Qxh5 comes next.' }],
     ['only survives', 'Take the knight with Nxe5 to stay in the game.', { san: 'Nxe5', source: 'White is up a pawn, but Black is winning.' }],
   ])('finds %s', (problem, text, input) => {
     expect(findShortSlips(text, inputOf(input))).toContain(problem);
@@ -43,7 +47,22 @@ describe('slips in the longer text', () => {
   const king = walkOf('White plays f3, which makes room for Kf2, and Black plays Qd8.', 'f3', 'Qd8');
   const offer = walkOf('White blocks the check and offers a queen trade with Qd2, and Black attacks the queen on d2 with Ne4. White trades queens with Qxc3.', 'Qd2', 'Ne4', 'Qxc3');
 
+  const tuck = walkOf('White attacks the pinned knight on f3 with Ne5, and Black tucks the king away on h1 with Kh1.', 'Ne5', 'Kh1');
+  const save = walkOf('White moves the queen out of danger with Qb3, and Black takes the bishop on h6 with Nxh6.', 'Qb3', 'Nxh6');
+  const trade = walkOf('White offers a queen trade with Qg3, and Black trades queens with Qxg3+. White takes back with Kxg3.', 'Qg3', 'Qxg3+', 'Kxg3');
+  const pin = walkOf('White blocks the pawn on c4 with c5, and Black pins the knight on c6 to the king with Bb5.', 'c5', 'Bb5');
+
   it.each<[string, string, Walk]>([
+    ['it is not the bishop', 'White plays Qb3 to save the queen, but Black just takes it with Nxh6.', save],
+    ['no check', 'White plays Qg3+ to offer a trade, and Black trades with Qxg3+.', trade],
+    ['wrong order', 'White offers a queen trade with Qg3, and Black trades with Qxg3+ after Kxg3.', trade],
+    ['tucks what', 'White hits the knight with Ne5, and Black plays Kh1 to tuck it away.', tuck],
+    ['which knight', 'White plays c5, then Black follows up with Bb5 to pin that knight.', pin],
+    ['which pawn', 'White plays c5 to block that pawn, and Black plays Bb5.', pin],
+    ['blocks what', 'White blocks it with c5, and Black plays Bb5.', pin],
+    ['takes a move', 'White takes Rxf7 with Rxf7, and Black plays Rxd7.', back],
+    ['grammar', 'White can plays Rxf7, and Black takes the queen with Rxd7.', back],
+    ['told twice', 'White plays Rxf7, and Black plays Rxd7 before Black plays Rxd7.', back],
     ['room for the other', 'White plays f3, giving Black room to move the king, and Black plays Qd8.', king],
     ['wrong offer', 'White blocks with Qd2 and Black plays Ne4, then White offers a queen trade with Qxc3.', offer],
     ['wrong order', 'White plays Qd2. Then White plays Qxc3 after Black plays Ne4.', offer],
@@ -64,6 +83,8 @@ describe('slips in the longer text', () => {
   it('accepts the same words when they are right', () => {
     expect(findNextSlips('White saves the queen with Qh4, then Black takes the open d-file with Rd8.', '', [file])).toEqual([]);
     expect(findNextSlips('Black stops the mate with f6, but White wins a knight with Qc8+.', '', [stop])).toEqual([]);
+    expect(findNextSlips('White plays Qb3 but leaves the bishop, and Black just takes it with Nxh6.', '', [save])).toEqual([]);
+    expect(findNextSlips('White hits c4 with c5, and Black plays Bb5 to pin that knight on c6.', '', [pin])).toEqual([]);
     expect(findNextSlips('White takes back with Rxf7, and Black takes the queen with Rxd7.', 'Black played Bxf7+.', [back])).toEqual([]);
   });
 });

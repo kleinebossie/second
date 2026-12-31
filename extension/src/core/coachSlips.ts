@@ -19,8 +19,42 @@ const EMPTY_AIMS = [
   '\\bThis prepares \\S+, so\\b',
 ];
 
+/** "Bb5 to pin that knight" needs a knight that the reader can find: its square has to be in the text already. */
+function findLostTargets(text: string, notes: string, shown: string): string[] {
+  const problems: string[] = [];
+  const told = new RegExp(`(?:attacks|pins|blocks|protects|challenges|hits)(?: the| that| the pinned)* (queen|rook|bishop|knight|pawn) on ([a-h][1-8])[^.,]*? with (${SAN})`, 'g');
+  for (const [, role, square, san] of notes.matchAll(told)) {
+    const at = text.indexOf(bare(san));
+    if (at < 0) continue;
+    const near = new RegExp(`^\\S* (?:to|which|and|can|so it) (?:\\w+ )?(?:attacks?|pins?|blocks?|protects?|challenges?|hits?|targets?|defends?|drives?) that ${role}\\b(?! on [a-h][1-8])`).test(text.slice(at));
+    if (near && !`${shown} ${text.slice(0, at)}`.includes(square)) problems.push(`which ${role}`);
+    // "Black blocks it with c3"
+    if (role === 'pawn' && new RegExp(`\\b(?:blocks?|blocking) (?:it|that) with ${escapeRe(bare(san))}|${escapeRe(bare(san))} to block it\\b`).test(text) && !/\bpawn\b[^.]*$/.test(text.slice(0, at)) && !text.slice(0, at).includes(square)) problems.push('blocks what');
+  }
+  return problems;
+}
+
+/** "It" can be one of the last things that the text named. */
+const NEAR = 3;
+const ROLE = 'queen|rook|bishop|knight|pawn';
+
+/** "White plays Qb3 to save the queen, but Black just takes it with Nxh6": then "it" is the queen, and not the bishop on h6. */
+function findWrongIt(text: string, notes: string): string[] {
+  const problems: string[] = [];
+  for (const found of text.matchAll(new RegExp(`\\b(?:tak(?:es?|ing)|grab(?:s|bing)?|hit(?:s|ting)?|attack(?:s|ing)?|pin(?:s|ning)?|challeng(?:es?|ing)|block(?:s|ing)?) it(?: back)? with (${SAN})`, 'g'))) {
+    const step = new RegExp(`the (${ROLE}) on ([a-h][1-8])(?: and [^.,]*?)?(?: to the \\w+)?(?: at once)? with ${escapeRe(bare(found[1]))}(?!\\w)`).exec(notes);
+    const last = [...text.slice(0, found.index).matchAll(new RegExp(`\\b(?:${ROLE}|king)\\b|${SAN}|\\b[a-h][1-8]\\b`, 'g'))].slice(-NEAR).map(([name]) => bare(name).replace(/=.$/, ''));
+    if (!step || last.length === 0) continue;
+    const [, role, square] = step;
+    if (!last.some((name) => name === role || name.slice(-2) === square)) problems.push(`it is not the ${role}`);
+  }
+  return problems;
+}
+
+const MODAL_RE = /\b(?:can|could|would|should|will|must|might)(?:n't| not)?(?: just| simply| then| also| still)? (?:uncover|play|take|attack|move|trade|block|protect|defend|threaten|win|bring|get|step|develop|pin|stop|challenge|hit|save|lose|make|put|give|keep|leave|offer)s\b/;
+
 /** Slips that can be in every kind of text. */
-function findCommonSlips(text: string, notes: string): string[] {
+function findCommonSlips(text: string, notes: string, shown = ''): string[] {
   const problems: string[] = [];
   if (/<\/?\w|<\|/.test(text)) problems.push('has a tag');
   if (has(text, '\\b(?:White|Black)\'ll\\b', '\\bplays something else\\b', `\\beven if ${SAN}\\S* follows\\b`, `\\bOtherwise, ${SAN}\\S* leaves\\b`, `\\bchased by ${SAN}`, `\\bif it (?:were|was) ${SAN}`, '\\bout of the danger\\b', '\\blose it\\. ', '\\b(?:is|are) immediate\\b', '\\bqueen grab\\b', '\\bstop the exchange\\b', '\\bblocks it all\\b', `\\bresponds ${SAN}`)) problems.push('odd words');
@@ -29,6 +63,28 @@ function findCommonSlips(text: string, notes: string): string[] {
   for (const [, role] of notes.matchAll(/gives up (?:the|a) (queen|rook|bishop|knight)/g)) if (new RegExp(`\\b(?:takes?|taking|grabs?|grabbing) (?:the|that|a) ${role}\\b`).test(text) && !new RegExp(`takes the (?:unprotected )?${role}`).test(notes)) problems.push('takes its own');
   // "stop the mate with Qc8+", when the notes have Qc8#
   for (const [, san] of text.matchAll(new RegExp(`\\b(?:mate|checkmate) with (${SAN}\\+)`, 'g'))) if (notes.includes(`${bare(san)}#`)) problems.push('mate as check');
+  // "Black can uncovers an attack"
+  if (MODAL_RE.test(text)) problems.push('grammar');
+  // "Kh1 to tuck it away" after a sentence about the knight
+  for (const sentence of sentencesOf(text)) if (/\btuck(?:s|ing)? (?:it|them|that) away\b/.test(sentence) && !/\bking\b[^.]*\btuck/.test(sentence)) problems.push('tucks what');
+  // "threatening Qc8# check", "White takes Nxb5 with Nxb5", "g3 and room for Bg2"
+  if (has(text, '\\bhits with\\b', '\\bcatches it with\\b', '\\bGetting the king to safety is (?:the|a)\\b', "\\bthat's the main idea\\b", '\\bwins? them for\\b', '\\bplays it otherwise\\b', '\\ba pair of bishops\\b', '\\broom for \\S+ exists\\b', '\\bfor a moment\\b', '\\bking is gone\\b')) problems.push('odd words');
+  // "White takes dxe6", "Black takes Rd8"
+  if (new RegExp(`\\btak(?:es?|ing) (?:back )?(?=\\S*[KQRBNOx])${SAN}`).test(text)) problems.push('takes a move');
+  problems.push(...findWrongIt(text, notes));
+  // "White offers a queen trade with Qg3+", when Qg3 is no check
+  for (const [named] of text.matchAll(new RegExp(`${SAN}[+#]`, 'g'))) if (!`${shown} ${notes}`.includes(named) && new RegExp(`(?<!\\w)${escapeRe(bare(named))}(?![\\w+#-])`).test(notes)) problems.push('no check');
+  // "Qg4 to grab a pawn before Qxh5 comes in", when Qxh5 is what takes the pawn
+  for (const [, san] of notes.matchAll(/ because (\S+) comes next/g)) if (new RegExp(`\\bbefore ${escapeRe(bare(san))}`).test(text)) problems.push('before its own move');
+  // "d4 keeps White clearly better and loses the exchange after Ree2"
+  if (/\b(?:better|winning|equal) and loses\b/.test(text)) problems.push('who loses');
+  if (/# check\b|#mate\b/.test(text)) problems.push('mate as check');
+  if (new RegExp(`\\b(?:takes?|taking|hits?|wins?|grabs?) (?=\\S*[KQRBNOx])${SAN}[+#]? with\\b`).test(text)) problems.push('takes a move');
+  if (new RegExp(`${SAN}[+#]? and room\\b`).test(text) || /\band then prepares\b/.test(text)) problems.push('grammar');
+  // "takes the knight that attacks the rook" is not "to attack the rook"
+  for (const [, role] of notes.matchAll(/takes the \w+ on [a-h][1-8] that attacks the (\w+)/g)) if (new RegExp(`\\bto (?:harass|attack|hit|target|pressure|threaten) the ${role}\\b`).test(text) && !new RegExp(`(?<!that )attacks the ${role}`).test(notes)) problems.push('attack turned around');
+  if (/\bblunder that keeps\b|\bmistake that keeps\b/.test(text)) problems.push('mistake that helps');
+  problems.push(...findLostTargets(text, notes, shown));
   if (/\bcastles (?:with )?O-O/.test(text)) problems.push('castles twice');
   if (/\b(?:grab|take|win|pick up)s? both\b/.test(text) && !/ both\b/.test(notes)) problems.push('takes both');
   if (/\btak(?:es?|ing) (?:the|that) [a-h][1-8] square\b(?! away)/.test(text)) problems.push('takes a square');
@@ -78,7 +134,7 @@ export function findShortSlips(text: string, { side, san, bestSan, source, isPos
 /** Slips in the longer text, which tells a line of moves. */
 export function findNextSlips(text: string, source: string, walks: Walk[]): string[] {
   const notes = walks.map((walk) => walk.text).join(' ');
-  const problems = findCommonSlips(text, notes);
+  const problems = findCommonSlips(text, notes, source);
   if (has(text, ...EMPTY_AIMS) && !(/pressure/.test(notes) && /pressure on/.test(text))) problems.push('empty aim');
   // "moves the queen to Qf3"
   if (/\b(?:moves?|retreats?|brings?|goes|steps?|drops?|puts?|slides?|jumps?|back)(?: (?:the|that|its) \w+| it)?(?: back| away)? to [KQRBN][a-h]?[a-h][1-8]/.test(text)) problems.push('to a move');
@@ -93,6 +149,7 @@ export function findNextSlips(text: string, source: string, walks: Walk[]): stri
   const [said, told] = [movesOf(text), movesOf(notes)];
   const countIn = (moves: string[], san: string): number => moves.filter((other) => other === san).length;
   if ([...new Set(said)].filter((san) => countIn(said, san) > Math.max(1, countIn(told, san))).length >= 2) problems.push('told twice');
+  if ([...new Set(told)].some((san) => countIn(told, san) === 1 && (text.match(new RegExp(`\\b(?:plays?|with) ${escapeRe(san)}(?![\\w-])`, 'g')) ?? []).length >= 2)) problems.push('told twice');
   // "allows Black to move the king", when White's own f3 makes that room
   for (const [, side] of notes.matchAll(/(White|Black) plays \S+, which makes room for K/g)) if (new RegExp(`\\b(?:giv(?:es|ing)|allow(?:s|ing)|lett?(?:s|ing)) ${side === 'White' ? 'Black' : 'White'}\\b[^.,]*\\bking\\b`).test(text)) problems.push('room for the other');
   // The moves of a line keep their order
@@ -100,6 +157,11 @@ export function findNextSlips(text: string, source: string, walks: Walk[]): stri
   for (const { moves } of walks) {
     const names = moves.map(({ san }) => bare(san));
     const order = [...text.matchAll(new RegExp(`\\b(?:plays?|responds with|back with) (${SAN})`, 'g'))].map(([, san]) => bare(san)).filter((san) => names.includes(san) && countIn(all, san) === 1 && countIn(said, san) === 1);
+    // "Black trades with Qxg3+ after Kxg3"
+    for (const [, late, early] of text.matchAll(new RegExp(`\\bwith (${SAN})[+#]? after (${SAN})`, 'g'))) {
+      const [a, b] = [names.indexOf(bare(late)), names.indexOf(bare(early))];
+      if (a >= 0 && b > a && countIn(all, bare(late)) === 1 && countIn(all, bare(early)) === 1) problems.push('wrong order');
+    }
     if (order.some((san, i) => i > 0 && names.indexOf(san) < names.indexOf(order[i - 1]))) problems.push('wrong order');
   }
   // A move that is left out between two others makes the next one impossible to follow

@@ -199,7 +199,7 @@ function findWrongStandings(text: string, source: string): string[] {
 }
 
 const ACTS =
-  "(?:'s| plays| played| takes| can play| could play| should've played| should play| gets| to play| goes| had| missed| misses| has| got| goes for| tries| could've played| would play| can take \\w+(?: \\w+)? with| responds with| replies with| captures with| follows up with)";
+  "(?:'s| plays| played| takes| can play| could play| should've played| should play| gets| to play| goes| had| missed| misses| has| got| goes for| tries| could've played| would play| (?:can|could|would|should)(?: just| simply| then| still| also) play| can take \\w+(?: \\w+)? with| responds with| replies with| captures with| follows up with)";
 const DANGER = '(?:\\bavoid(?:ing)?|\\blos(?:e|es|ing)(?: \\w+){0,2} to|\\bthreat of|\\ballows?|\\blets)';
 const LET_PLAY = '\\b(White|Black)(?: to)?(?: just| then| simply)? (?:play|take with|recapture with|respond with|reply with|answer with)';
 const IF_RE = /\b(?:[Ii]f|[Hh]ad|when|once|unless)\b[^.]*$/;

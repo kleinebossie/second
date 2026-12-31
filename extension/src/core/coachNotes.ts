@@ -34,7 +34,7 @@ const VERDICTS: Record<string, string> = {
   Blunder: 'a blunder',
 };
 const REPLY_RE = /^(?:White|Black)'s best reply is/;
-const BETTER_RE = /^(?:The best move (?:for (?:White|Black) )?is|A little stronger is|Just as good is|Even faster is|The better move|With \S+, |.{2,8} is (?:a little stronger|just as good))/;
+const BETTER_RE = /^(?:The best move (?:for (?:White|Black) )?is|A little stronger is|Just as good is|Even faster is|It keeps |The better move|With \S+, |.{2,8} is (?:a little stronger|just as good))/;
 const EVALUATION_RE = /^(?:It is|The move keeps|Now the position|The position is|(?:White|Black) (?:is|has|would))/;
 const STANDING_RE = /^After (\S+), (?:(?:White|Black) is (?:winning|clearly better|slightly better)|the position is (?:about )?equal)\.$/;
 
