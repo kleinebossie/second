@@ -8,7 +8,7 @@ sdk_version: 5.16.0
 app_file: app.py
 pinned: false
 license: apache-2.0
-short_description: Explain any chess move or position with Second-1.0-2B
+short_description: Explain any chess move or position with a small local AI model
 ---
 
 # Second Demo Space
