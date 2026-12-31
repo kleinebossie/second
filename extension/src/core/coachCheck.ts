@@ -302,8 +302,8 @@ function findWrongPraise(text: string, source: string): string[] {
 }
 
 /** "Just as good" is not better. */
-function findWrongRank(text: string, { bestSan, source }: CoachInput): string[] {
-  if (!bestSan || !/just as good/i.test(source)) return [];
+function findWrongRank(text: string, { bestSan, isPosition, source }: CoachInput): string[] {
+  if (!bestSan || isPosition || !/just as good/i.test(source)) return [];
   const best = escapeRe(bare(bestSan));
   return new RegExp(`${best}[+#]?(?: (?!as |just )[\\w']+){0,4} (?:better|stronger|superior|best)\\b(?! than nothing)`).test(text) || new RegExp(`\\b(?:better|stronger|best) (?:\\w+ ){0,3}${best}`).test(text) ? ['only as good'] : [];
 }
@@ -360,7 +360,7 @@ function findBadStyle(text: string, max = MAX_WORDS): string[] {
 function findWrongTime(text: string, input: CoachInput): string[] {
   const problems: string[] = [];
   if (!movesIn(text).has(bare(input.san)) && movesIn(input.source).has(bare(input.san))) problems.push('lost best move');
-  if (new RegExp(`\\b(?:played|took|chose|went|just|missed|misses|mistake|blunder)\\b|should(?:'ve| have)|\\bThis move\\b|\\bThat move\\b`).test(text)) problems.push('told as played');
+  if (new RegExp(`\\b(?:played|took|chose|went|just(?! as)|missed|misses|mistake|blunder)\\b|should(?:'ve| have)|\\bThis move\\b|\\bThat move\\b`).test(text)) problems.push('told as played');
   return problems;
 }
 

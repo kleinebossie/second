@@ -97,7 +97,8 @@ function playMove(before: Chess, move: NormalMove): Played {
 type Rule = (played: Played) => Purpose | null;
 
 /** The captured piece was attacking something that is not well protected. */
-function attackedByCaptured({ before, me, opponent, move }: Played): string {
+export function attackedByCaptured(before: Chess, move: NormalMove): string {
+  const [me, opponent] = [before.turn, opposite(before.turn)];
   const target = [...seenFrom(before, move.to).intersect(before.board[me])].find((square) => {
     if (['king', 'queen'].includes(roleAt(before, square)) || square === move.from) return false;
     return attackersOf(before, square, opponent).length >= attackersOf(before, square, me).length;
@@ -112,7 +113,7 @@ const captures: Rule = (played) => {
   if (isEnPrise(before, move.to)) return { kind: 'wins', weight: 1.9 + Math.min(3, worthOf(captured)) / 2, text: `takes the ${nameAt(before, move.to)}`, square: move.to };
   if (role === 'pawn' && captured === 'pawn') return { kind: 'trade', weight: 1.2, text: `trades pawns on ${makeSquare(move.to)}`, square: move.to };
   if (captured !== role && !(isMinor(captured) && isMinor(role))) return captured === 'pawn' ? null : { kind: 'takes', weight: 1.45, text: `takes the ${nameAt(before, move.to)}`, square: move.to };
-  const pieces = captured === role ? `${role}s on ${makeSquare(move.to)}` : `the ${role} for the ${nameAt(before, move.to)}${attackedByCaptured(played)}`;
+  const pieces = captured === role ? `${role}s on ${makeSquare(move.to)}` : `the ${role} for the ${nameAt(before, move.to)}${attackedByCaptured(before, move)}`;
   return { kind: 'trade', weight: 1.7, text: `trades ${pieces}`, square: move.to };
 };
 

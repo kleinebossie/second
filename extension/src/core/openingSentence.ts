@@ -8,16 +8,16 @@ import type { Color, NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, makeUci, opposite, parseSquare, parseUci, squareFile, squareFromCoords, squareRank } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
-import { balance, capturedRole, followLine, hasMateInOne, isEnPrise, isUndefended, readSan } from './claimBoard.js';
+import { balance, capturedRole, countMoves, followLine, hasMateInOne, isEnPrise, isUndefended, readSan } from './claimBoard.js';
 import { findBestAnswer } from './bestAnswer.js';
 import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
 import { findKeySquare } from './keySquare.js';
-import { type Purpose, type PurposeKind, attackersOf, nameAt, purposesOf, roleAt, withTurn } from './movePurpose.js';
+import { type Purpose, type PurposeKind, attackedByCaptured, attackersOf, nameAt, purposesOf, roleAt, withTurn } from './movePurpose.js';
 import { chanceOf, findMoveReason, type MoveReason, mateFor, readFen, wasOnlyBestGood } from './moveReason.js';
 import { addsTo, comesAnyway, COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
 import { findRefutedCapture } from './refutedCapture.js';
-import { makesRoom, smallPurpose } from './smallPurpose.js';
+import { makesRoom, preparesPush, smallPurpose } from './smallPurpose.js';
 import { departed, doubleAttack, isStillThreat, isTrapped, nameTrap, pinnedGuard, wasHanging } from './tactics.js';
 import { findThreatReason } from './threatReason.js';
 
@@ -245,8 +245,7 @@ function findPerpetual(start: Chess, line: string[], score: EngineScore): string
 function openSimpleMove(san: string, start: Chess, played: NormalMove, next: Chess, line: string[]): string | null {
   const reply = readMove(next, line[0]);
   const mover = nameOf(start.turn);
-  const legal = [...start.allDests().values()].reduce((count, squares) => count + squares.size(), 0);
-  if (legal === 1) return start.isCheck() ? `${san} is the only legal move, because ${mover} is in check.` : `${san} is the only legal move.`;
+  if (countMoves(start) === 1) return start.isCheck() ? `${san} is the only legal move, because ${mover} is in check.` : `${san} is the only legal move.`;
   const captured = capturedRole(start, played);
   if (captured) {
     const isTakenBack = reply?.to === played.to;
@@ -254,11 +253,12 @@ function openSimpleMove(san: string, start: Chess, played: NormalMove, next: Che
     const guard = isTakenBack ? null : pinnedGuard(next, played.to);
     const hit = isTakenBack || isLevel ? undefined : purposesOf(start, played).find(({ kind, weight }) => ['attacks', 'fork'].includes(kind) && weight >= 2.8);
     const then = isTakenBack ? nextCapture(next, line, played.to) : null;
+    const attacked = isTakenBack && !then && captured !== 'pawn' ? attackedByCaptured(start, played) : '';
     const deed = hit ? (hit.text.startsWith('gives check and ') ? `, gives check and ${hit.text.slice('gives check and '.length)}` : ` and ${hit.text}`) : '';
     const role = roleAt(start, played.from);
     if (isTakenBack && !then && role !== 'king' && worthOf(role) - worthOf(captured) >= 2) return `${san} gives up the ${role} for the ${captured} on ${makeSquare(played.to)}, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}.`;
     const isFree = !hit && !isTakenBack && !isLevel && captured !== 'pawn' && isUndefended(start, played.to);
-    return `${san} takes the ${isFree ? 'unprotected ' : ''}${captured} on ${makeSquare(takenAt(start, played))}${deed}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : isLevel ? ', so material is even again' : ''}.${guard ? ` ${guard}` : then ? ` ${then}` : ''}${losesCastling(next, reply)}`;
+    return `${san} takes the ${isFree ? 'unprotected ' : ''}${captured} on ${makeSquare(takenAt(start, played))}${attacked}${deed}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : isLevel ? ', so material is even again' : ''}.${guard ? ` ${guard}` : then ? ` ${then}` : ''}${losesCastling(next, reply)}`;
   }
   if (start.isCheck()) return `${san} gets out of check.`;
   const falls = fallenIn(next, line);
@@ -266,7 +266,9 @@ function openSimpleMove(san: string, start: Chess, played: NormalMove, next: Che
   const plan = ideaOf(start, [makeUci(played), ...line], () => false);
   const isPlain = !purpose || purpose.weight < MIN_PLAIN_WEIGHT;
   if (isPlain && plan?.kind === 'plan' && !plan.text.startsWith('K') && plan.text.includes('which ') && !next.isCheck()) return `${san} prepares ${plan.text}.`;
-  const small = (isPlain ? makesRoom(start, [makeUci(played), ...line]) : null) ?? (purpose && purpose.weight >= MIN_SIMPLE_WEIGHT ? purpose.text : smallPurpose(start, played)) ?? (isPlain ? makesRoom(start, [makeUci(played), ...line], true) : null);
+  const push = preparesPush(start, [makeUci(played), ...line]);
+  if (push && purpose?.kind === 'develops') return `${san} ${purpose.text} and ${push}.`;
+  const small = (isPlain ? (makesRoom(start, [makeUci(played), ...line]) ?? push) : null) ?? (purpose && purpose.weight >= MIN_SIMPLE_WEIGHT ? purpose.text : smallPurpose(start, played)) ?? (isPlain ? makesRoom(start, [makeUci(played), ...line], true) : null);
   // A pawn that falls anyway is no goal
   const own = /^(?:brings the king closer to its own|supports|adds protection to) .* on (\w\d)$/.exec(small ?? '')?.[1];
   const deed = own && falls.some((square) => makeSquare(square) === own) ? null : small;
@@ -433,12 +435,26 @@ export const nameWin = (text: string): string =>
 /** The first sentence about a good move. */
 export async function openGoodMove(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);
-  const legal = start ? [...start.allDests().values()].reduce((count, squares) => count + squares.size(), 0) : 0;
-  const deed = legal === 1 ? null : await findDeed(san, move, after, search);
+  const deed = start && countMoves(start) === 1 ? null : await findDeed(san, move, after, search);
   if (deed) return start?.isCheck() && !deed.includes('checkmate in') ? deed.replace(`${san} `, `${san} gets out of check and `) : deed;
   const next = readFen(move.fenAfter);
   const played = start && readMove(start, move.uci);
-  return start && next && played ? openSimpleMove(san, start, played, next, after.pvs[0]?.moves ?? []) : null;
+  if (!start || !next || !played) return null;
+  const simple = openSimpleMove(san, start, played, next, after.pvs[0]?.moves ?? []);
+  const isBareTrade = simple !== null && / takes back with \S+\.$/.test(simple);
+  const then = isBareTrade ? await followTrade(next, after, search) : null;
+  return then ? `${simple} Then ${then}` : simple;
+}
+
+/** What the trade was for: the deed of the next move, "Qg4 attacks the rook on e6." */
+async function followTrade(next: Chess, after: EngineEval, search: Search): Promise<string | null> {
+  const [pv] = after.pvs;
+  const back = readMove(next, pv.moves[0]);
+  const pos = back && playOn(next, back);
+  const second = pos && !pos.isCheck() ? readMove(pos, pv.moves[1]) : null;
+  if (!pos || !second) return null;
+  const move = { fenBefore: makeFen(pos.toSetup()), fenAfter: makeFen(playOn(pos, second).toSetup()), uci: pv.moves[1] };
+  return findDeed(makeSan(pos, second), move, { ...after, fen: move.fenAfter, pvs: [{ ...pv, moves: pv.moves.slice(2) }] }, search);
 }
 
 /** Why a move is a mistake: what the lines of Stockfish show, then a threat, then what the moves are for. */

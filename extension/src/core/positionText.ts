@@ -5,7 +5,7 @@ import { makeSan } from 'chessops/san';
 import { describeStanding } from '../../../core/ts/src/facts.js';
 import type { EngineEval, EngineScore } from '../types.js';
 import { describeReply } from './closingSentence.js';
-import { chanceOf, mateFor, readFen } from './moveReason.js';
+import { AS_GOOD, chanceOf, mateFor, readFen } from './moveReason.js';
 import { nameWin, openGoodMove, proveReply, type Search } from './openingSentence.js';
 import { readMove } from './purposeReason.js';
 
@@ -42,8 +42,11 @@ export async function writePositionText({ fen, scores, facts }: { fen: string; s
   const move = { fenBefore: fen, fenAfter: makeFen(next.toSetup()), uci: first.moves[0] };
   const after: EngineEval = { ...scores, fen: move.fenAfter, pvs: [{ ...first, moves: first.moves.slice(1), score: afterOneMove(first.score, false) }] };
   const deed = await openGoodMove(san, move, after, search);
+  const other = second && readMove(start, second.moves[0]);
+  const lead = other ? chanceOf(first.score, mover) - chanceOf(second.score, mover) : 0;
+  // Without a reason, it helps to know that the choice is not that important
   const opening = !deed
-    ? `The best move is ${san}.`
+    ? `The best move is ${san}${other && mate === 0 && lead < AS_GOOD ? `, but ${makeSan(start, other)} is just as good` : ''}.`
     : deed.includes('only legal move')
       ? deed
       : nameWin(deed.replace(`${san} `, `The best move is ${san}, which `));
@@ -51,8 +54,7 @@ export async function writePositionText({ fen, scores, facts }: { fen: string; s
   const reply = replied && (await proveReply(replied, opening, move, after, search));
   if (mate < 0) return `${name} cannot stop checkmate in ${-mate} ${mate === -1 ? 'move' : 'moves'}. ${opening}`;
 
-  const other = second && readMove(start, second.moves[0]);
-  const isOnly = other && chanceOf(first.score, mover) - chanceOf(second.score, mover) >= MIN_ONLY_MOVE_GAP;
+  const isOnly = lead >= MIN_ONLY_MOVE_GAP;
   const only = isOnly && !deed?.includes('only legal move') ? 'It is the only good move.' : null;
   return [describeBalance(first.score, facts), opening, only, reply].filter(Boolean).join(' ');
 }

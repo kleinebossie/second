@@ -3,7 +3,7 @@
 import type { Chess } from 'chessops/chess';
 import { makeSan, parseSan } from 'chessops/san';
 import type { Color, Role, Square } from 'chessops/types';
-import { balance, capturedRole, isEnPrise, plain } from './claimBoard.js';
+import { countMoves, balance, capturedRole, isEnPrise, plain } from './claimBoard.js';
 import { isRetaken } from './claimMoves.js';
 import {
   A_PAWN_RE,
@@ -29,7 +29,6 @@ import {
 import type { ClaimPosition } from './claimPosition.js';
 import { namesMove } from './claimWords.js';
 
-const countMoves = (p: Chess): number => [...p.allDests().values()].reduce((total, dests) => total + dests.size(), 0);
 
 /** The side to move can take on `square`. */
 const canTake = (p: Chess, square: Square): boolean => [...p.allDests().values()].some((dests) => dests.has(square));

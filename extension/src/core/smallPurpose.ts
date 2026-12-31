@@ -82,6 +82,21 @@ export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false, 
   return null;
 }
 
+/** "prepares e5": the piece guards the square where its own pawn goes soon, and the other side attacks that square. */
+export function preparesPush(start: Chess, uciMoves: string[]): string | null {
+  const { all, moves } = followLine(start, uciMoves.slice(0, 5));
+  const [first] = moves;
+  if (!first || roleAt(start, first.from) === 'king') return null;
+  for (const i of [2, 4]) {
+    const move = moves[i];
+    if (!move || !all[i].board.has(first.to) || moves[i - 1].to === first.to) return null;
+    const isPush = move.from !== first.to && roleAt(all[i], move.from) === 'pawn' && !capturedRole(all[i], move);
+    if (!isPush || seenFrom(start, first.from).has(move.to) || !seenFrom(all[i], first.to).has(move.to)) continue;
+    if (attackersOf(all[i], move.to, opposite(start.turn)).length > 0) return `prepares ${makeSan(all[i], move)}`;
+  }
+  return null;
+}
+
 /** Follows the name of the move, like a purpose. Null when the board shows nothing. */
 export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = () => true): string | null {
   const role = roleAt(start, move.from);

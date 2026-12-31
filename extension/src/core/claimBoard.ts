@@ -200,3 +200,6 @@ export function movesInto(from: Chess, to: Chess, san: string): boolean {
   next.play(m);
   return next.board.occupied.equals(to.board.occupied) && next.board.white.equals(to.board.white);
 }
+
+/** The number of legal moves. */
+export const countMoves = (pos: Chess): number => [...pos.allDests().values()].reduce((total, dests) => total + dests.size(), 0);

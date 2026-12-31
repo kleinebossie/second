@@ -101,6 +101,25 @@ describe('a position without a language model', () => {
     expect(text).toMatch(/^Black is up a knight and clearly better\. The best move is Qxf3, which /);
   });
 
+  it('tells what a trade was for', async () => {
+    const first = 'r2q1rk1/4n1pp/1n2pp2/3pP3/pP1P2P1/N1PQ1N1P/5P2/R4RK1 w - - 0 21';
+    expect(await writePositionText({ fen: first, scores: scores('e5f6 f8f6 f3e5 e7g6', { type: 'cp', value: 20 }), facts: [] }, noSearch)).toContain('Black takes back with Rxf6. Then Ne5 puts the knight on a strong square');
+    const second = 'r2q1rk1/pp1bbppp/2nppn2/8/1P1NP3/2PBB3/P4PPP/RN1Q1RK1 w - - 1 10';
+    expect(await writePositionText({ fen: second, scores: scores('d4c6 b7c6 b1d2 d8c7', { type: 'cp', value: 20 }), facts: [] }, noSearch)).toContain('takes the knight on c6 that attacks the pawn on b4, and Black takes back with bxc6.');
+  });
+
+  it('says that another move is just as good when the best move has no clear point', async () => {
+    const fen = '5rk1/3r1ppb/1B1p3P/2pBp1N1/1p2P3/3P2Q1/PPP1K3/8 b - - 0 28';
+    const { pvs: [best], ...rest } = scores('h7g6 g3h3 d7e7', { type: 'cp', value: 1580 });
+    const text = await writePositionText({ fen, scores: { ...rest, pvs: [best, { moves: ['h7f5', 'e4f5'], score: { type: 'cp', value: 1588 } }] }, facts: [] }, noSearch);
+    expect(text).toContain('The best move is Bg6, but Bf5 is just as good.');
+  });
+
+  it('names the pawn move that a developing move prepares', async () => {
+    const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 2 3';
+    expect(await writePositionText({ fen, scores: scores('g1e2 g8f6 d2d4 e5d4', { type: 'cp', value: 10 }), facts: [] }, noSearch)).toContain('Nge2, which develops the knight and prepares d4.');
+  });
+
   it('counts the moves until checkmate', async () => {
     const fen = '6k1/5ppp/8/8/8/8/8/K3R3 w - - 0 1';
     expect(await writePositionText({ fen, scores: scores('e1e8', { type: 'mate', value: 1 }), facts: [] }, noSearch)).toBe('White can give checkmate with Re8#.');
