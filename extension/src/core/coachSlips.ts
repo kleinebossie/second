@@ -100,6 +100,8 @@ function findCommonSlips(text: string, notes: string, shown = ''): string[] {
   if (has(text, '\\b(?:get away the|for clear advantage|bes?t they can (?:answer|do) with|to only be|only good option to take|main issue|keep fighting|lets in a (?:check)?mate)\\b', '\\bthe away\\b', '\\ba (?:active|open|extra|attack|even|equal|advantage|exchange|empty|outpost|attacked|immediate|undefended|unprotected|easy|early)\\b(?! (?:file|diagonal|line|trade|position|pawn|rook|bishop|queen|king|game|move))', '\\b(?:hits|attacks) them\\b', '\\bgame over\\b')) problems.push('odd words');
   // "Bxd5. black takes", "Black plays Nxe5 and Black takes"
   if (/[.!?] (?![a-h]x)[a-z]{3,}/.test(text) || new RegExp(`\\b(White|Black) (?:plays|takes with) ${SAN}[+#]? and \\1 (?:takes|plays)\\b`).test(text)) problems.push('grammar');
+  // "White plays Rd8# is the end of it"
+  if (new RegExp(`\\b(?<!if |once |when |after |what )(?:White|Black) (?:plays|takes with) ${SAN}[+#]? is\\b`, 'i').test(text)) problems.push('grammar');
   // "White takes with Qxg6+ using Qf7"
   if (new RegExp(`${SAN}[+#]? using ${SAN}`).test(text)) problems.push('two moves');
   // An attack does not "allow" the queen to leave

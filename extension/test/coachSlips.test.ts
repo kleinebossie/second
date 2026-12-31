@@ -31,6 +31,7 @@ describe('slips in the short text', () => {
     ['from where', 'White can play c3 and chase the queen away from b6.', { san: 'Qd4', bestSan: 'Qa5', source: 'It lets White play c3, which chases the queen back to b6.' }],
     ['White is not worse', 'Nc6 would have been better to keep White only slightly worse.', { san: 'c6', bestSan: 'Nc6', source: 'The best move is Nc6, although White is still slightly better.' }],
     ['attack turned around', 'Black takes with Rxb3 since the queen was already targeting it.', { san: 'Bxd5', side: 'White', source: 'The queen on b3 was already under attack, and Black takes it with Rxb3.' }],
+    ['grammar', 'If Black takes with Nxb8, White plays Rd8# is the end of it.', { san: 'Qb8+', side: 'White' }],
     ['starts with another', 'White misses a mate in 4 with Qd5 starting Ka4.', { san: 'Ka4', side: 'White', source: 'Ka4 misses a mate in 4, starting with Qd5.' }],
     ['lost Qa6', 'White should play Ne2, which would lose the queen after Qxa6.', { san: 'Ne2', side: 'White', source: 'The best move is Ne2. After Qa6, Black loses the queen and a knight to Qxa6.' }],
     ['allows, not stops', 'White should play Ne2, forbidding Qxa6 from taking the queen.', { san: 'Ne2', side: 'White', source: 'The best move is Ne2. After Qa6, Black loses the queen and a knight to Qxa6.' }],
