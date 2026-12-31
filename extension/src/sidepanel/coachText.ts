@@ -11,7 +11,9 @@ import { SYSTEM_MESSAGE } from '../../../core/ts/src/prompt.js';
 import { type ExplanationRun, isCurrentRun, joinCodeText, type TextBasis } from './explanationRun.js';
 
 /** A reader should not wait longer than this for nicer words. The text from code is ready before it. */
-const COACH_LIMIT_MS = 5000;
+const COACH_LIMIT_MS = 8000;
+/** After this, a slow computer may finish its text, but it does not start another one. */
+const RETRY_LIMIT_MS = 4000;
 const MAX_TOKENS = 100;
 const MAX_NEXT_TOKENS = 140;
 /** The first try uses the best words. Every later one needs other words. */
@@ -35,6 +37,7 @@ function readInput(run: ExplanationRun, { facts, request, verdict }: TextBasis, 
 /** Asks again until a text matches the notes. Null when the model fails, is too slow or never gets it right. */
 async function ask(run: ExplanationRun, runner: ModelRunner, task: CoachTask, notes: string, maxTokens: number, check: (text: string) => string[]): Promise<CoachText | null> {
   const prompt = formatCoachPrompt(notes, task);
+  const start = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   // A model that hangs can also take long to stop, so nobody waits for that
   const late = new Promise<null>((resolve) => {
@@ -44,7 +47,7 @@ async function ask(run: ExplanationRun, runner: ModelRunner, task: CoachTask, no
     }, COACH_LIMIT_MS);
   });
   try {
-    for (let tries = 0; tries < MAX_TRIES; tries++) {
+    for (let tries = 0; tries < MAX_TRIES && Date.now() - start < RETRY_LIMIT_MS; tries++) {
       const temperature = tries === 0 ? run.temperature : RETRY_TEMPERATURE;
       const writing = runner.generate(prompt, () => {}, { maxTokens, temperature, userMessage: coachMessage(notes, task), systemMessage: SYSTEM_MESSAGE });
       const result = await Promise.race([writing, late]);

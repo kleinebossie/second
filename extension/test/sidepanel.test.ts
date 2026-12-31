@@ -2674,12 +2674,12 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         }
       });
 
-      it('does not wait for a model that hangs after five seconds', async () => {
+      it('does not wait for a model that hangs after eight seconds', async () => {
         mockGenerate.mockImplementation(() => new Promise(() => {}));
         vi.useFakeTimers();
         try {
           click('btn-explain-move', 1);
-          await vi.advanceTimersByTimeAsync(5500);
+          await vi.advanceTimersByTimeAsync(8500);
           expect(mockStop).toHaveBeenCalled();
           expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
         } finally {
@@ -2724,20 +2724,34 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
       });
 
-      it('shows the text from code when the model needs more than five seconds', async () => {
+      it('shows the text from code when the model needs more than eight seconds', async () => {
         vi.useFakeTimers();
         try {
           let end: (err: Error) => void = () => {};
           mockGenerate.mockImplementationOnce(() => new Promise((_resolve, reject) => (end = reject)));
           mockStop.mockImplementation(() => end(new Error('Generation aborted')));
           click('btn-explain-move', 1);
-          await vi.advanceTimersByTimeAsync(4000);
+          await vi.advanceTimersByTimeAsync(7000);
           expect(mockGenerate).toHaveBeenCalledTimes(1);
           expect(text('output-text')).not.toContain('develops');
           await vi.advanceTimersByTimeAsync(2000);
           expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
         } finally {
           mockStop.mockReset();
+          vi.useRealTimers();
+        }
+      });
+
+      it('does not try again on a slow computer', async () => {
+        vi.useFakeTimers();
+        try {
+          const slow = say('White pins the queen with Bb5 and wins a rook.');
+          mockGenerate.mockImplementation((...args: any[]) => new Promise((resolve) => setTimeout(() => resolve((slow as any)(...args)), 4500)));
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(6000);
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+        } finally {
           vi.useRealTimers();
         }
       });
