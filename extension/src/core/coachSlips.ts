@@ -187,6 +187,12 @@ function findWrongMoment(text: string, { san, source }: Pick<CoachInput, 'san' |
   const [, side, reply] = new RegExp(`(White|Black)'s best reply is (${SAN})`).exec(source) ?? [];
   for (const [, other, move] of text.matchAll(new RegExp(`(White|Black)'s best (?:reply|response|answer|move|option|try|bet|attempt) (?:is|was) (${SAN})`, 'g'))) if (reply && bare(move) === bare(reply) && other !== side) problems.push('reply of the wrong side');
   if (/\bbetter than before\b/.test(text)) problems.push('better than before');
+  // "Bb4+ lets White stay winning", when Black was winning
+  if (/ is now (?:winning|clearly better|slightly better)/.test(source) && /\b(?:lets?|letting|allow(?:s|ing)?) (?:White|Black) (?:to )?(?:stay|remain|keep) (?:winning|better|clearly|slightly)/.test(text)) problems.push('stays what it was not');
+  // "e5 would allow d4 only after e4", "the rook and pawn on a8", "Qxd8+ after the rook is gone"
+  if (new RegExp(`\\ballow(?:s|ed|ing)? ${SAN} only after\\b`).test(text)) problems.push('order turned around');
+  if (/\band (?:the |a )?pawn on [a-h][18]\b/.test(text)) problems.push('pawn on the last row');
+  if (/\bafter the (?:queen|rook|bishop|knight|pawn) is gone\b|\bmaterial piece\b|\bthe eyes?\b|\b(?:gets?|wins?|takes?|picks? up) [^.,]* for them\b/.test(text)) problems.push('odd words');
   if (/ together with the /.test(source) && /\bboth the \w+ and the pawn\b/.test(text)) problems.push('wrong partner');
   // O-O is the short one
   if (san.startsWith('O-O') && (san.startsWith('O-O-O') ? /\bshort castl|\bkingside castl|\bcastl\w* (?:short|kingside)/i : /\blong castl|\bqueenside castl|\bcastl\w* (?:long|queenside)/i).test(text)) problems.push('wrong castling');

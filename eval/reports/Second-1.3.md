@@ -50,7 +50,8 @@ What this means:
 - The model makes the text from code much more pleasant to read, and costs a little accuracy: 13 instead of 6 short texts with a false claim.
 - 5 of those 13 were already in the text from code. The other 8 are words of the model that the check missed.
 - After the test, checks were added for the mistakes that it showed. They reject 6 of the 193 short texts, and each of those 6 had a false claim. The tables show the texts before that change.
-- After that, the notes were changed too: a mistake without another reason now tells what the best reply does or leads to, and a check that wins nothing tells what it prepares. Trapped pieces and attacks on the king are named. In 657 mistakes from other games, the ones without any reason went from 145 to 103. The tables do not include this change.
+- After that, the notes were changed too. A mistake without another reason now tells what the best reply does or leads to, and a check that wins nothing tells what it prepares. When a move stops another one, the text tells how. Skewers, forks, discovered attacks, trapped pieces, a removed defender and mate on the back rank are named. In 657 mistakes from other games, the ones without any reason went from 145 to 99.
+- A second blind test compared 98 texts that changed because of this, old against new. The new text explained better in 71, the old one in 13, and 14 were equal. Each side had a false claim in 6 texts. The checks had been made stricter after a first round on 73 of these texts, where the new ones had 13 false claims against 4. On the 25 texts that were not in that round, it was 3 against 1. New checks reject the 6 false texts that were left. The tables do not include these changes.
 
 ## 2. How often the model gets it right
 
