@@ -1,5 +1,6 @@
 /** Why a quiet move is a mistake: what the reply does, what the move spoils, or what the best move does. Checked with a few short searches. */
 
+import { kingAttacks } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
@@ -9,7 +10,7 @@ import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line, takenAt } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
-import { damageOf, type Purpose, type PurposeKind, purposesOf, seenFrom, withTurn } from './movePurpose.js';
+import { damageOf, type Purpose, type PurposeKind, purposesOf, roleAt, seenFrom, withTurn } from './movePurpose.js';
 import { fileSquares } from './pawnFeatures.js';
 import { AS_GOOD, chanceOf, changes, isConvincing, type MoveReason, nameLoss, negate, outcomeOf, readFen } from './moveReason.js';
 import { departed, doubleAttack, isStillThreat, nameTrap, pinnedGuard, sharpenAttack, wasHanging } from './tactics.js';
@@ -124,12 +125,12 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   const takesPawn: Purpose | null = !isTaken && capturedRole(pos, first) === 'pawn' ? { kind: 'takes', weight: 1.6, text: `takes the pawn on ${makeSquare(takenAt(pos, first))}`, square: first.to } : null;
   const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && !falls(purpose) && (isTaken ? LAST_DEEDS.includes(purpose.kind) : purpose.kind !== 'sacrifice')) ?? takesPawn;
   const won = second && wonNext(line, uciMoves);
-  if (won && top?.kind === 'trade' && reply.to === first.to) return { ...top, weight: 2.9, text: `${top.text.replace(/ that attacks .*$/, '')} and then takes ${won}` };
+  if (won && top?.kind === 'trade' && reply.to === first.to) return { ...top, weight: 2.9, text: `${top.text.replace(/ that (?:attacks|gives) .*$/, '')} and then takes ${won}` };
   if (won && line.all[1].isCheck() && !capturedRole(pos, first) && !isTaken && (top?.weight ?? 0) < 3.3) return { kind: 'fork', weight: 3.1, text: `gives check and then takes ${won}`, square: second.to };
   if (top?.kind === 'trade' && reply?.to === first.to && line.all[1].board.pawn.has(reply.from) && line.all[2]) {
     const file = fileSquares(squareFile(reply.to));
     const count = (at: Chess): number => at.board.pieces(line.all[1].turn, 'pawn').intersect(file).size();
-    if (count(line.all[2]) > 1 && count(line.all[2]) > count(line.all[1])) top.text = `${top.text.replace(/ that attacks .*$/, '')} and leaves ${line.all[1].turn === 'white' ? 'White' : 'Black'} with doubled pawns`;
+    if (count(line.all[2]) > 1 && count(line.all[2]) > count(line.all[1])) top.text = `${top.text.replace(/ that (?:attacks|gives) .*$/, '')} and leaves ${line.all[1].turn === 'white' ? 'White' : 'Black'} with doubled pawns`;
   }
   if (top?.kind === 'trade' && second && reply?.to === first.to && second.to !== reply.to) {
     const fork = purposesOf(line.all[2], second).find(({ kind }) => kind === 'fork');
@@ -279,7 +280,10 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const damageKey = (purpose: Purpose): string => (purpose.kind === 'leaves' ? keyOf(purpose) : purpose.kind);
   const sameDamage = new Set(damageOf(start, best).map(damageKey));
   const taken = [replyLine[0], replyLine[2], replyLine[4]].map((uci) => uci?.slice(2, 4));
-  const [damage] = damageOf(start, played).filter(({ kind, square, ...rest }) => !(kind === 'own pawns' && replyLine[0].slice(2, 4) === makeSquare(played.to)) && !(kind === 'slow' && namedGain(next, replyLine)) && !sameDamage.has(damageKey({ kind, square, ...rest })) && (kind !== 'leaves' || taken.includes(makeSquare(square!))) && (kind !== 'own king' || played.from !== start.board.kingOf(mover) || bestLine.some((uci) => /^e([18])[acgh]\1$/.test(uci) && uci.startsWith(makeSquare(played.from)))));
+  // Pawns in front of the king only matter when something comes near it
+  const lineAfter = followLine(next, replyLine.slice(0, 8));
+  const isKingHit = lineAfter.moves.some((other, i) => i % 2 === 0 && (lineAfter.all[i + 1].isCheck() || seenFrom(lineAfter.all[i + 1], other.to).intersects(kingAttacks(lineAfter.all[i + 1].board.kingOf(mover)!))));
+  const [damage] = damageOf(start, played).filter((purpose) => isKingHit || purpose.kind !== 'own king' || roleAt(start, played.from) === 'king').filter(({ kind, square, ...rest }) => !(kind === 'own pawns' && replyLine[0].slice(2, 4) === makeSquare(played.to)) && !(kind === 'slow' && namedGain(next, replyLine)) && !sameDamage.has(damageKey({ kind, square, ...rest })) && (kind !== 'leaves' || taken.includes(makeSquare(square!))) && (kind !== 'own king' || played.from !== start.board.kingOf(mover) || bestLine.some((uci) => /^e([18])[acgh]\1$/.test(uci) && uci.startsWith(makeSquare(played.from)))));
 
   // A move that is worse than skipping the turn does harm. Otherwise it misses something.
   const harm = passChance === null ? 0 : passChance - playedChance - (bestChance - passChance);
@@ -302,7 +306,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     }
     const deed = sharpenAttack(text, after(next, reply));
     const now = kind === 'plan' || deed !== text ? null : departed(start, played, reply, square);
-    const follow = kind === 'plan' ? `, to follow with ${text}` : `, which ${now ? deed.replace(/ that attacks .*$/, '') : deed}${now ? ` ${now}` : ''}`;
+    const follow = kind === 'plan' ? `, to follow with ${text}` : `, which ${now ? deed.replace(/ that (?:attacks|gives) .*$/, '') : deed}${now ? ` ${now}` : ''}`;
     const guard = pinnedGuard(after(next, reply), reply.to)?.replace('take back.', role ? 'take back' : 'take it');
     return { kind: 'lets', instead, isMinor: weight < 2 || takesBack, text: `lets ${opponent} play ${replySan}${follow}${guard ? `. ${guard}` : ''}`, line: replyMoves };
   };

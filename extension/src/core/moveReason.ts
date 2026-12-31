@@ -59,6 +59,13 @@ const canTakeBack = (line: Line, plies: number, winner: Color): boolean =>
     return pos.turn === winner && capturedRole(pos, move) !== undefined && !isTaken && isEnPrise(line.all[i + 1], move.to);
   });
 
+/** Where the piece that took at `ply` is taken itself, without having moved. -1 when it is not. */
+function takenBackAt({ moves }: Line, ply: number): number {
+  const { to } = moves[ply];
+  const next = moves.findIndex((move, i) => i > ply && (move.to === to || move.from === to));
+  return next >= 0 && moves[next].to === to ? next : -1;
+}
+
 /** Null when the line stops in the middle of an exchange. */
 export function outcomeOf(line: Line, had: number, side: Color): Outcome | null {
   // After a single capture, the piece that took can still be taken
@@ -73,7 +80,8 @@ export function outcomeOf(line: Line, had: number, side: Color): Outcome | null 
   for (let j = i; j >= 0 && sizes[j] >= size * 0.6; j--) if (sizes[j] <= Math.max(size + 1, size * 1.25)) i = j;
   // The price of a queen is what was given for her, not what happens next
   const queen = line.moves.findIndex((move, ply) => line.all[ply].turn === (gain > 0 ? side : opposite(side)) && capturedRole(line.all[ply], move) === 'queen');
-  const paid = queen < 0 ? -1 : line.quiet.findIndex((pos, at) => line.all.indexOf(pos) > queen && sizes[at] >= size);
+  const back = queen < 0 ? -1 : takenBackAt(line, queen);
+  const paid = queen < 0 ? -1 : line.quiet.findIndex((pos, at) => line.all.indexOf(pos) > Math.max(queen, back) && sizes[at] >= size);
   if (paid >= 0 && paid < i && line.all.indexOf(line.quiet[i]) <= MAX_PLIES) i = paid;
   const plies = line.all.indexOf(line.quiet[i]);
   return { gain, plies, isUnsettled: size < 2 && canTakeBack(line, plies, gain > 0 ? side : opposite(side)) };

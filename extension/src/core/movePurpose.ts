@@ -99,6 +99,7 @@ type Rule = (played: Played) => Purpose | null;
 /** The captured piece was attacking something that is not well protected. */
 export function attackedByCaptured(before: Chess, move: NormalMove): string {
   const [me, opponent] = [before.turn, opposite(before.turn)];
+  if (before.isCheck() && before.ctx().checkers.has(move.to)) return ' that gives check';
   const target = [...seenFrom(before, move.to).intersect(before.board[me])].find((square) => {
     if (['king', 'queen'].includes(roleAt(before, square)) || square === move.from) return false;
     return attackersOf(before, square, opponent).length >= attackersOf(before, square, me).length;
@@ -222,7 +223,9 @@ const offersQueens: Rule = ({ after, move, role, captured, opponent, isSafe }) =
 const offersTrade: Rule = ({ before, after, move, me, role, captured, opponent, isSafe, isCastling }) => {
   if (!['rook', 'bishop', 'knight'].includes(role) || captured || !isSafe || isCastling) return null;
   const fresh = seenFrom(after, move.to).diff(seenFrom(before, move.from));
-  const isNew = fresh.intersects(after.board.pieces(opponent, role));
+  // A pinned knight cannot take, so there is no trade
+  const isFree = (square: Square): boolean => ![...after.board[me]].some((from) => from !== move.to && pinnedTo(after, from, square) !== undefined);
+  const isNew = [...fresh.intersect(after.board.pieces(opponent, role))].some(isFree);
   // A bishop likes to keep away from a knight
   const [bishop] = role === 'knight' ? fresh.intersect(after.board.pieces(opponent, 'bishop')) : [];
   if (bishop !== undefined && attackersOf(after, move.to, me).length > 0) return { kind: 'offers', weight: 2.15, text: `attacks the ${nameAt(after, bishop)}`, square: bishop };
@@ -250,7 +253,8 @@ const placesKnight: Rule = ({ after, move, me, role, captured, isSafe }) => {
   if (role !== 'knight' || !isSafe) return null;
   if (isStrongSquare(after, move.to, me)) return { kind: 'outpost', weight: 2.3, text: 'puts the knight on a strong square where no pawn can chase it' };
   const isCentral = squareFile(move.to) >= 2 && squareFile(move.to) <= 5 && [3, 4].includes(rowFor(move.to, me));
-  return isCentral && !captured && rowFor(move.from, me) > 0 ? { kind: 'center', weight: 1.5, text: 'brings the knight to the centre' } : null;
+  const isActive = isCentral && !captured && rowFor(move.from, me) > 0;
+  return isActive ? { kind: 'center', weight: 1.5, text: CENTER.includes(move.to) ? 'brings the knight to the centre' : 'brings the knight to an active square' } : null;
 };
 
 const passedPawn: Rule = ({ after, move, me, role, isSafe }) => {

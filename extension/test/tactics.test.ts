@@ -109,10 +109,10 @@ describe('a position without a language model', () => {
   });
 
   it('says that another move is just as good when the best move has no clear point', async () => {
-    const fen = '5rk1/3r1ppb/1B1p3P/2pBp1N1/1p2P3/3P2Q1/PPP1K3/8 b - - 0 28';
-    const { pvs: [best], ...rest } = scores('h7g6 g3h3 d7e7', { type: 'cp', value: 1580 });
-    const text = await writePositionText({ fen, scores: { ...rest, pvs: [best, { moves: ['h7f5', 'e4f5'], score: { type: 'cp', value: 1588 } }] }, facts: [] }, noSearch);
-    expect(text).toContain('The best move is Bg6, but Bf5 is just as good.');
+    const fen = 'r2qr1k1/p1p2ppp/2pb4/3npb2/8/2PP1N2/PPQN1PPP/R1B1R1K1 b - - 2 11';
+    const { pvs: [best], ...rest } = scores('f5g4 h2h3 g4h5', { type: 'cp', value: -91 });
+    const text = await writePositionText({ fen, scores: { ...rest, pvs: [best, { moves: ['h7h6', 'd2e4'], score: { type: 'cp', value: -88 } }] }, facts: [] }, noSearch);
+    expect(text).toContain('The best move is Bg4, but h6 is just as good.');
   });
 
   it('names the pawn move that a developing move prepares', async () => {
@@ -124,7 +124,9 @@ describe('a position without a language model', () => {
     const trap = 'rn3rk1/pppq1ppp/8/2bpp3/4n1bQ/3B3N/PPPP1PPP/RNB1K2R b KQ - 1 10';
     expect(await writePositionText({ fen: trap, scores: scores('c5e7 h4e7 d7e7 d3e4 d5e4', { type: 'cp', value: -889 }), facts: [] }, noSearch)).toContain('The best move is Be7, which traps the queen on h4 and wins it for a knight.');
     const later = '3rr1k1/1p2qpbp/2p5/1pn5/5B2/2P1PN2/PP2RPPP/R1Q3K1 b - - 0 17';
-    expect(await writePositionText({ fen: later, scores: scores('c5d3 c1c2 d3f4 e2d2 d8d2 c2d2 f4e6 a2a3', { type: 'cp', value: -449 }), facts: [] }, noSearch)).toContain('The best move is Nd3, which wins a bishop, because Nxf4 comes next.');
+    expect(await writePositionText({ fen: later, scores: scores('c5d3 c1c2 d3f4 e2d2 d8d2 c2d2 f4e6 a2a3', { type: 'cp', value: -449 }), facts: [] }, noSearch)).toContain('The best move is Nd3, which attacks the queen on c1.');
+    const check = '8/pR2R2p/6pk/8/3P4/2PK4/1P6/5q2 w - - 8 50';
+    expect(await writePositionText({ fen: check, scores: scores('d3c2 a7a5 e7h7 h6g5 c2b3 f1d1', { type: 'cp', value: 449 }), facts: [] }, noSearch)).toContain('and wins a pawn, because Rxh7+ comes next.');
   });
 
   it('counts the moves until checkmate', async () => {

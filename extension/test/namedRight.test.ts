@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isNamed } from '../src/core/claimBoard.js';
-import { purposesOf } from '../src/core/movePurpose.js';
-import { readFen } from '../src/core/moveReason.js';
+import { balance, followLine, isNamed } from '../src/core/claimBoard.js';
+import { attackedByCaptured, purposesOf } from '../src/core/movePurpose.js';
+import { changes, outcomeOf, readFen } from '../src/core/moveReason.js';
 import { ideaOf, readMove } from '../src/core/purposeReason.js';
 import { makesRoom, preparesPush, smallPurpose } from '../src/core/smallPurpose.js';
+import { walkPosition } from '../src/core/walkthrough.js';
 
 const textsOf = (fen: string, uci: string): string[] => {
   const pos = readFen(fen)!;
@@ -58,5 +59,43 @@ describe('what reviewers found wrong', () => {
     expect(isNamed('The best move is Bxf3, which takes the knight on f3.', 'Bxf3', 'Bxf3')).toBe(false);
     expect(isNamed("The best move is Bxf3. White's best reply is Bxf3.", 'Bxf3', 'Bxf3')).toBe(true);
     expect(isNamed("White's best reply is Qh4+.", 'Qh4+', 'Bxf3')).toBe(true);
+  });
+
+  it('offers no trade to a pinned knight', () => {
+    const texts = textsOf('r1bqr1k1/ppp2pbp/2n2np1/4p1B1/8/2PBP3/PP1NQPPP/R3K1NR w KQ - 2 10', 'd2e4');
+    expect(texts).not.toContain('offers a knight trade');
+    expect(texts).toContain('attacks the pinned knight on f6');
+  });
+
+  it('says that a capture takes the piece that gives check', () => {
+    const fen = 'r1bq1rn1/1pp1npbk/p2p3p/3Pp1NP/2P1P3/2NBB1P1/PP1Q1P2/R3K2R b KQ - 0 14';
+    expect(attackedByCaptured(readFen(fen)!, readMove(readFen(fen)!, 'h6g5')!)).toBe(' that gives check');
+  });
+
+  it('gets a bishop away from a knight before it makes room for another piece', () => {
+    const fen = '4rr1k/p1p3pp/1p2bp2/8/2pN4/2Qn3P/P4PP1/R5K1 b - - 2 26';
+    expect(makesRoom(readFen(fen)!, ['e6g8', 'd4b5', 'e8e5'], true)).toBeNull();
+    expect(smallOf(fen, 'e6g8')).toBe('gets the bishop away from the knight on d4');
+  });
+
+  it('adds protection with a pawn before it gains space', () => {
+    expect(smallOf('rnb1kbnr/pp1q1ppp/2p5/3Np1B1/3pP3/3P4/PPP2PPP/R2QKBNR w KQkq - 2 6', 'c2c4')).toBe('adds protection to the knight on d5');
+  });
+
+  it('calls only the middle four squares the centre', () => {
+    expect(textsOf('r2q1rk1/bpp2pp1/p2pbnnp/4pN2/B2PP3/2P2N1P/PP1Q1PP1/R1B1R1K1 b - - 3 17', 'g6f4')).toContain('brings the knight to an active square');
+  });
+
+  it('counts the rook that takes the queen when it falls next', () => {
+    const line = followLine(readFen('5r1k/4n2p/5p2/1p2P3/2r4Q/6P1/5PBP/3R2K1 b - - 0 34')!, 'c4h4 e5f6 e7f5 g3h4 f5h4 g2e4 f8f6'.split(' '));
+    const outcome = outcomeOf(line, balance(line.all[0], 'white'), 'white')!;
+    expect(changes(line, outcome.plies, 'white').pieces.get('rook')).toBe(1);
+  });
+
+  it('takes back only when something was lost on that square', () => {
+    const fen = 'r1bqr1k1/pp3pbp/2p3p1/4n3/2P5/2N2N1P/PP3PP1/R1BQRBK1 w - - 1 14';
+    const line = 'f3e5 g7e5 c1e3 e5c3 b2c3'.split(' ');
+    const told = walkPosition(fen, { fen, depth: 16, source: 'local', pvs: [{ moves: line, score: { type: 'cp', value: 0 } }] }, 'The best move is Nxe5.').map(({ text }) => text).join(' ');
+    expect(told).not.toMatch(/^After Nxe5, Black takes the/);
   });
 });

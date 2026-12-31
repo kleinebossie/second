@@ -70,11 +70,17 @@ function isPossibleAfter(start: Chess, played: NormalMove, move: NormalMove): bo
   return again.isLegal(move);
 }
 
+const isMinor = (pos: Chess, square: Square): boolean => ['knight', 'bishop'].includes(roleAt(pos, square));
+
+/** The minor piece that could be traded for the piece on this square. That is a better reason to move away than room. */
+const chaserOf = (pos: Chess, square: Square): Square | undefined => (roleAt(pos, square) === 'pawn' ? undefined : attackersOf(pos, square, opposite(pos.turn)).find((from) => isMinor(pos, from)));
+const isChased = (pos: Chess, square: Square): boolean => chaserOf(pos, square) !== undefined;
+
 /** "makes room for Nh2": the piece stood in the way of a move that comes later in the line. Room for a rook or a queen says less. */
 export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false, played?: NormalMove): string | null {
   const { all, moves } = followLine(start, uciMoves.slice(0, 7));
   const [first] = moves;
-  if (!first || capturedRole(start, first) || roleAt(start, first.from) === 'king') return null;
+  if (!first || capturedRole(start, first) || roleAt(start, first.from) === 'king' || isChased(start, first.from)) return null;
   for (const i of [2, 4, 6]) {
     const move = moves[i];
     // Only a piece that still stands on its first square was kept in by the other one
@@ -128,6 +134,8 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = is
   if (role === 'pawn') {
     const supported = [...seenFrom(next, move.to).intersect(next.board.pieces(start.turn, 'pawn'))].find((square) => CENTER.includes(square));
     if (supported !== undefined) return `supports the pawn on ${makeSquare(supported)}`;
+    const guarded = [...seenFrom(next, move.to).intersect(next.board[start.turn])].find((square) => ['knight', 'bishop', 'rook'].includes(roleAt(next, square)) && attackersOf(next, square, next.turn).length > 0);
+    if (guarded !== undefined) return `adds protection to the ${nameAt(next, guarded)}`;
     const stopped = capturedRole(start, move) || next.isCheck() ? undefined : [...start.board.pieces(opposite(start.turn), 'pawn')].find((pawn) => squareInFront(pawn, opposite(start.turn)) === move.to);
     if (stopped !== undefined) return `blocks the pawn on ${makeSquare(stopped)}`;
     const taken = takesSquare(start, next, move, isUsed);
@@ -145,6 +153,8 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = is
   const rooks = rooksPurpose(start, next, move);
   if (rooks) return rooks;
   if (role === 'knight' && [0, 7].includes(squareFile(move.from)) && ![0, 7].includes(squareFile(move.to)) && !capturedRole(start, move)) return 'brings the knight back from the edge of the board';
+  const chaser = chaserOf(start, move.from);
+  if (role === 'bishop' && chaser !== undefined && roleAt(start, chaser) === 'knight' && !capturedRole(start, move) && !attackersOf(next, move.to, opponent).includes(chaser)) return `gets the bishop away from the ${nameAt(start, chaser)}`;
   const room = (pos: Chess, square: Square): number => seenFrom(pos, square).diff(pos.board[start.turn]).size();
   // A queen has room enough, and a capture has a better reason
   if (role === 'queen' || start.board.has(move.to)) return null;

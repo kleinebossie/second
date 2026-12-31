@@ -6,7 +6,7 @@ import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { makeUci } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
-import { capturedRole, followLine, isNamed, type Line, takenAt } from './claimBoard.js';
+import { balance, capturedRole, followLine, isNamed, type Line, takenAt } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
 import { nameAt, type Purpose, type PurposeKind, purposesOf } from './movePurpose.js';
 import { readFen } from './moveReason.js';
@@ -31,7 +31,7 @@ const IS_BAD = ['Inaccuracy', 'Mistake', 'Blunder'];
 /** What a search shows about a move: a threat, or what it stops or prepares. */
 const PROVEN_RE = /^(?:threatens|stops|wins|forces|makes a draw)\b/;
 const FORCES_RE = /^forces checkmate/;
-const PLAN_RE = /^(?:prepares|makes room|lets|moves .* away|covers|supports)\b/;
+const PLAN_RE = /^(?:prepares|makes room|lets|gets the \w+ away|moves .* away|covers|supports)\b/;
 
 const sideOf = (pos: Chess): 'White' | 'Black' => (pos.turn === 'white' ? 'White' : 'Black');
 
@@ -101,11 +101,19 @@ async function explainLine(line: Line, score: EngineScore | undefined, from: num
   });
 }
 
+/** Whether the side to move still misses something from the captures on this square. In N x N, d x N, B x d, the last one wins a pawn. */
+function isBehind(line: Line, i: number): boolean {
+  let first = i;
+  while (first > 0 && line.moves[first - 1].to === line.moves[i].to && capturedRole(line.all[first - 1], line.moves[first - 1]) !== undefined) first -= 1;
+  const side = line.all[i].turn;
+  return first === 0 || balance(line.all[i], side) < balance(line.all[first], side);
+}
+
 function describePly(line: Line, i: number, told: Set<string>, proven?: string | null): Ply {
   const [pos, move, last] = [line.all[i], line.moves[i], line.moves[i - 1]];
   const san = makeSan(pos, move);
   const isTakingBack = last !== undefined && last.to === move.to && capturedRole(line.all[i - 1], last) !== undefined;
-  if (isTakingBack) return { san, deed: 'takes back', weight: 0 };
+  if (isTakingBack && isBehind(line, i)) return { san, deed: 'takes back', weight: 0 };
   const answer = answerCheck(pos, move);
   const found = mainPurpose(line, i, told);
   if (answer && found?.kind !== 'answers') return { san, deed: answer, weight: 0, kind: 'answers' };
@@ -118,8 +126,9 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
   // Without a move that takes back it is no trade, and a check is more than a retreat
   const text = found?.kind === 'trade' && !isTraded ? `takes the ${nameAt(pos, takenAt(pos, move))}` : found?.kind === 'saves' && san.endsWith('+') ? 'gives check' : null;
   const purpose = found && text ? { ...found, text } : found;
-  if (purpose) told.add(purpose.text);
-  return { san, deed: purpose?.text.replace(/ that attacks .*$/, '') ?? null, weight: purpose && !DULL.includes(purpose.kind) ? purpose.weight : 0, kind: purpose?.kind };
+  // Two knights can fall on the same square
+  if (purpose && !capturedRole(pos, move)) told.add(purpose.text);
+  return { san, deed: purpose?.text.replace(/ that (?:attacks|gives) .*$/, '') ?? null, weight: purpose && !DULL.includes(purpose.kind) ? purpose.weight : 0, kind: purpose?.kind };
 }
 
 /** A line does not stop in the middle of an exchange, and not on a threat when the next move answers it. */

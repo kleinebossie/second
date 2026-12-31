@@ -268,7 +268,8 @@ function openSimpleMove(san: string, start: Chess, played: NormalMove, next: Che
   const small = (isPlain ? (makesRoom(start, [makeUci(played), ...line]) ?? push) : null) ?? (purpose && purpose.weight >= MIN_SIMPLE_WEIGHT ? purpose.text : smallPurpose(start, played)) ?? (isPlain ? makesRoom(start, [makeUci(played), ...line], true) : null);
   // A pawn that falls anyway is no goal
   const own = /^(?:brings the king closer to its own|supports|adds protection to) .* on (\w\d)$/.exec(small ?? '')?.[1];
-  const deed = own && falls.some((square) => makeSquare(square) === own) ? null : small;
+  const isKept = parseUci(line[1] ?? '')?.to === parseSquare(own ?? '') && line[1]?.slice(0, 2) === makeSquare(played.to);
+  const deed = own && !isKept && falls.some((square) => makeSquare(square) === own) ? null : small;
   if (deed && deed !== 'gives check') return `${san} ${deed}.`;
   if (plan?.kind === 'plan') return deed ? `${san} gives check and prepares ${plan.text}.` : `${san} prepares ${plan.text}.`;
   return deed && `${san} ${deed}.${losesCastling(next, reply)}`;
@@ -322,8 +323,11 @@ function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null
   if (gain && !role && /^two (?!pawns)/.test(gain)) return gain.replace(/^two (\w+)s\b.*/, 'a $1');
   if (!gain || !role || role === 'pawn') return gain;
   if (!isEnPrise(pos, move.to)) return null;
+  // Nxe7+ takes the queen, whatever falls later
+  const taker = pos.board.getRole(move.from);
+  if (role === 'queen') return line[1]?.slice(2, 4) === line[0].slice(2, 4) && taker !== 'queen' ? `the queen for a ${taker}` : 'the queen';
   const isLong = (gain.includes(' and ') && !gain.includes(' for ')) || /^two (?!pawns)/.test(gain);
-  return isLong ? `${role === 'queen' ? 'the' : 'a'} ${role}` : nameTaken(gain, role);
+  return isLong ? `a ${role}` : nameTaken(gain, role);
 }
 
 /** A knight and a bishop can be traded later in the line. The reader sees the one that falls first. */
@@ -374,12 +378,19 @@ function isGift(start: Chess, line: string[], gain: string): boolean {
   const { all, moves } = followLine(start, line);
   if (!moves[0] || capturedRole(start, moves[0]) || moves[0].promotion) return false;
   if (nextTake(start, line, gain) === null) return !all[1]?.isCheck();
-  return start.isLegal(moves[2]) && isEnPrise(start, moves[2].to);
+  if (start.isLegal(moves[2]) && isEnPrise(start, moves[2].to)) return true;
+  // a4 does not win the pawn on e5 that Black leaves with the next move
+  const passed = withTurn(all[1], start.turn);
+  return !all[1].isCheck() && !(passed.isLegal(moves[2]) && isEnPrise(passed, moves[2].to));
 }
 
 /** A quiet move is only a threat when it attacks something itself. */
 function isRealThreat(pos: Chess, move: NormalMove): boolean {
   if (capturedRole(pos, move) || move.promotion || makeSan(pos, move).endsWith('+')) return true;
+  // Ng6 can be taken, but it opens the way to the queen
+  const next = playOn(pos, move);
+  const uncovered = [...next.board.pieces(next.turn, 'queen')].some((queen) => attackersOf(next, queen, pos.turn).some((from) => from !== move.to && !attackersOf(pos, queen, pos.turn).includes(from)));
+  if (uncovered) return true;
   return purposesOf(pos, move).some(({ kind }) => ['fork', 'attacks', 'hits pinned', 'pins', 'mate threat'].includes(kind));
 }
 
@@ -392,6 +403,9 @@ async function isThreatLeft(start: Chess, line: string[], threat: NormalMove, lo
   const pv = (await search(makeFen(again.toSetup())))?.pvs[0];
   return pv !== undefined && pv.moves[0] === makeUci(threat) && threatGain(again, threat, pv.moves) === loss;
 }
+
+/** An attack on the queen that has to be answered. */
+const hitsQueen = (start: Chess, move: NormalMove): boolean => purposesOf(start, move).some(({ kind, text }) => kind === 'attacks' && text.startsWith('attacks the queen'));
 
 /** What a good move wins, stops, threatens or does, as a full sentence. Null when it only makes a normal move. */
 async function findDeed(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
@@ -439,6 +453,8 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     }
     if (isTakingBack || gain === 'a new queen') return null;
     const taken = played ? capturedRole(start, played) : undefined;
+    // Bxd2 Kxd2 is a trade. What falls after it is the gain, and that has its own sentence
+    if (played && taken && taken !== 'pawn' && !ONLY_PAWNS.test(gain) && pv.moves[0]?.slice(2, 4) === move.uci.slice(2, 4) && worthOf(taken) === worthOf(roleAt(start, played.from))) return null;
     const follow = how || taken ? null : nextTake(start, line, gain);
     // "attacks the knight on f3 and wins it for a pawn"
     const target = / the (\w+) on \w\d$/.exec(how ?? '')?.[1];
@@ -468,6 +484,9 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     const name = makeSan(withoutMove, threatMove);
     if (mateThreat > 0 && mateThreat <= MAX_MATE) return `${san} stops the threat of checkmate with ${name}.`;
     const loss = isFallen ? null : threatGain(withoutMove, threatMove, threatPv.moves);
+    // The attacked piece goes away with check, and what comes next says more
+    if (played && next.isCheck() && threatMove.to === played.from) return null;
+    if (played && loss && ONLY_PAWNS.test(loss) && hitsQueen(start, played)) return null;
     const isReal = loss !== null && isRealThreat(withoutMove, threatMove) && !(await isThreatLeft(start, line, threatMove, loss, search));
     return isReal ? `${san} stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.` : null;
   };

@@ -115,6 +115,11 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
   const gain = idea && /^takes the pawn on \w\d$/.test(idea.text) ? namedGain(next, line) : null;
   if (gain && !ONLY_PAWNS.test(gain) && !gain.includes(' and ')) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which ${idea!.text} and wins ${gain}.`;
   const taken = capturedRole(next, reply);
+  if (next.isCheck() && !taken && idea && idea.kind !== 'plan') {
+    const block = purposesOf(next, reply).find(({ kind }) => kind === 'answers');
+    const isMore = idea.kind !== 'answers' && !block?.text.includes(' trade') && !/^(?:gives check|offers)/.test(idea.text);
+    if (block) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which ${block.text}${isMore ? ` and ${idea.text}` : ''}.`;
+  }
   const small = idea?.kind === 'trade' ? idea.text : `takes the ${taken} on ${makeSquare(takenAt(next, reply))}`;
   const deed = !idea || idea.weight < MIN_REPLY_WEIGHT ? (taken ? `, which ${small}` : '') : idea.kind === 'plan' ? `, to follow with ${idea.text}` : `, which ${idea.text}`;
   return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}${deed}.`;
@@ -142,6 +147,9 @@ function refuteSecond(fen: string, before: EngineEval, san: string): string | nu
   const after = start.clone();
   after.play(played);
   if (after.isEnd() || namedGain(after, best.moves.slice(1)) === gain) return null;
+  // Kb3 attacks the knight, also when Black gives a rook for it later
+  const hit = taken ? undefined : purposesOf(next, reply).find(({ kind }) => kind === 'attacks')?.square;
+  if (hit !== undefined && next.board.getRole(hit) !== 'pawn') return `${name} would attack the ${next.board.getRole(hit)} on ${makeSquare(hit)}`;
   // The piece that falls now is what a reader sees, not what is left after a long line
   return taken && taken !== 'pawn' && !gain.includes('exchange') ? `${name} would take the ${taken}` : `${name} would win ${gain}`;
 }
