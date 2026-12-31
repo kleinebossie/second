@@ -469,6 +469,11 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     const follow = how || taken ? null : nextTake(start, line, gain);
     // "attacks the knight on f3 and wins it for a pawn"
     const target = / the (\w+) on \w\d$/.exec(how ?? '')?.[1];
+    // The attacked piece takes something of its own before it falls
+    const [reply] = next.isEnd() ? [] : pv.moves;
+    const answer = reply ? readMove(next, reply) : null;
+    const eaten = answer ? capturedRole(next, answer) : undefined;
+    if (answer && eaten && how?.endsWith(` on ${makeSquare(answer.from)}`) && worthOf(eaten) >= worthOf(roleAt(next, answer.from))) return `${san} ${how}.`;
     const won = nameTaken(gain, taken).replace(new RegExp(`^(?:a|the) ${target}\\b`), 'it');
     return `${san} ${how ? `${how} and ` : ''}wins ${won}${follow ? `, because ${follow} comes next` : ''}.`;
   }

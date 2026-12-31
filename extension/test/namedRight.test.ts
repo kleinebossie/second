@@ -135,4 +135,31 @@ describe('what reviewers found wrong', () => {
     const pos = readFen('rnbq1rk1/ppp1ppbp/3p1np1/6B1/3PP3/2N2N2/PPP2PPP/R2QKB1R w KQ - 3 6')!;
     expect(damageOf(pos, readMove(pos, 'g5f6')!).map(({ text }) => text)).toContain('gives up the pair of bishops');
   });
+
+  it('gives no room to a king that has it already', () => {
+    expect(textsOf('3rr1k1/2q1bp1p/1p2b1p1/p1p1p3/4P3/P1N1QN1P/1PP2PP1/3RR1K1 b - - 1 21', 'f7f6')).not.toContain('gives the king room to move');
+  });
+
+  it('names the push that is stopped, not a bishop that could go there too', () => {
+    expect(smallOf('rnbqkb1r/ppp3pp/5n2/3p1P2/3Pp1P1/8/PPP2PBP/RNBQK1NR b KQkq - 0 6', 'h7h6')).toBe('makes it harder for White to play g5');
+    expect(smallOf('r1b1k2r/1pqnbppp/2p2n2/p3p1B1/2B1P3/P1N2N2/1PP2PPP/R2Q1RK1 w kq - 0 10', 'a3a4')).toBe('makes it harder for Black to play b5');
+  });
+
+  it('names the pawn that a rook attacks from the seventh rank', () => {
+    expect(textsOf('8/p7/2p5/1p1b4/6kp/1P2R3/P5P1/6K1 w - - 0 37', 'e3e7')[0]).toBe('attacks the pawn on a7');
+  });
+
+  it('goes on after the moves that the short text has told', () => {
+    const fen = '5r2/pbkpQ3/1p2p3/8/3P2p1/4P1N1/Pq3PPP/R4RK1 b - - 0 30';
+    const line = 'f8f2 f1f2 b2a1 g3f1 b7e4 e7h4 e4f5'.split(' ');
+    const told = walkPosition(fen, { fen, depth: 16, source: 'local', pvs: [{ moves: line, score: { type: 'cp', value: 800 } }] }, "The best move is Rxf2. White's best reply is Rxf2. Then Qxa1+ takes the rook on a1.").map(({ text }) => text).join(' ');
+    expect(told).toMatch(/^After Qxa1\+, White blocks the check with Nf1/);
+  });
+
+  it('shows the capture that an attack leads to', () => {
+    const fen = '8/p7/2p5/1p1b4/6kp/1P2R3/P5P1/6K1 w - - 0 37';
+    const line = 'e3e7 a7a5 g1f2 b5b4 e7a7 g4f4 a7a5 f4e4'.split(' ');
+    const told = walkPosition(fen, { fen, depth: 16, source: 'local', pvs: [{ moves: line, score: { type: 'cp', value: 350 } }] }, "The best move is Re7. Black's best reply is a5.").map(({ text }) => text).join(' ');
+    expect(told).toContain('takes the pawn on a5 with Rxa5');
+  });
 });

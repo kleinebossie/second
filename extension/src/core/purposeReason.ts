@@ -1,6 +1,6 @@
 /** Why a quiet move is a mistake: what the reply does, what the move spoils, or what the best move does. Checked with a few short searches. */
 
-import { kingAttacks } from 'chessops/attacks';
+import { kingAttacks, pawnAttacks } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
@@ -10,7 +10,7 @@ import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line, takenAt } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
-import { damageOf, type Purpose, type PurposeKind, purposesOf, roleAt, seenFrom, withTurn } from './movePurpose.js';
+import { attackersOf, damageOf, type Purpose, type PurposeKind, purposesOf, roleAt, seenFrom, withTurn } from './movePurpose.js';
 import { fileSquares } from './pawnFeatures.js';
 import { AS_GOOD, chanceOf, changes, isConvincing, type MoveReason, nameLoss, negate, outcomeOf, readFen } from './moveReason.js';
 import { departed, doubleAttack, isStillThreat, nameTrap, pinnedGuard, sharpenAttack, wasHanging } from './tactics.js';
@@ -331,6 +331,10 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     const opponent = mover === 'white' ? 'Black' : 'White';
     return { kind: 'lets', instead, isMinor: false, text: `lets ${opponent} take the ${free} on ${makeSquare(reply.to)} with ${replySan}`, line: replyMoves };
   }
+  // 14... c5 covers d4, where the knight wanted to go
+  const isPiece = ['knight', 'bishop'].includes(start.board.getRole(best.from) ?? '') && !capturedRole(start, best) && next.board[mover].has(best.from);
+  const isCovered = isPiece && next.board.getRole(reply.from) === 'pawn' && pawnAttacks(opposite(mover), reply.to).has(best.to) && !attackersOf(next, best.to, opposite(mover)).some((from) => next.board.getRole(from) === 'pawn');
+  if (isCovered) return { kind: 'lets', instead, isMinor: false, text: `lets ${mover === 'white' ? 'Black' : 'White'} play ${replySan}, which takes the square ${makeSquare(best.to)} away from the ${start.board.getRole(best.from)}`, line: replyMoves };
   if (better) {
     const idea = better.kind === 'plan' ? `, with the idea of ${better.text}` : `, which ${better.text}`;
     // Another move without that idea is as good, so the idea is not the reason

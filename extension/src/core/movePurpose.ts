@@ -247,9 +247,10 @@ const takesFile: Rule = ({ before, after, move, me, role, captured, isSafe, isCa
   return { kind: 'file', weight: pawns.isEmpty() ? 2.1 : 1.7, text: `takes the ${pawns.isEmpty() ? 'open' : 'half-open'} ${makeSquare(move.to)[0]}-file` };
 };
 
-const reachesSeventh: Rule = ({ move, me, role, captured, isSafe }) =>
+/** A pawn that nobody protects there says more than the rank. */
+const reachesSeventh: Rule = ({ move, after, me, role, captured, isSafe, newTargets: [target] }) =>
   role === 'rook' && !captured && isSafe && rowFor(move.to, me) === 6 && rowFor(move.from, me) !== 6
-    ? { kind: 'seventh', weight: 2.2, text: `gets the rook to the ${me === 'white' ? 'seventh' : 'second'} rank` }
+    ? { kind: 'seventh', weight: target !== undefined && seenFrom(after, move.to).has(target) ? 2 : 2.2, text: `gets the rook to the ${me === 'white' ? 'seventh' : 'second'} rank` }
     : null;
 
 const placesKnight: Rule = ({ after, move, me, role, captured, isSafe }) => {
@@ -341,7 +342,9 @@ const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, is
     return { kind: 'king walk', weight: 1.7, text: 'brings the king towards the centre' };
   }
   const king = after.board.kingOf(me)!;
-  const givesAir = role === 'pawn' && !captured && !isEndgame && rowFor(king, me) === 0 && kingAttacks(king).has(move.from) && ![3, 4].includes(squareFile(king)) && attackersOf(after, move.from, opponent).length === 0;
+  // A king that can step up already has room
+  const hasRoom = [...kingAttacks(king).diff(before.board[me])].some((square) => rowFor(square, me) === 1 && attackersOf(before, square, opponent).length === 0);
+  const givesAir = role === 'pawn' && !hasRoom && !captured && !isEndgame && rowFor(king, me) === 0 && kingAttacks(king).has(move.from) && ![3, 4].includes(squareFile(king)) && attackersOf(after, move.from, opponent).length === 0;
   return givesAir ? { kind: 'air', weight: 1.2, text: 'gives the king room to move' } : null;
 };
 

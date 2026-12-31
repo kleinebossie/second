@@ -151,7 +151,10 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number):
   finish();
   // A piece that falls right after it is what the line was about
   const isPiece = (i: number): boolean => line.moves[i] !== undefined && ![undefined, 'pawn'].includes(capturedRole(line.all[i], line.moves[i]));
-  if (end - from < MAX_STEPS - 2 && !isPiece(end) && isPiece(end + 2) && plies[end + 1]?.deed && plies[end + 2]?.kind === 'wins') {
+  // An attack that ends in a capture on that square is shown until the capture
+  const target = line.moves[end + 2];
+  const isWon = target !== undefined && plies[end]?.deed?.startsWith('attacks') && plies[end]?.deed?.endsWith(` on ${makeSquare(target.to)}`);
+  if (end - from < MAX_STEPS - 2 && !isPiece(end) && (isPiece(end + 2) || isWon) && (isWon || plies[end + 1]?.deed) && plies[end + 2]?.kind === 'wins') {
     end += 2;
     finish();
   }
@@ -241,6 +244,11 @@ interface Proof {
 }
 const NO_PROOF: Proof = { next: [], best: [] };
 
+/** The short explanation sometimes goes on after the reply: "Then Qxa1+ takes the rook on a1." */
+function countTold({ all, moves }: Line, from: number, shown: string): number {
+  return moves[from] !== undefined && shown.includes(` Then ${makeSan(all[from], moves[from])} `) ? from + 1 : from;
+}
+
 /** The best line of a position, and the first move of it to tell. */
 function readPosition(fen: string, scores: EngineEval, shown: string) {
   const start = readFen(fen);
@@ -249,7 +257,8 @@ function readPosition(fen: string, scores: EngineEval, shown: string) {
   const [best, reply] = line.moves;
   const replySan = makeSan(line.all[1], reply);
   const isReplyTold = isNamed(shown, replySan, makeSan(line.all[0], best));
-  return { line, from: isReplyTold ? 2 : 1, after: isReplyTold ? replySan : makeSan(line.all[0], best) };
+  const from = isReplyTold ? countTold(line, 2, shown) : 1;
+  return { line, from, after: makeSan(line.all[from - 1], line.moves[from - 1]) };
 }
 
 /** The best line of a position, from the reply on. */
@@ -280,16 +289,16 @@ function readLines({ move, verdict, before, after, shown }: WalkInput) {
   const isReplyTold = first !== undefined && isNamed(shown, makeSan(next, first), played ? makeSan(start, played) : '');
   // Once a piece is lost for nothing, the rest of that line teaches little
   const isOver = /\b(?:loses (?:the queen|a rook|a bishop|a knight)(?: and [^.]*)?[.,]|allows (?:mate|checkmate))/.test(shown) && isReplyTold;
-  return { start, next, reply, best, isReplyTold, from: isReplyTold ? 1 : 0, isOver, hasBetter: IS_BAD.includes(verdict) && best.moves.length > 0 };
+  return { start, next, reply, best, isReplyTold, from: isReplyTold ? countTold(reply, 1, shown) : 0, isOver, hasBetter: IS_BAD.includes(verdict) && best.moves.length > 0 };
 }
 
 /** The sentences that make a short explanation longer. */
 export function walkMove(input: WalkInput, proof = NO_PROOF): Walk[] {
   const lines = readLines(input);
   if (!lines) return [];
-  const { start, next, reply, best, isReplyTold, from, isOver, hasBetter } = lines;
+  const { start, reply, best, isReplyTold, from, isOver, hasBetter } = lines;
   const played = readMove(start, input.move.uci);
-  const san = isReplyTold ? makeSan(next, reply.moves[0]) : '';
+  const san = isReplyTold ? makeSan(reply.all[from - 1], reply.moves[from - 1]) : '';
   const begin = isReplyTold ? { after: san, isShared: played !== null && san === makeSan(start, played) } : {};
   const writeNext = (minPoint: number, count?: number): Walk | null => (isOver ? null : walk(reply, from, begin, readTold(input.shown), minPoint, proof.next, 'next', count));
   const writeBest = (minPoint: number, count?: number): Walk | null => (hasBetter ? walk(best, 1, { with: makeSan(start, best.moves[0]) }, readTold(input.shown), minPoint, proof.best, 'instead', count) : null);

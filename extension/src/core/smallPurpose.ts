@@ -162,12 +162,12 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = is
     if (supported !== undefined) return `supports the pawn on ${makeSquare(supported)}`;
     const guarded = [...seenFrom(next, move.to).intersect(next.board[start.turn])].find((square) => ['knight', 'bishop', 'rook'].includes(roleAt(next, square)) && attackersOf(next, square, next.turn).length > 0);
     if (guarded !== undefined) return `adds protection to the ${nameAt(next, guarded)}`;
+    const push = hindersPush(start, move);
+    if (push) return push;
     const stopped = capturedRole(start, move) || next.isCheck() ? undefined : [...start.board.pieces(opposite(start.turn), 'pawn')].find((pawn) => squareInFront(pawn, opposite(start.turn)) === move.to);
     if (stopped !== undefined) return `blocks the pawn on ${makeSquare(stopped)}`;
     const taken = takesSquare(start, next, move, isUsed);
     if (taken) return taken;
-    const push = hindersPush(start, move);
-    if (push) return push;
     const file = squareFile(move.to);
     const isSpace = attackersOf(next, move.to, next.turn).length === 0 && rowFor(move.to, start.turn) >= 3 && (file <= 2 || file >= 5);
     return isSpace && start.board.occupied.diff(start.board.pawn).size() > 6 ? `gains space on the ${file <= 2 ? 'queenside' : 'kingside'}` : null;
