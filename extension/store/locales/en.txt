@@ -11,7 +11,7 @@ Review your games
 On finished games on Lichess and Chess.com, press Review game to have Stockfish on your own computer go through the whole game. You get a win-chance graph, both players' accuracy, and a short list of moves worth another look, each with one line on what the mistake cost. Press Practice to replay your own mistakes and look for a better move with a hint and an answer; mistakes not solved on the first try come back after 1, 4, and 14 days. Reviews are free, have no limit, and send nothing anywhere. Practice sometimes opens a position on the Lichess analysis board (from Chess.com, from a study, or for an older mistake), so Lichess receives that position. Your browser keeps up to 30 reviews and 200 mistakes, which you can delete in Settings.
 
 Limits
-The AI model is small and makes mistakes. Even though Second removes sentences it can prove wrong, in our blind test more than one in three explanations still had a wrong detail when judged strictly. Trust Stockfish for the evaluation, verdict, and best move.
+The AI model is small and makes mistakes. In our blind test of version 1.2, more than one in three explanations had a wrong detail when judged strictly. Trust Stockfish for the evaluation, verdict, and best move.
 
 Fair play
 Second stays off during live games and puzzles, and on pages it cannot verify. It also locks while a game you are playing is open in another Lichess or Chess.com tab of the same browser, without sending anything from those tabs anywhere. It cannot see other browsers, private windows without the extension, phones, or apps, so do not use Second during a game.

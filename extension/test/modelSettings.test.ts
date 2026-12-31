@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { MODEL_SIZE_MB } from '../src/runtime/modelShards';
@@ -205,6 +205,11 @@ const LINUX_FIREFOX_UA =
   'Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0';
 
 describe('Model download and settings', () => {
+  // The first import is slow on a busy computer, and should not use up the time of the first test
+  beforeAll(async () => {
+    await import('../src/sidepanel/main.js');
+  }, 30_000);
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockCheckHardware.mockResolvedValue({

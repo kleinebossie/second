@@ -18,15 +18,13 @@ import {
   escapeHtml,
   formatCommentaryHtml,
   formatMoveWithNumber,
-  formatParagraphInnerHtml,
   type HighlightOptions,
   plyFromFen,
 } from './highlighter.js';
 import { ui } from './elements.js';
 import { formatLineHtml } from './linePreview.js';
 import { panel } from './state.js';
-import { buildEngineBrief, sideToMoveLabel } from './engineBrief.js';
-import { formatVariantLabel, isFairPlayLock, isUnsupportedVariant, makePreEvalKey } from './helpers.js';
+import { formatVariantLabel, isFairPlayLock, isUnsupportedVariant, sideToMoveLabel } from './helpers.js';
 
 let settingsFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -223,8 +221,6 @@ export function setRestingStatus(): void {
     setStatusIndicator('Unsupported', 'idle');
   } else if (!panel.hasMoveSelected && !panel.canExplainPosition) {
     setStatusIndicator('Select a move', 'idle');
-  } else if (isWaitingForDownload()) {
-    setStatusIndicator('No model', 'idle');
   } else {
     setStatusIndicator('Ready', 'ready');
   }
@@ -253,45 +249,10 @@ export function renderPlaceholder(
   </div>`;
 }
 
-/** The user asked for this text, but only the model can write it, and it is not here yet. */
-const isWaitingForDownload = (): boolean =>
-  (panel.modelMissing || panel.isDownloadingModel) &&
-  panel.explainAfterDownloadKey !== null &&
-  panel.explainAfterDownloadKey === makePreEvalKey(panel.currentMoveCtx);
-
-/** Fills the reading area when there is no explanation. A text that waits for the download shows the Stockfish result. */
+/** Fills the reading area when there is no explanation. */
 export function renderIdleContent(): void {
   if (panel.lastExplanation || panel.isGenerating) return;
-  if (!panel.currentPageState?.isAllowed) {
-    renderPlaceholder(getDefaultPlaceholderText(), panel.currentPageState ? 'notice' : 'welcome');
-    return;
-  }
-  if (!isWaitingForDownload() || !panel.currentEngineBrief) {
-    renderPlaceholder(getDefaultPlaceholderText(), 'welcome');
-    return;
-  }
-  const options = getHighlightOptionsForMove(panel.currentMoveCtx);
-  const next = `<p class="engine-brief-next">${escapeHtml(getModelNextStepText())}</p>`;
-  const { summary, detail } = panel.currentEngineBrief;
-  ui.outputText.setAttribute('aria-busy', 'false');
-  // The reason of a mistake stands above the text, and the badge, score and best move above that
-  if (!ui.moveReason.hidden) {
-    ui.outputText.innerHTML = `<div class="engine-brief">${next}</div>`;
-    return;
-  }
-  ui.outputText.innerHTML = `<div class="engine-brief">
-    <p class="engine-brief-source">From Stockfish</p>
-    <p class="commentary-para">${formatParagraphInnerHtml(summary, options)}</p>
-    ${detail ? `<p class="commentary-para">${formatParagraphInnerHtml(detail, options)}</p>` : ''}
-    ${next}
-  </div>`;
-}
-
-export function getModelNextStepText(): string {
-  const subject = panel.hasMoveSelected ? 'move' : 'position';
-  return panel.isDownloadingModel
-    ? `Second will explain this ${subject} when the download finishes.`
-    : `Download the model above, and Second will explain this ${subject}.`;
+  renderPlaceholder(getDefaultPlaceholderText(), panel.currentPageState?.isAllowed === false ? 'notice' : 'welcome');
 }
 
 export function renderLoadingState(stageText: string): void {
@@ -304,7 +265,7 @@ export function renderErrorState(message: string): void {
   ui.outputText.innerHTML = `<div class="commentary-error" role="alert">${escapeHtml(message)}</div>`;
 }
 
-export function getHighlightOptionsForMove(moveCtx?: MoveContext | null): HighlightOptions {
+function getHighlightOptionsForMove(moveCtx?: MoveContext | null): HighlightOptions {
   const ctx = moveCtx ?? panel.currentMoveCtx;
   if (!ctx?.fenBefore) return { interactive: true };
   const pushes = collectLegalPawnPushes(ctx.fenBefore, ctx.fenAfter, ctx.moveSan);
@@ -325,11 +286,19 @@ export function renderCommentary(rawText: string, moveCtx?: MoveContext | null):
   ui.outputText.innerHTML = formatCommentaryHtml(rawText, getHighlightOptionsForMove(moveCtx));
 }
 
+/** Puts what the reader can do about the model under the text. */
+export function showModelAdvice(advice: string): void {
+  if (!advice) return;
+  const note = document.createElement('p');
+  note.className = 'commentary-note';
+  note.textContent = advice;
+  ui.outputText.append(note);
+}
+
 export function clearEngineIntelligence(): void {
   panel.currentEvalBefore = null;
   panel.currentVerdictResult = null;
   panel.currentFormattedPvs = [];
-  panel.currentEngineBrief = null;
   panel.lastHoveredTokenEl = null;
   ui.engineIntelStrip.style.display = 'none';
   ui.readingRoom.classList.remove('has-engine-intel');
@@ -478,17 +447,6 @@ export function renderEngineIntelligence(
       ui.bestMoveChip.style.display = 'none';
     }
 
-    // 4. Plain-language engine summary, shown while the model is not available
-    if (!options.isPartial) {
-      panel.currentEngineBrief = buildEngineBrief({
-        moveCtx,
-        moveLabel: ui.selectedMovePill.textContent || '',
-        evalBefore,
-        evalAfter,
-        verdict: panel.currentVerdictResult,
-      });
-      if (isWaitingForDownload()) renderIdleContent();
-    }
   } catch (err) {
     console.debug('Failed to render engine intelligence:', err);
   }

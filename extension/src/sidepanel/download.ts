@@ -17,7 +17,7 @@ import { ui } from './elements.js';
 import { panel } from './state.js';
 import { resolveStateMoveContext, scheduleLocalPreEval } from './evaluation.js';
 import { runExplanation } from './explain.js';
-import { formatBytesMb, makePreEvalKey } from './helpers.js';
+import { formatBytesMb } from './helpers.js';
 import { checkModelCachedDedup, getModelRunner, updateSettingsModelCard } from './modelAccess.js';
 import {
   checkModelBanner,
@@ -76,7 +76,7 @@ async function hasRoomForModel(): Promise<boolean> {
       : '';
     ui.modelBannerDeviceNote.style.display = 'flex';
     ui.modelBannerDeviceNote.classList.add('is-error');
-    ui.modelBannerDeviceText.textContent = `Not enough browser storage (${availText}, need ~${quotaCheck.requiredMB} MB)${privateHint}. Free disk space and retry. Most short explanations work without the model.`;
+    ui.modelBannerDeviceText.textContent = `Not enough browser storage (${availText}, need ~${quotaCheck.requiredMB} MB)${privateHint}. Free disk space and retry. Explanations also work without the model.`;
     setStatusIndicator('Low storage', 'error');
     return false;
   }
@@ -142,7 +142,6 @@ async function downloadModel(): Promise<void> {
     ui.downloadProgressText.style.display = 'block';
     if (!wasCancelled) ui.downloadProgressRow.setAttribute('role', 'alert');
     if (wasCancelled) {
-      panel.explainAfterDownloadKey = null;
       ui.downloadProgressTrack.style.display = 'none';
       ui.downloadProgressText.textContent = 'Download cancelled.';
     } else {
@@ -176,17 +175,7 @@ async function downloadModel(): Promise<void> {
     }
     if (downloadSucceeded) {
       announce('The model is ready.');
-      const requestedKey = panel.explainAfterDownloadKey;
-      panel.explainAfterDownloadKey = null;
-      if (
-        requestedKey !== null &&
-        requestedKey === makePreEvalKey(panel.currentMoveCtx) &&
-        !ui.btnExplainMove.disabled &&
-        panel.lastExplanation?.detail !== 'long'
-      ) {
-        // With a text on screen, the user asked for a longer one
-        void runExplanation(panel.lastExplanation ? 'long' : 'short');
-      } else if (panel.lastExplanation?.isStandIn && !ui.btnExplainMove.disabled) {
+      if (panel.lastExplanation?.isStandIn && !ui.btnExplainMove.disabled) {
         void runExplanation(panel.lastExplanation.detail);
       }
     }

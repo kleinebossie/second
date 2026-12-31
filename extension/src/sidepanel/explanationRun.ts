@@ -8,11 +8,8 @@ import { saveSettings } from '../storage/settings.js';
 import { type CachedExplanationEntry, putCachedExplanation } from '../storage/explanationCache.js';
 import { classifyMoveVerdict } from '../core/analysisInsights.js';
 import type { MoveContext } from '../core/moveResolution.js';
-import type { ClaimGuard } from '../core/claimGuard.js';
-import { SENTENCE_RE } from '../core/claimPatterns.js';
-import { createExtendedDraft, createModelDraft } from '../core/explanationDraft.js';
 import { describeGameEnd } from '../core/moveReason.js';
-import { type CodeText, writeCodeText } from '../core/openingSentence.js';
+import { type CodeText, type Search, writeCodeText } from '../core/openingSentence.js';
 import { writePositionText } from '../core/positionText.js';
 import { proveMove, provePosition, type Walk, type WalkInput, walkMove, walkPosition } from '../core/walkthrough.js';
 import type { EngineEval } from '../types.js';
@@ -23,7 +20,6 @@ import { isNearBottom } from './helpers.js';
 import { getPromptBuilderModule, updateSettingsModelCard } from './modelAccess.js';
 import { checkModelBanner } from './modelBanner.js';
 import { type CoachLevel, panel } from './state.js';
-import { createStreamView } from './streamView.js';
 import {
   announce,
   clearEngineIntelligence,
@@ -38,6 +34,7 @@ import {
   setRatingVoteState,
   setRestingStatus,
   setStatusIndicator,
+  showModelAdvice,
 } from './view.js';
 
 export const EXPLANATION_LEVEL: CoachLevel = 'club';
@@ -53,17 +50,15 @@ export interface ExplanationRun {
   detail: 'short' | 'long';
   cacheKey: string;
   temperature: number;
-  /** Nothing can be shown before the model is ready, so the reading area tells how far it is. */
-  waitsForModel: boolean;
-  /** Code wrote this text because the model was not ready. The model writes it when it is. */
+  /** Code writes the same text every time, so only the model can write a new one. */
+  needsModel: boolean;
+  /** Code wrote this text because the model was not ready or failed. The model writes it later. */
   isStandIn: boolean;
+  /** Why the model could not start or write. */
+  modelError: unknown;
 }
 
-/** The model reads its long instructions once. That can take 20 seconds on a slow computer, and later texts skip it. */
-const FIRST_TEXT_NOTE_MS = 6000;
-let hasWritten = false;
-
-/** What the model wrote, after the claim check. */
+/** The text on screen, from the model or from code. */
 export interface WrittenExplanation {
   text: string;
   prompt: string;
@@ -142,11 +137,22 @@ export function showExplanationError(err: unknown): void {
   renderErrorState(`Could not finish explanation: ${formatFriendlyError(describeError(err), 'generate')}`);
 }
 
-/** Shows an error when this browser cannot run the model at all. Returns false when it can. */
-export function showWasmBlocked(): boolean {
+/** What the reader can do about a problem with the model. Empty when there is nothing to do, or when the panel said it already. */
+export function takeModelAdvice(err: unknown): string {
+  const raw = describeError(err).trim();
+  const advice = formatFriendlyError(raw, 'generate');
+  if (!raw || advice === raw || advice === panel.lastModelAdvice) return '';
+  panel.lastModelAdvice = advice;
+  return advice;
+}
+
+/** Shows an error when this browser cannot write the text. Without Relaxed SIMD only the model does not work. */
+export function showWasmBlocked(needsModel: boolean): boolean {
   if (!isModelBlocked(panel.lastHardwareSupport)) return false;
   const isRelaxedSimdBlock = panel.lastHardwareSupport!.webAssemblySupported;
+  if (isRelaxedSimdBlock && !needsModel) return false;
   void checkModelBanner();
+  resetExplanation();
   setStatusIndicator(isRelaxedSimdBlock ? 'WASM blocked' : 'WASM unavailable', 'error');
   renderErrorState(
     isRelaxedSimdBlock
@@ -161,7 +167,7 @@ export function scrollToModelBanner(): void {
   ui.modelBanner.scrollIntoView({ behavior: isReduced ? 'auto' : 'smooth' });
 }
 
-/** The one verdict for the badge, the prompt and the claim check. Only the panel knows checkmate. */
+/** The one verdict for the badge and the text. Only the panel knows checkmate. */
 function readVerdict(
   moveCtx: MoveContext,
   evalBefore: EngineEval,
@@ -186,7 +192,7 @@ export async function loadModelForRun(run: ExplanationRun, runner: ModelRunner):
       if (!isCurrentRun(run) || run.abortController.signal.aborted) return;
       if (progress.phase !== 'downloading' && progress.phase !== 'loading') return;
       const percent = Math.max(0, Math.min(100, Math.round(progress.percent)));
-      if (run.waitsForModel) renderLoadingState(`Loading the model (${percent}%)...`);
+      if (run.needsModel) renderLoadingState(`Loading the model (${percent}%)...`);
       setStatusIndicator(`Loading ${percent}%`, 'busy');
     });
   }
@@ -229,7 +235,7 @@ const judgedMove = ({ isPositionMode, moveCtx }: ExplanationRun, { evalBefore, e
 });
 
 const CODE_SEARCH = { depth: 12, timeMs: 150, multiPv: 1, priority: 'high' } as const;
-/** Much longer than the searches take. The language model can write without the text from code. */
+/** Much longer than the searches take. */
 const CODE_LIMIT_MS = 3000;
 
 const searchFor = ({ abortController: { signal } }: ExplanationRun) => (fen: string) => stockfish.evaluate(fen, { ...CODE_SEARCH, signal }).catch(() => null);
@@ -240,27 +246,29 @@ const inTime = <T>(text: Promise<T | null>): Promise<T | null> =>
     return null;
   });
 
-/** The explanation that needs no language model. Null when code finds nothing concrete to say. */
+/** On a slow computer the short searches take too long. Then the text only tells what is known without them. */
+async function writeInTime<T>(run: ExplanationRun, write: (search: Search) => Promise<T | null>): Promise<T | null> {
+  return (await inTime(write(searchFor(run)))) ?? inTime(write(async () => null));
+}
+
+/** The explanation that needs no language model. Null when the position or the move cannot be read. */
 export async function findCodeText(run: ExplanationRun, { evalBefore, evalAfter }: MoveEvals, { facts, verdict }: TextBasis): Promise<CodeText | null> {
   const { fenBefore, fenAfter, moveSan: san, moveUci: uci } = run.moveCtx;
-  const search = searchFor(run);
   if (run.isPositionMode) {
-    const text = await inTime(writePositionText({ fen: fenBefore, scores: evalBefore, facts }, search));
+    const text = await writeInTime(run, (search) => writePositionText({ fen: fenBefore, scores: evalBefore, facts }, search));
     return text ? { opening: text, closing: '' } : null;
   }
   if (!verdict || !evalAfter || !san || !fenAfter || !uci) return null;
   const ending = describeGameEnd(san, fenAfter);
   if (ending) return { opening: ending, closing: '' };
   const input = { san, verdict: verdict.verdict, move: { fenBefore, fenAfter, uci }, before: evalBefore, after: evalAfter, facts };
-  return inTime(writeCodeText(input, search));
+  return writeInTime(run, (search) => writeCodeText(input, search));
 }
 
 export const joinCodeText = ({ opening, closing }: CodeText): string => [opening, closing].filter(Boolean).join(' ');
 
-/** Shows the short text from code or from the model. A long one can still wait for the model. */
+/** Shows the short text from code or from the model. A long one goes on after it. */
 export function showShortText(run: ExplanationRun, text: string, { request, verdict }: TextBasis, coach: Pick<WrittenExplanation, 'prompt' | 'metrics'> | null): WrittenExplanation {
-  run.waitsForModel = false;
-  ui.outputText.setAttribute('aria-busy', 'false');
   renderCommentary(text, run.moveCtx);
   return { text, prompt: coach?.prompt ?? request.prompt, metrics: coach?.metrics, verdict };
 }
@@ -285,85 +293,9 @@ export async function proveWalks(run: ExplanationRun, evals: Scores, shown: stri
   return (proven && (await inTime(proven))) ?? walkOn(moveCtx, evals, shown, verdict);
 }
 
-/** For a position or a move that cannot be read. No sentence can be checked then, so none is shown. */
-const NOTHING: ClaimGuard = { check: () => ({ text: '', dropped: [], reasons: [] }) };
-
-/** Lets the model write the text, or add to the one from code. Returns null when the run was stopped. */
-export async function writeWithModel(
-  run: ExplanationRun,
-  runner: ModelRunner,
-  evals: MoveEvals,
-  { facts, request, verdict }: TextBasis,
-  code: CodeText | null,
-  { createClaimGuard }: typeof import('../core/claimGuard.js')
-): Promise<WrittenExplanation | null> {
-  const { moveCtx, detail } = run;
-  // Sentences that the board proves false never reach the screen
-  const guard =
-    createClaimGuard({
-      fen: moveCtx.fenBefore,
-      ...judgedMove(run, evals),
-      facts: [...facts, ...(code?.opening.match(SENTENCE_RE) ?? [])],
-      verdict: verdict?.verdict ?? null,
-    }) ?? NOTHING;
-  const bestSan = /^Best move: (\S+)\.$/m.exec(request.userMessage ?? '')?.[1] ?? null;
-  const draft = code ? createExtendedDraft({ code, bestSan, detail, guard }) : createModelDraft(guard);
-
-  setStatusIndicator('Streaming...', 'busy');
-  ui.outputText.setAttribute('aria-busy', 'true');
-  // The claim check releases whole sentences, so most tokens change nothing on screen
-  const stream = createStreamView(moveCtx, { read: () => draft.read(false), isCurrent: () => isCurrentRun(run) });
-  panel.activeStreamCancel = stream.stop;
-  if (code) stream.update();
-  else renderLoadingState('Explaining...');
-
-  const noteTimer = setTimeout(() => {
-    if (!hasWritten && isCurrentRun(run) && ui.outputText.querySelector('.commentary-loading')) renderLoadingState('Explaining... The first text takes the longest.');
-  }, FIRST_TEXT_NOTE_MS);
-  let metrics: GenerationMetrics | undefined;
-  let isFull = false;
-  const result = await runner
-    .generate(
-      // The model continues what code wrote
-      code ? `${request.prompt}${code.opening}` : request.prompt,
-      (token, logProb) => {
-        if (!isCurrentRun(run) || isFull) return;
-        draft.add(token, logProb);
-        stream.update();
-        isFull = draft.isFull();
-        if (isFull) runner.stop();
-      },
-      {
-        maxTokens: detail === 'long' ? 450 : 256,
-        temperature: run.temperature,
-        userMessage: request.userMessage,
-        systemMessage: request.systemMessage,
-        onMetrics: (latest) => {
-          metrics = latest;
-        },
-      }
-    )
-    .catch((err) => {
-      if (!isFull) throw err;
-      return null;
-    })
-    .finally(() => clearTimeout(noteTimer));
-  hasWritten = true;
-
-  stream.stop();
-  if (panel.activeStreamCancel === stream.stop) panel.activeStreamCancel = null;
-  if (!isCurrentRun(run)) return null;
-
-  if (result && draft.isEmpty()) draft.add(result.text);
-  const text = draft.read(true);
-  ui.outputText.setAttribute('aria-busy', 'false');
-  if (text) stream.finish(text);
-  return { text, prompt: request.prompt, metrics, verdict };
-}
-
-/** Every sentence was false or the model wrote nothing. */
-export function showNoUsableText(): void {
-  const notice = 'The model gave no usable text here. Use the Stockfish result above.';
+/** The position or the move cannot be read. */
+export function showNoText(): void {
+  const notice = 'There is nothing to explain here. Use the Stockfish result above.';
   renderPlaceholder(notice, 'notice');
   announce(notice);
   resetExplanation();
@@ -433,11 +365,14 @@ export async function saveAndShowExplanation(
   const followsText = prose.scrollTop > 0 && isNearBottom(prose);
   panel.hasLongerText = detail === 'long' || walkOn(moveCtx, { evalBefore, evalAfter }, text, verdict?.verdict).length > 0;
   setDockMode(true);
+  const advice = run.modelError ? takeModelAdvice(run.modelError) : '';
+  showModelAdvice(advice);
+  if (!run.isStandIn) panel.lastModelAdvice = '';
   if (followsText) prose.scrollTop = prose.scrollHeight;
   setRatingVoteState(null, true);
   setLongerButtonState(detail === 'long' ? 'longer-complete' : 'ready');
   if (ui.downvotePrompt) ui.downvotePrompt.style.display = 'none';
-  announce(`${ui.selectedMovePill.textContent}. ${text}`);
+  announce(`${ui.selectedMovePill.textContent}. ${text} ${advice}`.trim());
 
   const completed = (panel.currentSettings.completedExplanationsCount ?? 0) + 1;
   panel.currentSettings.completedExplanationsCount = completed;

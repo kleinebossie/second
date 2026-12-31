@@ -8,7 +8,6 @@ import type { ModelRunner } from '../runtime/modelRunner.js';
 import type { PendingExplainCommand } from '../runtime/platform.js';
 import { DEFAULT_SETTINGS, type ExtensionSettings } from '../storage/settings.js';
 import type { BoardPageState, EngineEval, TabBadgeState } from '../types.js';
-import type { EngineBrief } from './engineBrief.js';
 
 export type CoachLevel = ExtensionSettings['level'];
 
@@ -21,7 +20,7 @@ export interface ExplanationRecord {
   text: string;
   level: CoachLevel;
   detail: 'short' | 'long';
-  /** Code wrote it because the model was not ready. */
+  /** Code wrote it because the model was not ready or failed. */
   isStandIn?: boolean;
 }
 
@@ -37,8 +36,8 @@ interface SessionState {
   hasLongerText: boolean;
   /** A model of an older version is still on disk, so the card offers an update instead of a first download. */
   hasOldModel: boolean;
-  /** Move key the user asked to explain before the model was downloaded. */
-  explainAfterDownloadKey: string | null;
+  /** The last thing the panel said about a problem with the model. It says it once, until the model writes again. */
+  lastModelAdvice: string;
   isStartingModel: boolean;
   currentSettings: ExtensionSettings;
   currentPageState: BoardPageState | null;
@@ -57,7 +56,6 @@ interface SessionState {
   generationAbortController: AbortController | null;
   activeTabId: number | null;
   currentWindowId: number | null;
-  activeStreamCancel: (() => void) | null;
   lastHardwareSupport: HardwareSupport | null;
   hasMoveSelected: boolean;
   canExplainPosition: boolean;
@@ -74,7 +72,6 @@ interface SessionState {
   currentEvalBefore: EngineEval | null;
   currentVerdictResult: MoveVerdictResult | null;
   currentFormattedPvs: FormattedPvLine[];
-  currentEngineBrief: EngineBrief | null;
   lastHoveredTokenEl: HTMLElement | null;
   lastExplanation: ExplanationRecord | null;
   currentVote: 'up' | 'down' | null;
@@ -104,7 +101,7 @@ const freshSession = (): SessionState => ({
   modelMissing: false,
   hasLongerText: true,
   hasOldModel: false,
-  explainAfterDownloadKey: null,
+  lastModelAdvice: '',
   isStartingModel: false,
   currentSettings: { ...DEFAULT_SETTINGS },
   currentPageState: null,
@@ -121,7 +118,6 @@ const freshSession = (): SessionState => ({
   generationAbortController: null,
   activeTabId: null,
   currentWindowId: null,
-  activeStreamCancel: null,
   lastHardwareSupport: null,
   hasMoveSelected: false,
   canExplainPosition: false,
@@ -137,7 +133,6 @@ const freshSession = (): SessionState => ({
   currentEvalBefore: null,
   currentVerdictResult: null,
   currentFormattedPvs: [],
-  currentEngineBrief: null,
   lastHoveredTokenEl: null,
   lastExplanation: null,
   currentVote: null,

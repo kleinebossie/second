@@ -101,9 +101,8 @@ export function setModelMissing(missing: boolean): void {
   if (panel.modelMissing === missing) return;
   panel.modelMissing = missing;
   if (panel.isGenerating) return;
-  setRestingStatus();
   // Keep notices such as "Stopped." in place. Only the idle content depends on the model.
-  if (ui.outputText.querySelector('.welcome-card, .engine-brief')) renderIdleContent();
+  if (ui.outputText.querySelector('.welcome-card')) renderIdleContent();
 }
 
 export function checkModelBanner(): Promise<boolean> {

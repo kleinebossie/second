@@ -519,7 +519,7 @@ export function formatFriendlyError(
   const isWindows = isWindowsPlatform();
 
   if (/QuotaExceededError|storage is full|Cannot write past|not enough space|no space|disk is full/i.test(msg)) {
-    return `Not enough browser storage for the model (the disk is full, or ${privateModeName()} limits it). Free up disk space and try again. Most short explanations work without the model.`;
+    return `Not enough browser storage for the model (the disk is full, or ${privateModeName()} limits it). Free up disk space and try again. Explanations also work without the model.`;
   }
 
   if (/Another Second window is currently downloading or deleting/i.test(msg)) {
@@ -567,7 +567,7 @@ export function formatFriendlyError(
       msg
     )
   ) {
-    return 'The browser ran out of memory for the model. Close other tabs and try again. Most short explanations work without the model.';
+    return 'The browser ran out of memory for the model. Close other tabs and try again. Explanations also work without the model.';
   }
 
   return msg || 'An unexpected error occurred.';

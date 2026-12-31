@@ -50,7 +50,7 @@ It opens a board with the old version, updates without a reload, and steps throu
 
 ## Run
 
-Use an empty profile directory once to download the model, then copy that profile for each take. An old profile holds cached explanations, so the text would appear at once instead of streaming.
+Use an empty profile directory once to download the model, then copy that profile for each take. An old profile holds cached explanations, so the text would appear at once.
 
 ```bash
 export EXT=/tmp/second-build

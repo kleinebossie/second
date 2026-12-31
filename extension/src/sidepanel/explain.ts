@@ -41,16 +41,19 @@ import {
   prepareText,
   resetExplanation,
   saveAndShowExplanation,
+  takeModelAdvice,
+  type TextBasis,
+  type WrittenExplanation,
   scrollToModelBanner,
   joinCodeText,
   showShortText,
   showExplanationError,
-  showNoUsableText,
+  showNoText,
   showWasmBlocked,
   proveWalks,
-  writeWithModel,
 } from './explanationRun.js';
 import { writeCoachNext, writeCoachText } from './coachText.js';
+import type { CodeText } from '../core/openingSentence.js';
 import { joinWalks } from '../core/walkthrough.js';
 import { isPlayingInOtherTab } from './otherTabs.js';
 import { applyAccessResult, revalidateFreshTabState } from './pageAccess.js';
@@ -60,7 +63,6 @@ import {
   clearEngineIntelligence,
   closeCopyFormatMenu,
   getDefaultPlaceholderText,
-  getModelNextStepText,
   labelMove,
   renderCommentary,
   renderEngineIntelligence,
@@ -74,6 +76,7 @@ import {
   setRatingVoteState,
   setRestingStatus,
   setStatusIndicator,
+  showModelAdvice,
   showPendingEngineStrip,
   syncActionControls,
   syncShellBannerClasses,
@@ -143,10 +146,6 @@ export function abortActiveGeneration(options: { userStopped?: boolean } = {}): 
   cancelLocalPreEval();
   cancelAutoExplainTimer();
   resetCopyButtonIcon();
-  if (panel.activeStreamCancel) {
-    panel.activeStreamCancel();
-    panel.activeStreamCancel = null;
-  }
   if (panel.generationAbortController) {
     panel.generationAbortController.abort();
     panel.generationAbortController = null;
@@ -654,7 +653,7 @@ function applyPageState(state: BoardPageState, options: PageStateOptions): void 
   }
 }
 
-/** Enough for other words. The model learned with 0.9, and the claim check still reads every sentence. */
+/** Enough for other words. The text must still match the notes. */
 const REGENERATE_TEMPERATURE = 0.7;
 
 /** The checks and the cache before a run. Returns null when there is nothing to write. */
@@ -662,7 +661,7 @@ async function prepareRun(
   epoch: number,
   abortController: AbortController,
   detail: 'short' | 'long',
-  bypassCache: boolean
+  needsModel: boolean
 ): Promise<ExplanationRun | null> {
   // The lock comes first: read the tab again, and stay locked without a clear answer
   const fresh = await revalidateFreshTabState();
@@ -695,7 +694,7 @@ async function prepareRun(
     renderPlaceholder('Select a move to explain.', 'welcome');
     return null;
   }
-  if (showWasmBlocked()) return null;
+  if (showWasmBlocked(needsModel)) return null;
 
   const run: ExplanationRun = {
     epoch,
@@ -710,11 +709,12 @@ async function prepareRun(
       panel.currentSettings.cloudEval
     ),
     abortController,
-    temperature: bypassCache ? REGENERATE_TEMPERATURE : 0,
-    waitsForModel: false,
+    temperature: needsModel ? REGENERATE_TEMPERATURE : 0,
+    needsModel,
     isStandIn: false,
+    modelError: null,
   };
-  if (bypassCache) return run;
+  if (needsModel) return run;
 
   const cached = await getCachedExplanation(run.cacheKey);
   if (!isCurrentRun(run)) return null;
@@ -725,26 +725,27 @@ async function prepareRun(
   return null;
 }
 
-/** Shows the download button instead of a text. The engine result stays on screen. */
-function askForDownload(page: BoardPageState): void {
-  setRestingStatus();
-  renderIdleContent();
+/** Shows the way to the model. Never downloads without a click on the download button, and the text on screen stays. */
+async function askForModel(run: ExplanationRun): Promise<void> {
+  if (!panel.isDownloadingModel) await checkModelBanner();
+  if (!isCurrentRun(run)) return;
+  scrollToModelBanner();
+  if (panel.isDownloadingModel) return;
   ui.btnDownloadModel.focus({ preventScroll: true });
-  announce(getModelNextStepText());
-  scheduleLocalPreEval(resolveStateMoveContext(page));
+  announce('Download the model above to get a new text.');
 }
 
 /** Clears the panel for a new text, just before the evaluation and the model load start. */
 function showRunStarted(run: ExplanationRun, isModelLoaded: boolean): void {
-  setModelMissing(false);
+  const waitsForModel = run.needsModel && !isModelLoaded;
   cancelLocalPreEval(makePreEvalKey(run.moveCtx));
   resetExplanation();
   ui.downvotePrompt.style.display = 'none';
   ui.reviewPrompt.style.display = 'none';
   if (!panel.currentVerdictResult) setHeaderVerdict(null);
   announce(run.isPositionMode ? 'Explaining the position.' : 'Explaining the move.');
-  renderLoadingState(isModelLoaded ? 'Analyzing...' : 'Loading the model...');
-  setStatusIndicator(isModelLoaded ? 'Evaluating...' : 'Loading...', 'busy');
+  renderLoadingState(waitsForModel ? 'Loading the model...' : 'Analyzing...');
+  setStatusIndicator(waitsForModel ? 'Loading...' : 'Evaluating...', 'busy');
 }
 
 /** The score, the verdict and the arrows do not wait for the model. */
@@ -757,27 +758,34 @@ async function evaluateForRun(run: ExplanationRun): ReturnType<typeof evaluateMo
   return evals;
 }
 
-/** Loads the model next to the evaluation. The promise never rejects by itself, because the text from code needs no model. */
-function startModelLoad(run: ExplanationRun, runner: ModelRunner): Promise<unknown> {
-  return loadModelForRun(run, runner).then(
-    () => {
-      // A text from code can be finished before the model is
-      if (isCurrentRun(run) && !panel.isGenerating) setRestingStatus();
-      return null;
-    },
-    (err) => err ?? new Error('The model could not be loaded.')
-  );
+/** Loads the model next to the evaluation. False when it failed. Never rejects, because the text from code needs no model. */
+async function startModelLoad(run: ExplanationRun, runner: ModelRunner): Promise<boolean> {
+  try {
+    await loadModelForRun(run, runner);
+  } catch (err) {
+    run.modelError = err ?? new Error('The model could not be loaded.');
+  }
+  // A text from code can be finished before the model is
+  if (isCurrentRun(run) && !panel.isGenerating && !run.abortController.signal.aborted) {
+    setRestingStatus();
+    const advice = run.modelError ? takeModelAdvice(run.modelError) : '';
+    showModelAdvice(advice);
+    if (advice) announce(advice);
+  }
+  return !run.modelError;
 }
 
-/** A reader should not wait long for a model that still starts. A new text needs it, so that one waits and shows the error. */
-async function isLoadedInTime(loading: Promise<unknown> | null, isNeeded: boolean): Promise<boolean> {
-  if (isNeeded) {
-    const loadError = await loading;
-    if (loadError) throw loadError;
-    return true;
-  }
-  const late = new Promise((resolve) => setTimeout(() => resolve('late'), MODEL_START_LIMIT_MS));
-  return loading !== null && (await Promise.race([loading, late])) === null;
+/** A new text cannot do without the model, so then the reader sees what went wrong. */
+function requireModel({ needsModel, modelError }: ExplanationRun): void {
+  if (needsModel && modelError) throw modelError;
+}
+
+const MODEL_START_LIMIT_MS = 5000;
+
+/** A reader should not wait long for a model that still starts. Only a new text waits until the end. */
+async function isLoadedInTime(run: ExplanationRun, loading: Promise<boolean>): Promise<boolean> {
+  if (run.needsModel) return loading;
+  return Promise.race([loading, new Promise<boolean>((resolve) => setTimeout(resolve, MODEL_START_LIMIT_MS, false))]);
 }
 
 /** The saved short text about the same move. */
@@ -787,7 +795,32 @@ async function findShortText({ moveCtx, isPositionMode }: ExplanationRun): Promi
   return entry && fitsReview(entry, moveCtx) ? entry.text : null;
 }
 
-const MODEL_START_LIMIT_MS = 5000;
+/**
+ * Lets the model put the text from code into other words, and shows it. Without a runner, or when the model fails, the
+ * text from code stays as it is. Null when the run was stopped.
+ */
+async function writeText(run: ExplanationRun, runner: ModelRunner | null, evals: Awaited<ReturnType<typeof evaluateForRun>>, basis: TextBasis, code: CodeText): Promise<WrittenExplanation | null> {
+  const bestUci = evals.evalBefore?.pvs[0]?.moves[0];
+  // The longer text starts with the short one that the reader already knows
+  const known = run.detail === 'long' && !run.needsModel ? await findShortText(run) : null;
+  if (!isCurrentRun(run)) return null;
+  if (runner) setStatusIndicator('Writing...', 'busy');
+  const coach = runner && !known ? await writeCoachText(run, runner, basis, bestUci, code) : null;
+  if (!isCurrentRun(run)) return null;
+  requireModel(run);
+  const shown = showShortText(run, known ?? coach?.text ?? joinCodeText(code), basis, coach);
+  if (run.detail === 'short') return shown;
+
+  const walks = await proveWalks(run, evals, shown.text, shown.verdict?.verdict);
+  if (!isCurrentRun(run)) return null;
+  const canGoOn = runner && !run.modelError && walks.length > 0;
+  const next = canGoOn ? await writeCoachNext(run, runner, basis, bestUci, shown.text, walks) : null;
+  if (!isCurrentRun(run)) return null;
+  requireModel(run);
+  const text = [shown.text, next ?? joinWalks(walks)].filter(Boolean).join('\n\n');
+  renderCommentary(text, run.moveCtx);
+  return { ...shown, text };
+}
 
 /** Writes an explanation of the selected move, or shows the saved one. */
 export async function runExplanation(
@@ -804,11 +837,9 @@ export async function runExplanation(
   const epoch = ++panel.generationEpoch;
   const abortController = new AbortController();
   panel.generationAbortController = abortController;
-  let needsDownload = false;
 
   const runnerPromise = getModelRunner();
   const promptBuilderPromise = getPromptBuilderModule();
-  const claimGuardPromise = import('../core/claimGuard.js');
 
   try {
     const run = await prepareRun(epoch, abortController, detail, options.bypassCache === true);
@@ -817,62 +848,27 @@ export async function runExplanation(
     const runner = await runnerPromise;
     if (!isCurrentRun(run)) return;
     const isModelLoaded = runner.isModelLoaded();
-    const isDownloaded = !panel.isDownloadingModel && (isModelLoaded || (await checkModelCachedDedup()));
+    const canUseModel = !panel.isDownloadingModel && !isModelBlocked(panel.lastHardwareSupport);
+    const isDownloaded = canUseModel && (isModelLoaded || (await checkModelCachedDedup()));
     if (!isCurrentRun(run)) return;
+    if (run.needsModel && !isDownloaded) return await askForModel(run);
 
-    /** Never download without a click on the download button. */
-    const askForModel = async (): Promise<void> => {
-      if (panel.isDownloadingModel) {
-        if (!panel.lastExplanation) renderPlaceholder('Downloading the model...', 'notice');
-      } else {
-        panel.explainAfterDownloadKey = options.bypassCache ? null : makePreEvalKey(run.moveCtx);
-        await checkModelBanner();
-        if (!isCurrentRun(run)) return;
-        needsDownload = !panel.lastExplanation;
-      }
-      scrollToModelBanner();
-    };
-    // Code writes the short texts, and only the other ones always need the model
-    const mayNeedNoModel = detail === 'short' && !options.bypassCache;
-    if (!isDownloaded && !mayNeedNoModel) return await askForModel();
-
-    showRunStarted(run, isModelLoaded || mayNeedNoModel);
-    run.waitsForModel = !mayNeedNoModel;
-    const loading = isDownloaded && !isModelLoaded ? startModelLoad(run, runner) : null;
+    if (isDownloaded) setModelMissing(false);
+    showRunStarted(run, isModelLoaded);
+    const loading = isDownloaded && !isModelLoaded ? startModelLoad(run, runner) : Promise.resolve(isDownloaded);
     const [evals, promptBuilder] = await Promise.all([evaluateForRun(run), promptBuilderPromise]);
     if (!isCurrentRun(run)) return;
 
     const basis = prepareText(run, evals, promptBuilder);
     const code = await findCodeText(run, evals, basis);
     if (!isCurrentRun(run)) return;
-    // The longer text starts with the short one that the reader already knows
-    const known = detail === 'long' && !options.bypassCache ? await findShortText(run) : null;
-    const isReady = code !== null && isDownloaded && (isModelLoaded || (await isLoadedInTime(loading, options.bypassCache === true)));
+    if (!code) return showNoText();
+    const isReady = await isLoadedInTime(run, loading);
     if (!isCurrentRun(run)) return;
-    run.isStandIn = code !== null && !isReady;
-    const bestUci = isReady ? evals.evalBefore?.pvs[0]?.moves[0] : undefined;
-    const coach = isReady && !known ? await writeCoachText(run, runner, basis, bestUci, code) : null;
-    if (!isCurrentRun(run)) return;
-    const shown = code && showShortText(run, known ?? coach?.text ?? joinCodeText(code), basis, coach);
-    if (shown && detail === 'short' && (mayNeedNoModel || coach)) return await saveAndShowExplanation(run, shown, evals);
-    const walks = shown && (!options.bypassCache || coach) ? await proveWalks(run, evals, shown.text, shown.verdict?.verdict) : [];
-    if (shown && walks.length > 0) {
-      const next = isReady ? await writeCoachNext(run, runner, basis, bestUci, shown.text, walks) : null;
-      if (!isCurrentRun(run)) return;
-      const longer = `${shown.text}\n\n${next ?? joinWalks(walks)}`;
-      renderCommentary(longer, run.moveCtx);
-      return await saveAndShowExplanation(run, { ...shown, text: longer }, evals);
-    }
-    if (!isDownloaded) return await askForModel();
-
-    run.waitsForModel = !code;
-    const loadError = await loading;
-    if (loadError) throw loadError;
-    if (!isCurrentRun(run)) return;
-    const written = await writeWithModel(run, runner, evals, basis, code, await claimGuardPromise);
-    if (!written) return;
-    if (written.text) await saveAndShowExplanation(run, written, evals);
-    else showNoUsableText();
+    requireModel(run);
+    run.isStandIn = !isReady;
+    const written = await writeText(run, isReady ? runner : null, evals, basis, code);
+    if (written) await saveAndShowExplanation(run, written, evals);
   } catch (err) {
     if (epoch !== panel.generationEpoch) return;
     abortController.abort();
@@ -881,21 +877,17 @@ export async function runExplanation(
     resetExplanation();
     showExplanationError(err);
   } finally {
-    if (epoch === panel.generationEpoch) finishRun(abortController, needsDownload, trigger);
+    if (epoch === panel.generationEpoch) finishRun(abortController, trigger);
   }
 }
 
 /** Runs after every explanation that was not replaced by a newer one, also after an error. */
-function finishRun(abortController: AbortController, needsDownload: boolean, trigger: HTMLElement | null): void {
-  panel.activeStreamCancel?.();
-  panel.activeStreamCancel = null;
+function finishRun(abortController: AbortController, trigger: HTMLElement | null): void {
   if (panel.generationAbortController === abortController) panel.generationAbortController = null;
   panel.isGenerating = false;
   ui.outputText.setAttribute('aria-busy', 'false');
   syncActionControls();
-  if (needsDownload && panel.currentPageState?.isAllowed) {
-    askForDownload(panel.currentPageState);
-  } else if (!panel.lastExplanation && panel.currentMoveCtx) {
+  if (!panel.lastExplanation && panel.currentMoveCtx) {
     // The run failed, so its engine search was stopped too
     scheduleLocalPreEval(panel.currentMoveCtx);
   }

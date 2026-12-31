@@ -14,7 +14,7 @@ Second is a free, open-source browser side panel for Lichess and Chess.com. Stoc
 
 > **Fair-play lock:** [`extension/src/lock.ts`](extension/src/lock.ts) locks first and unlocks only on analysis boards, Lichess studies, and confirmed finished Lichess or Chess.com games (requiring a finished flag and real result on Chess.com). Live games, unfinished daily or correspondence games, puzzles, broadcasts, unverified pages, and active boards (regardless of server response) stay locked. It also locks while you play in another Lichess or Chess.com tab of the same browser, without sending tab data anywhere. It cannot see other browsers, private windows without the extension, phones, or apps, so do not use Second during a game.
 
-> **Accuracy:** Trust Stockfish for the score, verdict, and best move; a small local AI model writes the words and can still get details wrong. Even after [`claimGuard.ts`](extension/src/core/claimGuard.ts) removes sentences proved false, more than one in three explanations of version 1.2 still had a wrong detail when judged strictly. Version 1.3 is not measured yet. Comparing v1.2.0 (1.2 models) against v1.1.4 (1.1 models) in a blind test on 293 new Lichess positions (AI reviewers with an engine), explanations with a false claim fell from 186 to 111 for `0.8B` (new text preferred 186 to 77) ([data and notes](eval/reports/claim-check-v1.2.0.json)).
+> **Accuracy:** Trust Stockfish for the score, verdict, and best move. In version 1.3, code works out the facts of an explanation, and a small local AI model only puts them into other words. When its text does not match the facts in [`coachCheck.ts`](extension/src/core/coachCheck.ts), or when there is no model, you see the text from code. Details can still be wrong, and version 1.3 is not measured yet. In version 1.2 the model wrote the explanation itself, and more than one in three had a wrong detail when judged strictly. Comparing v1.2.0 (1.2 models) against v1.1.4 (1.1 models) in a blind test on 293 new Lichess positions (AI reviewers with an engine), explanations with a false claim fell from 186 to 111 for `0.8B` (new text preferred 186 to 77) ([data and notes](eval/reports/claim-check-v1.2.0.json)).
 
 ## Example (Trompowsky Attack, `Second-1.2-0.8B`)
 
@@ -27,7 +27,7 @@ This is a clean example from version 1.2. More than one in three of its explanat
 
 ## Models
 
-Version 1.3 of the extension uses one model, [`Second-1.3-0.8B`](https://huggingface.co/joebos/Second-1.3-0.8B-GGUF) (~510 MB), and there is nothing to choose. `Second-1.1-4B` stays on Hugging Face for desktop programs. The measurements below are of the older models. The provably false column tests the released files on 600 unseen positions without the extension's claim check, and the blind column compares v1.2.0 with the 1.2 models against v1.1.4 with 1.1 on 293 new Lichess positions.
+Version 1.3 of the extension uses one model, [`Second-1.3-0.8B`](https://huggingface.co/joebos/Second-1.3-0.8B-GGUF) (~510 MB), and there is nothing to choose. `Second-1.1-4B` stays on Hugging Face for desktop programs. The measurements below are of the older models. The provably false column tests the released files on 600 unseen positions without the claim check of extension 1.2, and the blind column compares v1.2.0 with the 1.2 models against v1.1.4 with 1.1 on 293 new Lichess positions.
 
 | Model | Size (`Q4_K_M`) | Provably false texts | Blind test: texts with a false claim | Report |
 | :--- | :--- | :--- | :--- | :--- |

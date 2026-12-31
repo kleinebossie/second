@@ -18,7 +18,7 @@ import {
 } from './modelMetadata.js';
 import { MODEL_URL } from './modelShards.js';
 import { isWindowsPlatform, withModelFileLock } from './platform.js';
-import { readLogProb, startCompletion } from './completion.js';
+import { startCompletion } from './completion.js';
 import {
   type ModelDownloadProgress,
   type ProgressCallback,
@@ -842,7 +842,7 @@ export class ModelRunner {
       if (!piece) return;
       this.hasProducedToken = true;
       onChunkActivity?.();
-      output.push(piece, readLogProb(chunk));
+      output.push(piece);
     };
 
     const waitForPromiseOrAbort = async (

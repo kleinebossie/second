@@ -52,12 +52,12 @@ const {
   mockPutCachedExplanation: vi.fn(async () => {}),
 }));
 
-// These tests are about the language model, so code finds no text of its own.
-vi.mock('../src/core/positionText.js', () => ({ writePositionText: async () => null }));
-vi.mock('../src/core/openingSentence.js', async (load) => ({
-  ...(await load<typeof import('../src/core/openingSentence.js')>()),
-  writeCodeText: async () => null,
-}));
+// These tests are about the panel, so the texts are fixed
+vi.mock('../src/core/openingSentence.js', async (load) => (await import('./helpers/plainTexts.js')).plainOpening(await load()));
+vi.mock('../src/core/positionText.js', async (load) => (await import('./helpers/plainTexts.js')).plainPosition(await load()));
+vi.mock('../src/core/walkthrough.js', async (load) => (await import('./helpers/plainTexts.js')).plainWalks(await load()));
+vi.mock('../src/core/coachNotes.js', async (load) => (await import('./helpers/plainTexts.js')).plainNotes(await load()));
+vi.mock('../src/core/coachCheck.js', async (load) => (await import('./helpers/plainTexts.js')).plainCheck(await load()));
 
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
@@ -145,7 +145,7 @@ vi.mock('../src/storage/ratings.js', () => ({
 vi.mock('../src/core/promptBuilder.js', () => ({
   buildPromptForInference: vi.fn(() => ({
     prompt: 'prompt',
-    userMessage: 'user',
+    userMessage: 'Best move: Kd2.',
     systemMessage: 'sys',
   })),
   classifyVerdict: vi.fn(() => 'Good'),

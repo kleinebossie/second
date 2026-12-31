@@ -31,23 +31,29 @@ function readInput(run: ExplanationRun, { facts, request, verdict }: TextBasis, 
   return moveUci && moveSan && verdict ? { fenBefore, uci: moveUci, san: moveSan, side, bestSan, verdict: verdict.verdict, source, facts } : null;
 }
 
-/** Asks twice at most. Null when the model is too slow, or when what it says does not match the notes. */
+/** Asks twice at most. Null when the model fails or is too slow, or when what it says does not match the notes. */
 async function ask(run: ExplanationRun, runner: ModelRunner, task: CoachTask, notes: string, maxTokens: number, check: (text: string) => string[]): Promise<CoachText | null> {
   const prompt = formatCoachPrompt(notes, task);
-  let isLate = false;
-  const timer = setTimeout(() => {
-    isLate = true;
-    if (isCurrentRun(run)) runner.stop();
-  }, COACH_LIMIT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // A model that hangs can also take long to stop, so nobody waits for that
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(null);
+      if (isCurrentRun(run)) runner.stop();
+    }, COACH_LIMIT_MS);
+  });
   try {
     for (const temperature of [run.temperature, RETRY_TEMPERATURE]) {
-      const result = await runner.generate(prompt, () => {}, { maxTokens, temperature, userMessage: coachMessage(notes, task), systemMessage: SYSTEM_MESSAGE });
-      if (isLate || !isCurrentRun(run)) return null;
+      const writing = runner.generate(prompt, () => {}, { maxTokens, temperature, userMessage: coachMessage(notes, task), systemMessage: SYSTEM_MESSAGE });
+      const result = await Promise.race([writing, late]);
+      if (!result || !isCurrentRun(run)) return null;
       const text = result.text.replace(/\s+/g, ' ').trim();
       if (/[.!?]$/.test(text) && check(text).length === 0) return { text, prompt, metrics: result.metrics };
     }
   } catch (err) {
     console.debug('No text from the model:', err);
+    run.modelError = err;
+    run.isStandIn = true;
   } finally {
     clearTimeout(timer);
   }

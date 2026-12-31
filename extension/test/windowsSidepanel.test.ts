@@ -67,12 +67,12 @@ const {
   mockSetConstrainedMemory: vi.fn(),
 }));
 
-// These tests are about the language model, so code finds no text of its own.
-vi.mock('../src/core/positionText.js', () => ({ writePositionText: async () => null }));
-vi.mock('../src/core/openingSentence.js', async (load) => ({
-  ...(await load<typeof import('../src/core/openingSentence.js')>()),
-  writeCodeText: async () => null,
-}));
+// These tests are about the panel, so the texts are fixed
+vi.mock('../src/core/openingSentence.js', async (load) => (await import('./helpers/plainTexts.js')).plainOpening(await load()));
+vi.mock('../src/core/positionText.js', async (load) => (await import('./helpers/plainTexts.js')).plainPosition(await load()));
+vi.mock('../src/core/walkthrough.js', async (load) => (await import('./helpers/plainTexts.js')).plainWalks(await load()));
+vi.mock('../src/core/coachNotes.js', async (load) => (await import('./helpers/plainTexts.js')).plainNotes(await load()));
+vi.mock('../src/core/coachCheck.js', async (load) => (await import('./helpers/plainTexts.js')).plainCheck(await load()));
 
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
@@ -168,10 +168,17 @@ vi.mock('../src/core/moveResolution.js', () => ({
 
 import { clearExplanationCache } from '../src/storage/explanationCache.js';
 import { initSidepanel } from '../src/sidepanel/main.js';
+import { CODE_TEXT } from './helpers/plainTexts.js';
 
 const sidepanelHtml = fs.readFileSync(path.resolve(__dirname, '../sidepanel.html'), 'utf-8');
 const WIN64_CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+/** Regenerate works again when the whole run is over, also the saving. */
+async function explainAndWait(): Promise<void> {
+  document.getElementById('btn-explain-move')!.click();
+  await vi.waitFor(() => expect((document.getElementById('btn-regenerate') as HTMLButtonElement).disabled).toBe(false));
+}
 
 /** Long enough for the panel on a busy computer. */
 const SETTLE_MS = 200;
@@ -342,7 +349,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     expect(matchResp).toHaveBeenCalledWith({ ack: true });
   });
 
-  it('blocks download, warmup, and runExplanation on Relaxed-SIMD disabled (Edge Enhanced Security)', async () => {
+  it('never starts the model on Relaxed-SIMD disabled (Edge Enhanced Security), but still shows the text from code', async () => {
     mockCheckHardware.mockResolvedValue({
       webAssemblySupported: true,
       webGpuSupported: false,
@@ -361,12 +368,15 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Warmup must NOT attempt to load WASM when Relaxed SIMD is blocked
     expect(mockLoadModel).not.toHaveBeenCalled();
 
-    // Clicking Explain move directly must also be blocked cleanly without loading WASM
-    const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
-    btnExplain.click();
-    await new Promise((r) => setTimeout(r, SETTLE_MS));
+    const output = document.getElementById('output-text')!;
+    await explainAndWait();
+    expect(output.textContent).toBe(CODE_TEXT);
+
+    // A new text needs the model, so Regenerate says why there is none
+    document.getElementById('btn-regenerate')!.click();
+    await vi.waitFor(() => expect(output.textContent).toMatch(/Relaxed SIMD/i));
+    expect(mockLoadModel).not.toHaveBeenCalled();
     expect(mockGenerate).not.toHaveBeenCalled();
-    expect(document.getElementById('output-text')!.textContent).toMatch(/Relaxed SIMD/i);
   });
 
   it('shows Resume download only for contiguous resumable OPFS bytes and subtracts them from quota check', async () => {
@@ -437,7 +447,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     expect(deviceNote.classList.contains('is-error')).toBe(true);
     expect(statusText.textContent).toBe('Low storage');
 
-    expect(deviceNote.textContent).toMatch(/Free disk space and retry\. Most short explanations work without the model/);
+    expect(deviceNote.textContent).toMatch(/Free disk space and retry\. Explanations also work without the model/);
     expect(mockLoadModel).not.toHaveBeenCalled();
 
     // Freeing disk space and retrying download clears any error note before download starts
@@ -672,18 +682,32 @@ describe('Windows Sidepanel Usability Integration', () => {
     expect(document.getElementById('model-banner-desc')!.textContent).toMatch(/already downloaded/i);
   });
 
-  it('says what to do when the browser runs out of memory during an explanation', async () => {
+  it('keeps the text from code when the browser runs out of memory, and says once what to do', async () => {
     mockIsModelLoaded.mockReturnValue(true);
-    mockGenerate.mockRejectedValueOnce(new RangeError('Invalid typed array length: 1163217991'));
+    mockGenerate.mockRejectedValue(new RangeError('Invalid typed array length: 1163217991'));
     await initSidepanel();
+    const output = document.getElementById('output-text')!;
+    const status = document.getElementById('status-indicator')!;
+    const advice = 'The browser ran out of memory for the model. Close other tabs and try again. Explanations also work without the model.';
 
-    document.getElementById('btn-explain-move')!.click();
-    await vi.waitFor(() =>
-      expect(document.getElementById('output-text')!.textContent).toMatch(
-        /ran out of memory for the model\. Close other tabs and try again\. Most short explanations work without the model/
-      )
-    );
+    await explainAndWait();
+    expect(status.textContent).toBe('Ready');
+    expect(Array.from(output.children, (part) => part.textContent)).toEqual([CODE_TEXT, advice]);
+    expect(document.getElementById('sr-announcer')!.textContent).toContain(advice);
     expect(document.getElementById('model-banner')!.style.display).toBe('none');
+
+    // The text was not saved, so the model gets another chance. The same problem is not told again.
+    await explainAndWait();
+    expect(mockGenerate).toHaveBeenCalledTimes(2);
+    expect(output.textContent).toBe(CODE_TEXT);
+
+    document.getElementById('btn-regenerate')!.click();
+    await vi.waitFor(() => expect(output.textContent).toBe(`Could not finish explanation: ${advice}`));
+    expect(status.textContent).toBe('Error');
+
+    mockGenerate.mockResolvedValue({ text: 'Control the center with e4.', metrics: {} as any });
+    await explainAndWait();
+    expect(output.textContent).toBe('Control the center with e4.');
   });
 
   it('ignores IME composing keystrokes and keeps Export ratings Blob URL alive 60s on Windows', async () => {

@@ -1548,20 +1548,8 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
-/* Stockfish result shown while the model is not on this device */
-.engine-brief-source {
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--text-muted);
-}
-
-.engine-brief .commentary-para {
-  margin-bottom: 8px;
-}
-
-.engine-brief-next {
+/* What the reader can do about a problem with the model, under the text */
+.commentary-note {
   margin-top: 14px;
   font-size: 12.5px;
   line-height: 1.5;
@@ -1615,11 +1603,6 @@ body {
   }
 }
 
-@keyframes caretBlink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.15; }
-}
-
 .loading-dot {
   width: 6px;
   height: 6px;
@@ -1629,18 +1612,6 @@ body {
   display: inline-block;
   flex-shrink: 0;
   animation: pulseLoadingDot 1.25s ease-in-out infinite;
-}
-
-.streaming-caret {
-  display: inline-block;
-  width: 2px;
-  height: 1.06em;
-  margin-left: 2px;
-  vertical-align: -0.14em;
-  background: var(--tok-move-color);
-  border-radius: 1px;
-  box-shadow: 0 0 6px rgba(229, 192, 123, 0.5);
-  animation: caretBlink 0.9s ease-in-out infinite;
 }
 
 .commentary-error {
@@ -2781,12 +2752,6 @@ html[data-platform="windows"] .checkbox-row {
   .loading-dot {
     border: 2px solid CanvasText;
     background: CanvasText;
-    box-shadow: none;
-  }
-
-  .streaming-caret {
-    background: CanvasText;
-    border-left: 2px solid CanvasText;
     box-shadow: none;
   }
 
