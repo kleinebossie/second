@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { balance, followLine, isNamed } from '../src/core/claimBoard.js';
-import { attackedByCaptured, purposesOf } from '../src/core/movePurpose.js';
+import { attackedByCaptured, damageOf, purposesOf } from '../src/core/movePurpose.js';
 import { changes, outcomeOf, readFen } from '../src/core/moveReason.js';
 import { ideaOf, readMove } from '../src/core/purposeReason.js';
 import { headsFor, makesRoom, preparesPush, smallPurpose } from '../src/core/smallPurpose.js';
@@ -120,5 +120,19 @@ describe('what reviewers found wrong', () => {
     const line = 'b7e4 d3e4 e7e6 g1f3'.split(' ');
     const told = walkPosition(fen, { fen, depth: 16, source: 'local', pvs: [{ moves: ['a7a6', 'g1f3', ...line], score: { type: 'cp', value: 0 } }] }, 'The best move is a6.').map(({ text }) => text).join(' ');
     expect(told).not.toContain('plays Bxe4');
+  });
+
+  it('keeps a pin only when something chased the piece that pins', () => {
+    expect(textsOf('r1b2rk1/p1qnb1pp/2p1pn2/3pN1B1/3P4/1N5P/PP3PP1/R2QR1K1 w - - 0 18', 'g5h4').join()).not.toContain('keeps the');
+    expect(textsOf('r1bqkb1r/ppp1pp2/3p1n1p/6B1/3PP3/2N2N2/PPP2PPP/R2QKB1R w KQkq - 0 6', 'g5h4').join()).not.toContain('active');
+  });
+
+  it('says that a pawn move hinders the push of the other side', () => {
+    expect(smallOf('r1bqkbnr/1p1ppppp/p1p5/3P4/2B1PP2/8/PPP3PP/RNBQK1NR w KQkq - 0 6', 'a2a4')).toBe('makes it harder for Black to play b5');
+  });
+
+  it('gives up the pair of bishops', () => {
+    const pos = readFen('rnbq1rk1/ppp1ppbp/3p1np1/6B1/3PP3/2N2N2/PPP2PPP/R2QKB1R w KQ - 3 6')!;
+    expect(damageOf(pos, readMove(pos, 'g5f6')!).map(({ text }) => text)).toContain('gives up the pair of bishops');
   });
 });

@@ -99,7 +99,7 @@ async function explainLine(line: Line, score: EngineScore | undefined, from: num
   // Every move of a mating line forces the mate, but once is enough
   const last = found.findLastIndex((text) => text !== null && FORCES_RE.test(text));
   return found.map((text, i) => {
-    return text === null || (i !== last && FORCES_RE.test(text)) || comesAnyway(line, i, text) ? null : text;
+    return text === null || text.endsWith(' more room') || (i !== last && FORCES_RE.test(text)) || comesAnyway(line, i, text) ? null : text;
   });
 }
 

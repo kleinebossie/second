@@ -8,7 +8,7 @@ import type { Color, NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, makeUci, opposite, parseSquare, parseUci } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
-import { balance, capturedRole, countMoves, followLine, hasMateInOne, isEnPrise, isUndefended, readSan, takenAt } from './claimBoard.js';
+import { balance, capturedRole, countMoves, followLine, hasMateInOne, isEnPrise, isUndefended, readSan, takenAt, takingGain } from './claimBoard.js';
 import { findBestAnswer } from './bestAnswer.js';
 import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
@@ -324,13 +324,18 @@ function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null
   if (gain && role === 'pawn' && !ONLY_PAWNS.test(gain) && gain !== 'a new queen') {
     // Rxe4 takes a pawn. A rook that falls three moves later is not what it threatens
     const isPiece = ownCaptures(pos, line).some(({ index, isTraded, target }) => (index === 2 || index === 4) && !isTraded && !target.startsWith('the pawn'));
-    if (!isPiece) return isEnPrise(pos, move.to) ? 'a pawn' : null;
+    const seen = purposesOf(pos, move).filter(({ kind }) => ['fork', 'attacks', 'hits pinned', 'pins', 'mate threat', 'opens'].includes(kind)).map(({ text }) => text).join(' ');
+    const isSeen = makeSan(pos, move).endsWith('+') || /queen|rook|bishop|knight|checkmate/.test(seen);
+    if (!isPiece || !isSeen) return isEnPrise(pos, move.to) ? 'a pawn' : null;
   }
   if (!gain || !role || role === 'pawn') return gain;
   if (!isEnPrise(pos, move.to)) return null;
   // Nxe7+ takes the queen, whatever falls later
   const taker = pos.board.getRole(move.from);
   if (role === 'queen') return line[1]?.slice(2, 4) === line[0].slice(2, 4) && taker !== 'queen' ? `the queen for a ${taker}` : 'the queen';
+  // Nxc3 bxc3 Bxc3 wins a pawn, and not the knight
+  const isBack = line[1]?.slice(2, 4) === line[0].slice(2, 4);
+  if (isBack && worthOf(taker) >= worthOf(role)) return takingGain(pos, move.to) < 2 ? 'a pawn' : null;
   const isLong = (gain.includes(' and ') && !gain.includes(' for ')) || /^two (?!pawns)/.test(gain);
   return isLong ? `a ${role}` : nameTaken(gain, role);
 }
@@ -456,7 +461,8 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
       const threat = readMove(withTurn(next, mover), first);
       if (threat && mate > 0 && mate <= MAX_MATE) return `${san} threatens checkmate${mate === 1 ? ' with' : ', starting with'} ${makeSan(withTurn(next, mover), threat)}.`;
     }
-    if (isTakingBack || gain === 'a new queen') return null;
+    const isEven = played !== null && capturedRole(start, played) === 'pawn' && balance(start, mover) < 0 && balance(next, mover) === 0;
+    if (isTakingBack || gain === 'a new queen' || (isEven && ONLY_PAWNS.test(gain))) return null;
     const taken = played ? capturedRole(start, played) : undefined;
     // Bxd2 Kxd2 is a trade. What falls after it is the gain, and that has its own sentence
     if (played && taken && taken !== 'pawn' && !ONLY_PAWNS.test(gain) && pv.moves[0]?.slice(2, 4) === move.uci.slice(2, 4) && worthOf(taken) === worthOf(roleAt(start, played.from))) return null;
@@ -517,7 +523,10 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     if (mate > 0 && mate <= MAX_MATE) return `${san} ${saves}threatens checkmate${mate === 1 ? ' with' : ', starting with'} ${name}.`;
     const win = threatGain(again, planMove, planPv.moves);
     const jump = pointsFor(planPv.score, mover) - pointsFor(pv.score, mover);
-    if (win && (chanceOf(planPv.score, mover) - chance >= MIN_CHANCE || jump >= MIN_JUMP)) return `${san} ${saves}threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
+    // Kg7 attacks the rook itself. The check that comes first is only a detail
+    const hit = played ? purposesOf(start, played).find(({ kind, weight }) => kind === 'attacks' && weight >= 2.8) : undefined;
+    const isHit = win !== null && hit !== undefined && planMove.to !== hit.square && win.includes(/ the (\w+) on /.exec(hit.text)?.[1] ?? '-');
+    if (win && !isHit && (chanceOf(planPv.score, mover) - chance >= MIN_CHANCE || jump >= MIN_JUMP)) return `${san} ${saves}threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
   }
   // In a won or lost position, a quiet move can still save a piece
   const isQuiet = taken === undefined && !next.isCheck() && threatPv !== undefined && pv.score.type === 'cp';

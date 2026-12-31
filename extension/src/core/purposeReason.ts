@@ -42,7 +42,7 @@ export function addsTo(found: Purpose | undefined, proven: string): boolean {
   if (/^threatens \S+$/.test(proven)) return false;
   if (!found) return true;
   // An attack on a piece says more than a pawn
-  if (found.weight >= 2.8 && / to win a pawn with /.test(proven)) return false;
+  if ((found.weight >= 2.8 || found.kind === 'saves') && / to win a pawn with /.test(proven)) return false;
   const target = /([a-h][1-8])\S*$/.exec(proven)?.[1];
   const isSame = (square?: number): boolean => square !== undefined && makeSquare(square) === target;
   if (proven.includes('checkmate')) return true;

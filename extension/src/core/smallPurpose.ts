@@ -1,6 +1,6 @@
 /** What a quiet move does when it has no bigger purpose. Too small to explain a mistake, but better than nothing. */
 
-import { between } from 'chessops/attacks';
+import { between, pawnAttacks } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { NormalMove, Square } from 'chessops/types';
@@ -113,7 +113,7 @@ function isLostThere(start: Chess, move: NormalMove): boolean {
 export function preparesPush(start: Chess, uciMoves: string[]): string | null {
   const { all, moves } = followLine(start, uciMoves.slice(0, 5));
   const [first] = moves;
-  if (!first || roleAt(start, first.from) === 'king') return null;
+  if (!first || roleAt(start, first.from) === 'king' || (roleAt(start, first.from) === 'queen' && attackersOf(start, first.from, opposite(start.turn)).length > 0)) return null;
   for (const i of [2, 4]) {
     const move = moves[i];
     if (!move || !all[i].board.has(first.to) || moves[i - 1].to === first.to) return null;
@@ -136,6 +136,19 @@ export function headsFor(start: Chess, uciMoves: string[]): string | null {
   return `prepares ${makeSan(all[i], moves[i])}`;
 }
 
+/** "makes it harder for Black to play b5", when that push would attack a piece. */
+function hindersPush(start: Chess, { from, to }: NormalMove): string | null {
+  const [me, opponent] = [start.turn, opposite(start.turn)];
+  const passed = withTurn(start, opponent);
+  if (passed.isCheck() || squareFile(from) !== squareFile(to)) return null;
+  for (const square of pawnAttacks(me, to)) {
+    const isPush = [...start.board.pieces(opponent, 'pawn')].some((pawn) => squareFile(pawn) === squareFile(square) && passed.isLegal({ from: pawn, to: square }));
+    const isHit = [...pawnAttacks(opponent, square).intersect(start.board[me])].some((piece) => !['pawn', 'king'].includes(roleAt(start, piece)));
+    if (isPush && isHit && !pawnAttacks(opponent, square).intersects(start.board.pieces(me, 'pawn'))) return `makes it harder for ${opponent === 'white' ? 'White' : 'Black'} to play ${makeSquare(square)}`;
+  }
+  return null;
+}
+
 /** Follows the name of the move, like a purpose. Null when the board shows nothing. */
 export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = isUseful(withTurn(start, opposite(start.turn)))): string | null {
   const role = roleAt(start, move.from);
@@ -153,6 +166,8 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = is
     if (stopped !== undefined) return `blocks the pawn on ${makeSquare(stopped)}`;
     const taken = takesSquare(start, next, move, isUsed);
     if (taken) return taken;
+    const push = hindersPush(start, move);
+    if (push) return push;
     const file = squareFile(move.to);
     const isSpace = attackersOf(next, move.to, next.turn).length === 0 && rowFor(move.to, start.turn) >= 3 && (file <= 2 || file >= 5);
     return isSpace && start.board.occupied.diff(start.board.pawn).size() > 6 ? `gains space on the ${file <= 2 ? 'queenside' : 'kingside'}` : null;

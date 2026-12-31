@@ -13,7 +13,7 @@ import { backwardPawns, fileSquares, isolatedPawns, isStrongSquare, kingShield, 
 export type PurposeKind =
   | 'mate threat' | 'attacks' | 'fork' | 'hits pinned' | 'pins' | 'wins' | 'takes' | 'trade' | 'offers' | 'defends' | 'saves' | 'castles' | 'develops' | 'file' | 'seventh'
   | 'outpost' | 'center' | 'passed' | 'break' | 'behind' | 'blocks' | 'aims' | 'weak pawn' | 'opens' | 'storm' | 'king walk' | 'air' | 'plan'
-  | 'sacrifice' | 'answers' | 'leaves' | 'blocks own' | 'own king' | 'own pawns' | 'misplaces' | 'slow';
+  | 'sacrifice' | 'answers' | 'leaves' | 'blocks own' | 'own king' | 'own pawns' | 'own bishops' | 'misplaces' | 'slow';
 
 export interface Purpose {
   kind: PurposeKind;
@@ -177,7 +177,10 @@ const pins: Rule = ({ before, after, move, opponent, isSafe, newTargets }) => {
     // A bishop on the same line can take the bishop that pins it
     if (roleAt(after, target) === roleAt(after, move.to)) continue;
     const behind = pinnedTo(after, move.to, target);
-    if (behind !== undefined && pinnedTo(before, move.from, target) === behind) return { kind: 'pins', weight: 2.2, text: `keeps the ${nameAt(after, target)} pinned to the ${roleAt(after, behind)}`, square: target };
+    const isOld = behind !== undefined && pinnedTo(before, move.from, target) === behind;
+    // Nobody chased the piece that pins, so the move has another reason
+    if (isOld && attackersOf(before, move.from, opponent).length === 0) continue;
+    if (isOld) return { kind: 'pins', weight: 2.2, text: `keeps the ${nameAt(after, target)} pinned to the ${roleAt(after, behind!)}`, square: target };
     if (behind !== undefined) return { kind: 'pins', weight: newTargets.includes(target) ? 3.1 : 2.6, text: `pins the ${nameAt(after, target)} to the ${roleAt(after, behind)}`, square: target };
   }
   return null;
@@ -279,7 +282,10 @@ const pawnSpace: Rule = ({ before, after, move, me, opponent, role, captured, is
   if (CENTER.includes(move.to) && isSafe) return { kind: 'center', weight: 1.6, text: 'takes space in the centre' };
   const king = squareFile(after.board.kingOf(opponent)!);
   const isNearKing = king >= 5 && Math.abs(squareFile(move.to) - king) <= 1 && rowFor(move.to, me) >= 3;
-  return isNearKing && before.fullmoves > 10 && after.board.pieces(me, 'queen').nonEmpty() ? { kind: 'storm', weight: 1.6, text: `pushes a pawn towards the ${opponent} king` } : null;
+  // Next to an own king that has left its first row, such a push mostly gives it air
+  const own = after.board.kingOf(me)!;
+  const isOwnKing = rowFor(own, me) > 0 && Math.abs(squareFile(move.to) - squareFile(own)) <= 1;
+  return isNearKing && !isOwnKing && before.fullmoves > 10 && after.board.pieces(me, 'queen').nonEmpty() ? { kind: 'storm', weight: 1.6, text: `pushes a pawn towards the ${opponent} king` } : null;
 };
 
 const opensBishop: Rule = ({ before, after, move, me, isCastling }) => {
@@ -392,6 +398,12 @@ const releasesCentre: Rule = ({ before, after, move, me, opponent, role, capture
   return left === undefined || hits(after, move.to).nonEmpty() ? null : { kind: 'own pawns', weight: 2.1, text: `takes the pressure off the pawn on ${makeSquare(left)}`, square: left };
 };
 
+/** Bxf6 with the pair of bishops on the other side only. */
+const givesBishop: Rule = ({ after, me, opponent, role, captured, move }) => {
+  if (role !== 'bishop' || captured !== 'knight' || attackersOf(after, move.to, opponent).length === 0) return null;
+  return after.board.pieces(opponent, 'bishop').size() === 2 && after.board.pieces(me, 'bishop').size() === 2 ? { kind: 'own bishops', weight: 1.9, text: 'gives up the pair of bishops' } : null;
+};
+
 const misplaces: Rule = ({ move, me, role, captured }) => {
   if (role === 'knight' && !captured && [0, 7].includes(squareFile(move.to))) return { kind: 'misplaces', weight: 1.8, text: 'puts the knight on the edge of the board' };
   return isMinor(role) && rowFor(move.to, me) === 0 && rowFor(move.from, me) > 0 ? { kind: 'misplaces', weight: 1.7, text: `moves the ${role} back to the first row` } : null;
@@ -407,4 +419,4 @@ const isSlow: Rule = ({ before, move, me, role, captured }) => {
 
 /** What the move spoils for its own side, the most important first. */
 export const damageOf = (pos: Chess, move: NormalMove): Purpose[] =>
-  makeSan(pos, move).startsWith('O-O') ? [] : apply([leavesPiece, blocksOwnBishop, weakensKing, releasesCentre, weakensPawns, misplaces, isSlow], pos, move);
+  makeSan(pos, move).startsWith('O-O') ? [] : apply([leavesPiece, blocksOwnBishop, weakensKing, releasesCentre, weakensPawns, givesBishop, misplaces, isSlow], pos, move);
