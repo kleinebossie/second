@@ -369,7 +369,10 @@ export function walkMove(input: WalkInput, proof = NO_PROOF): Walk[] {
   if (!punished) return [writeBest(POINT) ?? writeBest(SMALL_POINT)].filter((found) => found !== null);
   const instead = writeBest(POINT, MAX_PLIES_OF_TWO);
   const shorter = instead && (writeNext(POINT, MAX_PLIES_OF_TWO) ?? writeNext(SMALL_POINT, MAX_PLIES_OF_TWO));
-  return [shorter ?? punished, instead].filter((found) => found !== null);
+  const told = shorter ?? punished;
+  // "White plays b4. With b4 instead, ..." puzzles the reader when the same move comes a little later
+  const isPlayedLater = instead && told.moves.some(({ san, side }) => side === sideOf(start) && san === makeSan(start, best.moves[0]));
+  return (isPlayedLater ? [writeBest(POINT)] : [told, instead]).filter((found) => found !== null);
 }
 
 /** The same with short searches, which show what the quiet moves are for. */

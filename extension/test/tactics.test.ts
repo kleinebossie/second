@@ -76,6 +76,20 @@ describe('longer texts', () => {
     );
   });
 
+  it('leaves out what comes next when the better move is played there a little later', () => {
+    const fen = 'rnbqkr2/ppppbp1Q/8/8/4n3/8/PPPP1PPP/RNB1KBNR b KQq - 0 6';
+    const start = readFen(fen)!;
+    start.play(move('d7d6'));
+    const text = joinWalks(walkMove({
+      move: { fenBefore: fen, fenAfter: makeFen(start.toSetup()), uci: 'd7d6' },
+      verdict: 'Mistake',
+      before: line('d7d5 d2d3 e4f6 h7h6', 60),
+      after: line('h7e4 d6d5 e4f3', 600),
+      shown: 'White takes the knight on e4 with Qxe4.',
+    }));
+    expect(text).toMatch(/^With d5 instead, White attacks the knight on e4 with d3/);
+  });
+
   it('uses short searches to tell what a quiet move is for', async () => {
     const fen = 'r1b1k1nr/5ppp/pq2p3/3pP3/Pb1p2Q1/1P1P4/1BPN1PPP/R3K2R b KQkq - 5 13';
     const scores = line('g8e7 g4g7 h8g8 g7h7 b6c7 e1c1', -300);
