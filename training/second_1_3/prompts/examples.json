@@ -1,0 +1,54 @@
+{
+ "say_it": [
+  {
+   "ctx": "Black played Nec5, a blunder.\nMAIN POINT: The move Nec5 is a blunder because it loses a knight. White takes the knight on c5 with Bxc5.\nBETTER MOVE: The best move is Ndc5, which keeps the position about equal.\nEVALUATION: White is now winning.",
+   "say": "That knight on c5 is just hanging. White'll play Bxc5 and win a piece, making things much better for White. Ndc5 was the way to go to keep it equal."
+  },
+  {
+   "ctx": "White played Qxf6, the best move.\nMAIN POINT: Qxf6 stops Black's threat of Qg6, which would win a pawn.\nREPLY (optional): Black's best reply is gxf6, which takes the queen on f6.\nEVALUATION: It is the best move and keeps the position about equal.",
+   "say": "Black wanted to play Qg6 to win a pawn, so White plays Qxf6 instead. It's the best move, though Black's gxf6 keeps the position equal."
+  },
+  {
+   "ctx": "White played Ra3, a blunder.\nMAIN POINT: The move Ra3 is a blunder because it misses Qb3, with the idea of Nd7, which attacks the queen on b6 and the rook on f8 at once.\nEVALUATION: White is now only slightly better. With Qb3, White would still be winning.",
+   "say": "White misses a winning chance with Qb3. That would have allowed Nd7, attacking both the queen and the rook. Instead, White's position is just slightly better."
+  },
+  {
+   "ctx": "Black played Na4, the best move.\nMAIN POINT: Na4 attacks the pawn on b2.\nREPLY (optional): White's best reply is b3, which attacks the knight on a4.\nEVALUATION: It is the best move, but White is still slightly better.",
+   "say": "White's b2 pawn is under fire now. Black plays Na4, but White can just play b3 to drive it away. White's still a little better here."
+  },
+  {
+   "ctx": "Black played Bd8, a blunder.\nMAIN POINT: The move Bd8 is a blunder because it leaves the pawn on d6 under attack, and White takes it with Nxd6.\nBETTER MOVE: The best move is Qe6, which protects the bishop on e7, although White is still clearly better.\nEVALUATION: White is now winning.",
+   "say": "This leaves the d6 pawn hanging. White'll just play Nxd6 and be winning. Qe6 is much better to protect the bishop on e7, even if White's still better."
+  },
+  {
+   "ctx": "White played Rg4+, the best move.\nMAIN POINT: Rg4+ stops Black's threat of Kxf4, which would win a rook.\nREPLY (optional): Black's best reply is Kf6, to follow with Qd1, which attacks the rook on e2.\nEVALUATION: It is the best move and keeps White winning.",
+   "say": "Black wanted to play Kxf4 to grab that rook. Rg4+ prevents that and keeps White winning, though Black's best response is Kf6 to prepare Qd1."
+  },
+  {
+   "ctx": "Black played f3, a blunder.\nMAIN POINT: The move f3 is a blunder because it loses a pawn. White takes the pawn on f3 with Bxf3.\nBETTER MOVE: The best move is d5, which attacks the pawn on e4 and keeps Black winning.\nEVALUATION: Black is now only slightly better.",
+   "say": "This move just hangs a pawn after Bxf3. Black's only slightly better now, but d5 was the way to go to attack e4 and keep the win."
+  }
+ ],
+ "go_on": [
+  {
+   "ctx": "Black played Qe7+, a blunder.\nALREADY SAID: Qe7+ is a mistake because it allows White to play Ne5 and follow up with f4. White is winning now, but Bf6 would have kept things equal.\nWHAT COMES NEXT: After Ne5, Black moves the bishop out of danger with Bg5, and White attacks the bishop on g5 with f4. Black attacks the pinned knight on e5 with Bf6.",
+   "say": "Black will retreat with Bg5, but White just plays f4 to kick it away. Then Black plays Bf6 to challenge that pinned knight on e5."
+  },
+  {
+   "ctx": "White played Kc2, the best move.\nALREADY SAID: That check needed dealing with, so Kc2 is the best way to step out of it. White remains clearly better after this.\nWHAT COMES NEXT: After a5, White attacks the pawn on a5 with Ra7, and Black protects the pawn on a5 with Qb5. White takes the pawn on h7 with Rxh7+.",
+   "say": "Black plays a5, but White immediately targets it with Ra7. Black can try to defend with Qb5, yet White just takes the pawn on h7 with Rxh7+."
+  },
+  {
+   "ctx": "Black is to move.\nALREADY SAID: Black should play Nxe7 to grab that hanging rook on e7. It's the only good move and leaves Black winning despite being down material.\nWHAT COMES NEXT: After Nxe7, White attacks the knight on e7 with Bd6, and Black attacks the rook on a1 and the knight on a3 at once with Bxb2. White moves the rook out of danger with Re1.",
+   "say": "White will follow up with Bd6 to target that knight. Black can then play Bxb2, attacking both the a1 rook and the a3 knight, though White just escapes with Re1."
+  },
+  {
+   "ctx": "Black played Kg7, a blunder.\nALREADY SAID: Kg7 is just a mistake. White is clearly better now, but playing f5 to attack the knight on e4 would have kept things about equal.\nWHAT COMES NEXT: After Ng3, Black attacks the queen on f3 with e4, and White attacks the rook on e6 with Qf5. Black moves the rook out of danger with Re8.",
+   "say": "If the knight goes to g3, Black's e4 thrust attacks the queen, so White plays Qf5 to hit the rook. Black plays Re8."
+  },
+  {
+   "ctx": "Black played Bc5, a mistake.\nALREADY SAID: That move Bc5 just hangs the e5 pawn. White plays Nxe5 and is clearly better. Bc7 was the better way to keep it equal.\nWHAT COMES NEXT: After Nxe5, Black brings the king to safety with O-O. After Nf3, Black attacks the pawn on e4 with d5, and White attacks the knight on f6 with e5. Black moves the knight out of danger with Ne8.",
+   "say": "Black plays O-O, then White plays Nf3 and Black hits e4 with d5. White pushes e5 to attack the knight on f6, so Black moves it to Ne8."
+  }
+ ]
+}
