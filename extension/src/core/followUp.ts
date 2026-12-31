@@ -41,20 +41,18 @@ function leftBehind(before: Chess, after: Chess, king: NormalMove): string | und
   return left === undefined ? undefined : nameAt(after, left);
 }
 
-/** "forces the king to f8 and makes room for Rh3", for a check that wins nothing. Null when the check shows no plan. */
+/** "prepares Rh3", for a check that wins nothing. Null when the check shows no plan. */
 function describeCheck(pos: Chess, uciMoves: string[]): string | null {
   const { all, moves } = followLine(pos, uciMoves.slice(0, 5));
   const [first, reply] = moves;
   if (!reply || roleAt(all[1], reply.from) !== 'king' || capturedRole(all[1], reply)) return null;
-  const answers = [...all[1].allDests().values()].reduce((sum, dests) => sum + dests.size(), 0);
   const left = leftBehind(all[1], all[2], reply);
   if (left) return `drives the king away from the ${left}`;
-  const isForced = answers === 1;
-  const drives = isForced ? `forces the king to ${makeSquare(reply.to)}` : `drives the king away from ${makeSquare(reply.from)}`;
   // Rh3 can also come one move later
   const next = [2, 4].find((i) => moves[i] && !all[i].isCheck() && moves[i].to !== moves[i - 1].to && !capturedRole(all[i], moves[i]) && isEnabled(pos, first, moves[i]) && (i === 2 || pos.board.has(moves[i].from)) && !isEnPrise(all[i + 1], moves[i].to));
-  if (next === undefined) return isForced ? drives : null;
-  return `${drives} and ${moves[next].from === first.to ? 'prepares' : 'makes room for'} ${makeSan(all[next], moves[next])}`;
+  if (next !== undefined) return `prepares ${makeSan(all[next], moves[next])}`;
+  const answers = [...all[1].allDests().values()].reduce((sum, dests) => sum + dests.size(), 0);
+  return answers === 1 ? `forces the king to ${makeSquare(reply.to)}` : null;
 }
 
 /** Follows the name of the move, like a purpose: "prepares Qc2, which attacks the pawn on g6". Null when the line shows no plan. */

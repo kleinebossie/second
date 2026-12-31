@@ -47,11 +47,17 @@ describe('notes for the model', () => {
     expect(checkCoachText({ ...input, source: source.replace('Qa4, to follow with Qa7+', 'f3, which challenges the pawn on e4') }, 'Black just blundered with exd4. e4 was much stronger because it attacks the bishop on d3. White is now winning.')).toContain('lost f3');
   });
 
+  it('knows that both sides can play f6', () => {
+    const source = 'The move Ne5 is a blunder because it lets Black play f6, which attacks the knight on e5. Now the position is about equal. The best move is f5, which threatens to win the queen with f6 and keeps White winning.';
+    const input: CoachInput = { ...MOVE, fenBefore: 'r4rk1/pbn1qppp/4p3/1p6/1PNN1P2/P1P3QP/6P1/4RRK1 w - - 0 24', uci: 'c4e5', san: 'Ne5', bestSan: 'f5', verdict: 'Blunder', source };
+    expect(checkCoachText(input, 'Black can just play f6 to attack that knight because White played Ne5. The position is equal now, but White should have played f5 to threaten the queen with f6.')).toEqual([]);
+  });
+
   it('keeps the point of a check that wins nothing', () => {
-    const source = 'The move Kg1 is an inaccuracy. White is now better, but not winning. The best move is Qh7+, which forces the king to f8, makes room for Rh3 and keeps White winning.';
+    const source = 'The move Kg1 is an inaccuracy. White is now better, but not winning. The best move is Qh7+, to follow with Rh3. It keeps White winning.';
     const input: CoachInput = { ...MOVE, fenBefore: 'r1b3k1/6b1/2pq1rp1/p2p1pN1/1p1P1P2/2P4Q/PP2NPP1/R4K1R w - - 0 22', uci: 'f1g1', san: 'Kg1', bestSan: 'Qh7+', verdict: 'Inaccuracy', source };
-    expect(checkCoachText(input, 'Kg1 is an inaccuracy. Qh7+ was better because it forces the king to f8. White is now better, but not winning.')).toContain('lost Rh3');
-    expect(checkCoachText(input, 'Kg1 is an inaccuracy. Qh7+ was better because it forces the king to f8 and makes room for Rh3. White is now better, but not winning.')).toEqual([]);
+    expect(checkCoachText(input, 'Kg1 is an inaccuracy. Qh7+ was better because it keeps White winning. White is now better, but not winning.')).toContain('lost Rh3');
+    expect(checkCoachText(input, 'Kg1 is an inaccuracy. Qh7+ was better to follow up with Rh3. White is now better, but not winning.')).toEqual([]);
   });
 
   it('has no notes for a verdict that the model did not learn', () => {

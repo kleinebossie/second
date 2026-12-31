@@ -83,16 +83,13 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
   }
 
   const keeps = !better ? null : better.who === me ? `keeps ${me} ${better.word}` : better.who === 'the position' ? 'keeps the position about equal' : null;
-  const reason = instead?.slice(instead.indexOf(' ') + 1) ?? null;
-  // "forces the king to f8, makes room for Rh3 and keeps White winning"
-  const isDrive = keeps !== null && /^(?:drives|forces) the king /.test(reason ?? '');
-  const idea = isDrive ? reason!.replace(/ and (?=makes room|prepares)/, ', ') : reason;
+  const idea = instead?.slice(instead.indexOf(' ') + 1) ?? null;
   if (idea?.startsWith('prepares ')) {
     const result = keeps ? `It ${keeps}.` : better ? `${opponent} is then ${lessThan(better)}.` : null;
     return join([now, `${theBest} ${bestSan}, to follow with ${idea.slice('prepares '.length)}.`, result]);
   }
   // "attacks the pawn on h4, stops the threat of Rxd5 and keeps the position about equal"
-  const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(!isDrive && idea?.includes(', ') && !idea.includes(', stops the threat') ? ', and ' : ' and ');
+  const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(idea?.includes(', ') && !idea.includes(', stops the threat') ? ', and ' : ' and ');
   if (deeds) return join([now, `${theBest} ${bestSan}, which ${deeds}${better?.who === opponent ? `, although ${opponent} is still ${better.word}` : ''}.`]);
   if (better) return join([now, `${theBest} ${bestSan}, after which ${opponent} is ${lessThan(better)}.`]);
   const avoids = facts.some((fact) => fact.startsWith('Unlike ') && fact.endsWith('avoids losing material.')) ? 'avoids losing material' : null;

@@ -129,7 +129,7 @@ function findOwners(input: CoachInput, wanted: Set<string>): Owners {
   }
   for (const sentence of sentencesOf(input.source)) {
     const side = /best reply is|lets (White|Black)/.test(sentence) ? otherSide(input.side) : input.side;
-    for (const [, san] of sentence.matchAll(/ threatens (\S+?)[,.]?(?= |$)/g)) put(san, side);
+    for (const [, san] of sentence.matchAll(/ (?:threatens(?: to win [^,.]*? with)?|to follow with) (?!to )(\S+?)[,.]?(?= |$)/g)) put(san, side);
   }
 
   const start = readFen(input.fenBefore);
@@ -150,13 +150,15 @@ function findOwners(input: CoachInput, wanted: Set<string>): Owners {
 function findNewClaims(text: string, allowed: string): string[] {
   const problems: string[] = [];
   const [squares, moves] = [squaresIn(allowed), movesIn(allowed)];
+  // "frees the bishop from the pin" does not say that the bishop is there to take
+  const isRelease = /\bfrees the\b/.test(allowed);
   if ([...squaresIn(text)].some((square) => !squares.has(square))) problems.push('square');
   if ([...movesIn(text)].some((san) => !moves.has(san) && !squares.has(san))) problems.push('move');
   const pieces = new Set([...piecesIn(allowed), ...[...moves].map((san) => PIECES[san[0]] ?? 'pawn')]);
   if (/\bcheck\b/.test(allowed)) pieces.add('king');
   if (piecesIn(text).some((piece) => !pieces.has(piece))) problems.push('piece');
   const themes = themesOf(allowed);
-  for (const theme of themesOf(text)) if (!covers(themes, theme)) problems.push(`claim ${theme}`);
+  for (const theme of themesOf(isRelease ? text.replace(/\bfree (?:up )?(?=(?:the|that|its) )/g, 'release ') : text)) if (!covers(themes, theme)) problems.push(`claim ${theme}`);
   return problems;
 }
 
@@ -171,7 +173,7 @@ function findLosses(text: string, input: CoachInput, source: string): string[] {
   const reply = /best reply is ([a-h][1-8]),/.exec(main)?.[1];
   if (reply && !moves.has(reply)) problems.push(`lost ${reply}`);
   // The point of a check that wins nothing is the move after it
-  const plan = new RegExp(`the king (?:to|away from) .*(?:makes room for|prepares) (${SAN})`).exec(better)?.[1];
+  const plan = input.bestSan?.endsWith('+') ? new RegExp(`^The best move is \\S+, to follow with (${SAN})`).exec(better)?.[1] : null;
   if (plan && !moves.has(bare(plan))) problems.push(`lost ${bare(plan)}`);
   const best = bare(input.bestSan ?? '');
   if (better || (best !== bare(input.san) && movesIn(source).has(best))) {
@@ -216,8 +218,12 @@ function findSwappedStanding(text: string, { bestSan, isPosition, san, source }:
   const better = read(sentences.filter(isBetter));
   // Without a word about it, both moves have the same standing
   if (better.size === 0) return [];
+  // "White can play g4, which would leave White clearly better" is about the move that was played
+  const reply = /best reply is (\S+?)[+#]?,/.exec(source)?.[1];
+  const now = [...read(sentences.filter((sentence) => !isBetter(sentence)))].find((entry) => entry !== 'equal');
+  const played = reply && now ? new RegExp(`(?<=${escapeRe(reply)}[+#]?)(?:, which)? would leave ${now}`) : /(?!)/;
   const said = [
-    ...text.matchAll(new RegExp(`would(?:'ve| have)?(?: \\w+)? (?:keep|kept|leave|left) (White|Black|it|things|the game|the position)(?: still| only| just)? (${STANDING}|equal|even|balanced)\\b(?: for (White|Black))?`, 'g')),
+    ...text.replace(played, '').matchAll(new RegExp(`would(?:'ve| have)?(?: \\w+)? (?:keep|kept|leave|left) (White|Black|it|things|the game|the position)(?: still| only| just)? (${STANDING}|equal|even|balanced)\\b(?: for (White|Black))?`, 'g')),
     ...text.matchAll(new RegExp(`(White|Black|position|it) would(?:'ve| have)?(?: \\w+)? (?:be|been|stay|stayed)(?: still| only| just)? (${STANDING}|equal|even|balanced)\\b`, 'g')),
   ];
   return said.flatMap(([, subject, word, owner]) => {

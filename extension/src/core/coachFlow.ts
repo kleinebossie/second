@@ -109,7 +109,9 @@ export function findLostThread(text: string, source: string, walks: Walk[]): str
 /** Causes and standings that the short text turned around. */
 export function findFalseLink(text: string, source: string): string[] {
   const problems: string[] = [];
-  if (/\b(?:mistake|blunder|inaccuracy) because\b/.test(text) && !/because|It (?:lets|does not)|which lets/.test(source)) problems.push('false cause');
+  // The best reply is a reason too
+  const isReply = /(White|Black)'s best reply is/.exec(source)?.[1];
+  if (/\b(?:mistake|blunder|inaccuracy) because\b/.test(text) && !(isReply && new RegExp(`because (?:it (?:lets|allows) )?${isReply}\\b`).test(text)) && !/because|It (?:lets|does not)|which lets/.test(source)) problems.push('false cause');
   // "After Ne2, Qa6 loses the queen to Qxa6": the better move does not stop Qxa6
   for (const [, san] of source.matchAll(/After \S+, \S+ loses [^.]*? to (\S+?)\./g)) if (new RegExp(`(?:prevent|stop|avoid)\\w* ${escapeRe(bare(san))}`).test(text)) problems.push('false stop');
   const worse = /other moves are worse: after (\S+?),|only good move: after (\S+?),/.exec(source);
