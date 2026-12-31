@@ -22,6 +22,8 @@ describe('slips in the short text', () => {
     ['which move', 'Black misses Nb4. Instead, Bb4 is a blunder, and Black would be better with that move.', { san: 'Bb4', bestSan: 'Nb4' }],
     ['attack turned around', 'White takes the knight on d5 to harass the rook on c3.', { san: 'Nxd5', source: 'Nxd5 takes the knight on d5 that attacks the rook on c3.' }],
     ['mistake that helps', 'g6 is a blunder that keeps Black winning.', { san: 'g6', bestSan: 'Nb4' }],
+    ['lost what', 'After Bd5, the queen is attacked and will be lost.', { san: 'Qxe4', side: 'White', bestSan: 'Qc3', source: 'The move Qxe4 is a blunder because it loses a rook for a pawn after Bd5. Bd5 attacks the queen on e4.' }],
+    ['grammar', "White trades knights and leaves Black with doubled pawns that can't castle later.", { san: 'Na6', side: 'Black' }],
     ['who loses', 'White should have played d4, which keeps White clearly better and loses the exchange after Ree2.', { san: 'Bxa6', bestSan: 'd4' }],
     ['before its own move', 'Black should play Qg4 to grab a pawn before Qxh5 comes in.', { san: 'Qg4', source: 'The best move is Qg4, which wins a pawn, because Qxh5 comes next.' }],
     ['only survives', 'Take the knight with Nxe5 to stay in the game.', { san: 'Nxe5', source: 'White is up a pawn, but Black is winning.' }],
