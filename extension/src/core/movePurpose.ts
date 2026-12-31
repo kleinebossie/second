@@ -1,6 +1,6 @@
 /** What a move does right now, in words. Every purpose is checked on the board, and the weight says what a coach would mention first. */
 
-import { attacks, between, bishopAttacks, kingAttacks, pawnAttacks, ray } from 'chessops/attacks';
+import { attacks, between, bishopAttacks, knightAttacks, kingAttacks, pawnAttacks, ray } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import { SquareSet } from 'chessops/squareSet';
@@ -315,6 +315,13 @@ const givesFlight: Rule = ({ before, after, me, opponent, move: { from }, role, 
         return [...seenFrom(pushed, bishop).diff(pushed.board[me])].every((square) => attackersOf(pushed, square, opponent).length > 0 && !(pushed.board[opponent].has(square) && square !== push && roleAt(pushed, square) !== 'pawn'));
       });
     };
+    // h3 keeps the bishop on f4 when a knight comes to h5
+    const isHunted = (): boolean => {
+      const turn = withTurn(before, opponent);
+      const isHome = rowFor(from, me) === 1 && [0, 7].includes(squareFile(from)) && rowFor(bishop, me) >= 3;
+      return isHome && !turn.isCheck() && attackersOf(after, from, opponent).length === 0 && [...before.board.pieces(opponent, 'knight')].some((knight) => [...seenFrom(before, knight).diff(before.board.occupied)].some((square) => knightAttacks(square).has(bishop) && attackersOf(before, square, me).length === 0 && turn.isLegal({ from: knight, to: square })));
+    };
+    if (isHunted()) return { kind: 'air', weight: 1.6, text: `gives the ${nameAt(before, bishop)} the square ${makeSquare(from)}`, square: bishop };
     if (isTrapped(before) && !isTrapped(after)) return { kind: 'air', weight: 2.4, text: `gives the ${nameAt(before, bishop)} the square ${makeSquare(from)}`, square: bishop };
   }
   return null;

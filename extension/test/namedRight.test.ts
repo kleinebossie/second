@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { balance, followLine, isNamed } from '../src/core/claimBoard.js';
 import { attackedByCaptured, damageOf, purposesOf } from '../src/core/movePurpose.js';
 import { changes, outcomeOf, readFen } from '../src/core/moveReason.js';
+import { writePositionText } from '../src/core/positionText.js';
 import { ideaOf, readMove } from '../src/core/purposeReason.js';
 import { headsFor, makesRoom, preparesPush, smallPurpose } from '../src/core/smallPurpose.js';
 import { walkPosition } from '../src/core/walkthrough.js';
@@ -259,5 +260,15 @@ describe('what reviewers found wrong', () => {
     const fen = 'rnbqkb1r/1pp1pppp/1n6/p3N3/P1PP4/8/1P3PPP/RNBQKB1R b KQkq - 0 7';
     expect(textsOf(fen, 'b6d7')).toContain('challenges the knight on e5');
     expect(preparesPush(readFen(fen)!, ['b6d7', 'e5f3', 'e7e5'])).toBeNull();
+  });
+
+  it('gives a bishop a way back before a knight chases it', () => {
+    expect(textsOf('rnbq1rk1/p1ppb1pp/1p2pn2/5p2/3P1B2/3BPN2/PPP2PPP/RN1Q1RK1 w - - 0 7', 'h2h3')).toContain('gives the bishop on f4 the square h2');
+  });
+
+  it('calls it a queen trade when both queens go', async () => {
+    const fen = 'r4rk1/p4pbp/2p1q1p1/1p6/8/1Q1PB3/PP2BPPP/1R3RK1 w - - 0 17';
+    const scores = { fen, depth: 16, source: 'local' as const, pvs: [{ moves: ['b3e6', 'f7e6'], score: { type: 'cp' as const, value: 700 } }] };
+    expect(await writePositionText({ fen, scores, facts: [] }, async () => null)).toContain('Qxe6, which trades queens to make things simpler, and Black takes back with fxe6.');
   });
 });

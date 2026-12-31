@@ -263,6 +263,8 @@ function openSimpleMove(san: string, start: Chess, played: NormalMove, next: Che
     const deed = hit ? (hit.text.startsWith('gives check and ') ? `, gives check and ${hit.text.slice('gives check and '.length)}` : ` and ${hit.text}`) : '';
     const role = roleAt(start, played.from);
     if (isTakenBack && !then && role !== 'king' && worthOf(role) - worthOf(captured) >= 2) return `${san} gives up the ${role} for the ${captured} on ${makeSquare(played.to)}, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}.`;
+    // The side with a piece more likes a queen trade
+    if (isTakenBack && !then && role === 'queen' && captured === 'queen') return `${san} trades queens${balance(start, start.turn) >= 3 ? ' to make things simpler' : ''}, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}.${losesCastling(next, reply)}`;
     const isFree = !hit && !isTakenBack && !isLevel && captured !== 'pawn' && isUndefended(start, played.to);
     return `${san} takes the ${isFree ? 'unprotected ' : ''}${captured} on ${makeSquare(takenAt(start, played))}${attacked}${deed}${isTakenBack ? `, and ${nameOf(next.turn)} takes back with ${makeSan(next, reply)}` : isLevel ? ', so material is even again' : ''}.${guard ? ` ${guard}` : then ? ` ${then}` : ''}${losesCastling(next, reply)}`;
   }
