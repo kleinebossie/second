@@ -84,7 +84,7 @@ async function explainLine(line: Line, score: EngineScore | undefined, from: num
       const text = await openGoodMove(san, { fenBefore: makeFen(pos.toSetup()), fenAfter, uci: makeUci(move) }, after, search);
       // A check puts off every threat
       if (san.endsWith('+') && text?.includes(' stops ')) return null;
-      return text?.startsWith(`${san} `) && !text.includes('only legal move') ? nameWin(text.slice(san.length + 1).replace(/\.$/, '')).replace(/, which .*/, '') : null;
+      return text?.startsWith(`${san} `) && !text.includes('only legal move') ? nameWin(text.slice(san.length + 1).replace(/\.$/, '')).replace(/, (?:which|because) .*/, '') : null;
     })
   );
   // Every move of a mating line forces the mate, but once is enough
@@ -135,7 +135,7 @@ const otherOf = (side: 'White' | 'Black'): 'White' | 'Black' => (side === 'White
 /** Every move has a side, also when nobody can say what it is for. */
 function describeStep(side: string, san: string, deed: string | null): string {
   if (!deed) return `${side} plays ${san}`;
-  if (/[,.]/.test(deed) || PLAN_RE.test(deed)) return `${side} plays ${san}, which ${deed}`;
+  if (/[,.]| and (?:prepares|wins) /.test(deed) || PLAN_RE.test(deed)) return `${side} plays ${san}, which ${deed}`;
   return deed.includes(' with ') ? `${side} plays ${san} and ${deed}` : `${side} ${deed} with ${san}`;
 }
 
@@ -163,7 +163,11 @@ function walk(line: Line, from: number, begin: { after?: string; with?: string; 
   const near = plies.slice(0, mate >= 0 ? mate + 1 : from + count);
   // Something that falls says more than a small plan
   const falls = near.findLastIndex((ply) => ply?.kind === 'wins');
-  const point = mate >= 0 ? mate : minPoint < POINT && falls >= 0 ? falls : near.findLastIndex((ply) => ply !== null && ply.weight >= minPoint);
+  const isPoint = (ply: Ply | null): boolean => ply !== null && ply.weight >= minPoint;
+  // An attack that the next move answers changes little, so a line only ends there when it has nothing else
+  const isParried = (i: number): boolean => ['attacks', 'break'].includes(plies[i]?.kind ?? '') && /^(?:moves the \w+ out of danger|stops|protects)/.test(plies[i + 1]?.deed ?? '');
+  const lasting = near.findLastIndex((ply, i) => isPoint(ply) && !isParried(i));
+  const point = mate >= 0 ? mate : minPoint < POINT && falls >= 0 ? falls : lasting >= 0 ? lasting : near.findIndex(isPoint);
   if (point < 0) return null;
   const last = findEnd(line, plies, point);
   if (last === from && line.moves[from - 1] === undefined && plies[from]?.kind === 'wins' && kind === 'next') return null;
