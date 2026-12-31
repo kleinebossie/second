@@ -330,7 +330,8 @@ function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null
     const isPiece = ownCaptures(pos, line).some(({ index, isTraded, target }) => (index === 2 || index === 4) && !isTraded && !target.startsWith('the pawn'));
     const seen = purposesOf(pos, move).filter(({ kind }) => ['fork', 'attacks', 'hits pinned', 'pins', 'mate threat', 'opens'].includes(kind)).map(({ text }) => text).join(' ');
     const isSeen = makeSan(pos, move).endsWith('+') || /queen|rook|bishop|knight|checkmate/.test(seen);
-    if (!isPiece || !isSeen) return isEnPrise(pos, move.to) ? 'a pawn' : null;
+    const isQueen = gain.includes('queen') && !seen.includes('queen') && !makeSan(pos, move).endsWith('+');
+    if (!isPiece || !isSeen || isQueen) return isEnPrise(pos, move.to) ? 'a pawn' : null;
   }
   if (!gain || !role || role === 'pawn') return gain;
   if (!isEnPrise(pos, move.to)) return null;
@@ -447,11 +448,20 @@ async function findCovered(start: Chess, next: Chess, line: string[], score: Eng
   if (free.isEnd() || free.isCheck()) return null;
   const pv = (await search(makeFen(free.toSetup())))?.pvs[0];
   const threat = pv && readMove(free, pv.moves[0]);
-  if (!threat || !next.board.has(threat.from) || pv.moves[0] === line[0] || chanceOf(score, start.turn) - chanceOf(pv.score, start.turn) < MIN_COVERED) return null;
+  // Its own piece on that square is no news
+  if (!threat || threat.to === parseSquare(line[0]?.slice(2, 4) ?? '') || next.board[start.turn].has(threat.to) !== start.board[start.turn].has(threat.to) || !next.board.has(threat.from) || pv.moves[0] === line[0] || chanceOf(score, start.turn) - chanceOf(pv.score, start.turn) < MIN_COVERED) return null;
   const san = makeSan(free, threat);
   const target = capturedRole(free, threat);
   if (!next.isLegal(threat)) return target ? null : `stops ${nameOf(next.turn)} from playing ${san}`;
-  if (capturedRole(next, threat) !== target || isEnPrise(playOn(free, threat), threat.to) || !isEnPrise(playOn(next, threat), threat.to)) return null;
+  const both = playOn(next, threat);
+  if (capturedRole(next, threat) !== target || both.isEnd()) return null;
+  if (isEnPrise(playOn(free, threat), threat.to) || !isEnPrise(both, threat.to)) {
+    // c5 stops d5, because then cxd6 is strong
+    if (target || roleAt(free, threat.from) !== 'pawn' || both.isCheck()) return null;
+    const answer = (await search(makeFen(both.toSetup())))?.pvs[0]?.score;
+    return answer && chanceOf(answer, start.turn) - chanceOf(score, start.turn) >= MIN_COVERED ? `stops ${nameOf(next.turn)} from playing ${san}` : null;
+  }
+  if (attackersOf(next, threat.to, start.turn).length <= attackersOf(start, threat.to, start.turn).length) return null;
   if (!target && roleAt(free, threat.from) === 'pawn') return `makes it harder for ${nameOf(next.turn)} to play ${san}`;
   return `${target ? `protects the ${target} on ${makeSquare(threat.to)}` : `covers ${makeSquare(threat.to)}`}, so that ${makeSan(next, threat)} does not work`;
 }
@@ -587,6 +597,9 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
 export const nameWin = (text: string): string =>
   text.replace(/ ?\bthreatens (\S+), which would win (.*?)(\.?)$/, (found, san, gain, end) => `${found.startsWith(' ') ? ' ' : ''}threatens to win ${gain} with ${san}${end}`).replace(/ threat of (\S+), which would win (.*?)(\.?)$/, ' threat to win $2 with $1$3');
 
+/** True for many moves, so a move of the other side that it prevents says more. */
+const IS_GENERIC = /^\S+ (?:opens the way for|gives the|takes space|gains space|pushes a pawn|makes room for [RQ])/;
+
 /** The first sentence about a good move. */
 export async function openGoodMove(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);
@@ -597,10 +610,11 @@ export async function openGoodMove(san: string, move: PlayedMove, after: EngineE
   const played = start && readMove(start, move.uci);
   if (!start || !next || !played) return null;
   const simple = openSimpleMove(san, start, played, next, after.pvs[0]?.moves ?? []);
-  if (simple === null) {
+  const isGeneric = simple !== null && IS_GENERIC.test(simple) && !/ which /.test(simple);
+  if (simple === null || isGeneric) {
     const [pv] = after.pvs;
-    const covered = pv ? await findCovered(start, next, pv.moves, pv.score, search) : null;
-    return covered && `${san} ${covered}.`;
+    const covered = pv && !capturedRole(start, played) ? await findCovered(start, next, pv.moves, pv.score, search) : null;
+    if (covered || !simple) return covered && `${san} ${covered}.`;
   }
   const isBareTrade = / takes back with \S+\.$/.test(simple);
   const then = isBareTrade ? await followTrade(next, after, search) : null;
@@ -664,7 +678,12 @@ function describeBest(move: PlayedMove, before: EngineEval, reply: EngineEval, i
     const small = smallPurpose(start, best, isUsed);
     return small !== null && played && small === smallPurpose(start, played, isUsed) ? null : small;
   };
-  const found = (plain && plain !== 'gives the king room to move' ? plain : null) ?? makesRoom(start, line, false, played) ?? plain ?? ownPurpose() ?? makesRoom(start, line, true, played) ?? headsFor(start, line);
+  // Ng5 is not in the lines, but it would attack something
+  const takenSquare = (): string | null => {
+    const small = smallPurpose(start, best);
+    return small?.startsWith('takes the square ') && small !== smallPurpose(start, played) ? small : null;
+  };
+  const found = (plain && plain !== 'gives the king room to move' ? plain : null) ?? makesRoom(start, line, false, played) ?? plain ?? ownPurpose() ?? makesRoom(start, line, true, played) ?? headsFor(start, line) ?? takenSquare();
   const text = found && nameTrap(found, start, best);
   // More room is true, but it does not tell why the move is better
   return text && text !== 'gives check' && !text.endsWith('more room') ? `${makeSan(start, best)} ${text}` : undefined;
@@ -732,8 +751,14 @@ async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval
     if (/^(?:protects|blocks the attack on) /.test(small ?? '') && small!.endsWith(` on ${makeSquare(answer.to)}`)) return known;
     return `${san} ${small && !/^(?:prepares|stops) /.test(small) ? `${small}, ` : ''}stops the threat of ${name}`;
   }
+  if (!key && (!known || IS_GENERIC.test(known)) && !free && !next.isCheck()) {
+    const covered = await findCovered(start, next, pv.moves.slice(1), pv.score, search);
+    const [push] = after.pvs[0]?.moves ?? [];
+    const answer = push ? readMove(played, push) : null;
+    if (covered && answer && covered.endsWith(` ${makeSan(played, answer)}`)) return `${san} ${covered}`;
+  }
   if (key && !key.isWeak && (!known || IS_GENERAL.test(known)) && !opening.includes('now that')) return `${san} ${key.text}`;
-  if (known && [' protects ', ' blocks the attack ', ' takes the '].some((verb) => known.startsWith(`${san}${verb}`)) && !deed?.includes('checkmate')) return known;
+  if (known && [' protects ', ' blocks the attack ', ' takes the '].some((verb) => known.startsWith(`${san}${verb}`)) && !known.startsWith(`${san} takes the pawn`) && !deed?.includes('checkmate')) return known;
   const threatens = / (threatens (?:checkmate(?: with |, starting with ))?[^\s,]+(?:, which would win .*)?)\.$/.exec(deed ?? '')?.[1];
   if (threatens && !played.isCheck()) {
     // The same threat after the played move makes no difference

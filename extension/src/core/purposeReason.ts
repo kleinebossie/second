@@ -126,6 +126,8 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   // The bishop goes on with the next move, so it does not keep the pin
   const isPassing = ({ kind, text }: Purpose): boolean => kind === 'pins' && text.startsWith('keeps ') && second?.from === first.to;
   const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && !falls(purpose) && !isPassing(purpose) && (isTaken ? LAST_DEEDS.includes(purpose.kind) : purpose.kind !== 'sacrifice')) ?? takesPawn;
+  // exf4 is no trade when nobody takes back
+  if (top?.kind === 'trade' && reply && reply.to !== first.to && !/queens/.test(top.text)) top.text = `takes the ${capturedRole(pos, first)} on ${makeSquare(takenAt(pos, first))}`;
   const won = second && wonNext(line, uciMoves);
   if (won && top?.kind === 'trade' && reply.to === first.to) return { ...top, weight: 2.9, text: `${top.text.replace(/ that (?:attacks|gives) .*$/, '')} and then takes ${won}` };
   if (won && line.all[1].isCheck() && !capturedRole(pos, first) && !isTaken && (top?.weight ?? 0) < 3.3) return { kind: 'fork', weight: 3.1, text: `gives check and then takes ${won}`, square: second.to };

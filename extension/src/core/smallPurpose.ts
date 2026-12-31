@@ -30,6 +30,8 @@ function kingPurpose(start: Chess, next: Chess, { from, to }: NormalMove): strin
   const nearer = (pawns: Square[]): Square | undefined => pawns.filter((pawn) => distance(to, pawn) < distance(from, pawn)).sort((a, b) => distance(to, a) - distance(to, b))[0];
   const theirs = nearer(passedPawns(next, opposite(start.turn)));
   if (theirs !== undefined) return `brings the king closer to the passed pawn on ${makeSquare(theirs)}`;
+  // The king has to watch the other pawns first
+  if (passedPawns(next, opposite(start.turn)).some((pawn) => distance(to, pawn) <= 4)) return null;
   const ours = nearer(passedPawns(next, start.turn));
   return ours === undefined ? null : `brings the king closer to its own passed pawn on ${makeSquare(ours)}`;
 }
@@ -100,6 +102,8 @@ export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false, 
     if (!move || move.to === first.to || moves.slice(0, i).some(({ from }) => from === first.to)) return null;
     if ( !all[i].board.has(move.from) || start.board.getRole(move.from) !== all[i].board.getRole(move.from) || !start.board[start.turn].has(move.from)) continue;
     if (moves.slice(0, i).some(({ from, to }) => from === move.from || to === move.from)) continue;
+    // Bxa6 takes a bishop that is not there yet
+    if (capturedRole(all[i], move) && !start.board.has(move.to)) continue;
     if (!isForRooks && ['rook', 'queen'].includes(roleAt(all[i], move.from))) continue;
     // A piece rarely moves away for something that comes much later, and a king has better reasons
     if (i > 2 && roleAt(start, first.from) !== 'pawn' && !makeSan(all[i], move).startsWith('O-O')) continue;

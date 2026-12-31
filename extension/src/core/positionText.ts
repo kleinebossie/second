@@ -11,6 +11,8 @@ import { readMove } from './purposeReason.js';
 
 /** Win chance that the second move has to be behind before the first one is "the only good move". */
 const MIN_ONLY_MOVE_GAP = 15;
+/** Hundredths of a pawn. */
+const GOOD_SCORE = 150;
 
 /** "Black is up two pawns and clearly better." */
 function describeBalance(score: EngineScore, facts: string[]): string {
@@ -54,7 +56,9 @@ export async function writePositionText({ fen, scores, facts }: { fen: string; s
   const reply = replied && (await proveReply(replied, opening, move, after, search));
   if (mate < 0) return `${name} cannot stop checkmate in ${-mate} ${mate === -1 ? 'move' : 'moves'}. ${opening}`;
 
-  const isOnly = lead >= MIN_ONLY_MOVE_GAP;
+  // The second move is good too when it leaves the player clearly better
+  const isOtherGood = second?.score.type === 'cp' && (mover === 'white' ? second.score.value : -second.score.value) >= GOOD_SCORE;
+  const isOnly = lead >= MIN_ONLY_MOVE_GAP && !isOtherGood;
   const only = isOnly && !deed?.includes('only legal move') ? 'It is the only good move.' : null;
   return [describeBalance(first.score, facts), opening, only, reply].filter(Boolean).join(' ');
 }

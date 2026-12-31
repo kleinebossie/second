@@ -8,7 +8,7 @@ import { makeSquare, makeUci } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { balance, capturedRole, followLine, isNamed, type Line, takenAt } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
-import { nameAt, type Purpose, type PurposeKind, purposesOf } from './movePurpose.js';
+import { nameAt, type Purpose, type PurposeKind, purposesOf, roleAt, seenFrom } from './movePurpose.js';
 import { readFen } from './moveReason.js';
 import { nameWin, openGoodMove, type Search } from './openingSentence.js';
 import { preparesPush } from './smallPurpose.js';
@@ -50,7 +50,7 @@ function mainPurpose(line: Line, i: number, told: Set<string>): Purpose | undefi
   const [pos, move, next, second] = [line.all[i], line.moves[i], line.moves[i + 1], line.moves[i + 2]];
   const isTaken = next?.to === move.to;
   const isWonBack = second !== undefined && capturedRole(line.all[i + 2], second) !== undefined;
-  const found = purposesOf(pos, move).filter(({ kind, weight, text }) => weight >= MIN_WEIGHT && !told.has(text) && !(text.startsWith('keeps ') && second?.from === move.to) && !(kind === 'sacrifice' && (isWonBack || !isTaken)) && (!isTaken || ['wins', 'trade', 'break', 'opens'].includes(kind)));
+  const found = purposesOf(pos, move).filter(({ kind, square, weight, text }) => weight >= MIN_WEIGHT && !told.has(text) && !(text.startsWith('keeps ') && second?.from === move.to) && !(kind === 'defends' && next !== undefined && next.to === square && capturedRole(line.all[i + 1], next)) && !(kind === 'sacrifice' && (isWonBack || !isTaken)) && (!isTaken || ['wins', 'trade', 'break', 'opens'].includes(kind)));
   const isFork = found[0]?.kind === 'fork' && found[0].weight >= 3;
   const first = capturedRole(pos, move) && !isFork ? found.find(({ kind }) => kind === 'wins') : pos.isCheck() ? found.find(({ kind }) => kind === 'answers') : undefined;
   if (first) return first;
@@ -114,6 +114,17 @@ function isBehind(line: Line, i: number): boolean {
   return first === 0 || balance(line.all[i], side) < balance(line.all[first], side);
 }
 
+/** Nf5 attacks the queen and the bishop, exf5 takes it, and Qxe7 takes the bishop. */
+function hitsBeforeItFalls({ all, moves }: Line, i: number): string | null {
+  const [move, next, second] = [moves[i], moves[i + 1], moves[i + 2]];
+  if (!second || next.to !== move.to || !all[i + 1].board.has(second.to) || !all[i + 2].board.has(second.to) || second.to === move.to) return null;
+  const pos = all[i + 1];
+  const own = pos.board.getRole(move.to);
+  const hits = [...seenFrom(pos, move.to).intersect(pos.board[pos.turn])].filter((square) => !['pawn', 'king'].includes(roleAt(pos, square)) && (square === second.to || roleAt(pos, square) === 'queen'));
+  if (own === 'pawn' || !hits.includes(second.to) || hits.length < 2) return null;
+  return `attacks ${hits.slice(0, 2).map((square) => `the ${nameAt(pos, square)}`).join(' and ')} at once`;
+}
+
 function describePly(line: Line, i: number, told: Set<string>, proven?: string | null): Ply {
   const [pos, move, last] = [line.all[i], line.moves[i], line.moves[i - 1]];
   const san = makeSan(pos, move);
@@ -129,6 +140,8 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
   }
   // A piece that has taken something before is not traded any more
   const hasTaken = line.moves.some((other, j) => j < i && j % 2 === i % 2 && other.to === move.from && ![undefined, 'pawn'].includes(capturedRole(line.all[j], other)) && line.moves[j + 1]?.to !== other.to);
+  const bait = capturedRole(pos, move) === undefined && !san.endsWith('+') ? hitsBeforeItFalls(line, i) : null;
+  if (bait) return { san, deed: bait, weight: 3, kind: 'fork' };
   const isTraded = !hasTaken && (line.moves[i + 1] === undefined || line.moves[i + 1].to === move.to);
   // Without a move that takes back it is no trade, and a check is more than a retreat
   const text = found?.kind === 'trade' && !isTraded ? `takes the ${nameAt(pos, takenAt(pos, move))}` : found?.kind === 'saves' && san.endsWith('+') ? 'gives check' : null;

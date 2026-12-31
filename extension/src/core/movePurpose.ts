@@ -205,6 +205,8 @@ const defends: Rule = ({ before, after, move, me, captured }) => {
   const [saved] = hanging(before, me).filter((square) => square !== move.from && after.board[me].has(square) && !still.includes(square)).sort(byValue(after));
   if (saved === undefined) return null;
   const isBlocked = !seenFrom(after, move.to).has(saved) && attackersOf(before, saved, opposite(me)).some((from) => between(from, saved).has(move.to));
+  // Ke2 steps off the f-file, but it does not protect the pawn on d4
+  if (!isBlocked && !seenFrom(after, move.to).has(saved) && attackersOf(after, saved, me).length <= attackersOf(before, saved, me).length) return null;
   // Moving in between protects a pawn, but such a move mostly has a better reason
   return { kind: 'defends', weight: worthOf(roleAt(after, saved)) >= 3 ? 2.9 : isBlocked ? 2 : 2.5, text: `${isBlocked ? 'blocks the attack on' : 'protects'} the ${nameAt(after, saved)}`, square: saved };
 };
@@ -301,7 +303,9 @@ const pawnSpace: Rule = ({ before, after, move, me, opponent, role, captured, is
   // Next to an own king that has left its first row, such a push mostly gives it air
   const own = after.board.kingOf(me)!;
   const isOwnKing = rowFor(own, me) > 0 && Math.abs(squareFile(move.to) - squareFile(own)) <= 1;
-  return isNearKing && !isOwnKing && before.fullmoves > 10 && after.board.pieces(me, 'queen').nonEmpty() ? { kind: 'storm', weight: 1.6, text: `pushes a pawn towards the ${opponent} king` } : null;
+  // f4 protects the attacked pawn on e5
+  const isSupport = [...pawnAttacks(me, move.to).intersect(after.board.pieces(me, 'pawn'))].some((square) => attackersOf(after, square, opponent).length > 0);
+  return isNearKing && !isOwnKing && !isSupport && before.fullmoves > 10 && after.board.pieces(me, 'queen').nonEmpty() ? { kind: 'storm', weight: 1.6, text: `pushes a pawn towards the ${opponent} king` } : null;
 };
 
 const opensBishop: Rule = ({ before, after, move, me, isCastling }) => {
@@ -362,7 +366,10 @@ const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, is
   // A king that can step up already has room
   const hasRoom = [...kingAttacks(king).diff(before.board[me])].some((square) => rowFor(square, me) === 1 && attackersOf(before, square, opponent).length === 0);
   const givesAir = role === 'pawn' && Math.abs(move.to - move.from) === 8 && !hasRoom && !captured && !isEndgame && rowFor(king, me) === 0 && kingAttacks(king).has(move.from) && ![3, 4].includes(squareFile(king)) && ![2, 5].includes(squareFile(move.from)) && attackersOf(after, move.from, opponent).length === 0;
-  return givesAir ? { kind: 'air', weight: 1.2, text: 'gives the king room to move' } : null;
+  // Without an open way for a rook or a queen, nothing threatens the first row
+  const heavy = after.board[opponent].intersect(after.board.rook.union(after.board.queen));
+  const isOpen = [0, 1, 2, 3, 4, 5, 6, 7].some((file) => !after.board.pawn.intersects(fileSquares(file)) || !after.board.pieces(opponent, 'pawn').intersects(fileSquares(file)) && heavy.intersects(fileSquares(file)));
+  return givesAir && heavy.nonEmpty() && isOpen ? { kind: 'air', weight: 1.2, text: 'gives the king room to move' } : null;
 };
 
 /** Kh8 "frees the bishop on g7 from the pin", when it stood between its king and a rook. */

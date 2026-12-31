@@ -202,4 +202,22 @@ describe('what reviewers found wrong', () => {
     const [{ text }] = walkPosition(fen, scores, 'White can force checkmate in 3 moves, starting with Qf6.');
     expect(text).toContain('Black plays Rae8, and White gives checkmate with Qg7#.');
   });
+
+  it('calls a capture a trade only when somebody takes back', () => {
+    const pos = readFen('1r2kbnr/1bp2pp1/p7/1p2p3/5PPq/1P2PBNp/PnQP3P/R4KNR b k - 1 16')!;
+    expect(ideaOf(pos, ['e5f4', 'g3f5', 'h4d8'], () => false)?.text).toBe('takes the pawn on f4');
+  });
+
+  it('makes no room for a capture on an empty square', () => {
+    const pos = readFen('r2q1rk1/pb1p1pbp/2p2np1/4p3/2P1P3/2N1B3/PP2BPPP/R2Q1RK1 w - - 6 11')!;
+    expect(makesRoom(pos, ['c4c5', 'a7a5', 'f2f3', 'b7a6', 'e2a6'])).toBeNull();
+  });
+
+  it('protects nothing by stepping off a line', () => {
+    expect(textsOf('1k3r1r/1pp3p1/p3p3/5nP1/PP1PN2b/2P1PKp1/6P1/R3B2R w - - 1 23', 'f3e2').join()).not.toContain('protects');
+  });
+
+  it('pushes no pawn at the king when it has to protect another one', () => {
+    expect(textsOf('rn1q1rk1/pb1n1ppp/1p2p3/2p1P3/1bBP4/2N2P2/PP2N1PP/R1BQ1RK1 w - - 0 11', 'f3f4').join()).not.toContain('towards the black king');
+  });
 });
