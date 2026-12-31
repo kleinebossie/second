@@ -2,9 +2,10 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   computeWllamaOpfsKey,
-  removeUnfinishedModelFiles,
+  hasObsoleteModelFiles,
+  removeObsoleteModelFiles,
 } from '../src/runtime/modelMetadata.js';
-import { MODEL_SHARDS } from '../src/runtime/modelShards.js';
+import { MODEL_URL } from '../src/runtime/modelShards.js';
 import { ModelRunner } from '../src/runtime/modelRunner.js';
 import { describeError, formatFriendlyError } from '../src/runtime/platform.js';
 
@@ -71,7 +72,7 @@ describe('Model runtime', () => {
       exit: vi.fn(async () => {}),
     };
     const runner = new ModelRunner(mockWllama);
-    const loadPromise = runner.loadModel('0.8B', undefined, { forceReload: true });
+    const loadPromise = runner.loadModel(undefined, { forceReload: true });
 
     await new Promise((r) => setTimeout(r, 20));
     runner.cancelDownload();
@@ -99,11 +100,11 @@ describe('Model runtime', () => {
     const runner = new ModelRunner(mockWllama);
     await runner.unloadModel();
     expect(mockWllama.unloadModel).not.toHaveBeenCalled();
-    await runner.loadModel('0.8B');
+    await runner.loadModel();
     order.length = 0;
     const unloading = runner.unloadModel();
     expect(runner.isModelLoaded()).toBe(false);
-    await runner.loadModel('0.8B');
+    await runner.loadModel();
     await unloading;
     expect(order[0]).toBe('unloaded');
     expect(order.at(-1)).toBe('load');
@@ -111,33 +112,30 @@ describe('Model runtime', () => {
     expect(runner.isModelLoaded()).toBe(true);
   });
 
-  it('deletes an unfinished download of the other model', async () => {
-    const shard1Key = await computeWllamaOpfsKey(MODEL_SHARDS['2B'][0]);
-    const shard2Key = await computeWllamaOpfsKey(MODEL_SHARDS['2B'][1]);
-    const { files, storage } = createInMemoryOpfs({
-      [shard1Key]: new Uint8Array(1024),
-      [`__metadata__${shard1Key}`]: JSON.stringify({
-        originalURL: MODEL_SHARDS['2B'][0],
-        originalSize: 1024,
-        etag: '"abc"',
-      }),
-      [shard2Key]: new Uint8Array(512),
-      [`__metadata____partial__${shard2Key}`]: JSON.stringify({
-        originalURL: MODEL_SHARDS['2B'][1],
-        originalSize: 1024,
-        etag: '"def"',
-        contiguous: 256,
-      }),
-    });
-    // Another window is downloading: its finished parts must stay
+  it('deletes the files of 1.2, finished or not, and keeps the new model', async () => {
+    const hub = 'https://huggingface.co/joebos';
+    const finished2B = `${hub}/Second-1.2-2B-GGUF/resolve/v1.2.0/Second-1.2-2B-Q4_K_M-00001-of-00003.gguf`;
+    const unfinished2B = `${hub}/Second-1.2-2B-GGUF/resolve/v1.2.0/Second-1.2-2B-Q4_K_M-00002-of-00003.gguf`;
+    const old08B = `${hub}/Second-1.2-0.8B-GGUF/resolve/v1.2.0/Second-1.2-0.8B-Q4_K_M.gguf`;
+    const initial: Record<string, string | Uint8Array> = {};
+    for (const url of [finished2B, unfinished2B, old08B, MODEL_URL]) {
+      const key = await computeWllamaOpfsKey(url);
+      const prefix = url === unfinished2B ? '__metadata____partial__' : '__metadata__';
+      initial[key] = new Uint8Array(1024);
+      initial[`${prefix}${key}`] = JSON.stringify({ originalURL: url, originalSize: 1024, etag: '"abc"' });
+    }
+    const { files, storage } = createInMemoryOpfs(initial);
+    // Another window is using the files: they must stay
     vi.stubGlobal('navigator', { storage, locks: { request: async (_n: string, _o: unknown, run: (lock: null) => unknown) => run(null) } });
-    await removeUnfinishedModelFiles('0.8B');
-    expect(files.has(shard1Key)).toBe(true);
+    await removeObsoleteModelFiles();
+    expect(files.size).toBe(8);
 
     vi.stubGlobal('navigator', { storage });
-    await removeUnfinishedModelFiles('0.8B');
-    expect(files.has(shard1Key)).toBe(false);
-    expect(files.has(shard2Key)).toBe(false);
+    expect(await hasObsoleteModelFiles()).toBe(true);
+    await removeObsoleteModelFiles();
+    const current = await computeWllamaOpfsKey(MODEL_URL);
+    expect([...files.keys()]).toEqual([current, `__metadata__${current}`]);
+    expect(await hasObsoleteModelFiles()).toBe(false);
   });
 
   it('reports a WebGPU failure in Firefox too', async () => {
@@ -174,7 +172,7 @@ describe('Model runtime', () => {
     const onFallback = vi.fn();
     runner.setWebGpuFallbackCallback(onFallback);
 
-    await runner.loadModel('0.8B', undefined, { forceReload: true });
+    await runner.loadModel(undefined, { forceReload: true });
 
     expect(calls).toBe(2); // fell back to CPU
     expect(onFallback).toHaveBeenCalledTimes(1);
@@ -208,7 +206,7 @@ describe('Model runtime', () => {
       exit: vi.fn(async () => {}),
     };
     const runner = new ModelRunner(mockWllama);
-    await expect(runner.loadModel('0.8B', undefined, { forceReload: true })).rejects.toThrow(
+    await expect(runner.loadModel(undefined, { forceReload: true })).rejects.toThrow(
       /Storage directory access is denied/
     );
     expect(mockWllama.loadModelFromUrl).toHaveBeenCalledTimes(1);
@@ -224,8 +222,8 @@ describe('Model runtime', () => {
     const lockResult = formatFriendlyError(describeError(lockErr), 'delete');
     const oomResult = formatFriendlyError(describeError(oomErr), 'generate');
 
-    expect(lockResult.message).toMatch(/in use by another tab/i);
-    expect(oomResult.suggest08B).toBe(true);
+    expect(lockResult).toMatch(/in use by another tab/i);
+    expect(oomResult).toMatch(/ran out of memory.*Close other tabs/i);
   });
 
   it('tells that the model files could not be deleted', async () => {

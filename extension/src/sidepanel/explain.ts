@@ -8,7 +8,7 @@ import type { ModelRunner } from '../runtime/modelRunner.js';
 import type { MoveContext } from '../core/moveResolution.js';
 import type { BoardPageState } from '../types.js';
 import { ui } from './elements.js';
-import { type ModelSize, panel } from './state.js';
+import { panel } from './state.js';
 import { applyDefaultBoardArrows, clearBoardHighlight } from './board.js';
 import {
   cancelLocalPreEval,
@@ -92,13 +92,11 @@ async function tryAutoRestoreCachedExplanation(moveCtx: MoveContext): Promise<bo
     return false;
   }
 
-  const targetModel: ModelSize = panel.currentSettings.modelSize;
   const longKey = makeExplanationCacheKey(
     moveCtx.fenBefore,
     moveCtx.moveUci,
     EXPLANATION_LEVEL,
     'long',
-    targetModel,
     panel.currentSettings.cloudEval
   );
   const shortKey = makeExplanationCacheKey(
@@ -106,7 +104,6 @@ async function tryAutoRestoreCachedExplanation(moveCtx: MoveContext): Promise<bo
     moveCtx.moveUci,
     EXPLANATION_LEVEL,
     'short',
-    targetModel,
     panel.currentSettings.cloudEval
   );
 
@@ -211,8 +208,8 @@ export function maybeRunPendingExplainCommand(): void {
     panel.pendingExplainCommand = null;
     return;
   }
-  // Wait until persisted settings (model size, WebGPU auto-disable) and Windows hardware probe
-  // settle so cold-open shortcuts never run against a default model / stale GPU settings.
+  // Wait until persisted settings (such as WebGPU auto-disable) and Windows hardware probe
+  // settle so cold-open shortcuts never run with stale GPU settings.
   if (!panel.settingsReady || !panel.hardwareProbeSettled) {
     return;
   }
@@ -254,32 +251,26 @@ export function ensureAllowedRuntimeWarmup(knownCached?: boolean): void {
 /** The background load that `panel.isWarmingModel` belongs to. */
 let latestWarmupLoad: symbol | null = null;
 
-export function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
+function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
   if (!panel.settingsReady || panel.isDownloadingModel || panel.isReloadingRuntime) return Promise.resolve();
   if (isModelBlocked(panel.lastHardwareSupport)) return Promise.resolve();
-  const targetModel = panel.currentSettings.modelSize;
-  if (
-    panel.modelRunnerInstance?.isModelLoaded() &&
-    panel.modelRunnerInstance.getCurrentModel() === targetModel
-  ) {
+  if (panel.modelRunnerInstance?.isModelLoaded()) {
     if (panel.currentPageState?.isAllowed && (panel.hasMoveSelected || panel.canExplainPosition) && !panel.isGenerating) {
       scheduleLocalPreEval(resolveStateMoveContext(panel.currentPageState));
     }
     return Promise.resolve();
   }
-  if (panel.warmupPromise && panel.warmupTargetModel === targetModel) return panel.warmupPromise;
-  if (panel.warmupUnavailable && panel.warmupTargetModel === targetModel) return Promise.resolve();
+  if (panel.warmupPromise) return panel.warmupPromise;
+  if (panel.warmupUnavailable) return Promise.resolve();
 
-  panel.warmupTargetModel = targetModel;
-  panel.warmupUnavailable = false;
   panel.lastWarmupError = null;
 
   const currentWarmup = (async () => {
     const cached =
       options.knownCached !== undefined
         ? options.knownCached
-        : await checkModelCachedDedup(targetModel);
-    if (targetModel !== panel.currentSettings.modelSize || panel.isDownloadingModel) {
+        : await checkModelCachedDedup();
+    if (panel.isDownloadingModel) {
       return;
     }
     if (!cached) {
@@ -301,7 +292,7 @@ export function warmUpModel(options: { knownCached?: boolean } = {}): Promise<vo
     void getPromptBuilderModule().catch(() => {});
 
     const runner = await getModelRunner();
-    if (runner.isModelLoaded() && runner.getCurrentModel() === targetModel) {
+    if (runner.isModelLoaded()) {
       updateSettingsModelCard(true);
       if (panel.currentPageState?.isAllowed && (panel.hasMoveSelected || panel.canExplainPosition) && !panel.isGenerating) {
         scheduleLocalPreEval(resolveStateMoveContext(panel.currentPageState));
@@ -314,17 +305,13 @@ export function warmUpModel(options: { knownCached?: boolean } = {}): Promise<vo
     panel.isWarmingModel = true;
     setStatusIndicator('Loading model', 'busy');
     try {
-      await runner.loadModel(
-        targetModel,
-        undefined,
-        isWindowsPlatform() ? { knownCached: true } : false
-      );
+      await runner.loadModel(undefined, isWindowsPlatform() ? { knownCached: true } : false);
     } finally {
       // A stopped load can end after the next one has started
       if (latestWarmupLoad === thisLoad) panel.isWarmingModel = false;
       if (!panel.isGenerating) setRestingStatus();
     }
-    if (targetModel !== panel.currentSettings.modelSize || panel.isDownloadingModel) {
+    if (panel.isDownloadingModel) {
       return;
     }
     setModelMissing(false);
@@ -353,7 +340,7 @@ export function warmUpModel(options: { knownCached?: boolean } = {}): Promise<vo
     .catch((err) => {
       panel.lastWarmupError = err;
       // Loading a model that does not fit again on every move only slows the device down. Explain still tries.
-      if (panel.warmupTargetModel === targetModel && !isLoadStopped(err)) {
+      if (!isLoadStopped(err)) {
         panel.warmupUnavailable = true;
       }
       console.debug('Background model warm-up skipped:', err);
@@ -452,7 +439,7 @@ function lockForOtherGame(state: BoardPageState): void {
   panel.heldPageState = state;
 }
 
-/** A locked panel keeps the model this long. After that it frees the 0.5 to 1.2 GB for the game. */
+/** A locked panel keeps the model this long. After that it frees its memory (over 500 MB) for the game. */
 const MODEL_RELEASE_MS = 120_000;
 /** Repeats, because a download that ends on a locked page loads the model again. */
 let modelReleaseTimer: ReturnType<typeof setInterval> | undefined;
@@ -715,13 +702,11 @@ async function prepareRun(
     detail,
     moveCtx,
     isPositionMode,
-    model: panel.currentSettings.modelSize,
     cacheKey: makeExplanationCacheKey(
       moveCtx.fenBefore,
       isPositionMode ? undefined : moveCtx.moveUci,
       EXPLANATION_LEVEL,
       detail,
-      panel.currentSettings.modelSize,
       panel.currentSettings.cloudEval
     ),
     abortController,
@@ -758,7 +743,7 @@ function showRunStarted(run: ExplanationRun, isModelLoaded: boolean): void {
   ui.reviewPrompt.style.display = 'none';
   if (!panel.currentVerdictResult) setHeaderVerdict(null);
   announce(run.isPositionMode ? 'Explaining the position.' : 'Explaining the move.');
-  renderLoadingState(isModelLoaded ? 'Analyzing...' : `Loading ${run.model}...`);
+  renderLoadingState(isModelLoaded ? 'Analyzing...' : 'Loading the model...');
   setStatusIndicator(isModelLoaded ? 'Evaluating...' : 'Loading...', 'busy');
 }
 
@@ -796,9 +781,9 @@ async function isLoadedInTime(loading: Promise<unknown> | null, isNeeded: boolea
 }
 
 /** The saved short text about the same move. */
-async function findShortText({ moveCtx, isPositionMode, model }: ExplanationRun): Promise<string | null> {
+async function findShortText({ moveCtx, isPositionMode }: ExplanationRun): Promise<string | null> {
   const uci = isPositionMode ? undefined : moveCtx.moveUci;
-  const entry = await getCachedExplanation(makeExplanationCacheKey(moveCtx.fenBefore, uci, EXPLANATION_LEVEL, 'short', model, panel.currentSettings.cloudEval));
+  const entry = await getCachedExplanation(makeExplanationCacheKey(moveCtx.fenBefore, uci, EXPLANATION_LEVEL, 'short', panel.currentSettings.cloudEval));
   return entry && fitsReview(entry, moveCtx) ? entry.text : null;
 }
 
@@ -831,14 +816,14 @@ export async function runExplanation(
 
     const runner = await runnerPromise;
     if (!isCurrentRun(run)) return;
-    const isModelLoaded = runner.isModelLoaded() && runner.getCurrentModel() === run.model;
-    const isDownloaded = !panel.isDownloadingModel && (isModelLoaded || (await checkModelCachedDedup(run.model)));
+    const isModelLoaded = runner.isModelLoaded();
+    const isDownloaded = !panel.isDownloadingModel && (isModelLoaded || (await checkModelCachedDedup()));
     if (!isCurrentRun(run)) return;
 
     /** Never download without a click on the download button. */
     const askForModel = async (): Promise<void> => {
       if (panel.isDownloadingModel) {
-        if (!panel.lastExplanation) renderPlaceholder(`Downloading Second ${run.model}...`, 'notice');
+        if (!panel.lastExplanation) renderPlaceholder('Downloading the model...', 'notice');
       } else {
         panel.explainAfterDownloadKey = options.bypassCache ? null : makePreEvalKey(run.moveCtx);
         await checkModelBanner();

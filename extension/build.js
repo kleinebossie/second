@@ -200,7 +200,6 @@ const REQUIRED_BUILD_ASSETS = [
   'sidepanel.js',
   'background.js',
   ...Object.keys(IIFE_SCRIPTS).map((script) => `${script}.js`),
-  'opfs-header-patch-worker.js',
   'wasm/wllama.wasm',
   ...(isFirefox ? [] : MULTI_THREAD_ENGINE),
   'engine/stockfish-18-lite-single.js',
@@ -216,12 +215,11 @@ function verifyBuiltDist() {
     }
   }
 
-  // Scan bundled JS files for external CDN URLs or banned dynamic eval in our code / worker shim
+  // Scan bundled JS files for external CDN URLs
   const jsFilesToScan = [
     'sidepanel.js',
     'background.js',
     ...Object.keys(IIFE_SCRIPTS).map((script) => `${script}.js`),
-    'opfs-header-patch-worker.js',
   ]
     .map((rel) => resolve(distDir, rel))
     .filter((p) => fs.existsSync(p));
@@ -244,12 +242,6 @@ function verifyBuiltDist() {
     const content = fs.readFileSync(filePath, 'utf8');
     if (content.includes('cdn.jsdelivr.net')) {
       throw new Error(`CSP verification failed: found 'cdn.jsdelivr.net' in ${filePath}`);
-    }
-    if (
-      filePath.endsWith('opfs-header-patch-worker.js') &&
-      (/\beval\s*\(/.test(content) || /\beval\.call\b/.test(content))
-    ) {
-      throw new Error(`CSP verification failed: found eval() in ${filePath}`);
     }
   }
 }

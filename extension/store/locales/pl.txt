@@ -7,10 +7,10 @@ Przegląd partii
 W zakończonych partiach na Lichess i Chess.com kliknij Review game, żeby Stockfish na Twoim komputerze przeszedł przez całą partię. Dostajesz wykres szans na wygraną, dokładność obu graczy oraz krótką listę ruchów wartych ponownego obejrzenia, każdy z jedną linijką o tym, co kosztował dany błąd. Przycisk Practice pozwala ponownie rozegrać pozycje z własnych błędów i poszukać lepszego ruchu z podpowiedzią i odpowiedzią; błędy nierozwiązane za pierwszym razem wracają po 1, 4 i 14 dniach. Przeglądy są darmowe, bez limitu i niczego nigdzie nie wysyłają. Practice czasem otwiera pozycję na szachownicy analizy Lichess (z Chess.com, ze studium albo przy starszym błędzie), więc Lichess otrzymuje wtedy tę pozycję. Przeglądarka przechowuje do 30 przeglądów i 200 błędów, które możesz usunąć w Settings.
 
 Ograniczenia modelu
-Model AI jest niewielki i popełnia błędy. Choć Second usuwa zdania, które potrafi obalić, w ślepym teście przy surowych kryteriach błędny szczegół wciąż trafiał się w ponad jednej trzeciej wyjaśnień modelu 0.8B i w ponad jednej czwartej wyjaśnień modelu 2B. W kwestii oceny, werdyktu i najlepszego ruchu ufaj Stockfishowi.
+Model AI jest niewielki i popełnia błędy. Choć Second usuwa zdania, które potrafi obalić, w ślepym teście przy surowych kryteriach błędny szczegół wciąż trafiał się w ponad jednej trzeciej wyjaśnień. W kwestii oceny, werdyktu i najlepszego ruchu ufaj Stockfishowi.
 
 Pobieranie, praca offline i prywatność
-Second jest darmowy i otwartoźródłowy, bez konta, klucza API, subskrypcji ani telemetrii. Przy pierwszym uruchomieniu pobiera jednorazowo model: domyślny Second 0.8B (ok. 510 MB) albo większy Second 2B (ok. 1,2 GB). W Settings możesz go w każdej chwili usunąć. Po pobraniu silnik i model działają offline. Second łączy się z Lichess lub Chess.com tylko po to, żeby sprawdzić, czy partia już się skończyła, oraz z Lichess po Cloud Eval (możesz to wyłączyć). Na Chess.com poprosi o zgodę jeden raz.
+Second jest darmowy i otwartoźródłowy, bez konta, klucza API, subskrypcji ani telemetrii. Przy pierwszym uruchomieniu pobiera jednorazowo model (ok. 510 MB). W Settings możesz go w każdej chwili usunąć. Po pobraniu silnik i model działają offline. Second łączy się z Lichess lub Chess.com tylko po to, żeby sprawdzić, czy partia już się skończyła, oraz z Lichess po Cloud Eval (możesz to wyłączyć). Na Chess.com poprosi o zgodę jeden raz.
 
 Skróty klawiszowe: na Windowsie Ctrl+Shift+2 otwiera panel, a Ctrl+Shift+9 wyjaśnia wybrany ruch. Na Linuksie i macOS są to Alt+Shift+S oraz Alt+Shift+E.
 

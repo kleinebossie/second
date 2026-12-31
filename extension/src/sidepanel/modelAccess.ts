@@ -6,7 +6,7 @@ import { MODEL_VERSION } from '../runtime/modelShards.js';
 import { isFirefox, isWindowsPlatform } from '../runtime/platform.js';
 import { saveSettings } from '../storage/settings.js';
 import { ui } from './elements.js';
-import { type ModelSize, panel } from './state.js';
+import { panel } from './state.js';
 
 function getModelRunnerModule(): Promise<typeof import('../runtime/modelRunner.js')> {
   if (!panel.modelRunnerModulePromise) {
@@ -74,34 +74,24 @@ export function getPromptBuilderModule(): Promise<typeof import('../core/promptB
   return panel.promptBuilderModulePromise;
 }
 
-export async function checkModelCachedDedup(targetModel: ModelSize): Promise<boolean> {
-  if (panel.modelRunnerInstance?.isModelLoaded() && panel.modelRunnerInstance.getCurrentModel() === targetModel) {
+export async function checkModelCachedDedup(): Promise<boolean> {
+  if (panel.modelRunnerInstance?.isModelLoaded()) {
     panel.lastKnownModelCached = true;
     return true;
   }
-  if (panel.inFlightCacheCheck && panel.inFlightCacheModel === targetModel) {
-    return panel.inFlightCacheCheck;
-  }
-  panel.inFlightCacheModel = targetModel;
+  if (panel.inFlightCacheCheck) return panel.inFlightCacheCheck;
   const p = (async () => {
-    const opfsResult = await probeModelCachedInOpfs(targetModel);
+    const opfsResult = await probeModelCachedInOpfs();
     if (opfsResult !== null) {
       panel.lastKnownModelCached = opfsResult;
       return opfsResult;
     }
     const runner = await getModelRunner();
-    if (runner.isModelLoaded() && runner.getCurrentModel() === targetModel) {
-      panel.lastKnownModelCached = true;
-      return true;
-    }
-    const cached = await runner.isModelCached(targetModel);
+    const cached = runner.isModelLoaded() || (await runner.isModelCached());
     panel.lastKnownModelCached = cached;
     return cached;
   })().finally(() => {
-    if (panel.inFlightCacheCheck === p) {
-      panel.inFlightCacheCheck = null;
-      panel.inFlightCacheModel = null;
-    }
+    if (panel.inFlightCacheCheck === p) panel.inFlightCacheCheck = null;
   });
   panel.inFlightCacheCheck = p;
   return p;
@@ -162,8 +152,7 @@ export function syncWebGpuSettingsRow(): void {
 export function updateSettingsModelCard(cached: boolean): void {
   ui.settingsModelName.textContent = `Second v${MODEL_VERSION}`;
   const runtimeInfo = panel.modelRunnerInstance?.getRuntimeInfo?.();
-  // After a switch the runtime can still hold the other model
-  const isLoaded = runtimeInfo?.loaded === true && runtimeInfo.modelKey === panel.currentSettings.modelSize;
+  const isLoaded = runtimeInfo?.loaded === true;
   ui.settingsModelBackend.textContent = isLoaded
     ? runtimeInfo.backend === 'webgpu' ? 'WebGPU · Loaded' : `CPU ${runtimeInfo.threads}T · Loaded`
     : cached ? 'Downloaded' : 'Not downloaded';

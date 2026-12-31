@@ -12,7 +12,6 @@ import {
 
 const {
   mockIsModelLoaded,
-  mockGetCurrentModel,
   mockIsModelCached,
   mockLoadModel,
   mockAbortLoad,
@@ -35,17 +34,13 @@ const {
   }));
   return {
     mockIsModelLoaded: vi.fn(() => false),
-    mockGetCurrentModel: vi.fn(() => '2B'),
     mockIsModelCached: vi.fn(async () => false),
-    mockLoadModel: vi.fn(async (m?: string, _onProgress?: any, _opts?: any) => {
-      if (m) mockGetCurrentModel.mockReturnValue(m);
-    }),
+    mockLoadModel: vi.fn(async (_onProgress?: any, _opts?: any) => {}),
     mockAbortLoad: vi.fn(),
     mockCancelDownload: vi.fn(),
     mockGetRuntimeInfo: vi.fn(() => ({
       backend: 'webgpu' as const,
       threads: 4,
-      modelKey: '2B',
       loaded: false,
     })),
     mockGenerate: vi.fn(
@@ -96,14 +91,12 @@ vi.mock('../src/runtime/modelMetadata.js', () => ({
   probeModelCachedInOpfs: vi.fn(async () => null),
   hasObsoleteModelFiles: vi.fn(async () => false),
   removeObsoleteModelFiles: vi.fn(async () => {}),
-  removeUnfinishedModelFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => {
   return {
     ModelRunner: class {
       isModelLoaded = mockIsModelLoaded;
-      getCurrentModel = mockGetCurrentModel;
       isModelCached = mockIsModelCached;
       loadModel = mockLoadModel;
       abortLoad = mockAbortLoad;
@@ -198,16 +191,12 @@ vi.mock('../src/storage/ratings.js', () => ({
 
 const mockLoadSettings = vi.fn(async (): Promise<any> => ({
   level: 'club',
-  modelSize: '2B',
-  modelSizeExplicit: true,
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
 }));
 const mockSaveSettings = vi.fn(async (partial: any) => ({
   level: 'club',
-  modelSize: '2B',
-  modelSizeExplicit: true,
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
@@ -219,7 +208,6 @@ vi.mock('../src/storage/settings.js', () => ({
   onSettingsSaved: (listener: any) => mockOnSettingsSaved(listener),
   DEFAULT_SETTINGS: {
     level: 'club',
-    modelSize: '0.8B',
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -294,7 +282,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       isWeakDevice: false,
     });
     mockIsModelLoaded.mockReturnValue(false);
-    mockGetCurrentModel.mockReturnValue('2B');
     mockIsModelCached.mockResolvedValue(false);
     messageListeners = [];
     onActivatedListeners = [];
@@ -373,7 +360,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Must NOT call loadModel without user clicking Download Model
     expect(mockLoadModel).not.toHaveBeenCalled();
     expect(document.getElementById('status-indicator')!.textContent).toBe('No model');
-    expect(document.getElementById('model-banner-desc')!.textContent).toContain('~1.2 GB download');
+    expect(document.getElementById('model-banner-desc')!.textContent).toContain('~510 MB download');
     // The user lands on the next step, and is told what happens after it
     expect(document.activeElement?.id).toBe('btn-download-model');
     expect(document.getElementById('sr-announcer')!.textContent).toBe(
@@ -391,7 +378,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       await vi.waitFor(() =>
         expect(document.getElementById('model-banner-title')!.textContent).toBe('Update the AI model')
       );
-      expect(document.getElementById('model-banner-desc')!.textContent).toContain('~1.2 GB download');
+      expect(document.getElementById('model-banner-desc')!.textContent).toContain('~510 MB download');
       expect(mockLoadModel).not.toHaveBeenCalled();
     } finally {
       vi.mocked(hasObsoleteModelFiles).mockResolvedValue(false);
@@ -442,7 +429,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(btnUp.disabled).toBe(false);
     expect(btnLonger.disabled).toBe(false);
 
-    // Navigating to a new move resets rating state and keeps the 2B model badge
+    // Navigating to a new move resets rating state and the buttons
     for (const listener of messageListeners) {
       listener({
         type: 'PAGE_STATE_UPDATE',
@@ -627,7 +614,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     let rejectDownload: (err: Error) => void = () => {};
     mockLoadModel.mockImplementationOnce(
-      (_m: any, onProgress: any) =>
+      (onProgress: any) =>
         new Promise((_resolve, reject) => {
           onProgress({ phase: 'downloading', percent: 43, loadedBytes: 45 * 1048576, totalBytes: 100 * 1048576, message: '45% downloaded' });
           rejectDownload = reject;
@@ -1063,40 +1050,19 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect((document.getElementById('btn-rate-up') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('auto-selects 0.8B on weak devices, offers 0.8B switch when 2B is chosen, and disables download when WebAssembly is unsupported', async () => {
+  it('says nothing about a weak device, and disables the download when WebAssembly is unsupported', async () => {
     mockCheckHardware.mockResolvedValueOnce({
       webAssemblySupported: true,
       webGpuSupported: false,
       adapterInfo: '',
       isWeakDevice: true,
     });
-    mockLoadSettings.mockResolvedValueOnce({
-      level: 'club',
-      modelSize: '2B',
-      cloudEval: true,
-      autoExplain: false,
-      showBoardArrows: true,
-    });
 
     document.documentElement.innerHTML = sidepanelHtml;
     await initSidepanel();
     await new Promise((r) => setTimeout(r, 20));
-
-    const deviceNote = document.getElementById('model-banner-device-note')!;
-    const btnSwitch = document.getElementById('btn-switch-08b') as HTMLButtonElement;
-    const settingModel = document.getElementById('setting-model') as HTMLSelectElement;
-    expect(deviceNote.style.display).toBe('flex');
-    expect(deviceNote.textContent).toContain('0.8B');
-    expect(settingModel.value).toBe('0.8B');
-    expect(btnSwitch.style.display).toBe('none');
-    expect(Array.from(settingModel.options).map((o) => o.value)).toEqual(['0.8B', '2B']);
-
-    // Explicitly switching back to 2B on a weak device surfaces the "Use 0.8B" quick switch
-    settingModel.value = '2B';
-    settingModel.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(btnSwitch.style.display).toBe('inline-flex');
-    expect(deviceNote.textContent).toContain('recommended');
+    expect(document.getElementById('model-banner-device-note')!.style.display).toBe('none');
+    expect((document.getElementById('btn-download-model') as HTMLButtonElement).disabled).toBe(false);
 
     // Unsupported WebAssembly disables download and shows error note
     mockCheckHardware.mockResolvedValueOnce({
@@ -1117,93 +1083,45 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(btnDownload.disabled).toBe(true);
   });
 
-  describe('inherited default model reconciliation (v1.1.2)', () => {
-    const boot = async (settings: Record<string, unknown>, cached: string[], old: string[] = []) => {
-      mockSaveSettings.mockClear();
-      const { hasObsoleteModelFiles } = await import('../src/runtime/modelMetadata.js');
-      vi.mocked(hasObsoleteModelFiles).mockImplementation(async (size) => (size ? old.includes(size) : old.length > 0));
-      mockLoadSettings.mockResolvedValueOnce({
-        level: 'club',
-        cloudEval: true,
-        autoExplain: false,
-        showBoardArrows: true,
-        ...settings,
-      } as any);
-      mockIsModelCached.mockImplementation((async (key: string) => cached.includes(key)) as any);
+  it.each(['2B', '0.8B'])('starts with the settings and the old %s file of version 1.2, and offers the new model', async (modelSize) => {
+    const { hasObsoleteModelFiles } = await import('../src/runtime/modelMetadata.js');
+    vi.mocked(hasObsoleteModelFiles).mockResolvedValue(true);
+    mockIsModelLoaded.mockReturnValue(false);
+    mockIsModelCached.mockResolvedValue(false);
+    mockSaveSettings.mockClear();
+    mockLoadSettings.mockResolvedValueOnce({
+      level: 'beginner',
+      modelSize,
+      modelSizeExplicit: true,
+      cloudEval: true,
+      autoExplain: false,
+      showBoardArrows: true,
+    } as any);
+    try {
       document.documentElement.innerHTML = sidepanelHtml;
       await initSidepanel();
-      await new Promise((r) => setTimeout(r, 20));
-      return (document.getElementById('setting-model') as HTMLSelectElement).value;
-    };
-
-    it.each([
-      ['fresh install stays on 0.8B', { modelSize: '0.8B' }, [], '0.8B', false],
-      ['inherited 2B without weights moves to 0.8B', { modelSize: '2B' }, [], '0.8B', true],
-      ['inherited 2B with only 0.8B weights moves to 0.8B', { modelSize: '2B' }, ['0.8B'], '0.8B', true],
-      ['inherited 2B with weights stays on 2B', { modelSize: '2B' }, ['2B'], '2B', false],
-      ['unsaved settings with only 2B weights keep 2B', { modelSize: '0.8B' }, ['2B'], '2B', true],
-      ['0.8B wins when both are cached', { modelSize: '0.8B' }, ['2B', '0.8B'], '0.8B', false],
-      ['explicit 2B is never changed', { modelSize: '2B', modelSizeExplicit: true }, [], '2B', false],
-      ['explicit 0.8B is never changed', { modelSize: '0.8B', modelSizeExplicit: true }, ['2B'], '0.8B', false],
-    ])('%s', async (_name, settings, cached, expected, saves) => {
-      expect(await boot(settings, cached)).toBe(expected);
-      if (saves) {
-        expect(mockSaveSettings).toHaveBeenCalledWith({ modelSize: expected });
-      } else {
-        expect(mockSaveSettings).not.toHaveBeenCalled();
-      }
-    });
-
-    it.each([
-      ['the old 2B: offers the new 2B', { modelSize: '2B' }, [], ['2B'], '2B'],
-      ['the old 2B, and settings that were never saved', { modelSize: '0.8B' }, [], ['2B'], '2B'],
-      ['both old models, on 2B', { modelSize: '2B' }, [], ['0.8B', '2B'], '2B'],
-      ['both old models, on 0.8B', { modelSize: '0.8B' }, [], ['0.8B', '2B'], '0.8B'],
-      ['the old 0.8B', { modelSize: '0.8B' }, [], ['0.8B'], '0.8B'],
-      ['the new 0.8B already', { modelSize: '0.8B' }, ['0.8B'], ['2B'], '0.8B'],
-    ])('after an update to a new model, with %s', async (_name, settings, cached, old, expected) => {
-      expect(await boot(settings, cached, old)).toBe(expected);
-    });
-
-    it('remembers the size once a download starts, also when it fails', async () => {
-      await boot({ modelSize: '2B' }, [], ['2B']);
-      mockLoadModel.mockRejectedValueOnce(new Error('Failed to fetch https://huggingface.co/x.gguf: HTTP 503'));
-      document.getElementById('btn-download-model')!.click();
-      await vi.waitFor(() => expect(document.getElementById('btn-download-model')!.textContent).toBe('Retry'));
-      expect(mockSaveSettings).toHaveBeenCalledWith({ modelSize: '2B', modelSizeExplicit: true });
-      const shown = document.getElementById('download-progress-text')!.textContent;
-      expect(shown).toContain('HTTP 503');
-      expect(shown).not.toContain('Check your internet connection');
-    });
-
-    it('does not override a model picked while the cache probe is running', async () => {
-      let releaseProbe!: (cached: boolean) => void;
-      mockSaveSettings.mockClear();
-      mockLoadSettings.mockResolvedValueOnce({
-        level: 'club',
-        modelSize: '2B',
-        cloudEval: true,
-        autoExplain: false,
-        showBoardArrows: true,
-      } as any);
-      mockIsModelCached.mockImplementation(
-        () => new Promise<boolean>((resolve) => { releaseProbe = resolve; })
+      await vi.waitFor(() =>
+        expect(document.getElementById('model-banner-title')!.textContent).toBe('Update the AI model')
       );
-      document.documentElement.innerHTML = sidepanelHtml;
-      const booting = initSidepanel();
-      await vi.waitFor(() => expect(releaseProbe).toBeTypeOf('function'));
+      expect(document.getElementById('model-banner')!.style.display).toBe('flex');
+      expect(document.getElementById('setting-model')).toBeNull();
+      expect(mockSaveSettings).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(hasObsoleteModelFiles).mockResolvedValue(false);
+    }
+  });
 
-      const settingModel = document.getElementById('setting-model') as HTMLSelectElement;
-      settingModel.value = '2B';
-      settingModel.dispatchEvent(new Event('change'));
-      await new Promise((r) => setTimeout(r, 10));
-      mockIsModelCached.mockResolvedValue(false);
-      releaseProbe(false);
-      await booting;
-
-      expect(settingModel.value).toBe('2B');
-      expect(mockSaveSettings).not.toHaveBeenCalledWith({ modelSize: '0.8B' });
-    });
+  it('shows the HTTP error of a failed download, not a connection hint', async () => {
+    mockIsModelLoaded.mockReturnValue(false);
+    mockIsModelCached.mockResolvedValue(false);
+    document.documentElement.innerHTML = sidepanelHtml;
+    await initSidepanel();
+    mockLoadModel.mockRejectedValueOnce(new Error('Failed to fetch https://huggingface.co/x.gguf: HTTP 503'));
+    document.getElementById('btn-download-model')!.click();
+    await vi.waitFor(() => expect(document.getElementById('btn-download-model')!.textContent).toBe('Retry'));
+    const shown = document.getElementById('download-progress-text')!.textContent;
+    expect(shown).toContain('HTTP 503');
+    expect(shown).not.toContain('Check your internet connection');
   });
 
   it('sets Retry state on failure, handles empty ratings export, and locks when tab URL is undefined', async () => {
@@ -1520,7 +1438,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('never shows the score from before a move as the score of that move', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
-    mockLoadSettings.mockResolvedValueOnce({ level: 'club', modelSize: '0.8B', cloudEval: false });
+    mockLoadSettings.mockResolvedValueOnce({ level: 'club', cloudEval: false });
     const finish: Array<() => void> = [];
     mockStockfishEvaluate.mockImplementation((fen: string) => {
       const value = fen.split(' ')[1] === 'w' ? 40 : 810; // the side to move tells the two positions apart
@@ -1542,7 +1460,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('speculatively pre-evaluates while idle, preserves Cloud Eval within 300ms window, keeps Cloud vs local caches isolated, and aborts warmup on lock', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('2B');
 
     const sfSignals: AbortSignal[] = [];
     mockStockfishEvaluate.mockImplementation((fen: string, opts?: any) => {
@@ -1584,7 +1501,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       if (opts?.signal) sfSignals.push(opts.signal);
       return new Promise(() => {});
     });
-    mockLoadSettings.mockResolvedValueOnce({ level: 'club', modelSize: '2B', cloudEval: false });
+    mockLoadSettings.mockResolvedValueOnce({ level: 'club', cloudEval: false });
     await initSidepanel();
     await new Promise((r) => setTimeout(r, 360));
     expect(sfSignals.length).toBe(1);
@@ -1618,7 +1535,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('survives a fast Stockfish failure in getPositionEvaluation when Cloud Eval succeeds', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('2B');
 
     mockStockfishEvaluate.mockRejectedValueOnce(new Error('Transient worker crash'));
     mockCloudGetEvaluation.mockImplementationOnce(
@@ -1654,7 +1570,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     // Cloud Eval is faster than Stockfish here
     mockStockfishEvaluate.mockImplementation((_fen: string, opts?: any) => (opts?.multiPv === 1 ? Promise.resolve(null) : new Promise(() => {})) as any);
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('2B');
     mockCloudGetEvaluation.mockResolvedValue({
       fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
       pvs: [
@@ -1687,7 +1602,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('launches parallel aux Stockfish on cloud miss and uses warm primary worker (not aux) after cloud hit on a blunder', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('2B');
 
     // Case 1: Cloud Eval hits for fenBefore, played move (b8c6) is NOT in top-3 PVs (blunder)
     // -> evalAfter must run on warm primary worker, NEVER cold-spawning evaluateAux
@@ -2202,21 +2116,18 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(cardNoLink).not.toContain('Explained locally with');
 
     const issueUrl = buildBadExplanationIssueUrl({
-      model: '2B',
       level: 'club',
       fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
       move: 'e5',
       text: 'Wrong move claim.',
     });
     expect(issueUrl).toContain('template=bad_explanation.yml');
-    expect(issueUrl).toContain('model=Second-1.2-2B');
+    expect(issueUrl).toContain('model=Second-1.3-0.8B');
 
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
     mockLoadSettings.mockResolvedValueOnce({
       level: 'club',
-      modelSize: '2B',
-      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -2276,8 +2187,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const boot = async (count: number, shownAt: number[]) => {
       mockLoadSettings.mockResolvedValueOnce({
         level: 'club',
-        modelSize: '2B',
-        modelSizeExplicit: true,
         cloudEval: true,
         autoExplain: false,
         showBoardArrows: true,
@@ -2502,8 +2411,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     };
     const settings = (partial: any = {}) => ({
       level: 'club',
-      modelSize: '2B',
-      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -2615,11 +2522,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           expect(text('settings-feedback')).toBe('Save failed.');
           expect(toggle.checked, id).toBe(saved);
         }
-        const model = el('setting-model') as HTMLSelectElement;
-        model.value = '0.8B';
-        model.dispatchEvent(new Event('change'));
-        await settle();
-        expect(model.value).toBe('2B');
       } finally {
         mockSaveSettings.mockImplementation(async (partial: any) => settings(partial));
       }
@@ -2676,7 +2578,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     it('takes over a setting that another window saved', async () => {
       const saved = mockOnSettingsSaved.mock.lastCall![0];
       expect((el('setting-cloud-eval') as HTMLInputElement).checked).toBe(true);
-      saved({ level: 'club', modelSize: '2B', cloudEval: false, autoExplain: false, showBoardArrows: true });
+      saved({ level: 'club', cloudEval: false, autoExplain: false, showBoardArrows: true });
       expect((el('setting-cloud-eval') as HTMLInputElement).checked).toBe(false);
       mockCloudGetEvaluation.mockClear();
       click('btn-explain-move');
@@ -2688,7 +2590,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     it('uses the first Stockfish worker when the second one fails', async () => {
       await withEngine(async () => {
         const saved = mockOnSettingsSaved.mock.lastCall![0];
-        saved({ level: 'club', modelSize: '2B', cloudEval: false, autoExplain: false, showBoardArrows: true });
+        saved({ level: 'club', cloudEval: false, autoExplain: false, showBoardArrows: true });
         mockStockfishEvaluateAux.mockRejectedValueOnce(new Error('worker failed'));
         click('btn-explain-move');
         await settle(60);
@@ -3082,23 +2984,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       expect(text('status-indicator')).not.toBe('Loading model');
     });
 
-    it('keeps "Loading model" when the load of the previous model size ends', async () => {
-      mockIsModelLoaded.mockReturnValue(false);
-      const load = holdModelLoad();
-      await reopen();
-      const next = holdModelLoad();
-      const model = el('setting-model') as HTMLSelectElement;
-      model.value = '0.8B';
-      model.dispatchEvent(new Event('change'));
-      await settle();
-      load.reject(new Error('Model loading aborted'));
-      await settle();
-      expect(text('status-indicator')).toBe('Loading model');
-      next.resolve();
-      await settle();
-      expect(text('status-indicator')).toBe('Ready');
-    });
-
     it('tries a model that cannot load once, not on every move', async () => {
       mockIsModelLoaded.mockReturnValue(false);
       mockLoadModel.mockClear();
@@ -3419,7 +3304,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const startDownload = () => {
       const ctl: { progress: (p: any) => void; resolve: () => void } = { progress: () => {}, resolve: () => {} };
       mockLoadModel.mockImplementationOnce(
-        (_m: any, onProgress: any) =>
+        (onProgress: any) =>
           new Promise<void>((resolve) => {
             ctl.progress = onProgress;
             ctl.resolve = resolve;

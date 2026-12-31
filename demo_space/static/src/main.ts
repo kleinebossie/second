@@ -4,7 +4,7 @@
  * Supports:
  * 1. Instant <100 ms verified preset examples (zero model download).
  * 2. Shareable #preset= and #fen=&move= hash deep-links.
- * 3. Full client-side Stockfish WASM + Second-1.2-0.8B / 2B (wllama WASM) inference
+ * 3. Full client-side Stockfish WASM + Second-1.3-0.8B (wllama WASM) inference
  *    for any user-pasted PGN or FEN.
  */
 
@@ -22,7 +22,8 @@ import {
 import { classifyMoveVerdict, evalToWhiteWinChance, formatEngineScore } from '../../../extension/src/core/analysisInsights.js';
 import { describeGameEnd } from '../../../extension/src/core/moveReason.js';
 import { StockfishEngine } from '../../../extension/src/engine/stockfish.js';
-import { ModelRunner, type ModelKey } from '../../../extension/src/runtime/modelRunner.js';
+import { ModelRunner } from '../../../extension/src/runtime/modelRunner.js';
+import { MODEL_NAME, MODEL_SIZE_MB } from '../../../extension/src/runtime/modelShards.js';
 import type { EngineEval } from '../../../extension/src/types.js';
 import {
   buildDeepLinkHash,
@@ -78,14 +79,10 @@ const POSITION_ONLY = '__POSITION__';
 const SAMPLE_PGN_LABEL = 'Sample PGN: 4... Nxe4?';
 const SAMPLE_PGN_TEXT = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 Nxe4';
 
-const MODEL_UI_LABELS: Record<ModelKey, { short: string; size: string }> = {
-  '2B': { short: 'Second-1.2-2B', size: '~1.2 GB' },
-  '0.8B': { short: 'Second-1.2-0.8B', size: '~510 MB' },
-};
+const MODEL_SIZE = `~${MODEL_SIZE_MB} MB`;
 
 const presetStrip = document.getElementById('preset-strip') as HTMLDivElement;
 const inputEl = document.getElementById('chess-input') as HTMLTextAreaElement;
-const modelSelect = document.getElementById('model-select') as HTMLSelectElement;
 const parseBtn = document.getElementById('btn-parse') as HTMLButtonElement;
 const downloadBtn = document.getElementById('btn-download') as HTMLButtonElement;
 const explainBtn = document.getElementById('btn-explain') as HTMLButtonElement;
@@ -125,39 +122,29 @@ let currentHighlights: number[] = [];
 let currentBestArrow: { from: number; to: number } | null = null;
 let isDownloading = false;
 let isBusy = false;
-let userChangedModel = false;
 let copyLinkResetTimer: number | null = null;
-const cachedModelMap: Record<ModelKey, boolean> = {
-  '2B': false,
-  '0.8B': false,
-};
-
-function getSelectedModel(): ModelKey {
-  return modelSelect.value === '0.8B' ? '0.8B' : '2B';
-}
+let isCached = false;
 
 function getSelectedDetail(): DemoDetail {
   return detailSelect.value === 'long' ? 'long' : 'short';
 }
 
 function refreshDownloadButton(): void {
-  const modelKey = getSelectedModel();
-  const meta = MODEL_UI_LABELS[modelKey];
   if (isDownloading) {
     downloadBtn.disabled = true;
-    downloadBtn.textContent = `Downloading ${meta.short}...`;
+    downloadBtn.textContent = `Downloading ${MODEL_NAME}...`;
     return;
   }
-  if (runner.isModelLoaded() && runner.getCurrentModel() === modelKey) {
+  if (runner.isModelLoaded()) {
     downloadBtn.disabled = true;
-    downloadBtn.textContent = `${meta.short} ready`;
+    downloadBtn.textContent = `${MODEL_NAME} ready`;
     return;
   }
   downloadBtn.disabled = false;
-  if (cachedModelMap[modelKey]) {
-    downloadBtn.textContent = `Load cached ${meta.short}`;
+  if (isCached) {
+    downloadBtn.textContent = `Load cached ${MODEL_NAME}`;
   } else {
-    downloadBtn.textContent = `Download ${meta.short} (${meta.size})`;
+    downloadBtn.textContent = `Download ${MODEL_NAME} (${MODEL_SIZE})`;
   }
 }
 
@@ -537,23 +524,21 @@ async function evaluateFens(...fens: string[]): Promise<EngineEval[]> {
   return local;
 }
 
-async function startModelDownload(modelKey: ModelKey = getSelectedModel()): Promise<boolean> {
-  if (runner.isModelLoaded() && runner.getCurrentModel() === modelKey) return true;
+async function startModelDownload(): Promise<boolean> {
+  if (runner.isModelLoaded()) return true;
   if (isDownloading) return false;
-  const meta = MODEL_UI_LABELS[modelKey];
   isDownloading = true;
-  modelSelect.disabled = true;
   refreshDownloadButton();
   progressBar.style.display = 'block';
   progressFill.style.width = '4%';
   try {
-    await runner.loadModel(modelKey, (p) => {
+    await runner.loadModel((p) => {
       progressFill.style.width = `${Math.max(4, p.percent)}%`;
       statusEl.textContent = p.message;
     });
-    cachedModelMap[modelKey] = true;
+    isCached = true;
     progressBar.style.display = 'none';
-    statusEl.textContent = `${meta.short} loaded locally.`;
+    statusEl.textContent = `${MODEL_NAME} loaded locally.`;
     return true;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -562,22 +547,19 @@ async function startModelDownload(modelKey: ModelKey = getSelectedModel()): Prom
     return false;
   } finally {
     isDownloading = false;
-    modelSelect.disabled = false;
     refreshDownloadButton();
   }
 }
 
-async function ensureModelReady(modelKey: ModelKey = getSelectedModel()): Promise<boolean> {
-  if (runner.isModelLoaded() && runner.getCurrentModel() === modelKey) return true;
-  const cached = cachedModelMap[modelKey] || (await runner.isModelCached(modelKey));
-  cachedModelMap[modelKey] = cached;
-  if (!cached) {
+async function ensureModelReady(): Promise<boolean> {
+  if (runner.isModelLoaded()) return true;
+  isCached ||= await runner.isModelCached();
+  if (!isCached) {
     refreshDownloadButton();
     return false;
   }
-  const meta = MODEL_UI_LABELS[modelKey];
-  statusEl.textContent = `Loading cached ${meta.short}...`;
-  await runner.loadModel(modelKey, (p) => {
+  statusEl.textContent = `Loading cached ${MODEL_NAME}...`;
+  await runner.loadModel((p) => {
     statusEl.textContent = p.message;
   });
   refreshDownloadButton();
@@ -586,21 +568,19 @@ async function ensureModelReady(modelKey: ModelKey = getSelectedModel()): Promis
 
 /** isJudged: Stockfish has given its verdict, and only the words need the model. */
 function showDownloadRequiredCallout(isJudged = false): void {
-  const modelKey = getSelectedModel();
-  const meta = MODEL_UI_LABELS[modelKey];
   if (!isJudged) {
     setVerdictBadge('Custom game');
     sourceBadgeEl.textContent = 'Custom PGN / FEN';
   }
-  statusEl.textContent = `Download ${meta.short} (${meta.size}) for custom positions.`;
+  statusEl.textContent = `Download ${MODEL_NAME} (${MODEL_SIZE}) for custom positions.`;
   outputEl.innerHTML = '';
 
   const box = document.createElement('div');
   box.className = 'output-callout';
   const p = document.createElement('div');
   p.textContent = isJudged
-    ? `Download ${meta.short} (${meta.size}, cached once in your browser) to explain why.`
-    : `Click Explain move for the verdict of Stockfish. For the words, download ${meta.short} (${meta.size}, cached once in your browser), or pick a saved example above.`;
+    ? `Download ${MODEL_NAME} (${MODEL_SIZE}, cached once in your browser) to explain why.`
+    : `Click Explain move for the verdict of Stockfish. For the words, download ${MODEL_NAME} (${MODEL_SIZE}, cached once in your browser), or pick a saved example above.`;
 
   const actions = document.createElement('div');
   actions.style.display = 'flex';
@@ -610,11 +590,11 @@ function showDownloadRequiredCallout(isJudged = false): void {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'emerald';
-  btn.textContent = `Download ${meta.short} and explain`;
+  btn.textContent = `Download ${MODEL_NAME} and explain`;
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     btn.textContent = 'Downloading...';
-    const ok = await startModelDownload(getSelectedModel());
+    const ok = await startModelDownload();
     if (ok) {
       explainBtn.click();
     } else {
@@ -623,25 +603,6 @@ function showDownloadRequiredCallout(isJudged = false): void {
     }
   });
   actions.appendChild(btn);
-
-  if (modelKey === '2B') {
-    const fastBtn = document.createElement('button');
-    fastBtn.type = 'button';
-    fastBtn.textContent = 'Use smaller 0.8B (~510 MB)';
-    fastBtn.addEventListener('click', () => {
-      userChangedModel = true;
-      modelSelect.value = '0.8B';
-      refreshDownloadButton();
-      if (runner.isModelLoaded() && runner.getCurrentModel() === '0.8B') {
-        outputEl.textContent = 'Second-1.2-0.8B is ready. Click Explain move.';
-      } else if (cachedModelMap['0.8B']) {
-        outputEl.textContent = 'Second-1.2-0.8B is cached in your browser. Click Explain move.';
-      } else {
-        showDownloadRequiredCallout();
-      }
-    });
-    actions.appendChild(fastBtn);
-  }
 
   box.appendChild(p);
   box.appendChild(actions);
@@ -704,11 +665,10 @@ function selectSamplePgn(): void {
   sourceBadgeEl.textContent = 'Local model';
   promptDebugEl.textContent = '(click Explain move)';
   syncUrlHash(true);
-  const selectedModel = getSelectedModel();
-  if (runner.isModelLoaded() && runner.getCurrentModel() === selectedModel) {
+  if (runner.isModelLoaded()) {
     outputEl.textContent = 'Click Explain move to analyze.';
-  } else if (cachedModelMap[selectedModel]) {
-    outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain move.`;
+  } else if (isCached) {
+    outputEl.textContent = `${MODEL_NAME} is cached. Click Explain move.`;
   } else {
     showDownloadRequiredCallout();
   }
@@ -762,11 +722,10 @@ function applyDeepLink(rawHash: string): boolean {
       sourceBadgeEl.textContent = 'Shared link';
       promptDebugEl.textContent = '(click Explain move)';
 
-      const selectedModel = getSelectedModel();
-      if (runner.isModelLoaded() && runner.getCurrentModel() === selectedModel) {
+      if (runner.isModelLoaded()) {
         outputEl.textContent = 'Shared position loaded. Click Explain move to analyze.';
-      } else if (cachedModelMap[selectedModel]) {
-        outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain move to analyze this position.`;
+      } else if (isCached) {
+        outputEl.textContent = `${MODEL_NAME} is cached. Click Explain move to analyze this position.`;
       } else {
         showDownloadRequiredCallout();
       }
@@ -787,21 +746,8 @@ function applyDeepLink(rawHash: string): boolean {
   return false;
 }
 
-modelSelect.addEventListener('change', () => {
-  userChangedModel = true;
-  refreshDownloadButton();
-  const modelKey = getSelectedModel();
-  if (!isMatchingActivePreset() && !(runner.isModelLoaded() && runner.getCurrentModel() === modelKey)) {
-    if (cachedModelMap[modelKey]) {
-      statusEl.textContent = `${MODEL_UI_LABELS[modelKey].short} is cached in your browser.`;
-    } else if (!activePreset) {
-      showDownloadRequiredCallout();
-    }
-  }
-});
-
 downloadBtn.addEventListener('click', () => {
-  void startModelDownload(getSelectedModel());
+  void startModelDownload();
 });
 
 copyLinkBtn.addEventListener('click', async () => {
@@ -841,13 +787,12 @@ parseBtn.addEventListener('click', () => {
       ? `Loaded ${currentMoves.length} moves.`
       : 'Loaded FEN position.';
     syncUrlHash(true);
-    const selectedModel = getSelectedModel();
-    if (!(runner.isModelLoaded() && runner.getCurrentModel() === selectedModel)) {
-      void runner.isModelCached(selectedModel).then((cached) => {
-        cachedModelMap[selectedModel] = cached;
+    if (!runner.isModelLoaded()) {
+      void runner.isModelCached().then((cached) => {
+        isCached = cached;
         refreshDownloadButton();
         if (!cached) showDownloadRequiredCallout();
-        else outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain move.`;
+        else outputEl.textContent = `${MODEL_NAME} is cached. Click Explain move.`;
       });
     } else {
       outputEl.textContent = 'Click Explain move to analyze.';
@@ -895,9 +840,8 @@ explainBtn.addEventListener('click', async () => {
     const level = currentLevel;
     const detail = getSelectedDetail();
     const sel = moveSelect.value;
-    const modelKey = getSelectedModel();
 
-    const ready = await ensureModelReady(modelKey);
+    const ready = await ensureModelReady();
     // If user is on an instant preset with matching defaults, render immediately in <100 ms.
     if (!ready && isMatchingActivePreset() && activePreset) {
       selectInstantPreset(activePreset, false);
@@ -905,7 +849,7 @@ explainBtn.addEventListener('click', async () => {
     }
 
     setVerdictBadge('Analyzing...');
-    sourceBadgeEl.textContent = `Live · ${ready ? MODEL_UI_LABELS[modelKey].short : 'Stockfish'}`;
+    sourceBadgeEl.textContent = `Live · ${ready ? MODEL_NAME : 'Stockfish'}`;
     statusEl.textContent = 'Running Stockfish evaluation...';
     let position: Omit<ClaimContext, 'facts' | 'verdict'> & { verdict?: Verdict };
 
@@ -1016,21 +960,12 @@ window.addEventListener('hashchange', () => {
 
 refreshDownloadButton();
 
-void Promise.all([
-  runner.isModelCached('2B'),
-  runner.isModelCached('0.8B'),
-]).then(([cached2B, cached08B]) => {
-  cachedModelMap['2B'] = cached2B;
-  cachedModelMap['0.8B'] = cached08B;
-  if (!userChangedModel) {
-    // Visitors who already have only the larger model keep it
-    modelSelect.value = cached2B && !cached08B ? '2B' : '0.8B';
-  }
+void runner.isModelCached().then((cached) => {
+  isCached = cached;
   refreshDownloadButton();
   if (outputEl.querySelector('.output-callout')) {
-    const selectedModel = getSelectedModel();
-    if (cachedModelMap[selectedModel]) {
-      outputEl.textContent = `${MODEL_UI_LABELS[selectedModel].short} is cached. Click Explain move.`;
+    if (isCached) {
+      outputEl.textContent = `${MODEL_NAME} is cached. Click Explain move.`;
     } else {
       showDownloadRequiredCallout();
     }

@@ -1,7 +1,7 @@
 /** The steps of one explanation: load the model, write the text, check it, save it and show it. */
 
 import type { ModelRunner } from '../runtime/modelRunner.js';
-import { SMALL_MODEL_TEXT } from '../runtime/modelShards.js';
+import { MODEL_NAME } from '../runtime/modelShards.js';
 import { describeError, formatFriendlyError, isModelBlocked, relaxedSimdMessage } from '../runtime/platform.js';
 import type { GenerationMetrics } from '../runtime/tokenStream.js';
 import { saveSettings } from '../storage/settings.js';
@@ -22,7 +22,7 @@ import { cancelLocalPreEval, reviewedScoresOf, stockfish } from './evaluation.js
 import { isNearBottom } from './helpers.js';
 import { getPromptBuilderModule, updateSettingsModelCard } from './modelAccess.js';
 import { checkModelBanner } from './modelBanner.js';
-import { type CoachLevel, type ModelSize, panel } from './state.js';
+import { type CoachLevel, panel } from './state.js';
 import { createStreamView } from './streamView.js';
 import {
   announce,
@@ -38,7 +38,6 @@ import {
   setRatingVoteState,
   setRestingStatus,
   setStatusIndicator,
-  syncShellBannerClasses,
 } from './view.js';
 
 export const EXPLANATION_LEVEL: CoachLevel = 'club';
@@ -52,7 +51,6 @@ export interface ExplanationRun {
   /** No move is selected, so the text is about the position. */
   isPositionMode: boolean;
   detail: 'short' | 'long';
-  model: ModelSize;
   cacheKey: string;
   temperature: number;
   /** Nothing can be shown before the model is ready, so the reading area tells how far it is. */
@@ -127,7 +125,6 @@ export function applyCachedEntryToUi(
     text: entry.text,
     level: EXPLANATION_LEVEL,
     detail: (entry.detail === 'long' ? 'long' : 'short') as 'short' | 'long',
-    model: (entry.modelKey === '0.8B' ? '0.8B' : '2B') as ModelSize,
   };
   panel.currentVote = entry.vote ?? null;
   panel.hasLongerText = panel.lastExplanation.detail === 'long' || walkOn(moveCtx, entry, entry.text, entry.verdict).length > 0;
@@ -140,32 +137,9 @@ export function applyCachedEntryToUi(
   }
 }
 
-/** Shows why the explanation failed, and offers 0.8B when the 2B model does not fit. */
+/** Shows why the explanation failed. */
 export function showExplanationError(err: unknown): void {
-  const rawMsg = describeError(err);
-  const friendly = formatFriendlyError(rawMsg, 'generate');
-  renderErrorState(`Could not finish explanation: ${friendly.message}`);
-  if (!friendly.suggest08B || panel.currentSettings.modelSize !== '2B') return;
-  const isQuotaErr = /QuotaExceededError|storage is full|Cannot write past|not enough space|no space|disk is full/i.test(
-    rawMsg
-  );
-  const modelTitle = document.getElementById('model-banner-title');
-  if (modelTitle) modelTitle.textContent = 'Switch to 0.8B recommended';
-  const modelDesc = document.getElementById('model-banner-desc');
-  if (modelDesc) {
-    modelDesc.textContent = isQuotaErr
-      ? `Second 2B ran into a browser storage limit on this drive. Switch to the lighter model ${SMALL_MODEL_TEXT}.`
-      : `Second 2B hit a browser memory limit on this device. Switch to the lighter model ${SMALL_MODEL_TEXT}.`;
-  }
-  ui.btnDownloadModel.style.display = 'none';
-  ui.modelBanner.style.display = 'flex';
-  ui.modelBannerDeviceNote.style.display = 'flex';
-  ui.modelBannerDeviceNote.classList.add('is-error');
-  ui.modelBannerDeviceText.textContent = isQuotaErr
-    ? `Storage limit reached on 2B. Switch to ${SMALL_MODEL_TEXT} instead.`
-    : `Memory limit reached on 2B. Switch to ${SMALL_MODEL_TEXT} instead.`;
-  ui.btnSwitch08b.style.display = 'inline-flex';
-  syncShellBannerClasses();
+  renderErrorState(`Could not finish explanation: ${formatFriendlyError(describeError(err), 'generate')}`);
 }
 
 /** Shows an error when this browser cannot run the model at all. Returns false when it can. */
@@ -198,22 +172,21 @@ function readVerdict(
   return classifyMoveVerdict(evalBefore, evalAfter, mover, moveCtx.moveUci, moveCtx.fenAfter);
 }
 
-/** Loads the model of this run. */
+/** Loads the model for this run. */
 export async function loadModelForRun(run: ExplanationRun, runner: ModelRunner): Promise<void> {
-  const isLoaded = () => runner.isModelLoaded() && runner.getCurrentModel() === run.model;
-  const hadWarmup = Boolean(panel.warmupPromise && panel.warmupTargetModel === run.model);
+  const hadWarmup = Boolean(panel.warmupPromise);
   if (hadWarmup) {
     await panel.warmupPromise;
     if (!isCurrentRun(run)) return;
   }
-  if (!isLoaded()) {
+  if (!runner.isModelLoaded()) {
     if (hadWarmup && panel.lastWarmupError) throw panel.lastWarmupError;
-    await runner.loadModel(run.model, (progress) => {
+    await runner.loadModel((progress) => {
       // The evaluation can fail while the model still loads: keep that error on screen
       if (!isCurrentRun(run) || run.abortController.signal.aborted) return;
       if (progress.phase !== 'downloading' && progress.phase !== 'loading') return;
       const percent = Math.max(0, Math.min(100, Math.round(progress.percent)));
-      if (run.waitsForModel) renderLoadingState(`Loading ${run.model} (${percent}%)...`);
+      if (run.waitsForModel) renderLoadingState(`Loading the model (${percent}%)...`);
       setStatusIndicator(`Loading ${percent}%`, 'busy');
     });
   }
@@ -298,7 +271,7 @@ const readWalk = ({ fenBefore, fenAfter, moveUci }: MoveContext, { evalBefore, e
   fenAfter && moveUci && evalBefore && evalAfter && verdict ? { move: { fenBefore, fenAfter, uci: moveUci }, verdict, before: evalBefore, after: evalAfter, shown } : null;
 
 /** The moves that Stockfish expects next, in words. Empty when there is nothing to add to the short text. */
-export function walkOn(context: MoveContext, evals: Scores, shown: string, verdict?: string): Walk[] {
+function walkOn(context: MoveContext, evals: Scores, shown: string, verdict?: string): Walk[] {
   if (!context.moveUci) return evals.evalBefore ? walkPosition(context.fenBefore, evals.evalBefore, shown) : [];
   const input = readWalk(context, evals, shown, verdict);
   return input ? walkMove(input) : [];
@@ -411,7 +384,7 @@ export async function saveAndShowExplanation(
   written: WrittenExplanation,
   { evalBefore, evalAfter }: MoveEvals
 ): Promise<void> {
-  const { moveCtx, isPositionMode, detail, model, cacheKey } = run;
+  const { moveCtx, isPositionMode, detail, cacheKey } = run;
   const { text, prompt, verdict } = written;
   const id = `exp_${Date.now()}`;
   // A saved text would keep the model from writing this one later
@@ -425,7 +398,7 @@ export async function saveAndShowExplanation(
     gameId: panel.currentPageState?.gameId,
     level: EXPLANATION_LEVEL,
     detail,
-    modelKey: model,
+    modelKey: MODEL_NAME,
     prompt,
     text,
     verdict: verdict?.verdict,
@@ -451,7 +424,6 @@ export async function saveAndShowExplanation(
     text,
     level: EXPLANATION_LEVEL,
     detail,
-    model,
     isStandIn: run.isStandIn,
   };
   panel.currentVote = null;

@@ -528,7 +528,6 @@ export function syncActionControls(): void {
   ) {
     ui.btnMoreDetail.disabled = false;
   }
-  ui.settingModel.disabled = lockModelSettings;
   if (ui.settingWebGpu) ui.settingWebGpu.disabled = lockModelSettings;
   ui.btnDeleteModel.disabled = lockModelSettings || ui.deleteConfirmRow.style.display !== 'none';
   syncShellBannerClasses();

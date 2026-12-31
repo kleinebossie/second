@@ -14,7 +14,7 @@ Stockfish and the language model run on your device, in WebAssembly or WebGPU in
 
 Second makes four types of network requests:
 
-1. **Model download (`huggingface.co`, `hf.co`):** After you click Download, Second fetches the model (about 510 MB for `0.8B`, about 1.2 GB for `2B`) and stores it in your browser.
+1. **Model download (`huggingface.co`, `hf.co`):** After you click Download, Second fetches the model (about 510 MB) and stores it in your browser.
 2. **Lichess game check (`lichess.org/game/export/...`):** When you open a Lichess game, Second asks Lichess if the game has ended. For finished games it also reads the moves, player names, and opening. The request normally comes from the Lichess page. If that page does not answer, the side panel sends it. In both cases your browser can include your Lichess cookies. Second does not read those cookies.
 3. **Chess.com game check (`www.chess.com/callback/live/game/...`, `www.chess.com/callback/daily/game/...`):** When you open a Chess.com game, Second asks Chess.com if the game has ended using the same address the Chess.com board itself loads. This request is always sent from the open Chess.com page, never from the side panel. Your browser can include your Chess.com cookies, as with any request on that site. Second does not read those cookies. From finished games it reads the moves, player names, and the result.
 4. **Lichess Cloud Eval (`lichess.org/api/cloud-eval`):** Sends the board position to Lichess to look up an evaluation, including when the board is on Chess.com. It sends the position only, with no player names and no game link. This is on by default. If you turn it off in Settings, Second uses only local Stockfish.

@@ -6,7 +6,7 @@
  * 124 kB wllama runtime chunk on locked or non-Lichess tabs.
  */
 
-import { MODEL_SHARDS, MODEL_SIZE_MB } from './modelShards.js';
+import { MODEL_NAME, MODEL_SIZE_MB, MODEL_URL } from './modelShards.js';
 import {
   detectWindows32Bit,
   isFirefox,
@@ -37,13 +37,6 @@ export interface ModelConfig {
   name: string;
   approxSizeMB: number;
   url: string;
-  shards: string[];
-  /**
-   * True ONLY for GGUF exports known to declare `qwen35.nextn_predict_layers > 0`
-   * without shipping the corresponding `blk.<last>.nextn.*` tensors.
-   * Future models with real MTP layers leave this false so OPFS weights are never mutated.
-   */
-  needsMtpHeaderPatch?: boolean;
   /**
    * 'qwen-chatml' uses raw formatted ChatML prefill (exact Second-1.0 fine-tune parity);
    * 'auto' delegates formatting to the GGUF's embedded tokenizer.chat_template via createChatCompletion.
@@ -55,26 +48,12 @@ export interface ModelConfig {
   stopTokens?: string[];
 }
 
-export const MODEL_CONFIGS = {
-  '2B': {
-    name: 'Second-1.2-2B',
-    approxSizeMB: MODEL_SIZE_MB['2B'],
-    url: MODEL_SHARDS['2B'][0],
-    shards: [...MODEL_SHARDS['2B']],
-    needsMtpHeaderPatch: true,
-    chatFormat: 'qwen-chatml',
-  } as ModelConfig,
-  '0.8B': {
-    name: 'Second-1.2-0.8B (Fast / Low Memory)',
-    approxSizeMB: MODEL_SIZE_MB['0.8B'],
-    url: MODEL_SHARDS['0.8B'][0],
-    shards: [...MODEL_SHARDS['0.8B']],
-    needsMtpHeaderPatch: true,
-    chatFormat: 'qwen-chatml',
-  } as ModelConfig,
+export const MODEL: ModelConfig = {
+  name: MODEL_NAME,
+  approxSizeMB: MODEL_SIZE_MB,
+  url: MODEL_URL,
+  chatFormat: 'qwen-chatml',
 };
-
-export type ModelKey = keyof typeof MODEL_CONFIGS;
 
 // The smallest module with a Relaxed SIMD instruction (i8x16.relaxed_swizzle), as in @wllama/wllama
 const WASM_RELAXED_SIMD_PROBE = new Uint8Array([
@@ -371,84 +350,62 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
 }
 
 /**
- * Computes the exact wllama OPFS cache key for a shard URL (`${sha1(url)}_${basename}`).
+ * Computes the exact wllama OPFS cache key for a model URL (`${sha1(url)}_${basename}`).
  */
-export async function computeWllamaOpfsKey(shardUrl: string): Promise<string> {
-  const hashBuf = await crypto.subtle.digest('SHA-1', textEncoder.encode(shardUrl));
+export async function computeWllamaOpfsKey(url: string): Promise<string> {
+  const hashBuf = await crypto.subtle.digest('SHA-1', textEncoder.encode(url));
   const hashHex = Array.from(new Uint8Array(hashBuf))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
-  return `${hashHex}_${shardUrl.split('/').pop()}`;
+  return `${hashHex}_${url.split('/').pop()}`;
 }
 
-/** Lists cached files of models this version no longer offers. Older versions of Second used other URLs. */
+/** Lists cached files of the models of older versions, also unfinished downloads. They have other URLs. */
 async function listObsoleteModelFiles(): Promise<{ cacheDir: FileSystemDirectoryHandle; names: string[] }> {
   const root = await navigator.storage.getDirectory();
   const cacheDir = await root.getDirectoryHandle('cache', { create: false });
-  const current = await Promise.all(Object.values(MODEL_SHARDS).flat().map(computeWllamaOpfsKey));
+  const current = await computeWllamaOpfsKey(MODEL_URL);
   const names: string[] = [];
   for await (const name of (cacheDir as any).keys()) {
     // Metadata files are named `__metadata__<key>` and `__metadata____partial__<key>`
-    if (!current.some((key) => name.endsWith(key))) names.push(name);
+    if (!name.endsWith(current)) names.push(name);
   }
   return { cacheDir, names };
 }
 
-/** True when a model of an older version (of this size, if given) is still on disk, so this person already used Second. */
-export async function hasObsoleteModelFiles(size?: ModelKey): Promise<boolean> {
+/** True when a model of an older version is still on disk, so this person already used Second. */
+export async function hasObsoleteModelFiles(): Promise<boolean> {
   try {
     const { names } = await listObsoleteModelFiles();
-    return names.some(
-      (name) => name.endsWith('.gguf') && !name.startsWith('__metadata__') && (!size || name.includes(`-${size}-`))
-    );
+    return names.some((name) => name.endsWith('.gguf') && !name.startsWith('__metadata__'));
   } catch {
     return false;
   }
 }
 
-/** Runs a cleanup of model files, except while another window is downloading: it would delete finished parts of that download. */
-async function cleanUpModelFiles(task: () => Promise<void>): Promise<void> {
+/**
+ * Deletes files of older models. Without this they (about 1.2 GB for the old 2B model) stay on disk forever after an
+ * update. Does nothing while another window is downloading: it would delete finished parts of that download.
+ */
+export async function removeObsoleteModelFiles(): Promise<void> {
+  const remove = async () => {
+    const { cacheDir, names } = await listObsoleteModelFiles();
+    for (const name of names) await cacheDir.removeEntry(name).catch(() => {});
+  };
   try {
-    await withModelFileLock('second-opfs-model-io', task, { ifAvailable: true });
+    await withModelFileLock('second-opfs-model-io', remove, { ifAvailable: true });
   } catch {
     // no OPFS, nothing cached yet, or the files are in use
   }
 }
 
-/** Deletes a download of another model that was never finished, so it cannot take the space for this one. */
-export function removeUnfinishedModelFiles(keep: ModelKey): Promise<void> {
-  return cleanUpModelFiles(async () => {
-    const root = await navigator.storage.getDirectory();
-    const cacheDir = await root.getDirectoryHandle('cache', { create: false });
-    for (const other of (Object.keys(MODEL_CONFIGS) as ModelKey[]).filter((key) => key !== keep)) {
-      if ((await probeModelCachedInOpfs(other)) !== false) continue;
-      const keys = await Promise.all(MODEL_SHARDS[other].map(computeWllamaOpfsKey));
-      const names: string[] = [];
-      for await (const name of (cacheDir as any).keys()) {
-        if (keys.some((key) => name.endsWith(key))) names.push(name);
-      }
-      for (const name of names) await cacheDir.removeEntry(name).catch(() => {});
-    }
-  });
-}
-
-/** Deletes files of older models. Without this they (about 1.2 GB for 2B) stay on disk forever after an update. */
-export function removeObsoleteModelFiles(): Promise<void> {
-  return cleanUpModelFiles(async () => {
-    const { cacheDir, names } = await listObsoleteModelFiles();
-    for (const name of names) await cacheDir.removeEntry(name).catch(() => {});
-  });
-}
-
 /**
- * Lightweight OPFS check verifying all expected shards exist and match `originalSize`
+ * Lightweight OPFS check verifying that the model file exists and matches `originalSize`
  * without importing `@wllama/wllama`. Returns `null` if OPFS is unavailable (e.g., Node/jsdom tests)
  * so callers can fall back to `ModelRunner.isModelCached()`.
  */
-export async function probeModelCachedInOpfs(modelKey: ModelKey): Promise<boolean | null> {
-  const config = MODEL_CONFIGS[modelKey];
-  if (!config) return false;
-  // If browser enables Cross-Origin Storage (wllama 4.0 COSBackend), shard bytes live outside OPFS -> delegate
+export async function probeModelCachedInOpfs(): Promise<boolean | null> {
+  // If browser enables Cross-Origin Storage (wllama 4.0 COSBackend), the file lives outside OPFS -> delegate
   if (typeof navigator !== 'undefined' && 'crossOriginStorage' in navigator && (navigator as any).crossOriginStorage) {
     return null;
   }
@@ -461,40 +418,29 @@ export async function probeModelCachedInOpfs(modelKey: ModelKey): Promise<boolea
     return null;
   }
 
+  let opfsRoot: FileSystemDirectoryHandle;
   try {
-    const opfsRoot = await navigator.storage.getDirectory();
-    let cacheDir: FileSystemDirectoryHandle;
-    try {
-      cacheDir = await opfsRoot.getDirectoryHandle('cache', { create: false });
-    } catch {
-      return false;
-    }
-
-    const expectedShards = config.shards?.length ? config.shards : [config.url];
-    const checks = await Promise.all(
-      expectedShards.map(async (shardUrl) => {
-        try {
-          const key = await computeWllamaOpfsKey(shardUrl);
-          const [fileHandle, metaHandle] = await Promise.all([
-            cacheDir.getFileHandle(key),
-            cacheDir.getFileHandle(`__metadata__${key}`),
-          ]);
-          const [file, metaFile] = await Promise.all([fileHandle.getFile(), metaHandle.getFile()]);
-          const meta = JSON.parse(await metaFile.text());
-          return Boolean(
-            meta &&
-              meta.originalURL === shardUrl &&
-              typeof meta.originalSize === 'number' &&
-              meta.originalSize > 0 &&
-              file.size === meta.originalSize
-          );
-        } catch {
-          return false;
-        }
-      })
-    );
-    return checks.every(Boolean);
+    opfsRoot = await navigator.storage.getDirectory();
   } catch {
     return null;
+  }
+  try {
+    const cacheDir = await opfsRoot.getDirectoryHandle('cache', { create: false });
+    const key = await computeWllamaOpfsKey(MODEL_URL);
+    const [fileHandle, metaHandle] = await Promise.all([
+      cacheDir.getFileHandle(key),
+      cacheDir.getFileHandle(`__metadata__${key}`),
+    ]);
+    const [file, metaFile] = await Promise.all([fileHandle.getFile(), metaHandle.getFile()]);
+    const meta = JSON.parse(await metaFile.text());
+    return Boolean(
+      meta &&
+        meta.originalURL === MODEL_URL &&
+        typeof meta.originalSize === 'number' &&
+        meta.originalSize > 0 &&
+        file.size === meta.originalSize
+    );
+  } catch {
+    return false;
   }
 }

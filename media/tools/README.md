@@ -32,7 +32,7 @@ node check-firefox.mjs
 
 This installs the add-on in the installed Firefox with a new profile, opens the real sidebar and runs the same checks. Set `FIREFOX_PATH` to use another Firefox. On Ubuntu, where `firefox` starts the snap, use `FIREFOX_PATH=/snap/firefox/current/usr/lib/firefox/firefox`.
 
-To check a real explanation, download a model with the built extension and explain two moves with it (0.5 GB, or 1.2 GB with `2B`):
+To check a real explanation, download the model with the built extension and explain two moves with it (0.5 GB):
 
 ```bash
 EXT=/tmp/second-build node check-model.mjs

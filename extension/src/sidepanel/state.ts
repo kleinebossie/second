@@ -11,7 +11,6 @@ import type { BoardPageState, EngineEval, TabBadgeState } from '../types.js';
 import type { EngineBrief } from './engineBrief.js';
 
 export type CoachLevel = ExtensionSettings['level'];
-export type ModelSize = ExtensionSettings['modelSize'];
 
 export interface ExplanationRecord {
   id: string;
@@ -22,7 +21,6 @@ export interface ExplanationRecord {
   text: string;
   level: CoachLevel;
   detail: 'short' | 'long';
-  model: ModelSize;
   /** Code wrote it because the model was not ready. */
   isStandIn?: boolean;
 }
@@ -32,9 +30,8 @@ interface SessionState {
   modelRunnerInstance: ModelRunner | null;
   promptBuilderModulePromise: Promise<typeof import('../core/promptBuilder.js')> | null;
   inFlightCacheCheck: Promise<boolean> | null;
-  inFlightCacheModel: ModelSize | null;
   lastKnownModelCached: boolean;
-  /** True only after a cache check confirmed that the selected model is not on this device. */
+  /** True only after a cache check confirmed that the model is not on this device. */
   modelMissing: boolean;
   /** Without more to tell, there is no button for a longer text. */
   hasLongerText: boolean;
@@ -86,7 +83,6 @@ interface SessionState {
   isProbingDownload: boolean;
   webGpuRowShownInModalSession: boolean;
   warmupPromise: Promise<void> | null;
-  warmupTargetModel: ModelSize | null;
   warmupUnavailable: boolean;
   isWarmingModel: boolean;
 }
@@ -104,7 +100,6 @@ const freshSession = (): SessionState => ({
   modelRunnerInstance: null,
   promptBuilderModulePromise: null,
   inFlightCacheCheck: null,
-  inFlightCacheModel: null,
   lastKnownModelCached: false,
   modelMissing: false,
   hasLongerText: true,
@@ -151,7 +146,6 @@ const freshSession = (): SessionState => ({
   isProbingDownload: false,
   webGpuRowShownInModalSession: false,
   warmupPromise: null,
-  warmupTargetModel: null,
   warmupUnavailable: false,
   isWarmingModel: false,
 });

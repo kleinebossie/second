@@ -24,13 +24,11 @@ export type PageType = 'analysis' | 'study' | 'game' | 'puzzle' | 'other';
 
 export interface ExtensionSettings {
   level: 'beginner' | 'club';
-  modelSize: '2B' | '0.8B';
   cloudEval: boolean;
   autoExplain: boolean;
   /** E, L and C in the panel. Missing means on. */
   singleKeyShortcuts?: boolean;
   showBoardArrows: boolean;
-  modelSizeExplicit?: boolean;
   completedExplanationsCount?: number;
   reviewPromptDismissed?: boolean;
   /** Explanation counts at which the review prompt was shown (at most two entries). */
