@@ -5,6 +5,7 @@ import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { parseUci } from 'chessops/util';
 import { bare, escapeRe, findFalseLink, findFiller, findLostThread, findMixedSides, findNoSide, NOT_A_SQUARE, type Owners, SAN, type Side } from './coachFlow.js';
+import { findUnknownWords } from './coachWords.js';
 import { type CoachInput, formatNotes, notesOf, sentencesOf } from './coachNotes.js';
 import { findNextSlips, findShortSlips } from './coachSlips.js';
 import { withTurn } from './movePurpose.js';
@@ -435,6 +436,7 @@ export function checkNextText(input: CoachInput, walks: Walk[], text: string): s
     ...findFiller(text, allowed),
     ...findNoSide(text),
     ...findBadStyle(text, MAX_NEXT_WORDS),
+    ...findUnknownWords(text, allowed),
   ];
 }
 
@@ -463,5 +465,6 @@ export function checkCoachText(input: CoachInput, text: string): string[] {
     ...findFiller(text, source),
     ...findNoSide(text),
     ...findBadStyle(text),
+    ...findUnknownWords(text, input.source),
   ];
 }

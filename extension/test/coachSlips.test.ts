@@ -25,6 +25,12 @@ describe('slips in the short text', () => {
     ['who loses', 'White should have played d4, which keeps White clearly better and loses the exchange after Ree2.', { san: 'Bxa6', bestSan: 'd4' }],
     ['before its own move', 'Black should play Qg4 to grab a pawn before Qxh5 comes in.', { san: 'Qg4', source: 'The best move is Qg4, which wins a pawn, because Qxh5 comes next.' }],
     ['only survives', 'Take the knight with Nxe5 to stay in the game.', { san: 'Nxe5', source: 'White is up a pawn, but Black is winning.' }],
+    ['who loses', 'White should have played d4 to hit c5, which would lose the exchange after Bxe2.', { san: 'Bxa6', side: 'White', bestSan: 'd4', source: 'The best move is d4, which attacks the pawn on c5. After d4, Ree2 loses the exchange to Bxe2.' }],
+    ['side of Rxb2', 'Black can play Rf2+, and then White can just take on b2 with Rxb2.', { san: 'Kh2', side: 'White', bestSan: 'Rf1', source: 'It lets Black play Rf2+, which gives check and then takes the pawn on b2 with Rxb2 now that the king has left g1.' }],
+    ['loss as chance', 'By playing Rg8, Black misses a chance to grab a pawn.', { san: 'Rg8', bestSan: 'Qg4', source: 'The move Rg8 is an inaccuracy because it loses a pawn.' }],
+    ['from where', 'White can play c3 and chase the queen away from b6.', { san: 'Qd4', bestSan: 'Qa5', source: 'It lets White play c3, which chases the queen back to b6.' }],
+    ['White is not worse', 'Nc6 would have been better to keep White only slightly worse.', { san: 'c6', bestSan: 'Nc6', source: 'The best move is Nc6, although White is still slightly better.' }],
+    ['attack turned around', 'Black takes with Rxb3 since the queen was already targeting it.', { san: 'Bxd5', side: 'White', source: 'The queen on b3 was already under attack, and Black takes it with Rxb3.' }],
     ['starts with another', 'White misses a mate in 4 with Qd5 starting Ka4.', { san: 'Ka4', side: 'White', source: 'Ka4 misses a mate in 4, starting with Qd5.' }],
     ['lost Qa6', 'White should play Ne2, which would lose the queen after Qxa6.', { san: 'Ne2', side: 'White', source: 'The best move is Ne2. After Qa6, Black loses the queen and a knight to Qxa6.' }],
     ['allows, not stops', 'White should play Ne2, forbidding Qxa6 from taking the queen.', { san: 'Ne2', side: 'White', source: 'The best move is Ne2. After Qa6, Black loses the queen and a knight to Qxa6.' }],
@@ -84,6 +90,10 @@ describe('slips in the longer text', () => {
     ['takes another', 'White goes for the c5 pawn, which Black takes with Qxg5.', walkOf('White attacks the pawn on c5 with b4, and Black takes the pawn on g5 with Qxg5.', 'b4', 'Qxg5')],
     ['steps out of what', 'White plays b4, and Black steps out with Kf8.', walkOf('White gives a check with Bb4+, and Black steps out of the check with Kf8.', 'Bb4+', 'Kf8')],
     ['leading to a move', 'White plays Rd1, leading to Bh4.', walkOf('White plays Rd1, and Black plays Bh4.', 'Rd1', 'Bh4')],
+    ['two moves', 'White takes with Qxg6+ using Qf7.', walkOf('White takes the pawn on g6 with Qxg6+. Black blocks the check with Qf7.', 'Qxg6+', 'Qf7')],
+    ['king gives check', 'Black tries to check again with Kb8.', walkOf('White gives check with Rg7+, and Black steps out of the check with Kb8.', 'Rg7+', 'Kb8')],
+    ['no move f5', 'White takes on e5 with Bxe5, and Black plays f5.', walkOf('White takes the knight on e5 with Bxe5, and Black takes back with fxe5.', 'Bxe5', 'fxe5')],
+    ['wins the price', 'White plays Kh3 and threatens Rd5 to win a pawn.', walkOf('White plays Kh3 and threatens to win a rook for a pawn with Rd5.', 'Kh3')],
     ['invented try', 'White stops it with Qf3 when Black tries to push c5.', walkOf('White stops Black from playing c5 with Qf3.', 'Qf3')],
   ])('finds %s', (problem, text, walk) => {
     expect(findNextSlips(text, '', [walk])).toContain(problem);

@@ -105,6 +105,14 @@ describe('check of what the model says', () => {
     expect(checkCoachText(input, 'Bf4 develops the bishop. Bd3 is just as good and protects e4. White is slightly better.')).toEqual([]);
   });
 
+  it('accepts only words that exist', () => {
+    const text = 'Bf4 loses the attacked pawn on e4 to Bxe4. Bd3 would have protected it and kept White slightly better.';
+    expect(checkCoachText(MOVE, text)).toEqual([]);
+    expect(checkCoachText(MOVE, text.replace('attacked pawn', 'attacked roon'))).toContain('word roon');
+    expect(checkCoachText(MOVE, text.replace('protected it', 'keepSaving it'))).toContain('word keepSaving');
+    expect(checkCoachText(MOVE, text.replace('on e4 to', 'on 4 to'))).toContain('no square');
+  });
+
   it('knows which standing belongs to the move that was not played', () => {
     const input: CoachInput = { ...MOVE, source: `${MOVE.source.slice(0, -1)}. White is losing.`.replace('keeps White slightly better', 'would have kept White winning') };
     expect(checkCoachText(input, 'Bf4 loses the pawn on e4 to Bxe4. Bd3 would have kept White clearly better.')).toContain('standing of the other move White clearly better');
