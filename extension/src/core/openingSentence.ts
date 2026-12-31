@@ -414,11 +414,22 @@ async function isThreatLeft(start: Chess, line: string[], threat: NormalMove, lo
   return pv !== undefined && pv.moves[0] === makeUci(threat) && threatGain(again, threat, pv.moves) === loss;
 }
 
+/** The same capture is still possible and nothing new protects the target. Then the move at most answers with something else. */
+function isTargetLeft(start: Chess, line: string[], threat: NormalMove): boolean {
+  const { all } = followLine(start, line.slice(0, 2));
+  // Bh4+ Kd1 leaves the queen on b4 under attack
+  const pos = all[1]?.isCheck() ? all[2] : all[1];
+  const again = pos && withTurn(pos, opposite(start.turn));
+  if (!again || again.isCheck() || again.isEnd() || !again.isLegal(threat) || !start.board[start.turn].has(threat.to)) return false;
+  const isSame = again.board[start.turn].has(threat.to) && again.board.getRole(threat.to) === start.board.getRole(threat.to);
+  return isSame && isEnPrise(again, threat.to) && attackersOf(again, threat.to, start.turn).length <= attackersOf(start, threat.to, start.turn).length;
+}
+
 /** An attack on the queen that has to be answered. */
 const hitsQueen = (start: Chess, move: NormalMove): boolean => purposesOf(start, move).some(({ kind, text }) => kind === 'attacks' && text.startsWith('attacks the queen'));
 
 /** What a good move wins, stops, threatens or does, as a full sentence. Null when it only makes a normal move. */
-async function findDeed(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
+async function findDeed(san: string, move: PlayedMove, after: EngineEval, search: Search, isBetter = false): Promise<string | null> {
   const start = readFen(move.fenBefore);
   const next = readFen(move.fenAfter);
   const [pv] = after.pvs;
@@ -507,7 +518,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     // The attacked piece goes away with check, and what comes next says more
     if (played && next.isCheck() && threatMove.to === played.from) return null;
     if (played && loss && ONLY_PAWNS.test(loss) && hitsQueen(start, played)) return null;
-    const isReal = loss !== null && isRealThreat(withoutMove, threatMove) && !(await isThreatLeft(start, line, threatMove, loss, search));
+    const isReal = loss !== null && isRealThreat(withoutMove, threatMove) && (isBetter || !isTargetLeft(start, line, threatMove)) && !(await isThreatLeft(start, line, threatMove, loss, search));
     return isReal ? `${san} ${also}stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.` : null;
   };
   const stopped = await stops(threatPv !== undefined && chance - chanceOf(threatPv.score, mover) >= MIN_CHANCE);
@@ -612,7 +623,12 @@ function describeBest(move: PlayedMove, before: EngineEval, reply: EngineEval, i
   const others = [reply.pvs[0]?.moves ?? [], ...before.pvs.slice(1).map(({ moves }) => moves.slice(1))].flatMap((moves) => moves.filter((_, i) => i % 2 === 0).slice(0, 3));
   const isUsed = (from: Square, to: Square): boolean => others.some((uci) => uci.slice(0, 4) === makeSquare(from) + makeSquare(to));
   const plain = (isGood ? null : find(true)) ?? find(false);
-  const found = (plain && plain !== 'gives the king room to move' ? plain : null) ?? makesRoom(start, line, false, played) ?? plain ?? smallPurpose(start, best, isUsed) ?? makesRoom(start, line, true, played) ?? headsFor(start, line);
+  // Both ways to castle connect the rooks
+  const ownPurpose = (): string | null => {
+    const small = smallPurpose(start, best, isUsed);
+    return small !== null && played && small === smallPurpose(start, played, isUsed) ? null : small;
+  };
+  const found = (plain && plain !== 'gives the king room to move' ? plain : null) ?? makesRoom(start, line, false, played) ?? plain ?? ownPurpose() ?? makesRoom(start, line, true, played) ?? headsFor(start, line);
   const text = found && nameTrap(found, start, best);
   // More room is true, but it does not tell why the move is better
   return text && text !== 'gives check' && !text.endsWith('more room') ? `${makeSan(start, best)} ${text}` : undefined;
@@ -659,7 +675,7 @@ async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval
   }
   const next = start.clone();
   next.play(best);
-  const deed = await findDeed(san, { fenBefore: move.fenBefore, fenAfter: makeFen(next.toSetup()), uci: pv.moves[0] }, { ...before, pvs: [{ ...pv, moves: pv.moves.slice(1) }] }, search);
+  const deed = await findDeed(san, { fenBefore: move.fenBefore, fenAfter: makeFen(next.toSetup()), uci: pv.moves[0] }, { ...before, pvs: [{ ...pv, moves: pv.moves.slice(1) }] }, search, true);
   const stopped = /stops (White|Black)'s threat of ([^\s,]+?)(?:, which would win (.*))?\.$/.exec(deed ?? '');
   if (stopped) {
     const [, side, threat, gain] = stopped;

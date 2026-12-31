@@ -314,7 +314,7 @@ export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'u
   // 19. Rxf1 Bb5 takes a rook, but the piece that took it falls to a fork or a pin. The better move keeps what it takes.
   const afterMove = took > 0 && bestGain >= took ? outcomeOf(reply, balance(next, mover), mover) : null;
   const fallsAt = reply.moves.findIndex((m, i) => m.to === played.to && reply.all[i].turn !== mover);
-  if (afterMove && afterMove.gain <= -2 && isConvincing(afterMove) && fallsAt > 0 && fallsAt < afterMove.plies) {
+  if (afterMove && afterMove.gain <= -2 && !isEnPrise(next, played.to) && isConvincing(afterMove) && fallsAt > 0 && fallsAt < afterMove.plies) {
     return { kind: 'loses', text: `loses ${nameLoss(changes(reply, afterMove.plies, mover).pieces)}`, line: formatPlies(move.fenAfter, reply, afterMove.plies) };
   }
   // When the move wins something too, also at the end of a long line, only a much bigger win is worth a line
@@ -339,7 +339,10 @@ export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'u
       return moves[0] !== move.uci && gain !== null && settledGain(gain) < 1 && chanceOf(before.pvs[0].score, mover) - chanceOf(score, mover) < AS_GOOD;
     };
     if (promotions <= 0 && bestGain < 2 && before.pvs.slice(1).some(isAsGood)) return findThreat(move, start, best, reply);
-    const text = promotions > 0 ? 'misses a promotion' : `misses a chance to win ${nameLoss(negate(pieces))}`;
+    const won = nameLoss(negate(pieces));
+    // A pawn down, the pawn only makes material even
+    const isWonBack = had < 0 && had + bestGain <= 0 && !won.includes(' for ');
+    const text = promotions > 0 ? 'misses a promotion' : `misses a chance to win ${isWonBack ? 'back ' : ''}${won}`;
     return { kind: 'misses', text, line: formatPlies(move.fenBefore, best, afterBest.plies) };
   }
   return findThreat(move, start, best, reply);

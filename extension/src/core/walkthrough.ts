@@ -89,6 +89,9 @@ async function explainLine(line: Line, score: EngineScore | undefined, from: num
       const text = await openGoodMove(san, { fenBefore: makeFen(pos.toSetup()), fenAfter, uci: makeUci(move) }, after, search);
       // A check puts off every threat
       if (san.endsWith('+') && text?.includes(' stops ')) return null;
+      // Qxd1 Nf6+ does not win the queen: she falls in the trade that is still going on
+      const before = line.moves[i - 1];
+      if (before && capturedRole(line.all[i - 1], before) && /^\S+ wins /.test(text ?? '')) return null;
       // A move that was there already needs no preparation
       const idea = / prepares (\S+?)[,.]/.exec(text ?? '')?.[1];
       const later = line.moves[i + 2];

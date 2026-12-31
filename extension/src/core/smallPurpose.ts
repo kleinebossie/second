@@ -1,6 +1,6 @@
 /** What a quiet move does when it has no bigger purpose. Too small to explain a mistake, but better than nothing. */
 
-import { between, pawnAttacks } from 'chessops/attacks';
+import { between } from 'chessops/attacks';
 import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { NormalMove, Square } from 'chessops/types';
@@ -131,22 +131,10 @@ export function headsFor(start: Chess, uciMoves: string[]): string | null {
   const [first] = moves;
   if (!first || capturedRole(start, first) || ['pawn', 'king'].includes(roleAt(start, first.from))) return null;
   const i = moves.findIndex(({ from }, ply) => ply > 0 && ply % 2 === 0 && from === first.to);
-  if (i < 0 || moves.slice(1, i).some(({ to }) => to === first.to) || start.isLegal({ ...moves[i], from: first.from }) || moves[i].to === first.from) return null;
+  // A queen can go anywhere, so only her next move counts
+  if (i < 0 || (i > 2 && roleAt(start, first.from) === 'queen') || moves.slice(1, i).some(({ to }) => to === first.to) || start.isLegal({ ...moves[i], from: first.from }) || moves[i].to === first.from) return null;
   if (isEnPrise(withTurn(all[i], opposite(start.turn)), first.to) || all[i].isCheck() || capturedRole(all[i], moves[i])) return null;
   return `prepares ${makeSan(all[i], moves[i])}`;
-}
-
-/** "makes it harder for Black to play b5", when that push would attack a piece. */
-function hindersPush(start: Chess, { from, to }: NormalMove): string | null {
-  const [me, opponent] = [start.turn, opposite(start.turn)];
-  const passed = withTurn(start, opponent);
-  if (passed.isCheck() || squareFile(from) !== squareFile(to)) return null;
-  for (const square of pawnAttacks(me, to)) {
-    const isPush = [...start.board.pieces(opponent, 'pawn')].some((pawn) => squareFile(pawn) === squareFile(square) && passed.isLegal({ from: pawn, to: square }));
-    const isHit = [...pawnAttacks(opponent, square).intersect(start.board[me])].some((piece) => !['pawn', 'king'].includes(roleAt(start, piece)));
-    if (isPush && isHit && !pawnAttacks(opponent, square).intersects(start.board.pieces(me, 'pawn'))) return `makes it harder for ${opponent === 'white' ? 'White' : 'Black'} to play ${makeSquare(square)}`;
-  }
-  return null;
 }
 
 /** Follows the name of the move, like a purpose. Null when the board shows nothing. */
@@ -162,8 +150,6 @@ export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = is
     if (supported !== undefined) return `supports the pawn on ${makeSquare(supported)}`;
     const guarded = [...seenFrom(next, move.to).intersect(next.board[start.turn])].find((square) => ['knight', 'bishop', 'rook'].includes(roleAt(next, square)) && attackersOf(next, square, next.turn).length > 0);
     if (guarded !== undefined) return `adds protection to the ${nameAt(next, guarded)}`;
-    const push = hindersPush(start, move);
-    if (push) return push;
     const stopped = capturedRole(start, move) || next.isCheck() ? undefined : [...start.board.pieces(opposite(start.turn), 'pawn')].find((pawn) => squareInFront(pawn, opposite(start.turn)) === move.to);
     if (stopped !== undefined) return `blocks the pawn on ${makeSquare(stopped)}`;
     const taken = takesSquare(start, next, move, isUsed);

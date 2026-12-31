@@ -25,11 +25,11 @@ const MIN_CAUSE_WEIGHT = 2.05;
 /** Win chance that a threat has to be worth. */
 const MIN_THREAT = 5;
 /** Say these about the better move only when the played move does not do the same thing. */
-const GENERAL: PurposeKind[] = ['develops', 'castles', 'center', 'air', 'saves', 'storm', 'trade'];
+const GENERAL: PurposeKind[] = ['develops', 'castles', 'center', 'air', 'saves', 'storm', 'hinders', 'trade'];
 /** Every move does something like this, so it is no reason why a reply is strong. */
 export const COMMON_REPLIES: PurposeKind[] = ['answers', 'offers', 'saves', 'air', 'develops', 'castles', 'defends'];
 /** A line of moves does not end with one of these. */
-export const DULL: PurposeKind[] = ['saves', 'defends', 'air', 'develops', 'storm', 'castles', 'king walk', 'file', 'answers', 'offers', 'center'];
+export const DULL: PurposeKind[] = ['saves', 'defends', 'air', 'develops', 'storm', 'hinders', 'castles', 'king walk', 'file', 'answers', 'offers', 'center'];
 
 /** A threat that the other side carries out a few moves later was not stopped by move `i` of the line. */
 export function comesAnyway({ all, moves }: Line, i: number, proven: string): boolean {

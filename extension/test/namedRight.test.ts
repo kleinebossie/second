@@ -128,7 +128,7 @@ describe('what reviewers found wrong', () => {
   });
 
   it('says that a pawn move hinders the push of the other side', () => {
-    expect(smallOf('r1bqkbnr/1p1ppppp/p1p5/3P4/2B1PP2/8/PPP3PP/RNBQK1NR w KQkq - 0 6', 'a2a4')).toBe('makes it harder for Black to play b5');
+    expect(textsOf('r1bqkbnr/1p1ppppp/p1p5/3P4/2B1PP2/8/PPP3PP/RNBQK1NR w KQkq - 0 6', 'a2a4')).toContain('makes it harder for Black to play b5');
   });
 
   it('gives up the pair of bishops', () => {
@@ -141,8 +141,8 @@ describe('what reviewers found wrong', () => {
   });
 
   it('names the push that is stopped, not a bishop that could go there too', () => {
-    expect(smallOf('rnbqkb1r/ppp3pp/5n2/3p1P2/3Pp1P1/8/PPP2PBP/RNBQK1NR b KQkq - 0 6', 'h7h6')).toBe('makes it harder for White to play g5');
-    expect(smallOf('r1b1k2r/1pqnbppp/2p2n2/p3p1B1/2B1P3/P1N2N2/1PP2PPP/R2Q1RK1 w kq - 0 10', 'a3a4')).toBe('makes it harder for Black to play b5');
+    expect(textsOf('rnbqkb1r/ppp3pp/5n2/3p1P2/3Pp1P1/8/PPP2PBP/RNBQK1NR b KQkq - 0 6', 'h7h6')).toContain('makes it harder for White to play g5');
+    expect(textsOf('r1b1k2r/1pqnbppp/2p2n2/p3p1B1/2B1P3/P1N2N2/1PP2PPP/R2Q1RK1 w kq - 0 10', 'a3a4')).toContain('makes it harder for Black to play b5');
   });
 
   it('names the pawn that a rook attacks from the seventh rank', () => {
@@ -161,5 +161,19 @@ describe('what reviewers found wrong', () => {
     const line = 'e3e7 a7a5 g1f2 b5b4 e7a7 g4f4 a7a5 f4e4'.split(' ');
     const told = walkPosition(fen, { fen, depth: 16, source: 'local', pvs: [{ moves: line, score: { type: 'cp', value: 350 } }] }, "The best move is Re7. Black's best reply is a5.").map(({ text }) => text).join(' ');
     expect(told).toContain('takes the pawn on a5 with Rxa5');
+  });
+
+  it('gives a check no other purpose than the check', () => {
+    expect(textsOf('8/6k1/1P1R4/P4p2/4p3/4K2p/1r6/8 w - - 0 54', 'd6d7').join()).not.toContain('seventh rank');
+  });
+
+  it('says that a pawn stops the push that would hit a piece', () => {
+    expect(textsOf('r1b2rk1/b1q2ppp/p3pn2/3p4/3N4/2N1P3/PPP2PPP/R1BQK2R w KQ - 5 14', 'f2f4')[0]).toBe('makes it harder for Black to play e5');
+  });
+
+  it('calls no trade a loss', () => {
+    const start = readFen('r2q1rk1/ppp2ppp/2n3b1/2b1p3/2P1N3/5NP1/PP3PBP/R1BQR1K1 b - - 0 11')!;
+    const best = followLine(start, 'd8d1 e4f6 g7f6 e1d1 a8d8 c1h6'.split(' '));
+    expect(outcomeOf(best, balance(start, 'black'), 'black')?.gain).toBe(3);
   });
 });

@@ -76,7 +76,7 @@ describe('findMoveReason', () => {
   it('names what the better move wins', () => {
     // 2... Qxd5 takes the pawn back, 2... a6 does not
     const reason = reasonOf('e4 d5 exd5 a6', [cp(-10), 'd8d5 b1c3 d5a5 d2d4'], [cp(90), 'd2d4 g8f6 c2c4 e7e6']);
-    expect(reason).toEqual({ kind: 'misses', text: 'misses a chance to win a pawn', line: '2... Qxd5' });
+    expect(reason).toEqual({ kind: 'misses', text: 'misses a chance to win back a pawn', line: '2... Qxd5' });
   });
 
   it('does not count a pawn that the other side can take back', () => {

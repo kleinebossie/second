@@ -12,7 +12,7 @@ import { backwardPawns, fileSquares, isolatedPawns, isStrongSquare, kingShield, 
 
 export type PurposeKind =
   | 'mate threat' | 'attacks' | 'fork' | 'hits pinned' | 'pins' | 'wins' | 'takes' | 'trade' | 'offers' | 'defends' | 'saves' | 'castles' | 'develops' | 'file' | 'seventh'
-  | 'outpost' | 'center' | 'passed' | 'break' | 'behind' | 'blocks' | 'aims' | 'weak pawn' | 'opens' | 'storm' | 'king walk' | 'air' | 'plan'
+  | 'hinders' | 'outpost' | 'center' | 'passed' | 'break' | 'behind' | 'blocks' | 'aims' | 'weak pawn' | 'opens' | 'storm' | 'king walk' | 'air' | 'plan'
   | 'sacrifice' | 'answers' | 'leaves' | 'blocks own' | 'own king' | 'own pawns' | 'own bishops' | 'misplaces' | 'slow';
 
 export interface Purpose {
@@ -249,7 +249,7 @@ const takesFile: Rule = ({ before, after, move, me, role, captured, isSafe, isCa
 
 /** A pawn that nobody protects there says more than the rank. */
 const reachesSeventh: Rule = ({ move, after, me, role, captured, isSafe, newTargets: [target] }) =>
-  role === 'rook' && !captured && isSafe && rowFor(move.to, me) === 6 && rowFor(move.from, me) !== 6
+  role === 'rook' && !captured && isSafe && !after.isCheck() && rowFor(move.to, me) === 6 && rowFor(move.from, me) !== 6
     ? { kind: 'seventh', weight: target !== undefined && seenFrom(after, move.to).has(target) ? 2 : 2.2, text: `gets the rook to the ${me === 'white' ? 'seventh' : 'second'} rank` }
     : null;
 
@@ -276,6 +276,18 @@ const pawnBreak: Rule = ({ after, move, me, opponent, role, captured }) => {
   if (piece !== undefined && attackersOf(after, move.to, me).length > 0) return { kind: 'break', weight: 2.2, text: `attacks the ${nameAt(after, piece)}`, square: piece };
   const [hit] = pawnAttacks(me, move.to).intersect(after.board.pieces(opponent, 'pawn'));
   return hit === undefined ? null : { kind: 'break', weight: 1.8, text: `challenges the pawn on ${makeSquare(hit)}`, square: hit };
+};
+
+/** 14. f4 "makes it harder for Black to play e5", when that push would attack a piece. */
+const hindersPush: Rule = ({ before, me, opponent, move: { to }, role, captured }) => {
+  const passed = withTurn(before, opponent);
+  if (role !== 'pawn' || captured || passed.isCheck()) return null;
+  for (const square of pawnAttacks(me, to)) {
+    const isPush = [...before.board.pieces(opponent, 'pawn')].some((pawn) => squareFile(pawn) === squareFile(square) && passed.isLegal({ from: pawn, to: square }));
+    const isHit = [...pawnAttacks(opponent, square).intersect(before.board[me])].some((piece) => !['pawn', 'king'].includes(roleAt(before, piece)));
+    if (isPush && isHit && !pawnAttacks(opponent, square).intersects(before.board.pieces(me, 'pawn'))) return { kind: 'hinders', weight: 1.65, text: `makes it harder for ${opponent === 'white' ? 'White' : 'Black'} to play ${makeSquare(square)}`, square };
+  }
+  return null;
 };
 
 const pawnSpace: Rule = ({ before, after, move, me, opponent, role, captured, isSafe }) => {
@@ -325,6 +337,8 @@ const pressure: Rule = ({ before, after, move, me, opponent, role, isSafe, isCas
   const nearKing = kingAttacks(after.board.kingOf(opponent)!);
   const aimed = fresh.find((square) => nearKing.has(square) && attackersOf(after, square, me).length >= 2);
   if (aimed !== undefined) return { kind: 'aims', weight: 2, text: `adds pressure on ${makeSquare(aimed)}, next to the king`, square: aimed };
+  // A check is played for the check
+  if (after.isCheck()) return null;
   const weak = [...isolatedPawns(after, opponent), ...backwardPawns(after, opponent)].find((square) => fresh.includes(square) && attackersOf(after, square, me).length >= attackersOf(after, square, opponent).length);
   return weak === undefined ? null : { kind: 'weak pawn', weight: 1.6, text: `puts pressure on the weak pawn on ${makeSquare(weak)}`, square: weak };
 };
@@ -344,11 +358,11 @@ const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, is
   const king = after.board.kingOf(me)!;
   // A king that can step up already has room
   const hasRoom = [...kingAttacks(king).diff(before.board[me])].some((square) => rowFor(square, me) === 1 && attackersOf(before, square, opponent).length === 0);
-  const givesAir = role === 'pawn' && !hasRoom && !captured && !isEndgame && rowFor(king, me) === 0 && kingAttacks(king).has(move.from) && ![3, 4].includes(squareFile(king)) && attackersOf(after, move.from, opponent).length === 0;
+  const givesAir = role === 'pawn' && Math.abs(move.to - move.from) === 8 && !hasRoom && !captured && !isEndgame && rowFor(king, me) === 0 && kingAttacks(king).has(move.from) && ![3, 4].includes(squareFile(king)) && attackersOf(after, move.from, opponent).length === 0;
   return givesAir ? { kind: 'air', weight: 1.2, text: 'gives the king room to move' } : null;
 };
 
-const RULES = [captures, sacrifices, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, blocksCheck, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, pawnSpace, opensBishop, blocksPawn, getsBehind, pressure, kingMoves];
+const RULES = [captures, sacrifices, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, blocksCheck, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, hindersPush, pawnSpace, opensBishop, blocksPawn, getsBehind, pressure, kingMoves];
 
 function apply(rules: Rule[], pos: Chess, move: NormalMove): Purpose[] {
   if (!pos.board.has(move.from)) return [];
