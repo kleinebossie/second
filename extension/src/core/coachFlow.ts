@@ -8,8 +8,10 @@ export const SAN = '(?<![A-Za-z0-9])(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]
 export const bare = (san: string): string => san.replace(/[+#]+$/, '');
 export const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\=#-]/g, '\\$&');
 const splitSentences = (text: string): string[] => text.split(/(?<=[.!?])\s+/);
+/** "that d5 pawn": the name of a square, not a move. */
+export const NOT_A_SQUARE = '(?! (?:pawn|square|knight|bishop|rook|queen)\\b)';
 /** The moves of a text. A square such as "the pawn on e5" is no move. */
-const findMoves = (text: string) => [...text.matchAll(new RegExp(`(?<!\\b(?:on|pawn|square|hits?|hitting|attack|attacks|attacking|challenges?|challenging|targets?|targeting|defends?|defending|protects?|protecting|controls?) )(?:${SAN})(?! (?:pawn|square|knight|bishop|rook|queen)\\b)`, 'g'))].map(({ 0: san, index }) => ({ san: bare(san), at: index }));
+const findMoves = (text: string) => [...text.matchAll(new RegExp(`(?<!\\b(?:on|pawn|square|away|hits?|hitting|attack|attacks|attacking|challenges?|challenging|targets?|targeting|defends?|defending|protects?|protecting|controls?) )(?:${SAN})${NOT_A_SQUARE}`, 'g'))].map(({ 0: san, index }) => ({ san: bare(san), at: index }));
 
 /** Remarks without chess in them. */
 const FILLER_RE = new RegExp(

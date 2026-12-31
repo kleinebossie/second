@@ -4,7 +4,7 @@ import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { parseUci } from 'chessops/util';
-import { bare, escapeRe, findFalseLink, findFiller, findLostThread, findMixedSides, findNoSide, type Owners, SAN, type Side } from './coachFlow.js';
+import { bare, escapeRe, findFalseLink, findFiller, findLostThread, findMixedSides, findNoSide, NOT_A_SQUARE, type Owners, SAN, type Side } from './coachFlow.js';
 import { type CoachInput, formatNotes, notesOf, sentencesOf } from './coachNotes.js';
 import { withTurn } from './movePurpose.js';
 import type { Walk } from './walkthrough.js';
@@ -22,7 +22,7 @@ const THEMES: Record<string, RegExp> = {
   fork: /\bfork|at once|at the same time|\bboth\b|double attack/i,
   skewer: /\bskewer/i,
   threat: /\bthreat|\bwants? to\b|\bis (about|ready) to\b|was going to|\bwant(s|ed)\b|\bprevent|\bstops?\b|\baims? to\b/i,
-  attack: /\battack|\bhit(s|ting)?\b|\bchas|\bharass|\bpressur|\btarget|\bgo(es|ing)? after|\bkick|under fire|\bdriv(e|es|ing)\b|\bnibbl|\beyeing|\baims? at/i,
+  attack: /\battack|\bhit(s|ting)?\b|\bchas|\bharass|\bpressur|\btarget|\bgo(es|ing)? after|\bkick|under fire|\bdriv(e|es|ing)\b|\bnibbl|\beyeing|\baims? at|\bchalleng/i,
   defend: /\bdefen[ds]|\bprotect|\bguard|\bcover|\bsupport/i,
   check: /\bcheck(s|ed|ing)?\b/i,
   mate: /\b(check)?mat(e|es|ed|ing)\b|#/i,
@@ -261,8 +261,8 @@ function findWrongOwners(text: string, input: CoachInput, owners: Owners): strin
       if (!subject || subject.index > 0 || (parts.length > 2 && !subject[0].endsWith(' plays'))) continue;
       const full = part.slice(subject[0].length);
       // "If Black plays Nc6, hxg4 wins a bishop": what comes after the comma is the answer
-      const rest = isIf && i > 0 ? full.split(', ')[0] : full;
-      for (const { 0: san, index } of rest.matchAll(new RegExp(`(?<! on )(?:${SAN})`, 'g'))) {
+      const rest = (isIf && i > 0 ? full.split(', ')[0] : full).split(/\b(?:they|both)\b/)[0];
+      for (const { 0: san, index } of rest.matchAll(new RegExp(`(?<! on )(?:${SAN})${NOT_A_SQUARE}`, 'g'))) {
         if (isWrong(subject[1], san) && !NOT_SUBJECT_RE.test(rest.slice(0, index))) problems.push(`subject ${subject[1]} ${san}`);
       }
     }
@@ -373,7 +373,7 @@ function findWrongOrder(text: string, walks: Walk[]): string[] {
   for (const [i, line] of names.entries()) {
     if (!text.includes(line.at(-1)!)) problems.push(`lost ${line.at(-1)}`);
     const others = new Set(names.flatMap((other, j) => (i === j ? [] : other)));
-    const spots = line.filter((san) => !others.has(san) && line.indexOf(san) === line.lastIndexOf(san)).map((san) => ({ san, at: [...text.matchAll(new RegExp(`(?<!\\w|\\bon )${escapeRe(san)}(?!\\w)`, 'g'))].map(({ index }) => index) }));
+    const spots = line.filter((san) => !others.has(san) && line.indexOf(san) === line.lastIndexOf(san)).map((san) => ({ san, at: [...text.matchAll(new RegExp(`(?<!\\w|\\bon )${escapeRe(san)}(?!\\w)${NOT_A_SQUARE}`, 'g'))].map(({ index }) => index) }));
     const said = spots.filter(({ at }) => at.length > 0).map(({ san, at }) => ({ san, at: at[0], last: at.at(-1)! }));
     for (let k = 1; k < said.length; k++) {
       // "Black plays Qd8, which prepares f5" names a move before its turn

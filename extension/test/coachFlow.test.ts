@@ -16,6 +16,12 @@ describe('how the text tells its notes', () => {
     expect(findMixedSides('White is better after h4 and Kg8.', owners)).toEqual([]);
   });
 
+  it('knows a square from a move', () => {
+    const lines = [line('next', 'White takes the square b4 away from the bishop on f8 with a3, and Black takes space in the centre with d5.', 'a3 d5')];
+    expect(findLostThread('White takes away b4 with a3, and Black grabs space with d5.', '', lines)).toEqual([]);
+    expect(findLostThread('White plays a3, then b4 to chase the bishop.', '', lines)).toContain('plan as played b4');
+  });
+
   it('finds remarks without chess in them, unless the notes make them', () => {
     expect(findFiller('This line leads to a messy structure.', '')).toEqual(['filler']);
     expect(findFiller('White is slightly better, so expect e5.', '')).toEqual(['filler']);
