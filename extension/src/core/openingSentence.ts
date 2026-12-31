@@ -419,7 +419,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const gain = namedGain(start, line);
   const how = gain && played && !capturedRole(start, played) ? (winningAttack(start, line) ?? hitTarget(start, played, line)) : null;
   // A piece that takes back wins nothing
-  const isTakingBack = start.halfmoves === 0 && played !== null && capturedRole(start, played) !== undefined;
+  const isTakingBack = start.halfmoves === 0 && start.epSquare === undefined && played !== null && capturedRole(start, played) !== undefined;
   if (gain && !wasWonAlready(start, line, gain) && (how || !isGift(start, line, gain))) {
     if (isTakingBack || gain === 'a new queen') return null;
     const taken = played ? capturedRole(start, played) : undefined;
