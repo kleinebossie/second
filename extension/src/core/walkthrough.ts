@@ -151,7 +151,7 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
   if (san.endsWith('#')) return { san, deed: 'gives checkmate', weight: 4, kind: 'mate threat' };
   const reply = line.moves[i + 1];
   const loser = line.all[i + 1];
-  if (san.endsWith('+') && !purpose && reply && loser.board.getRole(reply.from) === 'king' && loser.castles.castlingRights.intersects(loser.board[loser.turn])) return { san, deed: `gives check and stops ${sideOf(loser)} from castling`, weight: 2.6, kind: 'answers' };
+  if (san.endsWith('+') && !purpose && reply && [...loser.allDests()].every(([from, squares]) => squares.isEmpty() || loser.board.getRole(from) === 'king') && loser.castles.castlingRights.intersects(loser.board[loser.turn])) return { san, deed: `gives check and stops ${sideOf(loser)} from castling`, weight: 2.6, kind: 'answers' };
   // Two knights can fall on the same square
   if (purpose && !capturedRole(pos, move)) told.add(purpose.text);
   const taken = capturedRole(pos, move);
@@ -208,7 +208,7 @@ const otherOf = (side: 'White' | 'Black'): 'White' | 'Black' => (side === 'White
 
 /** Every move has a side, also when nobody can say what it is for. */
 function describeStep(side: string, san: string, deed: string | null): string {
-  if (!deed) return `${side} plays ${san}`;
+  if (!deed) return `${side} ${san.endsWith('+') ? 'gives check with' : 'plays'} ${san}`;
   if (/[,.]| and (?:prepares|wins) /.test(deed) || PLAN_RE.test(deed)) return `${side} plays ${san}, which ${deed}`;
   return deed.includes(' with ') ? `${side} plays ${san} and ${deed}` : `${side} ${deed} with ${san}`;
 }

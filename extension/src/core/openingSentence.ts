@@ -155,13 +155,17 @@ function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[
   return `${text}. After ${sans[0]}, ${nameOf(winner)} can take ${main.target} with ${main.san}`;
 }
 
-function describeMissedWin(start: Chess, sans: string[], text: string): string {
+function describeMissedWin(start: Chess, sans: string[], text: string): string | null {
   const main = mainCapture(capturesOf(start, sans, start.turn), text);
   if (!main || main.index === 0) return `${text} with ${sans[0]}`;
   const double = findDoubleAttack(start, sans, main);
   if (double) return `${text} with ${double.index > 0 ? `${sans[0]}, followed by ` : ''}${sans[double.index]}, which ${double.text}`;
   const role = main.target.split(' ')[1];
   const own = sans.slice(1, main.index).filter((_, i) => i % 2 === 1);
+  const [first, second] = [readSan(start, sans[0]), main.index === 2 ? sans[2] : undefined];
+  const free = first && !capturedRole(start, first) && withTurn(playOn(start, first), start.turn);
+  // Rxa8 is no part of the plan when only a weak reply makes it possible
+  if (second && free && !playOn(start, first).isCheck() && !readSan(free, second) && !sans[1].replace(/\W+$/, '').endsWith(second.replace(/\W+$/, '').slice(-2))) return null;
   const later = own.length === 0 ? `followed by ${main.san}` : own.length === 1 ? `followed by ${own[0]} and then ${main.san}` : `and later ${main.san}`;
   return `${text} with ${sans[0]}, ${later}${text.includes(role) ? '' : `, which takes ${main.target}`}`;
 }
@@ -430,6 +434,13 @@ function isTargetLeft(start: Chess, line: string[], threat: NormalMove): boolean
   return isSame && isEnPrise(again, threat.to) && attackersOf(again, threat.to, start.turn).length <= attackersOf(start, threat.to, start.turn).length;
 }
 
+/** c5 does not stop Bh6+ when that check still wins the knight. */
+async function isStillWinning(next: Chess, threat: NormalMove, loss: string, search: Search): Promise<boolean> {
+  if (next.isCheck() || !next.isLegal(threat)) return false;
+  const pv = (await search(makeFen(playOn(next, threat).toSetup())))?.pvs[0];
+  return pv !== undefined && threatGain(next, threat, [makeUci(threat), ...pv.moves]) === loss;
+}
+
 /** b4 does not stop a threat to win a knight while the knight on g5 is still under attack. */
 function isPieceLeft(start: Chess, next: Chess, loss: string): boolean {
   const role = /^a (knight|bishop|rook)\b/.exec(loss)?.[1] as Role | undefined;
@@ -559,7 +570,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     // The attacked piece goes away with check, and what comes next says more
     if (played && next.isCheck() && threatMove.to === played.from) return null;
     if (played && loss && ONLY_PAWNS.test(loss) && hitsQueen(start, played)) return null;
-    const isReal = loss !== null && isRealThreat(withoutMove, threatMove) && (isBetter || !(isTargetLeft(start, line, threatMove) || isPieceLeft(start, next, loss))) && !(await isThreatLeft(start, line, threatMove, loss, search));
+    const isReal = loss !== null && isRealThreat(withoutMove, threatMove) && (isBetter || !(isTargetLeft(start, line, threatMove) || isPieceLeft(start, next, loss))) && !(await isThreatLeft(start, line, threatMove, loss, search)) && !(await isStillWinning(next, threatMove, loss, search));
     return isReal ? `${san} ${also}stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.` : null;
   };
   const stopped = await stops(threatPv !== undefined && chance - chanceOf(threatPv.score, mover) >= MIN_CHANCE);

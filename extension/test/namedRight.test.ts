@@ -220,4 +220,27 @@ describe('what reviewers found wrong', () => {
   it('pushes no pawn at the king when it has to protect another one', () => {
     expect(textsOf('rn1q1rk1/pb1n1ppp/1p2p3/2p1P3/1bBP4/2N2P2/PP2N1PP/R1BQ1RK1 w - - 0 11', 'f3f4').join()).not.toContain('towards the black king');
   });
+
+  it('names the queen that a protected-by-tactics bishop attacks', () => {
+    const pos = readFen('r1b1k1nr/pppp1ppp/2q5/2bN4/4P3/5P2/PPP2P1P/R1BQKB1R w KQkq - 1 9')!;
+    expect(ideaOf(pos, ['f1b5', 'c6g6', 'd5c7'], () => false)?.text).toBe('attacks the queen on c6');
+    // When the queen takes the bishop, it attacked nothing
+    expect(ideaOf(pos, ['f1b5', 'c6b5', 'd5c7'], () => false)?.text).not.toBe('attacks the queen on c6');
+  });
+
+  it('calls no file open when almost every file is', () => {
+    expect(textsOf('8/5p2/5k2/5r2/3R2K1/8/8/8 b - - 1 65', 'f5a5').join()).not.toContain('open a-file');
+  });
+
+  it('prepares no move back to the square that the piece came from', () => {
+    const pos = readFen('4b3/4r1k1/2p2p1p/1pP4p/2pR3P/2P2BP1/5P2/6K1 b - - 0 39')!;
+    expect(ideaOf(pos, ['e7b7', 'g1f1', 'b7e7'], () => false)?.text ?? '').not.toContain('Re7');
+  });
+
+  it('stops nobody from castling when the check can be blocked', () => {
+    const fen = 'r3k1nr/p3n3/2p2p2/8/2Pq2p1/Q4B2/P4PPP/3RKB1R b Kkq - 1 19';
+    const moves = ['d4e4', 'e1d2', 'a8d8'];
+    const texts = walkPosition(fen, { fen, depth: 16, source: 'local', pvs: [{ moves, score: { type: 'cp', value: 368 } }] }, '').map(({ text }) => text);
+    expect(texts.join()).not.toContain('from castling');
+  });
 });

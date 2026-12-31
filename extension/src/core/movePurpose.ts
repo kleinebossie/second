@@ -243,6 +243,8 @@ const takesFile: Rule = ({ before, after, move, me, role, captured, isSafe, isCa
   if (role !== 'rook' || isCastling || !isSafe || captured || after.isCheck() || squareFile(move.from) === squareFile(move.to)) return null;
   const pawns = after.board.pawn.intersect(fileSquares(squareFile(move.to)));
   if (pawns.intersects(after.board[me])) return null;
+  // With three pawns left, an open file is nothing special
+  if ([0, 1, 2, 3, 4, 5, 6, 7].filter((file) => after.board.pawn.isDisjoint(fileSquares(file))).length > 4) return null;
   // The rook already had an open file
   if (before.board.pawn.intersect(fileSquares(squareFile(move.from))).isEmpty()) return null;
   const isDouble = [...after.board.pieces(me, 'rook')].some((square) => square !== move.to && squareFile(square) === squareFile(move.to) && seenFrom(after, square).has(move.to));
