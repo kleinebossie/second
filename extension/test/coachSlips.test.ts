@@ -25,6 +25,10 @@ describe('slips in the short text', () => {
     ['who loses', 'White should have played d4, which keeps White clearly better and loses the exchange after Ree2.', { san: 'Bxa6', bestSan: 'd4' }],
     ['before its own move', 'Black should play Qg4 to grab a pawn before Qxh5 comes in.', { san: 'Qg4', source: 'The best move is Qg4, which wins a pawn, because Qxh5 comes next.' }],
     ['only survives', 'Take the knight with Nxe5 to stay in the game.', { san: 'Nxe5', source: 'White is up a pawn, but Black is winning.' }],
+    ['starts with another', 'White misses a mate in 4 with Qd5 starting Ka4.', { san: 'Ka4', side: 'White', source: 'Ka4 misses a mate in 4, starting with Qd5.' }],
+    ['lost Qa6', 'White should play Ne2, which would lose the queen after Qxa6.', { san: 'Ne2', side: 'White', source: 'The best move is Ne2. After Qa6, Black loses the queen and a knight to Qxa6.' }],
+    ['allows, not stops', 'White should play Ne2, forbidding Qxa6 from taking the queen.', { san: 'Ne2', side: 'White', source: 'The best move is Ne2. After Qa6, Black loses the queen and a knight to Qxa6.' }],
+    ['not in the notes', 'Developing two minor pieces while playing Ng4 is difficult.', { san: 'Ng4', source: 'Ng4 does not help development.' }],
   ])('finds %s', (problem, text, input) => {
     expect(findShortSlips(text, inputOf(input))).toContain(problem);
   });
@@ -76,6 +80,11 @@ describe('slips in the longer text', () => {
     ['attacks the king', 'White pushes h4 to attack the king, and Black plays Qd6.', push],
     ['trade is only offered', 'White pushes h4 and Black trades queens with Qd6.', push],
     ['castles twice', 'White castles O-O and Black plays Qd6.', push],
+    ['same side twice', 'Black takes with Nxe5, Black plays dxe5.', walkOf('White takes the pawn on e5 with Nxe5, and Black takes back with dxe5.', 'Nxe5', 'dxe5')],
+    ['takes another', 'White goes for the c5 pawn, which Black takes with Qxg5.', walkOf('White attacks the pawn on c5 with b4, and Black takes the pawn on g5 with Qxg5.', 'b4', 'Qxg5')],
+    ['steps out of what', 'White plays b4, and Black steps out with Kf8.', walkOf('White gives a check with Bb4+, and Black steps out of the check with Kf8.', 'Bb4+', 'Kf8')],
+    ['leading to a move', 'White plays Rd1, leading to Bh4.', walkOf('White plays Rd1, and Black plays Bh4.', 'Rd1', 'Bh4')],
+    ['invented try', 'White stops it with Qf3 when Black tries to push c5.', walkOf('White stops Black from playing c5 with Qf3.', 'Qf3')],
   ])('finds %s', (problem, text, walk) => {
     expect(findNextSlips(text, '', [walk])).toContain(problem);
   });

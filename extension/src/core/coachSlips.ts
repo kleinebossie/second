@@ -93,6 +93,17 @@ function findCommonSlips(text: string, notes: string, shown = ''): string[] {
   if (/towards the (?:white|black) king/.test(notes) && !/attacks the king/.test(notes) && /\battack(?:s|ing)? the (?:white |black )?king\b/.test(text)) problems.push('attacks the king');
   for (const [, san] of text.matchAll(new RegExp(`\\boffer(?:s|ing)? (?:a|the) (?:\\w+ )?trade with (${SAN})`, 'g'))) if (/ trade with /.test(notes) && !new RegExp(` trade with ${escapeRe(bare(san))}(?!\\w)`).test(notes)) problems.push('wrong offer');
   if (/offers a queen trade/.test(notes)) for (const [, san] of text.matchAll(new RegExp(`\\btrad(?:e|es|ing) queens with (${SAN})`, 'g'))) if (new RegExp(`offers a queen trade with ${escapeRe(san)}`).test(notes)) problems.push('trade is only offered');
+  // "with Qd5 starting Ka4": only the move after "starting with" starts it
+  const starts = new RegExp(`starting with (${SAN})`).exec(notes)?.[1];
+  if (starts && (/\bstarting from\b/.test(text) || new RegExp(`\\bstarting (?!with\\b|${escapeRe(bare(starts))})${SAN}`).test(text))) problems.push('starts with another');
+  // "the c5 pawn, which Black takes with Qxg5"
+  for (const [, square, san] of text.matchAll(new RegExp(`\\b([a-h][1-8]) (?:${ROLE}), which [^.,]*?\\btakes with (\\S*x[a-h][1-8])`, 'g'))) if (!san.endsWith(square)) problems.push('takes another');
+  // "Black takes with Nxe5, Black plays Nxe5"
+  if (new RegExp(`\\b(White|Black) (?:takes|plays)(?: back)? (?:with )?${SAN}[+#]?, \\1 (?:takes|plays)\\b`).test(text)) problems.push('same side twice');
+  if (has(text, "\\bthey's\\b", '\\bdrives? out with\\b', '\\btakes? on the (?:queen|rook|bishop|knight|pawn)\\b', '\\bleaves (?:White|Black) to\\b', '[+#] check\\b', '\\beyeing the opportunity\\b', '\\bbetter, but \\S+ is the best reply\\b', '\\b(?:lets|allows) (?:White|Black)(?: to)? stay better\\b')) problems.push('odd words');
+  // "room for the Kf2", "harder for g5"
+  if (new RegExp(`\\bfor the [KQRBN][a-h1-8x]*[a-h][1-8]|\\bharder for ${SAN}`).test(text)) problems.push('odd words');
+  if (/\b(?:is|makes?\b[^.,]*) difficult\b|\bhinder/.test(text) && !/difficult|hinder|harder/.test(notes)) problems.push('not in the notes');
   // "Qc8+ wins a knight and stops the mate", when another move stopped it
   const stoppers = new Set(sentencesOf(notes).flatMap((sentence) => sentence.split(/, and (?=White|Black)/)).filter((part) => /\bstops?\b/.test(part)).flatMap((part) => movesOf(part.replace(/\bthreat\b.*$/, ''))));
   if (stoppers.size > 0) {
@@ -125,6 +136,12 @@ export function findShortSlips(text: string, { side, san, bestSan, source, isPos
   if (unclear && movesOf(text.slice(0, unclear.index)).at(-1) === bare(san)) problems.push('which move');
   // "Take the knight to stay in the game", when that wins
   if (new RegExp(`${side} is (?:\\w+ )?winning|keeps ${side} (?:clearly better|winning)`).test(source) && /\bstay(?:s|ing)? in the game\b/.test(text)) problems.push('only survives');
+  // "Ne2, forbidding Qxa6 from taking the queen", when Qxa6 answers the reply
+  for (const [, reply, taker] of source.matchAll(new RegExp(`After (${SAN})[+#]?, (?:White|Black) loses [^.]*? to (${SAN})`, 'g'))) {
+    const at = text.indexOf(bare(taker));
+    if (at >= 0 && !text.includes(bare(reply))) problems.push(`lost ${bare(reply)}`);
+    if (new RegExp(`\\b(?:forbid|prevent|stopp?)(?:s|ding|ing)? ${escapeRe(bare(taker))}`).test(text)) problems.push('allows, not stops');
+  }
   if (isPosition) return problems;
   if (new RegExp(`\\b${side} wants to [^.,]{0,25}${own}(?!\\w)`).test(text)) problems.push('played as a wish');
   if (bestSan && bare(bestSan) !== bare(san) && new RegExp(`\\bif (?:they|White|Black)(?: had|'d) (?:just |only )?played ${own}(?!\\w)`, 'i').test(text)) problems.push('played as better');
@@ -136,6 +153,12 @@ export function findNextSlips(text: string, source: string, walks: Walk[]): stri
   const notes = walks.map((walk) => walk.text).join(' ');
   const problems = findCommonSlips(text, notes, source);
   if (has(text, ...EMPTY_AIMS) && !(/pressure/.test(notes) && /pressure on/.test(text))) problems.push('empty aim');
+  // "Black steps out with Kf8", of what?
+  for (const { index } of text.matchAll(/\bsteps? out with K/g)) if (!/\bcheck/.test(text.slice(0, index))) problems.push('steps out of what');
+  // "leading to Bh4" is no reason
+  if (new RegExp(`\\bleading to (?:${SAN}|(?:White|Black) (?:playing|taking))`).test(text)) problems.push('leading to a move');
+  for (const [, san] of text.matchAll(new RegExp(`\\btr(?:y|ies|ied) to (?:push|play) (${SAN})`, 'g'))) if (!walks.some(({ moves }) => moves.some((move) => bare(move.san) === bare(san)))) problems.push('invented try');
+  if (/\bcan later\b/.test(text)) problems.push('invented time');
   // "moves the queen to Qf3"
   if (/\b(?:moves?|retreats?|brings?|goes|steps?|drops?|puts?|slides?|jumps?|back)(?: (?:the|that|its) \w+| it)?(?: back| away)? to [KQRBN][a-h]?[a-h][1-8]/.test(text)) problems.push('to a move');
   if (new RegExp(`\\bhad (?:just )?played ${SAN}\\S*(?: instead)?, (?:White|Black) (?:plays|takes|moves|responds|attacks|blocks|goes|gets|pushes|develops|castles)\\b`).test(text)) problems.push('mixed tenses');

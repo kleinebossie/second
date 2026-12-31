@@ -198,6 +198,26 @@ function findWrongStandings(text: string, source: string): string[] {
   return problems;
 }
 
+/** "c6 would have kept Black clearly better", while the notes say that Black would be winning. Each move has its own standing. */
+function findSwappedStanding(text: string, { bestSan, isPosition, san, source }: CoachInput): string[] {
+  if (isPosition || !bestSan || bestSan === san) return [];
+  const isBetter = (sentence: string): boolean => /^(?:The best move|With |A little stronger|Stronger|Just as good)|would/.test(sentence);
+  const read = (sentences: string[]): Set<string> => new Set(sentences.flatMap((sentence) => [...sentence.matchAll(new RegExp(`(White|Black|position)\\b(?:(?!White|Black|position)[^,.])*? (${STANDING}|equal)\\b`, 'g'))].map(([, side, word]) => (word.endsWith('equal') ? 'equal' : `${side} ${word}`))));
+  const sentences = sentencesOf(source);
+  const better = read(sentences.filter(isBetter));
+  // Without a word about it, both moves have the same standing
+  if (better.size === 0) return [];
+  const said = [
+    ...text.matchAll(new RegExp(`would(?:'ve| have)?(?: \\w+)? (?:keep|kept|leave|left) (White|Black|it|things|the game|the position)(?: still| only| just)? (${STANDING}|equal|even|balanced)\\b(?: for (White|Black))?`, 'g')),
+    ...text.matchAll(new RegExp(`(White|Black|position|it) would(?:'ve| have)?(?: \\w+)? (?:be|been|stay|stayed)(?: still| only| just)? (${STANDING}|equal|even|balanced)\\b`, 'g')),
+  ];
+  return said.flatMap(([, subject, word, owner]) => {
+    const side = owner ?? subject;
+    const name = /equal|even|balanced/.test(word) ? 'equal' : `${side} ${word}`;
+    return better.has(name) || (word === 'better' && [...better].some((entry) => entry.startsWith(side))) ? [] : [`standing of the other move ${name}`];
+  });
+}
+
 const ACTS =
   "(?:'s| plays| played| takes| can play| could play| should've played| should play| gets| to play| goes| had| missed| misses| has| got| goes for| tries| could've played| would play| (?:can|could|would|should)(?: just| simply| then| still| also) play| can take \\w+(?: \\w+)? with| responds with| replies with| captures with| follows up with)";
 const DANGER = '(?:\\bavoid(?:ing)?|\\blos(?:e|es|ing)(?: \\w+){0,2} to|\\bthreat of|\\ballows?|\\blets)';
@@ -429,6 +449,7 @@ export function checkCoachText(input: CoachInput, text: string): string[] {
     ...findNewClaims(text, `${notes} ${input.san}`),
     ...(input.isPosition ? findWrongTime(text, input) : findLosses(text, input, source)),
     ...findWrongStandings(text, source),
+    ...findSwappedStanding(text, { ...input, source }),
     ...findWrongOwners(text, input, owners),
     ...findWrongDuty(text, input, owners),
     ...findTwists(text, input, `${notes} ${source}`),
