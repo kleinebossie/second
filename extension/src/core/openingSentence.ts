@@ -460,9 +460,11 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     const scores = mateThreat === 1 ? null : await searchFrom(again);
     return scores ? mateFor(scores, opponent) > 0 : hasMateInOne(again);
   };
+  // Both queens go, so nobody stops a threat to a queen
+  const isQueenTrade = played !== null && capturedRole(start, played) === 'queen' && roleAt(start, played.from) === 'queen' && pv.moves[0]?.slice(2, 4) === move.uci.slice(2, 4);
   const isFallen = threatPv !== undefined && threatMove !== null && pv.moves[0]?.slice(2, 4) === threatPv.moves[0].slice(2, 4);
   const stops = async (isBig: boolean): Promise<string | null> => {
-    if (!threat || !threatMove || (threatPv.moves[0] === pv.moves[0] && mateThreat !== 1) || (!isBig && mateThreat <= 0) || (await isDelayed())) return null;
+    if (!threat || !threatMove || isQueenTrade || (threatPv.moves[0] === pv.moves[0] && mateThreat !== 1) || (!isBig && mateThreat <= 0) || (await isDelayed())) return null;
     const name = makeSan(withoutMove, threatMove);
     if (mateThreat > 0 && mateThreat <= MAX_MATE) return `${san} stops the threat of checkmate with ${name}.`;
     const loss = isFallen ? null : threatGain(withoutMove, threatMove, threatPv.moves);
