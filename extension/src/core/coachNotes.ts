@@ -56,11 +56,17 @@ function labelOf(sentence: string, input?: CoachInput): NoteLabel | null {
   return EVALUATION_RE.test(sentence) ? 'EVALUATION' : 'MAIN POINT';
 }
 
+/** "The move Qg4 is a mistake." and nothing about why. */
+const isWithoutReason = (notes: Note[]): boolean => /^The move \S+ is an? (?:inaccuracy|mistake|blunder)\.$/.test(notes.filter(({ label }) => label === 'MAIN POINT').map(({ text }) => text).join(' '));
+
 export function notesOf(input: CoachInput): Note[] {
   const notes = sentencesOf(input.source).flatMap((text) => {
     const label = labelOf(text, input);
     return label ? [{ label, text }] : [];
   });
+  // Without another reason, what the other side can do now is the reason
+  const reply = notes.find(({ label, text }) => label === 'REPLY (optional)' && !text.endsWith('the only legal move.'));
+  if (reply && isWithoutReason(notes)) reply.label = 'MAIN POINT';
   const standing = standingNote(input);
   if (standing) notes.push({ label: 'EVALUATION', text: standing });
   // A reply next to a better move mixes up the players

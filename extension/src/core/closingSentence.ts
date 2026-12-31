@@ -10,6 +10,7 @@ import { type Purpose, purposesOf } from './movePurpose.js';
 import { chanceOf, mateFor, readFen } from './moveReason.js';
 import { pinnedGuard } from './tactics.js';
 import { COMMON_REPLIES, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
+import { headsFor } from './smallPurpose.js';
 
 type Side = 'White' | 'Black';
 interface Standing {
@@ -81,14 +82,17 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
     return join([now, `With ${bestSan}, ${then}.`]);
   }
 
-  const idea = instead?.slice(instead.indexOf(' ') + 1) ?? null;
   const keeps = !better ? null : better.who === me ? `keeps ${me} ${better.word}` : better.who === 'the position' ? 'keeps the position about equal' : null;
+  const reason = instead?.slice(instead.indexOf(' ') + 1) ?? null;
+  // "forces the king to f8, makes room for Rh3 and keeps White winning"
+  const isDrive = keeps !== null && /^(?:drives|forces) the king /.test(reason ?? '');
+  const idea = isDrive ? reason!.replace(/ and (?=makes room|prepares)/, ', ') : reason;
   if (idea?.startsWith('prepares ')) {
     const result = keeps ? `It ${keeps}.` : better ? `${opponent} is then ${lessThan(better)}.` : null;
     return join([now, `${theBest} ${bestSan}, to follow with ${idea.slice('prepares '.length)}.`, result]);
   }
   // "attacks the pawn on h4, stops the threat of Rxd5 and keeps the position about equal"
-  const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(idea?.includes(', ') && !idea.includes(', stops the threat') ? ', and ' : ' and ');
+  const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(!isDrive && idea?.includes(', ') && !idea.includes(', stops the threat') ? ', and ' : ' and ');
   if (deeds) return join([now, `${theBest} ${bestSan}, which ${deeds}${better?.who === opponent ? `, although ${opponent} is still ${better.word}` : ''}.`]);
   if (better) return join([now, `${theBest} ${bestSan}, after which ${opponent} is ${lessThan(better)}.`]);
   const avoids = facts.some((fact) => fact.startsWith('Unlike ') && fact.endsWith('avoids losing material.')) ? 'avoids losing material' : null;
@@ -112,6 +116,8 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
     const after = next.clone();
     after.play(reply);
     const guard = after.isEnd() ? null : pinnedGuard(after, reply.to);
+    const goesOn = guard ? null : headsFor(next, line);
+    if (goesOn) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, to follow with ${goesOn.slice('prepares '.length)}.`;
     return guard && `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}. ${guard.replace('take back.', 'take it.')}`;
   }
   if (isTakingBack && (!idea || ['wins', 'takes', 'trade', 'develops'].includes(idea.kind))) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which takes back.`;
@@ -192,7 +198,7 @@ function closeGoodMove({ after, before, facts, instead, move, opening, san, verd
   const isBig = best?.type === 'cp' && last?.type === 'cp' && Math.abs(best.value - last.value) >= BIG_GAP && (me === 'White' ? last.value : -last.value) < BIG_LEAD;
   const isEqual = !isBig && chanceOf(best, side) - chanceOf(last, side) < SAME_CHANCE;
   if (!instead) return join([now, `${bestSan} is ${isEqual ? 'just as good' : isBig ? 'stronger' : 'a little stronger'}.`]);
-  const other = instead.includes(' prepares ') ? instead.replace(' prepares ', ', to follow with ') : instead.replace(' ', ', which ');
+  const other = /^\S+ prepares /.test(instead) ? instead.replace(' prepares ', ', to follow with ') : instead.replace(' ', ', which ');
   return join([now, `${isEqual ? 'Just as good' : isBig ? 'Stronger' : 'A little stronger'} is ${other}.`]);
 }
 

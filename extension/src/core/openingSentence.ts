@@ -12,6 +12,7 @@ import { balance, capturedRole, countMoves, followLine, hasMateInOne, isEnPrise,
 import { findBestAnswer } from './bestAnswer.js';
 import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
+import { followUp } from './followUp.js';
 import { findKeySquare } from './keySquare.js';
 import { type Purpose, type PurposeKind, attackedByCaptured, attackersOf, nameAt, purposesOf, roleAt, withTurn } from './movePurpose.js';
 import { changes, chanceOf, findMoveReason, type MoveReason, mateFor, readFen, wasOnlyBestGood } from './moveReason.js';
@@ -708,7 +709,9 @@ function describeBest(move: PlayedMove, before: EngineEval, reply: EngineEval, i
   const found = (plain && plain !== 'gives the king room to move' ? plain : null) ?? makesRoom(start, line, false, played) ?? plain ?? ownPurpose() ?? makesRoom(start, line, true, played) ?? headsFor(start, line) ?? takenSquare();
   const text = found && nameTrap(found, start, best);
   // More room is true, but it does not tell why the move is better
-  return text && text !== 'gives check' && !text.endsWith('more room') ? `${makeSan(start, best)} ${text}` : undefined;
+  const said = text && text !== 'gives check' && !text.endsWith('more room') ? text : followUp(start, line, played);
+  // Next to a good move, a king that has one square is no reason
+  return said && !(isGood && /^forces the king to \w\d$/.test(said)) ? `${makeSan(start, best)} ${said}` : undefined;
 }
 
 /** Good ideas that most moves have. They do not tell why this one is better. */

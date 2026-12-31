@@ -36,6 +36,24 @@ describe('notes for the model', () => {
     expect(formatNotes({ ...good, source: `${source} Bd3 is just as good.` })).not.toContain('REPLY');
   });
 
+  it('makes the reply the main point when a mistake has no other reason', () => {
+    // Real game: the queen goes to a4 and then gives check on a7
+    const source = "The move exd4 is a blunder. White's best reply is Qa4, to follow with Qa7+. White is now winning. The best move is e4, which attacks the bishop on d3.";
+    const input: CoachInput = { ...MOVE, fenBefore: '1k1r1b1r/1bp1qppp/1p3n2/1N1pp3/1P1P4/P2BP3/3P1PPP/R1BQ1RK1 b - - 0 13', uci: 'e5d4', san: 'exd4', side: 'Black', bestSan: 'e4', verdict: 'Blunder', source };
+    expect(formatNotes(input)).toContain("MAIN POINT: The move exd4 is a blunder. White's best reply is Qa4, to follow with Qa7+.\n");
+    expect(checkCoachText(input, 'Black just blundered with exd4. e4 was much stronger because it attacks the bishop on d3. White is now winning.')).toContain('lost Qa4');
+    expect(checkCoachText(input, 'After exd4, White can play Qa4 and follow up with Qa7+, so White is now winning. Black should have played e4 to attack the bishop on d3.')).toEqual([]);
+    expect(formatNotes({ ...input, source: source.replace('Qa4, to follow with Qa7+', 'Qa4, which is the only legal move') })).toContain('REPLY (optional)');
+    expect(checkCoachText({ ...input, source: source.replace('Qa4, to follow with Qa7+', 'f3, which challenges the pawn on e4') }, 'Black just blundered with exd4. e4 was much stronger because it attacks the bishop on d3. White is now winning.')).toContain('lost f3');
+  });
+
+  it('keeps the point of a check that wins nothing', () => {
+    const source = 'The move Kg1 is an inaccuracy. White is now better, but not winning. The best move is Qh7+, which forces the king to f8, makes room for Rh3 and keeps White winning.';
+    const input: CoachInput = { ...MOVE, fenBefore: 'r1b3k1/6b1/2pq1rp1/p2p1pN1/1p1P1P2/2P4Q/PP2NPP1/R4K1R w - - 0 22', uci: 'f1g1', san: 'Kg1', bestSan: 'Qh7+', verdict: 'Inaccuracy', source };
+    expect(checkCoachText(input, 'Kg1 is an inaccuracy. Qh7+ was better because it forces the king to f8. White is now better, but not winning.')).toContain('lost Rh3');
+    expect(checkCoachText(input, 'Kg1 is an inaccuracy. Qh7+ was better because it forces the king to f8 and makes room for Rh3. White is now better, but not winning.')).toEqual([]);
+  });
+
   it('has no notes for a verdict that the model did not learn', () => {
     expect(formatNotes({ ...MOVE, verdict: 'Checkmate' })).toBeNull();
     expect(checkCoachText({ ...MOVE, verdict: 'Checkmate' }, 'White mates.')).toEqual(['no notes']);

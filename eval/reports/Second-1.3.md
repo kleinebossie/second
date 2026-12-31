@@ -50,6 +50,7 @@ What this means:
 - The model makes the text from code much more pleasant to read, and costs a little accuracy: 13 instead of 6 short texts with a false claim.
 - 5 of those 13 were already in the text from code. The other 8 are words of the model that the check missed.
 - After the test, checks were added for the mistakes that it showed. They reject 6 of the 193 short texts, and each of those 6 had a false claim. The tables show the texts before that change.
+- After that, the notes were changed too: a mistake without another reason now tells what the best reply does, and a check that wins nothing tells what it prepares. In 657 mistakes from other games, the ones without any reason went from 145 to 112. The tables do not include this change.
 
 ## 2. How often the model gets it right
 

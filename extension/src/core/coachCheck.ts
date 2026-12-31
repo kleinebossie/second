@@ -167,6 +167,12 @@ function findLosses(text: string, input: CoachInput, source: string): string[] {
   const [moves, themes] = [movesIn(text), themesOf(text)];
   const problems: string[] = [];
   for (const san of movesIn(main)) if (san !== bare(input.san) && san.length > 2 && !moves.has(san)) problems.push(`lost ${san}`);
+  // A pawn move looks like a square, so the loop above skips it. As the only reason, it has to stay
+  const reply = /best reply is ([a-h][1-8]),/.exec(main)?.[1];
+  if (reply && !moves.has(reply)) problems.push(`lost ${reply}`);
+  // The point of a check that wins nothing is the move after it
+  const plan = new RegExp(`the king (?:to|away from) .*(?:makes room for|prepares) (${SAN})`).exec(better)?.[1];
+  if (plan && !moves.has(bare(plan))) problems.push(`lost ${bare(plan)}`);
   const best = bare(input.bestSan ?? '');
   if (better || (best !== bare(input.san) && movesIn(source).has(best))) {
     if (!moves.has(best)) problems.push('lost best move');

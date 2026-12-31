@@ -9,6 +9,7 @@ import { makeSquare, opposite, parseSquare, parseUci, squareFile } from 'chessop
 import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line, takenAt } from './claimBoard.js';
+import { nextCheck } from './followUp.js';
 import { formatLine, type GamePly } from './gameReview.js';
 import { attackersOf, damageOf, nameAt, type Purpose, type PurposeKind, purposesOf, roleAt, seenFrom, withTurn } from './movePurpose.js';
 import { fileSquares } from './pawnFeatures.js';
@@ -147,6 +148,7 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
     const fork = purposesOf(line.all[2], second).find(({ kind }) => kind === 'fork');
     if (fork) return { kind: 'plan', weight: 2.6, text: `${makeSan(line.all[2], second)}, which ${fork.text}` };
   }
+  if (top?.kind === 'file') return { ...top, text: `${top.text}${nextCheck(pos, uciMoves)}` };
   // Out of check, the second move is forced and shows no plan
   if ((top && top.weight >= 1.9) || !second || second.to === reply.to || line.all[2].isCheck()) return top;
   const later = purposesOf(line.all[2], second);
