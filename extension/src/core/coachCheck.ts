@@ -4,14 +4,12 @@ import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { parseUci } from 'chessops/util';
+import { bare, escapeRe, findFalseLink, findFiller, findLostThread, findMixedSides, findNoSide, type Owners, SAN, type Side } from './coachFlow.js';
 import { type CoachInput, formatNotes, notesOf, sentencesOf } from './coachNotes.js';
 import { withTurn } from './movePurpose.js';
 import type { Walk } from './walkthrough.js';
 import { readFen } from './moveReason.js';
 
-type Side = 'White' | 'Black';
-
-const SAN = '(?<![A-Za-z0-9])(?:O-O-O|O-O|[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?)[+#]?';
 const STANDING = '(?:about equal|winning|clearly better|slightly better|better)';
 const MAX_WORDS = 60;
 /** For the longer text, which can tell two lines. */
@@ -83,13 +81,11 @@ const COVERED_BY: Record<string, string[]> = {
 const LASTING = ['mate', 'fork', 'pin', 'threat', 'trap', 'lost', 'check', 'trade', 'weak', 'passed', 'open', 'defend', 'develop', 'centre', 'space', 'block', 'escape', 'uncover', 'attack'];
 const PIECES: Record<string, string> = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', O: 'king' };
 
-const bare = (san: string): string => san.replace(/[+#]+$/, '');
 const themesOf = (text: string): Set<string> => new Set(Object.keys(THEMES).filter((theme) => THEMES[theme].test(text)));
 const covers = (themes: Set<string>, theme: string): boolean => themes.has(theme) || (COVERED_BY[theme] ?? []).some((other) => themes.has(other));
 const movesIn = (text: string): Set<string> => new Set((text.match(new RegExp(SAN, 'g')) ?? []).map(bare));
 const squaresIn = (text: string): Set<string> => new Set(text.match(/[a-h][1-8]/g));
 const piecesIn = (text: string): string[] => [...text.matchAll(/\b(king|queen|rook|bishop|knight|pawn)s?\b/gi)].map(([, piece]) => piece.toLowerCase());
-const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\=#-]/g, '\\$&');
 const otherSide = (side: Side): Side => (side === 'White' ? 'Black' : 'White');
 
 /** Every legal move of the side to move, by name. */
@@ -105,7 +101,6 @@ function legalNames(pos: Chess): string[] {
   return names;
 }
 
-type Owners = Map<string, Set<Side>>;
 
 /** Which side plays each move in the notes. First what the notes say, then who can play it on the board. */
 function findOwners(input: CoachInput, wanted: Set<string>): Owners {
@@ -406,6 +401,10 @@ export function checkNextText(input: CoachInput, walks: Walk[], text: string): s
     // Further on in a line, every move can be bad news for the other side
     ...findWrongOwners(text, { ...input, bestSan: null }, owners).filter((problem) => !problem.startsWith('own move')),
     ...findWrongHanging(text, allowed),
+    ...findMixedSides(text, owners),
+    ...findLostThread(text, `${input.source} ${input.san}`, walks),
+    ...findFiller(text, allowed),
+    ...findNoSide(text),
     ...findBadStyle(text, MAX_NEXT_WORDS),
   ];
 }
@@ -428,6 +427,10 @@ export function checkCoachText(input: CoachInput, text: string): string[] {
     ...findWrongHanging(text, source),
     ...findWrongPraise(text, source),
     ...findWrongRank(text, input),
+    ...findMixedSides(text, owners),
+    ...findFalseLink(text, source),
+    ...findFiller(text, source),
+    ...findNoSide(text),
     ...findBadStyle(text),
   ];
 }

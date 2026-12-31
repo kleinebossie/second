@@ -130,9 +130,14 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number): number {
   return end === last + 1 && plies[end]?.kind === 'answers' ? last : end;
 }
 
-/** Both sides can castle, so that name alone is not clear. */
-const nameMove = (san: string, side: string, isShared = false): string => (san.startsWith('O-O') || isShared ? `${side}'s ${san}` : san);
-const listMoves = (moves: string[]): string => (moves.length < 2 ? moves.join('') : `${moves.slice(0, -1).join(', ')} and ${moves.at(-1)}`);
+const otherOf = (side: 'White' | 'Black'): 'White' | 'Black' => (side === 'White' ? 'Black' : 'White');
+
+/** Every move has a side, also when nobody can say what it is for. */
+function describeStep(side: string, san: string, deed: string | null): string {
+  if (!deed) return `${side} plays ${san}`;
+  if (/[,.]/.test(deed) || PLAN_RE.test(deed)) return `${side} plays ${san}, which ${deed}`;
+  return deed.includes(' with ') ? `${side} plays ${san} and ${deed}` : `${side} ${deed} with ${san}`;
+}
 
 /** A threat that the text has just named is not named again. */
 function shortenAnswer(deed: string, last: string | null | undefined): string {
@@ -153,35 +158,26 @@ export interface Walk {
 /** "After fxe4, White takes the knight on c6 with dxc6, and Black trades queens with Qxd1+." It ends with the last move that matters. */
 function walk(line: Line, from: number, begin: { after?: string; with?: string; isShared?: boolean }, told: Set<string>, minPoint: number, proven: (string | null)[], kind: Walk['kind'] = 'next', count = MAX_PLIES): Walk | null {
   const plies = line.moves.slice(0, from + count + MAX_EXTRA).map((_move, i) => (i < from ? null : { ...describePly(line, i, told, proven[i]), side: sideOf(line.all[i]) }));
-  const near = plies.slice(0, from + count);
+  // After "forces checkmate" there is nothing left to tell
+  const mate = plies.findIndex((ply) => ply?.deed && FORCES_RE.test(ply.deed));
+  const near = plies.slice(0, mate >= 0 ? mate + 1 : from + count);
   // Something that falls says more than a small plan
   const falls = near.findLastIndex((ply) => ply?.kind === 'wins');
-  const point = minPoint < POINT && falls >= 0 ? falls : near.findLastIndex((ply) => ply !== null && ply.weight >= minPoint);
+  const point = mate >= 0 ? mate : minPoint < POINT && falls >= 0 ? falls : near.findLastIndex((ply) => ply !== null && ply.weight >= minPoint);
   if (point < 0) return null;
   const last = findEnd(line, plies, point);
   if (last === from && line.moves[from - 1] === undefined && plies[from]?.kind === 'wins' && kind === 'next') return null;
   const sentences: string[] = [];
-  let named: string[] = [];
-  let isPair = true;
   for (const [i, ply] of plies.slice(from, last + 1).entries()) {
-    const { san, side } = ply!;
-    const deed = ply!.deed && shortenAnswer(ply!.deed, plies[from + i - 1]?.deed);
-    if (!deed) {
-      named.push(nameMove(san, side));
-      continue;
+    const { deed, san, side } = ply!;
+    const step = describeStep(side, san, deed && shortenAnswer(deed, plies[from + i - 1]?.deed));
+    // Two moves make one sentence
+    if (i % 2 === 1) sentences.push(`${sentences.pop()!.slice(0, -1)}, and ${step}.`);
+    else if (i > 0) sentences.push(`${step}.`);
+    else {
+      const start = begin.with ? `With ${begin.with} instead` : begin.after ? `After ${begin.isShared || begin.after.startsWith('O-O') ? `${otherOf(side)}'s ` : ''}${begin.after}` : '';
+      sentences.push(start ? `${start}, ${step}.` : `${step}.`);
     }
-    const step = /[,.]/.test(deed) || PLAN_RE.test(deed) ? `${side} plays ${san}, which ${deed}` : deed.includes(' with ') ? `${side} plays ${san} and ${deed}` : `${side} ${deed} with ${san}`;
-    if (named.length === 0 && !isPair) {
-      sentences.push(`${sentences.pop()!.slice(0, -1)}, and ${step}.`);
-      isPair = true;
-      continue;
-    }
-    const isFirst = sentences.length === 0;
-    const after = isFirst && begin.after ? [nameMove(begin.after, sideOf(line.all[from]) === 'White' ? 'Black' : 'White', begin.isShared), ...named] : named;
-    const start = [isFirst && begin.with ? `with ${begin.with} instead` : '', after.length > 0 ? `after ${listMoves(after)}` : ''].filter(Boolean).join(', ');
-    sentences.push(start ? `${start[0].toUpperCase()}${start.slice(1)}, ${step}.` : `${step}.`);
-    named = [];
-    isPair = false;
   }
   const moves = line.moves.slice(0, last + 1).map((move, i) => ({ san: makeSan(line.all[i], move), side: sideOf(line.all[i]) }));
   return { kind, text: sentences.join(' '), moves };
