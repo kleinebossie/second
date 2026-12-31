@@ -421,7 +421,11 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const sacrifice = played && describeSacrifice(san, start, played, next, pv.moves);
   if (sacrifice) return sacrifice;
   const gain = namedGain(start, line);
-  const how = gain && played && !capturedRole(start, played) ? [winningAttack(start, line), hitTarget(start, played, line)].find((text) => text && isNamedIn(gain, text)) : null;
+  const attacks = gain && played && !capturedRole(start, played) ? [winningAttack(start, line), hitTarget(start, played, line)].filter((text) => text !== null) : [];
+  const how = attacks.find((text) => isNamedIn(gain!, text));
+  // The queen gets away for something smaller
+  const chased = how ? undefined : attacks.find((text) => / the queen on /.test(text));
+  if (chased) return `${san} ${chased}.`;
   // A piece that takes back wins nothing
   const isTakingBack = start.halfmoves === 0 && start.epSquare === undefined && played !== null && capturedRole(start, played) !== undefined;
   if (gain && !wasWonAlready(start, line, gain) && (how || !isGift(start, line, gain))) {
@@ -448,10 +452,17 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const threatMove = threatPv && readMove(withoutMove, threatPv.moves[0]);
   const mateThreat = threat ? mateFor(threat, opponent) : 0;
   // After a check, the same mate can still be there
-  const isStopped = mateThreat <= 0 || !san.endsWith('+') || (mateThreat === 1 && !isOnlyDelayed(next, line));
+  const isDelayed = async (): Promise<boolean> => {
+    if (mateThreat <= 0 || !next.isCheck()) return false;
+    const reply = readMove(next, pv.moves[0]);
+    const again = reply && withTurn(playOn(next, reply), opponent);
+    if (!again || again.isCheck()) return false;
+    const scores = mateThreat === 1 ? null : await searchFrom(again);
+    return scores ? mateFor(scores, opponent) > 0 : hasMateInOne(again);
+  };
   const isFallen = threatPv !== undefined && threatMove !== null && pv.moves[0]?.slice(2, 4) === threatPv.moves[0].slice(2, 4);
   const stops = async (isBig: boolean): Promise<string | null> => {
-    if (!threat || !threatMove || !isStopped || (threatPv.moves[0] === pv.moves[0] && mateThreat !== 1) || (!isBig && !(mateThreat > 0 && !san.endsWith('+')))) return null;
+    if (!threat || !threatMove || (threatPv.moves[0] === pv.moves[0] && mateThreat !== 1) || (!isBig && mateThreat <= 0) || (await isDelayed())) return null;
     const name = makeSan(withoutMove, threatMove);
     if (mateThreat > 0 && mateThreat <= MAX_MATE) return `${san} stops the threat of checkmate with ${name}.`;
     const loss = isFallen ? null : threatGain(withoutMove, threatMove, threatPv.moves);
