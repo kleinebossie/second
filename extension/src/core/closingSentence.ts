@@ -3,8 +3,7 @@
 import type { Chess } from 'chessops/chess';
 import { makeSan } from 'chessops/san';
 import type { EngineEval } from '../types.js';
-import { countMoves, capturedRole, isEnPrise } from './claimBoard.js';
-import { escapeRe } from './coachFlow.js';
+import { countMoves, capturedRole, isEnPrise, isNamed } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
 import { type Purpose, purposesOf } from './movePurpose.js';
 import { chanceOf, mateFor, readFen } from './moveReason.js';
@@ -97,7 +96,7 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
   const played = readMove(start, move.uci);
   if (!reply || !played) return null;
   const san = makeSan(next, reply);
-  if (new RegExp(`(?<![\\w=])${escapeRe(san)}(?![\\w=])`).test(opening)) return null;
+  if (isNamed(opening, san, makeSan(start, played))) return null;
   if (countMoves(next) === 1) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which is the only legal move.`;
   const keyOf = ({ kind, square }: Purpose): string => `${kind} ${square ?? ''}`;
   const own = new Set(purposesOf(start, played).map(keyOf));
@@ -110,6 +109,7 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
     const guard = after.isEnd() ? null : pinnedGuard(after, reply.to);
     return guard && `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}. ${guard.replace('take back.', 'take it.')}`;
   }
+  if (isTakingBack && (!idea || ['wins', 'takes', 'trade'].includes(idea.kind))) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which takes back.`;
   // Bxe6+ takes a pawn, but the point is that the queen falls next
   const gain = idea && /^takes the pawn on \w\d$/.test(idea.text) ? namedGain(next, line) : null;
   if (gain && !ONLY_PAWNS.test(gain) && !gain.includes(' and ')) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which ${idea!.text} and wins ${gain}.`;

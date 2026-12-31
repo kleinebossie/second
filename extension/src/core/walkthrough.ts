@@ -6,7 +6,7 @@ import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { makeUci } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
-import { capturedRole, followLine, type Line } from './claimBoard.js';
+import { capturedRole, followLine, isNamed, type Line, takenAt } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
 import { nameAt, type Purpose, type PurposeKind, purposesOf } from './movePurpose.js';
 import { readFen } from './moveReason.js';
@@ -52,6 +52,8 @@ function mainPurpose(line: Line, i: number, told: Set<string>): Purpose | undefi
   const isFork = found[0]?.kind === 'fork' && found[0].weight >= 3;
   const first = capturedRole(pos, move) && !isFork ? found.find(({ kind }) => kind === 'wins') : pos.isCheck() ? found.find(({ kind }) => kind === 'answers') : undefined;
   if (first) return first;
+  // A pawn that nobody takes back is what a reader sees first
+  if (capturedRole(pos, move) === 'pawn' && next && !isTaken && !isFork && found[0]?.kind !== 'mate threat') return { kind: 'wins', weight: 1.9, text: `takes the ${nameAt(pos, takenAt(pos, move))}`, square: move.to };
   if (found[0]?.kind === 'fork') return found[0];
   const target = [second?.to, next?.from].map((square) => (square === undefined || isTaken ? null : doubleAttack(pos, move, square))).find(Boolean);
   return target ? { kind: 'fork', weight: 3.4, text: target } : found[0];
@@ -89,7 +91,7 @@ async function explainLine(line: Line, score: EngineScore | undefined, from: num
       const idea = / prepares (\S+?)[,.]/.exec(text ?? '')?.[1];
       const later = line.moves[i + 2];
       if (idea && later && pos.isLegal(later) && makeSan(pos, later) === idea && preparesPush(pos, line.moves.slice(i).map(makeUci)) === null) return null;
-      return text?.startsWith(`${san} `) && !text.includes('only legal move') ? nameWin(text.slice(san.length + 1).replace(/\.$/, '')).replace(/, (?:which|because) .*/, '') : null;
+      return text?.startsWith(`${san} `) && !text.includes('only legal move') ? nameWin(text.slice(san.length + 1).replace(/\.$/, '')).replace(/, (?:which|because) .*/, '').replace(/\. After .*$/, '') : null;
     })
   );
   // Every move of a mating line forces the mate, but once is enough
@@ -114,7 +116,7 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
   }
   const isTraded = line.moves[i + 1] === undefined || line.moves[i + 1].to === move.to;
   // Without a move that takes back it is no trade, and a check is more than a retreat
-  const text = found?.kind === 'trade' && !isTraded ? `takes the ${nameAt(pos, move.to)}` : found?.kind === 'saves' && san.endsWith('+') ? 'gives check' : null;
+  const text = found?.kind === 'trade' && !isTraded ? `takes the ${nameAt(pos, takenAt(pos, move))}` : found?.kind === 'saves' && san.endsWith('+') ? 'gives check' : null;
   const purpose = found && text ? { ...found, text } : found;
   if (purpose) told.add(purpose.text);
   return { san, deed: purpose?.text.replace(/ that attacks .*$/, '') ?? null, weight: purpose && !DULL.includes(purpose.kind) ? purpose.weight : 0, kind: purpose?.kind };
@@ -217,7 +219,7 @@ function readPosition(fen: string, scores: EngineEval, shown: string) {
   if (!line || line.moves.length < 3) return null;
   const [best, reply] = line.moves;
   const replySan = makeSan(line.all[1], reply);
-  const isReplyTold = shown.includes(replySan);
+  const isReplyTold = isNamed(shown, replySan, makeSan(line.all[0], best));
   return { line, from: isReplyTold ? 2 : 1, after: isReplyTold ? replySan : makeSan(line.all[0], best) };
 }
 
@@ -245,7 +247,8 @@ function readLines({ move, verdict, before, after, shown }: WalkInput) {
   const reply = followLine(next, after.pvs[0]?.moves ?? []);
   const best = followLine(start, before.pvs[0]?.moves ?? []);
   const [first] = reply.moves;
-  const isReplyTold = first !== undefined && shown.includes(makeSan(next, first));
+  const played = readMove(start, move.uci);
+  const isReplyTold = first !== undefined && isNamed(shown, makeSan(next, first), played ? makeSan(start, played) : '');
   // Once a piece is lost for nothing, the rest of that line teaches little
   const isOver = /\b(?:loses (?:the queen|a rook|a bishop|a knight)(?: and [^.]*)?[.,]|allows (?:mate|checkmate))/.test(shown) && isReplyTold;
   return { start, next, reply, best, isReplyTold, from: isReplyTold ? 1 : 0, isOver, hasBetter: IS_BAD.includes(verdict) && best.moves.length > 0 };

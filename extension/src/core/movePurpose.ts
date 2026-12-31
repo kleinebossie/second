@@ -7,7 +7,7 @@ import { SquareSet } from 'chessops/squareSet';
 import type { Color, NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, opposite, squareFile, squareRank } from 'chessops/util';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
-import { isEnPrise } from './claimBoard.js';
+import { capturedRole, isEnPrise, takenAt, takingGain } from './claimBoard.js';
 import { backwardPawns, fileSquares, isolatedPawns, isStrongSquare, kingShield, passedPawns, piecesAtHome, rowFor, squareInFront } from './pawnFeatures.js';
 
 export type PurposeKind =
@@ -88,7 +88,7 @@ function playMove(before: Chess, move: NormalMove): Played {
   return {
     before, after, move, me, opponent, isCastling,
     role: roleAt(before, move.from),
-    captured: isCastling ? undefined : before.board.getRole(move.to),
+    captured: isCastling ? undefined : capturedRole(before, move),
     isSafe: isCastling || !isEnPrise(after, move.to),
     newTargets: targets.filter(isNew).sort(byValue(after)),
   };
@@ -107,12 +107,14 @@ export function attackedByCaptured(before: Chess, move: NormalMove): string {
 }
 
 const captures: Rule = (played) => {
-  const { before, captured, role, move } = played;
+  const { before, captured, role, move, isSafe } = played;
   if (!captured) return null;
   if (captured === 'queen' && role === 'queen') return { kind: 'trade', weight: 2.2, text: 'trades queens' };
-  if (isEnPrise(before, move.to)) return { kind: 'wins', weight: 1.9 + Math.min(3, worthOf(captured)) / 2, text: `takes the ${nameAt(before, move.to)}`, square: move.to };
+  const isEven = captured === role || (isMinor(captured) && isMinor(role));
+  const isWon = before.board.has(move.to) ? isEnPrise(before, move.to) && !(isEven && captured !== 'pawn' && takingGain(before, move.to) < 2) : isSafe;
+  if (isWon) return { kind: 'wins', weight: 1.9 + Math.min(3, worthOf(captured)) / 2, text: `takes the ${nameAt(before, takenAt(before, move))}`, square: move.to };
   if (role === 'pawn' && captured === 'pawn') return { kind: 'trade', weight: 1.2, text: `trades pawns on ${makeSquare(move.to)}`, square: move.to };
-  if (captured !== role && !(isMinor(captured) && isMinor(role))) return captured === 'pawn' ? null : { kind: 'takes', weight: 1.45, text: `takes the ${nameAt(before, move.to)}`, square: move.to };
+  if (!isEven) return captured === 'pawn' ? null : { kind: 'takes', weight: 1.45, text: `takes the ${nameAt(before, move.to)}`, square: move.to };
   const pieces = captured === role ? `${role}s on ${makeSquare(move.to)}` : `the ${role} for the ${nameAt(before, move.to)}${attackedByCaptured(before, move)}`;
   return { kind: 'trade', weight: 1.7, text: `trades ${pieces}`, square: move.to };
 };
@@ -198,7 +200,8 @@ const defends: Rule = ({ before, after, move, me, captured }) => {
   const [saved] = hanging(before, me).filter((square) => square !== move.from && after.board[me].has(square) && !still.includes(square)).sort(byValue(after));
   if (saved === undefined) return null;
   const isBlocked = !seenFrom(after, move.to).has(saved) && attackersOf(before, saved, opposite(me)).some((from) => between(from, saved).has(move.to));
-  return { kind: 'defends', weight: worthOf(roleAt(after, saved)) >= 3 ? 2.9 : 2.5, text: `${isBlocked ? 'blocks the attack on' : 'protects'} the ${nameAt(after, saved)}`, square: saved };
+  // Moving in between protects a pawn, but such a move mostly has a better reason
+  return { kind: 'defends', weight: worthOf(roleAt(after, saved)) >= 3 ? 2.9 : isBlocked ? 2 : 2.5, text: `${isBlocked ? 'blocks the attack on' : 'protects'} the ${nameAt(after, saved)}`, square: saved };
 };
 
 const develops: Rule = ({ before, move, me, role, isCastling }) => {
@@ -218,7 +221,11 @@ const offersQueens: Rule = ({ after, move, role, captured, opponent, isSafe }) =
 
 const offersTrade: Rule = ({ before, after, move, me, role, captured, opponent, isSafe, isCastling }) => {
   if (!['rook', 'bishop', 'knight'].includes(role) || captured || !isSafe || isCastling) return null;
-  const isNew = seenFrom(after, move.to).diff(seenFrom(before, move.from)).intersects(after.board.pieces(opponent, role));
+  const fresh = seenFrom(after, move.to).diff(seenFrom(before, move.from));
+  const isNew = fresh.intersects(after.board.pieces(opponent, role));
+  // A bishop likes to keep away from a knight
+  const [bishop] = role === 'knight' ? fresh.intersect(after.board.pieces(opponent, 'bishop')) : [];
+  if (bishop !== undefined && attackersOf(after, move.to, me).length > 0) return { kind: 'offers', weight: 2.15, text: `attacks the ${nameAt(after, bishop)}`, square: bishop };
   return isNew && attackersOf(after, move.to, me).length > 0 ? { kind: 'offers', weight: 1.35, text: `offers a ${role} trade` } : null;
 };
 
@@ -235,8 +242,8 @@ const takesFile: Rule = ({ before, after, move, me, role, captured, isSafe, isCa
 };
 
 const reachesSeventh: Rule = ({ move, me, role, captured, isSafe }) =>
-  (role === 'rook' || role === 'queen') && !captured && isSafe && rowFor(move.to, me) === 6 && rowFor(move.from, me) !== 6
-    ? { kind: 'seventh', weight: 2.2, text: `gets the ${role} to the ${me === 'white' ? 'seventh' : 'second'} rank` }
+  role === 'rook' && !captured && isSafe && rowFor(move.to, me) === 6 && rowFor(move.from, me) !== 6
+    ? { kind: 'seventh', weight: 2.2, text: `gets the rook to the ${me === 'white' ? 'seventh' : 'second'} rank` }
     : null;
 
 const placesKnight: Rule = ({ after, move, me, role, captured, isSafe }) => {
@@ -311,9 +318,12 @@ const pressure: Rule = ({ before, after, move, me, opponent, role, isSafe, isCas
 };
 
 const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, isCastling }) => {
-  const isEndgame = before.board.occupied.diff(before.board.pawn).diff(before.board.king).size() <= 6;
+  const pieces = before.board.occupied.diff(before.board.pawn).diff(before.board.king).size();
+  const isEndgame = pieces <= 6;
+  // With queens on the board, the king is not safe in the centre
+  const isQuiet = pieces <= 2 || before.board.pieces(opponent, 'queen').isEmpty();
   const toCenter = (square: Square) => Math.max(Math.abs(squareFile(square) - 3.5), Math.abs(squareRank(square) - 3.5));
-  if (role === 'king' && !isCastling && isEndgame && !before.isCheck() && toCenter(move.to) < toCenter(move.from)) {
+  if (role === 'king' && !isCastling && isEndgame && isQuiet && !before.isCheck() && toCenter(move.to) < toCenter(move.from)) {
     const steps = (square: Square, pawn: Square) => Math.max(Math.abs(squareFile(square) - squareFile(pawn)), Math.abs(squareRank(square) - squareRank(pawn)));
     const pawn = passedPawns(after, opponent).find((square) => steps(move.to, square) < steps(move.from, square));
     if (pawn !== undefined) return { kind: 'king walk', weight: 1.7, text: `brings the king closer to the passed pawn on ${makeSquare(pawn)}` };

@@ -5,10 +5,10 @@ import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { Color, NormalMove, Role, Square } from 'chessops/types';
-import { makeSquare, makeUci, opposite, parseSquare, parseUci, squareFile, squareFromCoords, squareRank } from 'chessops/util';
+import { makeSquare, makeUci, opposite, parseSquare, parseUci } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
-import { balance, capturedRole, countMoves, followLine, hasMateInOne, isEnPrise, isUndefended, readSan } from './claimBoard.js';
+import { balance, capturedRole, countMoves, followLine, hasMateInOne, isEnPrise, isUndefended, readSan, takenAt } from './claimBoard.js';
 import { findBestAnswer } from './bestAnswer.js';
 import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
@@ -50,9 +50,6 @@ const playOn = (pos: Chess, move: NormalMove): Chess => {
   next.play(move);
   return next;
 };
-
-/** En passant, the pawn does not stand on the square where the move ends. */
-const takenAt = (pos: Chess, { from, to }: NormalMove): Square => (pos.board.pawn.has(from) && !pos.board.has(to) ? squareFromCoords(squareFile(to), squareRank(from))! : to);
 
 /** The captures of one side in a line. */
 function capturesOf(start: Chess, sans: string[], side: Color, takenOn?: Square): Capture[] {
@@ -318,6 +315,9 @@ function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null
   if (!role && gain && ONLY_PAWNS.test(gain) && !makeSan(pos, move).endsWith('+')) return null;
   // Bd6+ wins a knight only because White gives it up to stop something worse
   if (gain && !role && !ONLY_PAWNS.test(gain) && isGivenUp(pos, line)) return null;
+  // Qe2 wins the knight that it attacks, also when it is traded for a bishop later
+  const hit = role ? undefined : purposesOf(pos, move).find(({ kind }) => kind === 'attacks')?.square;
+  if (gain && hit !== undefined && /^a (?:knight|bishop)$/.test(gain)) return nameTaken(gain, pos.board.getRole(hit));
   // After a check, only the piece that falls first is sure
   if (gain && !role && /^two (?!pawns)/.test(gain)) return gain.replace(/^two (\w+)s\b.*/, 'a $1');
   if (!gain || !role || role === 'pawn') return gain;
@@ -364,6 +364,10 @@ function nextTake(start: Chess, line: string[], gain: string): string | null {
   const isTakingBack = line[1]?.slice(2, 4) === line[0].slice(2, 4);
   return next && role && !next.isTraded && !next.isLater && !isTakingBack && (gain.includes(role) || (gain.includes('exchange') && role === 'rook')) ? next.san : null;
 }
+
+/** What the move attacks is what falls. */
+const isNamedIn = (gain: string, attack: string): boolean =>
+  ONLY_PAWNS.test(gain) || [...attack.matchAll(/(\w+) on \w\d/g)].some(([, role]) => gain.includes(role) || (role === 'rook' && gain.includes('exchange')) || (/knight|bishop/.test(role) && /^(?:a|two) (?:knight|bishop)/.test(gain)));
 
 /** The other side gives something later by choice, or it was there to take already. Then a quiet move did not win it. */
 function isGift(start: Chess, line: string[], gain: string): boolean {
@@ -417,10 +421,18 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const sacrifice = played && describeSacrifice(san, start, played, next, pv.moves);
   if (sacrifice) return sacrifice;
   const gain = namedGain(start, line);
-  const how = gain && played && !capturedRole(start, played) ? (winningAttack(start, line) ?? hitTarget(start, played, line)) : null;
+  const how = gain && played && !capturedRole(start, played) ? [winningAttack(start, line), hitTarget(start, played, line)].find((text) => text && isNamedIn(gain, text)) : null;
   // A piece that takes back wins nothing
   const isTakingBack = start.halfmoves === 0 && start.epSquare === undefined && played !== null && capturedRole(start, played) !== undefined;
   if (gain && !wasWonAlready(start, line, gain) && (how || !isGift(start, line, gain))) {
+    // Bb5 wins a pawn with Bxd3+, but the threat is checkmate
+    if (played && !next.isCheck() && !capturedRole(start, played) && ONLY_PAWNS.test(gain)) {
+      const mating = await searchFrom(withTurn(next, mover));
+      const [first] = mating?.pvs[0]?.moves ?? [];
+      const mate = mating ? mateFor(mating, mover) : 0;
+      const threat = readMove(withTurn(next, mover), first);
+      if (threat && mate > 0 && mate <= MAX_MATE) return `${san} threatens checkmate${mate === 1 ? ' with' : ', starting with'} ${makeSan(withTurn(next, mover), threat)}.`;
+    }
     if (isTakingBack || gain === 'a new queen') return null;
     const taken = played ? capturedRole(start, played) : undefined;
     const follow = how || taken ? null : nextTake(start, line, gain);
@@ -435,12 +447,19 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const [threatPv] = threat?.pvs ?? [];
   const threatMove = threatPv && readMove(withoutMove, threatPv.moves[0]);
   const mateThreat = threat ? mateFor(threat, opponent) : 0;
-  if (threat && threatMove && (threatPv.moves[0] !== pv.moves[0] || mateThreat === 1) && ((mateThreat > 0 && !san.endsWith('+')) || chance - chanceOf(threatPv.score, mover) >= MIN_CHANCE)) {
+  // After a check, the same mate can still be there
+  const isStopped = mateThreat <= 0 || !san.endsWith('+') || (mateThreat === 1 && !isOnlyDelayed(next, line));
+  const isFallen = threatPv !== undefined && threatMove !== null && pv.moves[0]?.slice(2, 4) === threatPv.moves[0].slice(2, 4);
+  const stops = async (isBig: boolean): Promise<string | null> => {
+    if (!threat || !threatMove || !isStopped || (threatPv.moves[0] === pv.moves[0] && mateThreat !== 1) || (!isBig && !(mateThreat > 0 && !san.endsWith('+')))) return null;
     const name = makeSan(withoutMove, threatMove);
     if (mateThreat > 0 && mateThreat <= MAX_MATE) return `${san} stops the threat of checkmate with ${name}.`;
-    const loss = threatGain(withoutMove, threatMove, threatPv.moves);
-    if (loss && isRealThreat(withoutMove, threatMove) && !(await isThreatLeft(start, line, threatMove, loss, search))) return `${san} stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.`;
-  }
+    const loss = isFallen ? null : threatGain(withoutMove, threatMove, threatPv.moves);
+    const isReal = loss !== null && isRealThreat(withoutMove, threatMove) && !(await isThreatLeft(start, line, threatMove, loss, search));
+    return isReal ? `${san} stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.` : null;
+  };
+  const stopped = await stops(threatPv !== undefined && chance - chanceOf(threatPv.score, mover) >= MIN_CHANCE);
+  if (stopped) return stopped;
 
   // The other side would take the piece, so the move saves it too
   const role = played && start.board.getRole(played.from);
@@ -461,6 +480,10 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     const jump = pointsFor(planPv.score, mover) - pointsFor(pv.score, mover);
     if (win && (chanceOf(planPv.score, mover) - chance >= MIN_CHANCE || jump >= MIN_JUMP)) return `${san} ${saves}threatens ${name}${win === 'a new queen' ? '' : `, which would win ${win}`}.`;
   }
+  // In a won or lost position, a quiet move can still save a piece
+  const isQuiet = taken === undefined && !next.isCheck() && threatPv !== undefined && pv.score.type === 'cp';
+  const saved = isQuiet && (await stops(mateThreat > 0 || pointsFor(pv.score, mover) - pointsFor(threatPv.score, mover) >= MIN_JUMP));
+  if (saved) return saved;
   const idea = ideaOf(start, line, ({ kind }) => ['wins', 'air', 'develops', 'castles', 'plan'].includes(kind));
   return idea && idea.kind !== 'plan' && idea.weight >= 1.9 && !(played && capturedRole(start, played)) ? `${san} ${idea.kind === 'saves' ? '' : saves}${idea.text}.` : null;
 }
@@ -473,7 +496,7 @@ export const nameWin = (text: string): string =>
 export async function openGoodMove(san: string, move: PlayedMove, after: EngineEval, search: Search): Promise<string | null> {
   const start = readFen(move.fenBefore);
   const deed = start && countMoves(start) === 1 ? null : await findDeed(san, move, after, search);
-  if (deed && start?.isCheck() && !deed.includes('checkmate in')) return deed.replace(`${san} `, `${san} gets out of check${/ and (?:wins|threatens) /.test(deed) ? ',' : ' and'} `);
+  if (deed && start?.isCheck() && !deed.includes('checkmate in') && !deed.includes('blocks the check')) return deed.replace(`${san} `, `${san} gets out of check${/ and (?:wins|threatens) /.test(deed) ? ',' : ' and'} `);
   if (deed) return deed;
   const next = readFen(move.fenAfter);
   const played = start && readMove(start, move.uci);
@@ -569,7 +592,9 @@ async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval
   const free = capturedRole(start, best);
   if (free && free !== 'pawn' && isUndefended(start, best.to) && !(played.board.has(best.to) && parseUci(move.uci)?.to === best.to)) return `${san} takes the unprotected ${free} on ${makeSquare(best.to)}`;
   if (known?.startsWith(`${san} takes the `) && parseUci(move.uci)?.to !== best.to && isEnPrise(start, best.to) && namedGain(start, pv.moves)) return known;
-  const key = await findKeySquare(move, before, after, search);
+  const found = await findKeySquare(move, before, after, search);
+  // A capture is there to take something
+  const key = free && found?.text.startsWith('keeps the ') ? null : found;
   if (key?.isWeak && opening.includes('allows ')) return `${san} ${key.text}`;
   // The opening tells what the reply does already
   const tail = / so that (\S+) does not work$/.exec(key?.text ?? '')?.[1];
@@ -603,7 +628,7 @@ async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval
     return `${san} ${small && !/^(?:prepares|stops) /.test(small) ? `${small}, ` : ''}stops the threat of ${name}`;
   }
   if (key && !key.isWeak && (!known || IS_GENERAL.test(known)) && !opening.includes('now that')) return `${san} ${key.text}`;
-  if (known?.startsWith(`${san} protects `) || known?.startsWith(`${san} blocks the attack `) || (known?.startsWith(`${san} takes the `) && !deed?.includes('checkmate'))) return known;
+  if (known && [' protects ', ' blocks the attack ', ' takes the '].some((verb) => known.startsWith(`${san}${verb}`)) && !deed?.includes('checkmate')) return known;
   const threatens = / (threatens (?:checkmate(?: with |, starting with ))?[^\s,]+(?:, which would win .*)?)\.$/.exec(deed ?? '')?.[1];
   if (threatens && !played.isCheck()) {
     // The same threat after the played move makes no difference
@@ -740,7 +765,7 @@ async function describeAnswer({ after, before, move }: Omit<ClosingInput, 'openi
   if (!next || !reply || !said.includes(` ${makeSan(next, reply)}`) || / so that | does not stop | stops the threat | out of [a-h]\d|checkmate|already under attack/.test(said)) return null;
   const answer = await findBestAnswer(move, before, after, search);
   // What the better move threatens is clear when the text has told what it does
-  return answer?.includes(', if ') && !/The best move is \S+, (?:after which|which (?:keeps (?:White|Black|the position|more)|gives better|develops|brings|connects))/.test(said) ? null : answer;
+  return answer?.includes(', if ') && !/The best move is \S+, (?:after which|which (?:keeps (?:White|Black|the position|more)|takes the pawn|gives better|develops|brings|connects))/.test(said) ? null : answer;
 }
 
 /** "which attacks the knight on b5": when it only goes back, the reply wins time and not the knight. */

@@ -7,7 +7,7 @@ import { type Color, isNormal, type NormalMove, type Role } from 'chessops/types
 import { makeSquare, opposite, parseSquare, parseUci, squareFile } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
-import { balance, capturedRole, followLine, isEnPrise, type Line } from './claimBoard.js';
+import { balance, capturedRole, followLine, isEnPrise, type Line, takenAt } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
 import { damageOf, type Purpose, type PurposeKind, purposesOf, seenFrom, withTurn } from './movePurpose.js';
 import { fileSquares } from './pawnFeatures.js';
@@ -51,7 +51,7 @@ export function addsTo(found: Purpose | undefined, proven: string): boolean {
 }
 
 /** A plan with one of these purposes is worth following. */
-const NO_PLAN: PurposeKind[] = ['answers', 'saves', 'defends', 'trade', 'air', 'castles', 'develops'];
+const NO_PLAN: PurposeKind[] = ['sacrifice', 'answers', 'saves', 'defends', 'trade', 'air', 'castles', 'develops'];
 /** After the opening, a piece that comes out is no gift any more. */
 const MAX_HELP_MOVE = 14;
 /** What a move does also when its piece is taken right away. */
@@ -121,7 +121,8 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   const isTaken = reply?.to === first.to || (reply !== undefined && line.all[2] !== undefined && !line.all[2].board[pos.turn].has(first.to) && reply.to !== first.to);
   // An open way is worth nothing to a bishop that falls
   const falls = ({ kind, square }: Purpose): boolean => kind === 'opens' && square !== undefined && ([uciMoves[1], uciMoves[3]].some((uci) => uci?.slice(2, 4) === makeSquare(square)) || (uciMoves.length > 4 && !uciMoves.some((uci) => uci.startsWith(makeSquare(square)))));
-  const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && !falls(purpose) && (!isTaken || LAST_DEEDS.includes(purpose.kind))) ?? null;
+  const takesPawn: Purpose | null = !isTaken && capturedRole(pos, first) === 'pawn' ? { kind: 'takes', weight: 1.6, text: `takes the pawn on ${makeSquare(takenAt(pos, first))}`, square: first.to } : null;
+  const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && !falls(purpose) && (isTaken ? LAST_DEEDS.includes(purpose.kind) : purpose.kind !== 'sacrifice')) ?? takesPawn;
   const won = second && wonNext(line, uciMoves);
   if (won && top?.kind === 'trade' && reply.to === first.to) return { ...top, weight: 2.9, text: `${top.text.replace(/ that attacks .*$/, '')} and then takes ${won}` };
   if (won && line.all[1].isCheck() && !capturedRole(pos, first) && !isTaken && (top?.weight ?? 0) < 3.3) return { kind: 'fork', weight: 3.1, text: `gives check and then takes ${won}`, square: second.to };
@@ -142,7 +143,8 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   const plan = later.find((purpose) => !skip(purpose) && !NO_PLAN.includes(purpose.kind));
   if (!plan || plan.weight < 2) return thirdMove(pos, uciMoves, skip) ?? top;
   // Nothing has to prepare a move that is there already
-  if (pos.isLegal(second) && purposesOf(pos, second).some(({ text }) => text === plan.text)) return top;
+  const isThere = (move: NormalMove): boolean => pos.isLegal(move) && purposesOf(pos, move).some(({ text }) => text === plan.text);
+  if (isThere(second) || (second.from === first.to && isThere({ ...second, from: first.from }))) return top;
   // The reply can make it possible, and then the reader does not see it on the board
   const alone = withTurn(line.all[1], pos.turn);
   const holds = line.all[1].isCheck() || (alone.isLegal(second) && purposesOf(alone, second).some(({ text }) => text === plan.text));
