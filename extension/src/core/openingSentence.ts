@@ -746,7 +746,7 @@ async function proveBest(move: PlayedMove, before: EngineEval, after: EngineEval
     }
     const name = makeSan(played, answer);
     if (!opening.includes(name)) return `${san} stops ${side}'s threat ${gain ? `to win ${gain} with` : 'of'} ${name}`;
-    const small = known?.slice(san.length + 1);
+    const small = known?.slice(san.length + 1).replace(/ out of danger and attacks .*$/, ' out of danger');
     // Protecting the piece already tells how the threat is stopped
     if (/^(?:protects|blocks the attack on) /.test(small ?? '') && small!.endsWith(` on ${makeSquare(answer.to)}`)) return known;
     return `${san} ${small && !/^(?:prepares|stops) /.test(small) ? `${small}, ` : ''}stops the threat of ${name}`;
@@ -819,7 +819,7 @@ async function writePlainText(input: Omit<ClosingInput, 'opening' | 'instead'>, 
     // The threat that only the better move stops is the reason
     const ignored = /^(\S+) stops (.*?'s threat) (?:to win (.*) with|of) (\S+)$/.exec(proven ?? '');
     const opening = ignored ? `${plain} because it does not stop ${ignored[2]} of ${ignored[4]}${ignored[3] ? `, which wins ${ignored[3]}` : ''}.` : `${plain}.`;
-    const small = known && !/ (?:prepares|stops) /.test(known) ? `${known},` : ignored?.[1];
+    const small = known && !/ (?:prepares|stops) /.test(known) ? `${known.replace(/ out of danger and attacks .*$/, ' out of danger')},` : ignored?.[1];
     const gift = describeGift(move, after);
     if (gift) {
       const said = `${plain} because it ${gift}.`;

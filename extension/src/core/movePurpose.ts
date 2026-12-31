@@ -199,14 +199,14 @@ const saves: Rule = ({ before, after, move, me, role, captured, isCastling, newT
   return { kind: 'saves', weight: isHit ? 3.05 : 2.6, text: `moves the ${role} out of danger${isHit ? ` and attacks the ${nameAt(after, target)}` : ''}`, square: move.to };
 };
 
-const defends: Rule = ({ before, after, move, me, captured }) => {
+const defends: Rule = ({ before, after, move, me, role, captured }) => {
   if (captured || after.isCheck()) return null;
   const still = hanging(after, me);
   const [saved] = hanging(before, me).filter((square) => square !== move.from && after.board[me].has(square) && !still.includes(square)).sort(byValue(after));
   if (saved === undefined) return null;
   const isBlocked = !seenFrom(after, move.to).has(saved) && attackersOf(before, saved, opposite(me)).some((from) => between(from, saved).has(move.to));
   // Ke2 steps off the f-file, but it does not protect the pawn on d4
-  if (!isBlocked && !seenFrom(after, move.to).has(saved) && attackersOf(after, saved, me).length <= attackersOf(before, saved, me).length) return null;
+  if (role === 'king' && !isBlocked && !seenFrom(after, move.to).has(saved) && attackersOf(after, saved, me).length <= attackersOf(before, saved, me).length) return null;
   // Moving in between protects a pawn, but such a move mostly has a better reason
   return { kind: 'defends', weight: worthOf(roleAt(after, saved)) >= 3 ? 2.9 : isBlocked ? 2 : 2.5, text: `${isBlocked ? 'blocks the attack on' : 'protects'} the ${nameAt(after, saved)}`, square: saved };
 };
