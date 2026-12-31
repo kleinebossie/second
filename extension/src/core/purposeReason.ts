@@ -344,7 +344,9 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     }
     const deed = text.startsWith('traps ') ? (findTrap(next, replyLine, played.to)?.text ?? text) : sharpenAttack(text, after(next, reply));
     const now = kind === 'plan' || kind === 'break' || deed !== text ? null : departed(start, played, reply, square);
-    const follow = kind === 'plan' ? `, to follow with ${text}` : `, which ${now ? deed.replace(/ that (?:attacks|gives) .*$/, '') : deed}${now ? ` ${now}` : ''}`;
+    // Bxh1 also takes a rook, and a reader wants to know that first
+    const taken = kind === 'plan' && role && !takesBack && !text.includes(', which') ? purposesOf(next, reply).find((purpose) => ['wins', 'trade'].includes(purpose.kind))?.text.replace(/ that (?:attacks|gives) .*$/, '') : null;
+    const follow = kind === 'plan' ? `${taken ? `, which ${taken}` : ''}, to follow with ${text}` : `, which ${now ? deed.replace(/ that (?:attacks|gives) .*$/, '') : deed}${now ? ` ${now}` : ''}`;
     const guard = pinnedGuard(after(next, reply), reply.to)?.replace('take back.', role ? 'take back' : 'take it');
     return { kind: 'lets', instead, isMinor: weight < 2 || takesBack, text: `lets ${opponent} play ${replySan}${follow}${guard ? `. ${guard}` : ''}`, line: replyMoves };
   };

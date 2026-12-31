@@ -6,7 +6,7 @@ import { makeSquare } from 'chessops/util';
 import type { EngineEval } from '../types.js';
 import { countMoves, capturedRole, isEnPrise, isNamed, takenAt } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
-import { type Purpose, purposesOf } from './movePurpose.js';
+import { type Purpose, type PurposeKind, purposesOf } from './movePurpose.js';
 import { chanceOf, mateFor, readFen } from './moveReason.js';
 import { pinnedGuard } from './tactics.js';
 import { COMMON_REPLIES, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
@@ -25,6 +25,7 @@ const LEVELS: Record<string, number> = { 'about equal': 0, 'slightly better': 1,
 const MIN_REPLY_WEIGHT = 1.5;
 /** The answer to a mistake is only worth a sentence when it does something. */
 const MIN_ANSWER_WEIGHT = 1.8;
+const SMALL_ANSWERS: PurposeKind[] = ['saves', 'defends', 'center', 'opens', 'trade'];
 /** Two moves are equally good when they differ less than this in win chance. */
 const SAME_CHANCE = 1;
 /** Hundredths of a pawn. */
@@ -96,7 +97,7 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
   return join([now, `${theBest} ${bestSan}, which ${avoids ?? (stillAhead ? `keeps more of ${me}'s advantage` : 'gives better chances')}.`]);
 }
 
-export function describeReply(start: Chess, next: Chess, { after, move, opening }: Pick<ClosingInput, 'after' | 'move' | 'opening'>, isMistake: boolean): string | null {
+export function describeReply(start: Chess, next: Chess, { after, before, move, opening }: Pick<ClosingInput, 'after' | 'move' | 'opening'> & Partial<Pick<ClosingInput, 'before'>>, isMistake: boolean): string | null {
   const line = after.pvs[0]?.moves ?? [];
   const reply = readMove(next, line[0]);
   const played = readMove(start, move.uci);
@@ -115,6 +116,10 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
     const guard = after.isEnd() ? null : pinnedGuard(after, reply.to);
     const goesOn = guard ? null : headsFor(next, line);
     if (goesOn) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, to follow with ${goesOn.slice('prepares '.length)}.`;
+    // With no other reason, a small one is better than none, if the better move does not allow it as well
+    const isBare = /^The move \S+ is an? \w+\.$/.test(opening) && !before?.pvs[0]?.moves.includes(line[0]);
+    const small = isBare && !guard ? ideaOf(next, line, (purpose) => own.has(keyOf(purpose)) || !SMALL_ANSWERS.includes(purpose.kind) || purpose.text.startsWith('trades pawns')) : null;
+    if (small) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which ${small.text}.`;
     return guard && `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}. ${guard.replace('take back.', 'take it.')}`;
   }
   if (isTakingBack && (!idea || ['wins', 'takes', 'trade', 'develops'].includes(idea.kind))) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which takes back.`;

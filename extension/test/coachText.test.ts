@@ -69,6 +69,8 @@ describe('notes for the model', () => {
 
   it('mends slips that have one right form', () => {
     expect(mendCoachText('e4 was better to threaten win the bishop\n with exd3.')).toBe('e4 was better to threaten to win the bishop with exd3.');
+    expect(mendCoachText('It prevents Black from castingling, to win of the pawn.')).toBe('It prevents Black from castling, to win the pawn.');
+    expect(mendCoachText('Ba3 lets Two pawns fall after Rb1.')).toBe('Ba3 lets two pawns fall after Rb1.');
     expect(mendCoachText('Black gives up a pair of bishops with Bxf3.')).toBe('Black gives up the pair of bishops with Bxf3.');
     expect(mendCoachText('White threatens to win a pawn and takes on e5.')).toBe('White threatens to win a pawn and takes on e5.');
   });

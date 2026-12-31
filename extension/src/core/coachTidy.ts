@@ -23,4 +23,7 @@ export const mendCoachText = (text: string): string =>
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/\b(threaten(?:s|ing)?) (?=(?:win|take|trap|grab)\b)/g, '$1 to ')
-    .replace(/\b(giv(?:es?|ing)|gave) up a pair of bishops\b/g, '$1 up the pair of bishops');
+    .replace(/\b(giv(?:es?|ing)|gave) up a pair of bishops\b/g, '$1 up the pair of bishops')
+    .replace(/\bcast(?:ing|el|le)ling\b/g, 'castling')
+    .replace(/(?<=[a-z,] )(?:One|Two|Three|That|This|The)(?= [a-z])/g, (word) => word.toLowerCase())
+    .replace(/\bto win of the\b/g, 'to win the');

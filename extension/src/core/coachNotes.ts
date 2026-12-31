@@ -51,7 +51,7 @@ function labelOf(sentence: string, input?: CoachInput): NoteLabel | null {
   // "After Qd7, exf5 allows Qxf7#."
   if (input && input.bestSan !== input.san && sentence.startsWith(`After ${input.bestSan}, `)) return 'BETTER MOVE';
   // A reply without a purpose teaches nothing
-  if (REPLY_RE.test(sentence)) return /which|to follow|#/.test(sentence) ? 'REPLY (optional)' : null;
+  if (REPLY_RE.test(sentence)) return /which|to follow|and later|#/.test(sentence) ? 'REPLY (optional)' : null;
   if (BETTER_RE.test(sentence)) return sentence.startsWith('With') ? 'EVALUATION' : 'BETTER MOVE';
   return EVALUATION_RE.test(sentence) ? 'EVALUATION' : 'MAIN POINT';
 }

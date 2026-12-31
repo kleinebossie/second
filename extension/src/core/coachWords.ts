@@ -46,7 +46,7 @@ const WORDS = new Set(
     "queen queen's queens queenside question quick quickly quite rank ranks rather reach reaches reaction ready real really reason reasonable recapture",
     "recaptures recapturing receive reduce reduced regain regaining regains regardless reinforce relatively release relief remain remained remaining",
     "remains removal remove removed removes removing repeatedly replies reply replying required requires resilient resistance respond responded responding",
-    "responds response rest restless restore restores restoring restrict result resulted retake retreat retreating retreats retrieve return returns rid",
+    "responds response rest restless restore restores restoring restrict result resulted retake retreat retreating retreats retrieve return returns rid rights",
     "right rim risky role rook rooks room roughly row ruin ruins run runs sacrifice sacrifices safe safely safer safety said same save saves saving scare",
     "scoop score seal second secure secured securely secures seem seize sense sensible sequence serious serves set sets setting seven seventh sharp shield",
     "shifts shot should should've shouldn't shuts side sidestep sidesteps significantly similar simple simply simultaneously since single sits sitting",

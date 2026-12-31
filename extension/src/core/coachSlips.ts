@@ -79,6 +79,8 @@ function findCommonSlips(text: string, notes: string, shown = ''): string[] {
   // "d4 keeps White clearly better and loses the exchange after Ree2"
   if (/\b(?:better|winning|equal) and loses\b/.test(text)) problems.push('who loses');
   if (/# check\b|#mate\b/.test(text)) problems.push('mate as check');
+  // "which leaves Black with doubled pawns that can't castle later", "which is pinned cannot take it"
+  if (/\b(?:pawns?|queen|rook|bishop|knight) that (?:can't|cannot|can no longer) castle\b|\bis pinned (?:can't|cannot)\b/.test(text)) problems.push('grammar');
   if (new RegExp(`\\b(?:takes?|taking|hits?|wins?|grabs?) (?=\\S*[KQRBNOx])${SAN}[+#]? with\\b`).test(text)) problems.push('takes a move');
   if (new RegExp(`${SAN}[+#]? and room\\b`).test(text) || /\band then prepares\b/.test(text)) problems.push('grammar');
   // "takes the knight that attacks the rook" is not "to attack the rook"

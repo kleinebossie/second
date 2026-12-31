@@ -17,6 +17,7 @@ import { findKeySquare } from './keySquare.js';
 import { type Purpose, type PurposeKind, attackedByCaptured, attackersOf, nameAt, purposesOf, roleAt, withTurn } from './movePurpose.js';
 import { changes, chanceOf, findMoveReason, type MoveReason, mateFor, readFen, wasOnlyBestGood } from './moveReason.js';
 import { addsTo, comesAnyway, COMMON_REPLIES, findPurposeReason, ideaOf, namedGain, ONLY_PAWNS, readMove } from './purposeReason.js';
+import { describeOutcome } from './lineOutcome.js';
 import { findRefutedCapture } from './refutedCapture.js';
 import { headsFor, makesRoom, preparesPush, smallPurpose } from './smallPurpose.js';
 import { departed, doubleAttack, isStillThreat, isTrapped, nameTrap, pinnedGuard, wasHanging } from './tactics.js';
@@ -106,9 +107,21 @@ function describeLoss(start: Chess, played: NormalMove, next: Chess, sans: strin
   const after = next.clone();
   after.play(reply);
   if (after.isEnd()) return said;
-  const threat = said.endsWith(` after ${sans[0]}`) && !after.isCheck() && hasMateInOne(withTurn(after, next.turn)) ? ', which threatens checkmate' : '';
+  const isBare = said.endsWith(` after ${sans[0]}`);
   const guard = pinnedGuard(after, reply.to);
+  const hit = isBare && !guard && !capturedRole(next, reply) ? describeHit(next, reply) : null;
+  const threat = isBare && !after.isCheck() && hasMateInOne(withTurn(after, next.turn)) ? ', which threatens checkmate' : hit ? `. ${sans[0]} ${hit}` : '';
   return `${said}${threat}${guard ? `. ${(capturedRole(next, reply) ? guard : guard.replace('take back', 'take it')).slice(0, -1)}` : ''}`;
+}
+
+const HITS: PurposeKind[] = ['fork', 'hits pinned', 'pins', 'attacks'];
+
+/** What a quiet reply goes for, when the piece that falls is another one: "attacks the queen on e4". */
+function describeHit(next: Chess, reply: NormalMove): string | null {
+  const after = playOn(next, reply);
+  const trapped = [...after.board[after.turn]].find((square) => !isTrapped(withTurn(next, after.turn), square) && isTrapped(after, square));
+  if (trapped !== undefined) return `traps the ${nameAt(after, trapped)}`;
+  return purposesOf(next, reply).filter(({ kind }) => HITS.includes(kind)).sort((a, b) => b.weight - a.weight)[0]?.text ?? null;
 }
 
 function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[], text: string): string {
@@ -904,6 +917,30 @@ export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'inste
   const why = text && (await findWarning(input, text.opening, search));
   if (text && why && !text.opening.includes('checkmate')) return { opening: `${text.opening} ${why}`, closing: text.closing };
   if (!text || !isMistake(input.verdict)) return text;
+  return addOutcome(await addAnswer(text, input, search), input);
+}
+
+/** What the reply leads to, for a mistake with a small reason: "White's best reply is a4, and later White wins the pawn on b5." */
+function addOutcome(text: CodeText, { after, before, move }: Omit<ClosingInput, 'opening' | 'instead'>): CodeText {
+  const [start, next] = [readFen(move.fenBefore), readFen(move.fenAfter)];
+  const line = after.pvs[0]?.moves ?? [];
+  const reply = next && readMove(next, line[0]);
+  if (!start || !next || !reply || BIG_REASON.test(text.opening)) return text;
+  const outcome = describeOutcome(start, before.pvs[0]?.moves ?? [], next, line);
+  if (!outcome) return text;
+  const san = makeSan(next, reply);
+  const name = `${nameOf(next.turn)}'s best reply is ${san}`;
+  if (text.opening.includes(` ${san}`)) return { ...text, opening: `${text.opening} Later, ${outcome}.` };
+  if (!text.closing.includes(name)) return { ...text, opening: `${text.opening} ${name}, and later ${outcome}.` };
+  const from = text.closing.indexOf(name);
+  const at = `${text.closing} `.indexOf('. ', from);
+  return { ...text, closing: `${text.closing.slice(0, at)}, and later ${outcome}${text.closing.slice(at)}` };
+}
+
+/** After these, a pawn or a weak square a few moves later is not the point. */
+const BIG_REASON = /mate|and later|takes? the pawn|loses|costs|gives up|wins|to win|takes the (?!pawn)|exchange|under attack|threat|traps|pins|at once|attack on the king|attacks the (?:queen|rook|bishop|knight)|a draw|promot|chance/;
+
+async function addAnswer(text: CodeText, input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText> {
   const answer = await describeAnswer(input, `${text.opening} ${text.closing}`, search);
   if (!answer) return text;
   // "makes room for Nc6 ... with Nc6, because c6 is free" would tell it twice
