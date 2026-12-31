@@ -4,7 +4,7 @@ import type { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
-import { makeUci } from 'chessops/util';
+import { makeSquare, makeUci } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
 import { balance, capturedRole, followLine, isNamed, type Line, takenAt } from './claimBoard.js';
 import type { GamePly } from './gameReview.js';
@@ -50,7 +50,7 @@ function mainPurpose(line: Line, i: number, told: Set<string>): Purpose | undefi
   const [pos, move, next, second] = [line.all[i], line.moves[i], line.moves[i + 1], line.moves[i + 2]];
   const isTaken = next?.to === move.to;
   const isWonBack = second !== undefined && capturedRole(line.all[i + 2], second) !== undefined;
-  const found = purposesOf(pos, move).filter(({ kind, weight, text }) => weight >= MIN_WEIGHT && !told.has(text) && !(kind === 'sacrifice' && (isWonBack || !isTaken)) && (!isTaken || ['wins', 'trade', 'break', 'opens'].includes(kind)));
+  const found = purposesOf(pos, move).filter(({ kind, weight, text }) => weight >= MIN_WEIGHT && !told.has(text) && !(text.startsWith('keeps ') && second?.from === move.to) && !(kind === 'sacrifice' && (isWonBack || !isTaken)) && (!isTaken || ['wins', 'trade', 'break', 'opens'].includes(kind)));
   const isFork = found[0]?.kind === 'fork' && found[0].weight >= 3;
   const first = capturedRole(pos, move) && !isFork ? found.find(({ kind }) => kind === 'wins') : pos.isCheck() ? found.find(({ kind }) => kind === 'answers') : undefined;
   if (first) return first;
@@ -130,7 +130,9 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
   const purpose = found && text ? { ...found, text } : found;
   // Two knights can fall on the same square
   if (purpose && !capturedRole(pos, move)) told.add(purpose.text);
-  return { san, deed: purpose?.text.replace(/ that (?:attacks|gives) .*$/, '') ?? null, weight: purpose && !DULL.includes(purpose.kind) ? purpose.weight : 0, kind: purpose?.kind };
+  const taken = capturedRole(pos, move);
+  const plain = taken ? `takes the ${taken} on ${makeSquare(takenAt(pos, move))}` : null;
+  return { san, deed: purpose?.text.replace(/ that (?:attacks|gives) .*$/, '') ?? plain, weight: purpose && !DULL.includes(purpose.kind) ? purpose.weight : 0, kind: purpose?.kind };
 }
 
 /** A line does not stop in the middle of an exchange, and not on a threat when the next move answers it. */
@@ -150,6 +152,13 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number):
   // A piece that falls right after it is what the line was about
   const isPiece = (i: number): boolean => line.moves[i] !== undefined && ![undefined, 'pawn'].includes(capturedRole(line.all[i], line.moves[i]));
   if (end - from < MAX_STEPS - 2 && !isPiece(end) && isPiece(end + 2) && plies[end + 1]?.deed && plies[end + 2]?.kind === 'wins') {
+    end += 2;
+    finish();
+  }
+  // "prepares Ba5" waits for Ba5, and after a check the next move matters
+  const prepared = / ?(?:prepares|makes room for) (\S+)$/.exec(plies[end]?.deed ?? '')?.[1];
+  const isOpen = (prepared !== undefined && plies[end + 2]?.san === prepared) || (plies[end]?.san.endsWith('+') && !isCapture(end) && plies[end + 2]?.deed);
+  if (isOpen && end - from < MAX_STEPS - 2) {
     end += 2;
     finish();
   }

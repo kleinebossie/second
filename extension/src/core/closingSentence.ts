@@ -121,7 +121,8 @@ export function describeReply(start: Chess, next: Chess, { after, move, opening 
     if (block) return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}, which ${block.text}${isMore ? ` and ${idea.text}` : ''}.`;
   }
   const small = idea?.kind === 'trade' ? idea.text : `takes the ${taken} on ${makeSquare(takenAt(next, reply))}`;
-  const deed = !idea || idea.weight < MIN_REPLY_WEIGHT ? (taken ? `, which ${small}` : '') : idea.kind === 'plan' ? `, to follow with ${idea.text}` : `, which ${idea.text}`;
+  const isMated = mateFor(after, next.turn) < 0;
+  const deed = isMated ? '' : !idea || idea.weight < MIN_REPLY_WEIGHT ? (taken ? `, which ${small}` : '') : idea.kind === 'plan' ? `, to follow with ${idea.text}` : `, which ${idea.text}`;
   return `${next.turn === 'white' ? 'White' : 'Black'}'s best reply is ${san}${deed}.`;
 }
 

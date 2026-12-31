@@ -123,7 +123,9 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   // An open way is worth nothing to a bishop that falls
   const falls = ({ kind, square }: Purpose): boolean => kind === 'opens' && square !== undefined && ([uciMoves[1], uciMoves[3]].some((uci) => uci?.slice(2, 4) === makeSquare(square)) || (uciMoves.length > 4 && !uciMoves.some((uci) => uci.startsWith(makeSquare(square)))));
   const takesPawn: Purpose | null = !isTaken && capturedRole(pos, first) === 'pawn' ? { kind: 'takes', weight: 1.6, text: `takes the pawn on ${makeSquare(takenAt(pos, first))}`, square: first.to } : null;
-  const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && !falls(purpose) && (isTaken ? LAST_DEEDS.includes(purpose.kind) : purpose.kind !== 'sacrifice')) ?? takesPawn;
+  // The bishop goes on with the next move, so it does not keep the pin
+  const isPassing = ({ kind, text }: Purpose): boolean => kind === 'pins' && text.startsWith('keeps ') && second?.from === first.to;
+  const top = purposesOf(pos, first).find((purpose) => !skip(purpose) && !falls(purpose) && !isPassing(purpose) && (isTaken ? LAST_DEEDS.includes(purpose.kind) : purpose.kind !== 'sacrifice')) ?? takesPawn;
   const won = second && wonNext(line, uciMoves);
   if (won && top?.kind === 'trade' && reply.to === first.to) return { ...top, weight: 2.9, text: `${top.text.replace(/ that (?:attacks|gives) .*$/, '')} and then takes ${won}` };
   if (won && line.all[1].isCheck() && !capturedRole(pos, first) && !isTaken && (top?.weight ?? 0) < 3.3) return { kind: 'fork', weight: 3.1, text: `gives check and then takes ${won}`, square: second.to };
@@ -145,7 +147,7 @@ export function ideaOf(pos: Chess, uciMoves: string[], skip: Skip): Purpose | nu
   if (!plan || plan.weight < 2) return thirdMove(pos, uciMoves, skip) ?? top;
   // Nothing has to prepare a move that is there already
   const isThere = (move: NormalMove): boolean => pos.isLegal(move) && purposesOf(pos, move).some(({ text }) => text === plan.text);
-  if (isThere(second) || (second.from === first.to && isThere({ ...second, from: first.from }))) return top;
+  if (isThere(second) || (second.from === first.to && pos.isLegal({ ...second, from: first.from })) || (second.from === first.to && isThere({ ...second, from: first.from }))) return top;
   // The reply can make it possible, and then the reader does not see it on the board
   const alone = withTurn(line.all[1], pos.turn);
   const holds = line.all[1].isCheck() || (alone.isLegal(second) && purposesOf(alone, second).some(({ text }) => text === plan.text));
@@ -336,7 +338,9 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
       const other = moves[0] === move.uci ? null : readMove(start, moves[0]);
       return other !== null && bestChance - chanceOf(score, mover) < AS_GOOD && !purposesOf(start, other).some((purpose) => keyOf(purpose) === keyOf(better));
     });
-    return { kind: 'better', isMinor: better.weight < MIN_CAUSE_WEIGHT || isOneOfMany, text: `misses ${bestSan}${idea}`, line: formatStart(move.fenBefore, start, bestLine) };
+    // 13. Bb5 loses to something, and not because 13. g4 was good
+    const isLosing = playedChance < 25 && bestChance < 65 && gap >= 25 && !['wins', 'mate threat', 'saves', 'defends'].includes(better.kind);
+    return { kind: 'better', isMinor: better.weight < MIN_CAUSE_WEIGHT || isOneOfMany || isLosing, text: `misses ${bestSan}${idea}`, line: formatStart(move.fenBefore, start, bestLine) };
   }
   if (replyIdea && replyIdea.weight >= MIN_WEIGHT) return lets();
   // 8. dxc6 Nxc6 only helps Black

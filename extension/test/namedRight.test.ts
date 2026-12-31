@@ -3,7 +3,7 @@ import { balance, followLine, isNamed } from '../src/core/claimBoard.js';
 import { attackedByCaptured, purposesOf } from '../src/core/movePurpose.js';
 import { changes, outcomeOf, readFen } from '../src/core/moveReason.js';
 import { ideaOf, readMove } from '../src/core/purposeReason.js';
-import { makesRoom, preparesPush, smallPurpose } from '../src/core/smallPurpose.js';
+import { headsFor, makesRoom, preparesPush, smallPurpose } from '../src/core/smallPurpose.js';
 import { walkPosition } from '../src/core/walkthrough.js';
 
 const textsOf = (fen: string, uci: string): string[] => {
@@ -97,5 +97,28 @@ describe('what reviewers found wrong', () => {
     const line = 'f3e5 g7e5 c1e3 e5c3 b2c3'.split(' ');
     const told = walkPosition(fen, { fen, depth: 16, source: 'local', pvs: [{ moves: line, score: { type: 'cp', value: 0 } }] }, 'The best move is Nxe5.').map(({ text }) => text).join(' ');
     expect(told).not.toMatch(/^After Nxe5, Black takes the/);
+  });
+
+  it('makes no room for castling while the bishop is still there', () => {
+    const fen = 'r1bqkbnr/ppp3pp/2np4/4pp2/2P5/2N1P1P1/PP1P1PBP/R1BQK1NR b KQkq - 0 5';
+    expect(makesRoom(readFen(fen)!, 'g8f6 d2d4 g7g6 g1e2 f8g7 b2b3 e8h8'.split(' '))).toBeNull();
+  });
+
+  it('tells where a piece is going, but not when it could go there at once', () => {
+    const bishop = 'r2qr1k1/1pp2pp1/p1n2bnp/2Pp1b2/1P1P4/P1N1BN1P/3QBPP1/2R2RK1 w - - 1 18';
+    expect(headsFor(readFen(bishop)!, 'e2d1 g6h4 f3h4 f6h4 d1a4'.split(' '))).toBe('prepares Ba4');
+    const rook = '4r1k1/6pp/8/8/1P6/1n5P/1P1R2P1/5R1K b - - 0 31';
+    expect(headsFor(readFen(rook)!, 'e8c8 d2d3 c8d8'.split(' '))).toBeNull();
+  });
+
+  it('answers a check first', () => {
+    expect(smallOf('1Q5k/1pp3pn/7p/p3p3/2P1P2N/qb4P1/7P/5NK1 b - - 1 27', 'h7f8')).toBe('blocks the check');
+  });
+
+  it('names what a capture takes, also when it gives up more', () => {
+    const fen = 'rn1qkbnr/pbpppppp/1p6/8/4P3/3P4/PPP2PPP/RNBQKBNR b KQkq - 0 3';
+    const line = 'b7e4 d3e4 e7e6 g1f3'.split(' ');
+    const told = walkPosition(fen, { fen, depth: 16, source: 'local', pvs: [{ moves: ['a7a6', 'g1f3', ...line], score: { type: 'cp', value: 0 } }] }, 'The best move is a6.').map(({ text }) => text).join(' ');
+    expect(told).not.toContain('plays Bxe4');
   });
 });

@@ -94,6 +94,8 @@ export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false, 
     // The king goes there because it has to, except when a pawn makes the room
     if (roleAt(all[i], move.from) === 'king' && !makeSan(all[i], move).startsWith('O-O') && roleAt(start, first.from) !== 'pawn') continue;
     const isInWay = move.to === first.from || between(move.from, move.to).has(first.from);
+    // The bishop can still stand in the way when the knight has gone
+    if (makeSan(all[i], move).startsWith('O-O') && !all[1].isCheck() && !withTurn(all[1], start.turn).isLegal(move)) return null;
     if (isInWay && !(i === 2 && all[1].isCheck()) && !(played && isPossibleAfter(start, played, move))) return `makes room for ${makeSan(all[i], move)}`;
   }
   return null;
@@ -115,8 +117,7 @@ export function preparesPush(start: Chess, uciMoves: string[]): string | null {
   for (const i of [2, 4]) {
     const move = moves[i];
     if (!move || !all[i].board.has(first.to) || moves[i - 1].to === first.to) return null;
-    // A piece only needs that help when it goes there right away
-    const isPush = move.from !== first.to && (roleAt(all[i], move.from) === 'pawn' || (i === 2 && roleAt(all[i], move.from) !== 'king')) && !capturedRole(all[i], move);
+    const isPush = move.from !== first.to && roleAt(all[i], move.from) !== 'king' && !capturedRole(all[i], move);
     if (isPush && roleAt(all[i], move.from) !== 'pawn' && !isLostThere(start, move)) continue;
     if (!isPush || seenFrom(start, first.from).has(move.to) || !(seenFrom(all[i], first.to).has(move.to) || (all[i + 1] && seenFrom(all[i + 1], first.to).has(move.to)))) continue;
     if (attackersOf(all[i], move.to, opposite(start.turn)).length > 0) return `prepares ${makeSan(all[i], move)}`;
@@ -124,11 +125,23 @@ export function preparesPush(start: Chess, uciMoves: string[]): string | null {
   return null;
 }
 
+/** "prepares Ba4": the piece goes on to a square that it could not reach before, and nothing chases it there. */
+export function headsFor(start: Chess, uciMoves: string[]): string | null {
+  const { all, moves } = followLine(start, uciMoves.slice(0, 5));
+  const [first] = moves;
+  if (!first || capturedRole(start, first) || ['pawn', 'king'].includes(roleAt(start, first.from))) return null;
+  const i = moves.findIndex(({ from }, ply) => ply > 0 && ply % 2 === 0 && from === first.to);
+  if (i < 0 || moves.slice(1, i).some(({ to }) => to === first.to) || start.isLegal({ ...moves[i], from: first.from }) || moves[i].to === first.from) return null;
+  if (isEnPrise(withTurn(all[i], opposite(start.turn)), first.to) || all[i].isCheck() || capturedRole(all[i], moves[i])) return null;
+  return `prepares ${makeSan(all[i], moves[i])}`;
+}
+
 /** Follows the name of the move, like a purpose. Null when the board shows nothing. */
 export function smallPurpose(start: Chess, move: NormalMove, isUsed: IsUsed = isUseful(withTurn(start, opposite(start.turn)))): string | null {
   const role = roleAt(start, move.from);
   const next = start.clone();
   next.play(move);
+  if (start.isCheck() && role !== 'king' && !capturedRole(start, move) && !next.isEnd()) return 'blocks the check';
   if (next.isEnd() || isEnPrise(next, move.to)) return null;
   if (role === 'king') return start.board[start.turn].has(move.to) ? null : (kingPurpose(start, next, move) ?? rooksPurpose(start, next, move));
   if (role === 'pawn') {

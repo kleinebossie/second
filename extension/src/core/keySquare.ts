@@ -100,6 +100,8 @@ export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter'
     if (!isCovered && target === undefined) continue;
     const both = play(better, hit);
     if (both.isEnd()) continue;
+    // A pinned piece covers nothing
+    if (isCovered && !both.isLegal({ from: best.to, to: hit.to })) continue;
     const taken = capturedRole(better, hit);
     // A square is only taken away from a piece that would fall there
     if (isCovered && !taken && !isPush && !isTrade && !isEnPrise(both, hit.to)) continue;
