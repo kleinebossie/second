@@ -116,7 +116,7 @@ export async function findKeySquare(move: Pick<GamePly, 'fenBefore' | 'fenAfter'
     if (isPush && !isEnPrise(both, hit.to)) return { text: `makes it harder for ${me === 'white' ? 'Black' : 'White'} to play ${san}`, san, isReply };
     if (!isCovered) return { text: `protects the ${nameAt(better, target!)}, so that ${san} is less strong`, san, isReply };
     if (!taken && isTrade && !isEnPrise(both, hit.to)) return { text: `covers ${makeSquare(hit.to)}, so that ${san} is less strong`, san, isReply };
-    if (taken) return { text: `protects the ${nameAt(better, hit.to)}, so that ${san} does not work`, san, isReply };
+    if (taken) return { text: `protects the ${nameAt(better, hit.to)}, so that ${san} ${before.pvs[0]?.moves[1] === makeUci(hit) ? 'is less strong' : 'does not work'}`, san, isReply };
     return { text: from === 'pawn' ? `covers ${makeSquare(hit.to)}, so that ${san} does not work` : `keeps the ${from} out of ${makeSquare(hit.to)}`, san, isReply };
   }
   return null;

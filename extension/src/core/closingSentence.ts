@@ -26,6 +26,10 @@ const MIN_REPLY_WEIGHT = 1.5;
 const MIN_ANSWER_WEIGHT = 1.8;
 /** Two moves are equally good when they differ less than this in win chance. */
 const SAME_CHANCE = 1;
+/** Hundredths of a pawn. */
+const BIG_GAP = 150;
+/** With such a lead, every good move wins. */
+const BIG_LEAD = 500;
 
 function readStanding(facts: string[], pattern: RegExp): Standing | null {
   for (const fact of facts) {
@@ -183,10 +187,13 @@ function closeGoodMove({ after, before, facts, instead, move, opening, san, verd
   if (playedMate < 0) return join([now, bestMate === playedMate ? null : `${bestSan} lasts longer.`]);
   if (bestMate === 1) return join([now, `Even faster is ${bestSan}, which is checkmate right away.`]);
   if (bestMate > 0 && (playedMate <= 0 || playedMate > bestMate + 1)) return join([now, `Even faster is ${bestSan}, which forces checkmate in ${bestMate} moves.`]);
-  const isEqual = chanceOf(before.pvs[0]?.score, side) - chanceOf(after.pvs[0]?.score, side) < SAME_CHANCE;
-  if (!instead) return join([now, `${bestSan} is ${isEqual ? 'just as good' : 'a little stronger'}.`]);
+  const [best, last] = [before.pvs[0]?.score, after.pvs[0]?.score];
+  // In a lost position, a whole piece hardly changes the win chance
+  const isBig = best?.type === 'cp' && last?.type === 'cp' && Math.abs(best.value - last.value) >= BIG_GAP && (me === 'White' ? last.value : -last.value) < BIG_LEAD;
+  const isEqual = !isBig && chanceOf(best, side) - chanceOf(last, side) < SAME_CHANCE;
+  if (!instead) return join([now, `${bestSan} is ${isEqual ? 'just as good' : isBig ? 'stronger' : 'a little stronger'}.`]);
   const other = instead.includes(' prepares ') ? instead.replace(' prepares ', ', to follow with ') : instead.replace(' ', ', which ');
-  return join([now, `${isEqual ? 'Just as good' : 'A little stronger'} is ${other}.`]);
+  return join([now, `${isEqual ? 'Just as good' : isBig ? 'Stronger' : 'A little stronger'} is ${other}.`]);
 }
 
 /** Null when the position cannot be read. */

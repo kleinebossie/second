@@ -52,7 +52,7 @@ export function addsTo(found: Purpose | undefined, proven: string): boolean {
 }
 
 /** A plan with one of these purposes is worth following. */
-const NO_PLAN: PurposeKind[] = ['sacrifice', 'answers', 'saves', 'defends', 'trade', 'air', 'castles', 'develops'];
+const NO_PLAN: PurposeKind[] = ['sacrifice', 'answers', 'saves', 'defends', 'trade', 'air', 'castles', 'develops', 'unpins'];
 /** After the opening, a piece that comes out is no gift any more. */
 const MAX_HELP_MOVE = 14;
 /** What a move does also when its piece is taken right away. */

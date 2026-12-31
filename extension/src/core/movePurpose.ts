@@ -11,7 +11,7 @@ import { capturedRole, isEnPrise, takenAt, takingGain } from './claimBoard.js';
 import { backwardPawns, fileSquares, isolatedPawns, isStrongSquare, kingShield, passedPawns, piecesAtHome, rowFor, squareInFront } from './pawnFeatures.js';
 
 export type PurposeKind =
-  | 'mate threat' | 'attacks' | 'fork' | 'hits pinned' | 'pins' | 'wins' | 'takes' | 'trade' | 'offers' | 'defends' | 'saves' | 'castles' | 'develops' | 'file' | 'seventh'
+  | 'unpins' | 'mate threat' | 'attacks' | 'fork' | 'hits pinned' | 'pins' | 'wins' | 'takes' | 'trade' | 'offers' | 'defends' | 'saves' | 'castles' | 'develops' | 'file' | 'seventh'
   | 'hinders' | 'outpost' | 'center' | 'passed' | 'break' | 'behind' | 'blocks' | 'aims' | 'weak pawn' | 'opens' | 'storm' | 'king walk' | 'air' | 'plan'
   | 'sacrifice' | 'answers' | 'leaves' | 'blocks own' | 'own king' | 'own pawns' | 'own bishops' | 'misplaces' | 'slow';
 
@@ -193,9 +193,10 @@ const hitsPinned: Rule = ({ before, after, move, me, opponent, isSafe, newTarget
   return target === undefined ? null : { kind: 'hits pinned', weight: 2.7, text: `attacks the pinned ${nameAt(after, target)}`, square: target };
 };
 
-const saves: Rule = ({ before, after, move, me, role, captured, isCastling }) => {
+const saves: Rule = ({ before, after, move, me, role, captured, isCastling, newTargets: [target] }) => {
   if (isCastling || captured || role === 'pawn' || !hanging(before, me).includes(move.from) || hanging(after, me).includes(move.to)) return null;
-  return { kind: 'saves', weight: 2.6, text: `moves the ${role} out of danger`, square: move.to };
+  const isHit = target !== undefined && !after.isCheck() && worthOf(roleAt(after, target)) >= 3 && roleAt(after, target) !== role && seenFrom(after, move.to).has(target);
+  return { kind: 'saves', weight: isHit ? 3.05 : 2.6, text: `moves the ${role} out of danger${isHit ? ` and attacks the ${nameAt(after, target)}` : ''}`, square: move.to };
 };
 
 const defends: Rule = ({ before, after, move, me, captured }) => {
@@ -244,6 +245,8 @@ const takesFile: Rule = ({ before, after, move, me, role, captured, isSafe, isCa
   if (before.board.pawn.intersect(fileSquares(squareFile(move.from))).isEmpty()) return null;
   const isDouble = [...after.board.pieces(me, 'rook')].some((square) => square !== move.to && squareFile(square) === squareFile(move.to) && seenFrom(after, square).has(move.to));
   if (isDouble) return { kind: 'file', weight: 2.1, text: `doubles the rooks on the ${makeSquare(move.to)[0]}-file` };
+  // The other rook has that file already
+  if (before.board.pieces(me, 'rook').intersect(fileSquares(squareFile(move.to))).nonEmpty()) return null;
   return { kind: 'file', weight: pawns.isEmpty() ? 2.1 : 1.7, text: `takes the ${pawns.isEmpty() ? 'open' : 'half-open'} ${makeSquare(move.to)[0]}-file` };
 };
 
@@ -358,11 +361,22 @@ const kingMoves: Rule = ({ before, after, move, me, opponent, role, captured, is
   const king = after.board.kingOf(me)!;
   // A king that can step up already has room
   const hasRoom = [...kingAttacks(king).diff(before.board[me])].some((square) => rowFor(square, me) === 1 && attackersOf(before, square, opponent).length === 0);
-  const givesAir = role === 'pawn' && Math.abs(move.to - move.from) === 8 && !hasRoom && !captured && !isEndgame && rowFor(king, me) === 0 && kingAttacks(king).has(move.from) && ![3, 4].includes(squareFile(king)) && attackersOf(after, move.from, opponent).length === 0;
+  const givesAir = role === 'pawn' && Math.abs(move.to - move.from) === 8 && !hasRoom && !captured && !isEndgame && rowFor(king, me) === 0 && kingAttacks(king).has(move.from) && ![3, 4].includes(squareFile(king)) && ![2, 5].includes(squareFile(move.from)) && attackersOf(after, move.from, opponent).length === 0;
   return givesAir ? { kind: 'air', weight: 1.2, text: 'gives the king room to move' } : null;
 };
 
-const RULES = [captures, sacrifices, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, blocksCheck, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, hindersPush, pawnSpace, opensBishop, blocksPawn, getsBehind, pressure, kingMoves];
+/** Kh8 "frees the bishop on g7 from the pin", when it stood between its king and a rook. */
+const unpins: Rule = ({ before, after, me, opponent, role, isCastling }) => {
+  if (role !== 'king' || isCastling || before.isCheck()) return null;
+  const isPinned = (pos: Chess, square: Square): boolean => {
+    const king = pos.board.kingOf(me)!;
+    return [...pos.board[opponent]].some((from) => ['bishop', 'rook', 'queen'].includes(roleAt(pos, from)) && attacks(pos.board.get(from)!, from, SquareSet.empty()).has(king) && between(from, king).has(square) && between(from, king).intersect(pos.board.occupied).size() === 1);
+  };
+  const freed = [...before.board[me]].find((square) => !['king', 'pawn'].includes(roleAt(before, square)) && after.board[me].has(square) && isPinned(before, square) && !isPinned(after, square));
+  return freed === undefined ? null : { kind: 'unpins', weight: 2.3, text: `frees the ${nameAt(before, freed)} from the pin`, square: freed };
+};
+
+const RULES = [unpins, captures, sacrifices, threatensMate, targets, checksAndHits, pins, hitsPinned, saves, defends, develops, blocksCheck, offersQueens, offersTrade, takesFile, reachesSeventh, placesKnight, passedPawn, pawnBreak, hindersPush, pawnSpace, opensBishop, blocksPawn, getsBehind, pressure, kingMoves];
 
 function apply(rules: Rule[], pos: Chess, move: NormalMove): Purpose[] {
   if (!pos.board.has(move.from)) return [];

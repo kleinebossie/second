@@ -76,11 +76,23 @@ const isMinor = (pos: Chess, square: Square): boolean => ['knight', 'bishop'].in
 const chaserOf = (pos: Chess, square: Square): Square | undefined => (roleAt(pos, square) === 'pawn' ? undefined : attackersOf(pos, square, opposite(pos.turn)).find((from) => isMinor(pos, from)));
 const isChased = (pos: Chess, square: Square): boolean => chaserOf(pos, square) !== undefined;
 
+/** 6. c3 after 5... c5: the pawn on d4 needs it. */
+function supportsAttacked(start: Chess, { from, to }: NormalMove): boolean {
+  if (roleAt(start, from) !== 'pawn') return false;
+  const next = start.clone();
+  next.play({ from, to });
+  return [...seenFrom(next, to).intersect(next.board.pieces(start.turn, 'pawn'))].some((square) => {
+    const hits = attackersOf(start, square, next.turn);
+    return CENTER.includes(square) && hits.some((attacker) => roleAt(next, attacker) === 'pawn') && hits.length > attackersOf(start, square, start.turn).length - 1;
+  });
+}
+
 /** "makes room for Nh2": the piece stood in the way of a move that comes later in the line. Room for a rook or a queen says less. */
 export function makesRoom(start: Chess, uciMoves: string[], isForRooks = false, played?: NormalMove): string | null {
   const { all, moves } = followLine(start, uciMoves.slice(0, 7));
   const [first] = moves;
-  if (!first || capturedRole(start, first) || roleAt(start, first.from) === 'king' || isChased(start, first.from)) return null;
+  // A check has a better reason, and so has a pawn that protects an attacked one
+  if (!first || capturedRole(start, first) || all[1]?.isCheck() || roleAt(start, first.from) === 'king' || isChased(start, first.from) || supportsAttacked(start, first)) return null;
   for (const i of [2, 4, 6]) {
     const move = moves[i];
     // Only a piece that still stands on its first square was kept in by the other one
@@ -119,6 +131,8 @@ export function preparesPush(start: Chess, uciMoves: string[]): string | null {
     if (!move || !all[i].board.has(first.to) || moves[i - 1].to === first.to) return null;
     const isPush = move.from !== first.to && roleAt(all[i], move.from) !== 'king' && !capturedRole(all[i], move);
     if (isPush && roleAt(all[i], move.from) !== 'pawn' && !isLostThere(start, move)) continue;
+    // The pawn falls there anyway
+    if (all[i + 1] && isEnPrise(all[i + 1], move.to)) continue;
     if (!isPush || seenFrom(start, first.from).has(move.to) || !(seenFrom(all[i], first.to).has(move.to) || (all[i + 1] && seenFrom(all[i + 1], first.to).has(move.to)))) continue;
     if (attackersOf(all[i], move.to, opposite(start.turn)).length > 0) return `prepares ${makeSan(all[i], move)}`;
   }

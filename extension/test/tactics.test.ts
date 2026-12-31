@@ -80,10 +80,10 @@ describe('longer texts', () => {
     const fen = 'r1b1k1nr/5ppp/pq2p3/3pP3/Pb1p2Q1/1P1P4/1BPN1PPP/R3K2R b KQkq - 5 13';
     const scores = line('g8e7 g4g7 h8g8 g7h7 b6c7 e1c1', -300);
     const shown = "White's best reply is Qxg7, which attacks the rook on h8.";
-    expect(joinWalks(walkPosition(fen, scores, shown))).toBe('After Qxg7, Black attacks the queen on g7 with Rg8, and White takes the pawn on h7 with Qxh7.');
+    expect(joinWalks(walkPosition(fen, scores, shown))).toBe('After Qxg7, Black moves the rook out of danger and attacks the queen on g7 with Rg8, and White takes the pawn on h7 with Qxh7.');
     // White to move again takes the rook
     const search = async (from: string) => (from.startsWith('r1b1k2r/4npQp') && from.includes(' w ') ? { ...line('g7h8 e8d7 h8f6', 600), fen: from } : null);
-    expect(joinWalks(await provePosition(fen, scores, shown, search))).toMatch(/^After Qxg7, Black plays Rg8 and stops White's threat to win a rook with Qxh8\+, and White takes the pawn on h7 with Qxh7\./);
+    expect(joinWalks(await provePosition(fen, scores, shown, search))).toMatch(/^After Qxg7, Black moves the rook out of danger and attacks the queen on g7 with Rg8, and White takes the pawn on h7 with Qxh7\./);
   });
 
   it('is empty when the next moves have no point', () => {

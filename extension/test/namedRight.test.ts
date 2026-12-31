@@ -176,4 +176,30 @@ describe('what reviewers found wrong', () => {
     const best = followLine(start, 'd8d1 e4f6 g7f6 e1d1 a8d8 c1h6'.split(' '));
     expect(outcomeOf(best, balance(start, 'black'), 'black')?.gain).toBe(3);
   });
+
+  it('names a pin that the king steps out of', () => {
+    expect(textsOf('r1b2rk1/pp3pb1/2p1n2B/3pP2p/8/3BPP1q/PP1NK3/R2Q2R1 b - - 5 19', 'g8h8')).toContain('frees the bishop on g7 from the pin');
+  });
+
+  it('tells that a piece saves itself and attacks another one', () => {
+    expect(textsOf('4k3/2q5/8/8/3p4/2N5/8/4K3 w - - 0 30', 'c3d5')[0]).toBe('moves the knight out of danger and attacks the queen on c7');
+  });
+
+  it('gives no file to a rook when the other one has it', () => {
+    expect(textsOf('r5k1/pb1r1p1p/1p1q2p1/4R3/8/1BNP1P2/PPP1Q1PP/R5K1 w - - 1 21', 'a1e1')).not.toContain('takes the open e-file');
+  });
+
+  it('lets a check make no room, and a pawn protect the attacked one first', () => {
+    const pos = readFen('rnbqkb1r/1p1p1pp1/p3pn1p/2p5/3P1B2/3BP3/PPPN1PPP/R2QK1NR w KQkq - 0 6')!;
+    expect(makesRoom(pos, ['c2c3', 'b8c6', 'd3c2'])).toBeNull();
+    const check = readFen('r1bqk2r/1ppn2pp/p3p3/4P3/4p3/2P1P1B1/PP3PPP/R2QKB1R w KQkq - 0 11')!;
+    expect(makesRoom(check, ['d1h5', 'e8f8', 'e1c1'])).toBeNull();
+  });
+
+  it('ends a mating line with the mate', () => {
+    const fen = 'r4rk1/p1p2p1p/1p1b2pP/4p3/6q1/4B3/PPP2QP1/4RRK1 w - - 0 22';
+    const scores = { fen, depth: 16, source: 'local' as const, pvs: [{ moves: ['f2f6', 'g4g2', 'g1g2', 'a8e8', 'f6g7'], score: { type: 'mate' as const, value: 3 } }] };
+    const [{ text }] = walkPosition(fen, scores, 'White can force checkmate in 3 moves, starting with Qf6.');
+    expect(text).toContain('Black plays Rae8, and White gives checkmate with Qg7#.');
+  });
 });

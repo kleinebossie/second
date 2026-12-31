@@ -127,15 +127,21 @@ function describePly(line: Line, i: number, told: Set<string>, proven?: string |
     const weight = PROVEN_RE.test(proven) ? 3 : PLAN_RE.test(proven) ? SMALL_POINT : 0;
     return { san, deed: proven, weight, kind: proven.startsWith('threatens') ? 'attacks' : found?.kind };
   }
-  const isTraded = line.moves[i + 1] === undefined || line.moves[i + 1].to === move.to;
+  // A piece that has taken something before is not traded any more
+  const hasTaken = line.moves.some((other, j) => j < i && j % 2 === i % 2 && other.to === move.from && ![undefined, 'pawn'].includes(capturedRole(line.all[j], other)) && line.moves[j + 1]?.to !== other.to);
+  const isTraded = !hasTaken && (line.moves[i + 1] === undefined || line.moves[i + 1].to === move.to);
   // Without a move that takes back it is no trade, and a check is more than a retreat
   const text = found?.kind === 'trade' && !isTraded ? `takes the ${nameAt(pos, takenAt(pos, move))}` : found?.kind === 'saves' && san.endsWith('+') ? 'gives check' : null;
   const purpose = found && text ? { ...found, text } : found;
+  if (san.endsWith('#')) return { san, deed: 'gives checkmate', weight: 4, kind: 'mate threat' };
+  const reply = line.moves[i + 1];
+  const loser = line.all[i + 1];
+  if (san.endsWith('+') && !purpose && reply && loser.board.getRole(reply.from) === 'king' && loser.castles.castlingRights.intersects(loser.board[loser.turn])) return { san, deed: `gives check and stops ${sideOf(loser)} from castling`, weight: 2.6, kind: 'answers' };
   // Two knights can fall on the same square
   if (purpose && !capturedRole(pos, move)) told.add(purpose.text);
   const taken = capturedRole(pos, move);
   const plain = taken ? `takes the ${taken} on ${makeSquare(takenAt(pos, move))}` : null;
-  return { san, deed: purpose?.text.replace(/ that (?:attacks|gives) .*$/, '') ?? plain, weight: purpose && !DULL.includes(purpose.kind) ? purpose.weight : 0, kind: purpose?.kind };
+  return { san, deed: purpose?.text.replace(/ that (?:attacks|gives) .*$/, '') ?? plain, weight: purpose && (!DULL.includes(purpose.kind) || purpose.text.includes(' and attacks ')) ? purpose.weight : 0, kind: purpose?.text.includes(' and attacks ') && purpose.kind === 'saves' ? 'attacks' : purpose?.kind };
 }
 
 /** A line does not stop in the middle of an exchange, and not on a threat when the next move answers it. */
@@ -143,7 +149,7 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number):
   let end = last;
   const isCapture = (i: number): boolean => line.moves[i] !== undefined && capturedRole(line.all[i], line.moves[i]) !== undefined;
   const { kind, deed } = plies[last]!;
-  if (deed && FORCES_RE.test(deed)) return last;
+  if ((deed && FORCES_RE.test(deed)) || plies[last]?.san.endsWith('#')) return last;
   if (kind && OPEN_ENDS.includes(kind) && plies[last + 1]?.deed) end += 1;
   // Whoever has stopped a threat then has to deal with the next one
   if (end === last && deed?.startsWith('stops') && (plies[last + 1]?.weight ?? 0) >= SMALL_POINT) end += 1;
@@ -156,7 +162,7 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number):
   const isPiece = (i: number): boolean => line.moves[i] !== undefined && ![undefined, 'pawn'].includes(capturedRole(line.all[i], line.moves[i]));
   // An attack that ends in a capture on that square is shown until the capture
   const target = line.moves[end + 2];
-  const isWon = target !== undefined && plies[end]?.deed?.startsWith('attacks') && plies[end]?.deed?.endsWith(` on ${makeSquare(target.to)}`);
+  const isWon = target !== undefined && /^(?:moves .* and )?attacks /.test(plies[end]?.deed ?? '') && plies[end]?.deed?.endsWith(` on ${makeSquare(target.to)}`);
   if (end - from < MAX_STEPS - 2 && !isPiece(end) && (isPiece(end + 2) || isWon) && (isWon || plies[end + 1]?.deed) && plies[end + 2]?.kind === 'wins') {
     end += 2;
     finish();
@@ -166,6 +172,11 @@ function findEnd(line: Line, plies: (Ply | null)[], last: number, from: number):
   const isOpen = (prepared !== undefined && plies[end + 2]?.san === prepared) || (plies[end]?.san.endsWith('+') && !isCapture(end) && plies[end + 2]?.deed);
   if (isOpen && end - from < MAX_STEPS - 2) {
     end += 2;
+    finish();
+  }
+  // The answer attacks two things at once
+  if (plies[end + 1]?.kind === 'fork' && plies[end + 1]!.weight >= 3 && end - from < MAX_STEPS - 1) {
+    end += 1;
     finish();
   }
   // Stepping out of a check says nothing by itself
@@ -186,7 +197,7 @@ function shortenAnswer(deed: string, last: string | null | undefined): string {
   const [, san, square] = /^stops .* with (\S*?([a-h][1-8])\S*)$/.exec(deed) ?? [];
   if (!san || !last) return deed;
   if (last.startsWith('threatens') && last.endsWith(` with ${san}`)) return 'stops that';
-  return last.startsWith('attacks') && last.endsWith(` on ${square}`) ? 'answers that' : deed;
+  return /^(?:moves .* and )?attacks /.test(last) && last.endsWith(` on ${square}`) ? 'answers that' : deed;
 }
 
 /** One line of moves in words, and who plays each move. */
@@ -201,7 +212,14 @@ export interface Walk {
 function walk(line: Line, from: number, begin: { after?: string; with?: string; isShared?: boolean }, told: Set<string>, minPoint: number, proven: (string | null)[], kind: Walk['kind'] = 'next', count = MAX_PLIES): Walk | null {
   const plies = line.moves.slice(0, from + count + MAX_EXTRA).map((_move, i) => (i < from ? null : { ...describePly(line, i, told, proven[i]), side: sideOf(line.all[i]) }));
   // After "forces checkmate" there is nothing left to tell
-  const mate = plies.findIndex((ply) => ply?.deed && FORCES_RE.test(ply.deed));
+  const forced = plies.findIndex((ply) => ply?.deed && FORCES_RE.test(ply.deed));
+  const final = plies.findIndex((ply) => ply?.san.endsWith('#'));
+  const mate = final >= 0 ? final : forced;
+  // Whoever is mated has no plan any more
+  for (const [i, ply] of plies.entries()) {
+    if (ply && final >= 0 && i % 2 !== final % 2 && capturedRole(line.all[i], line.moves[i]) === undefined && ply.kind !== 'answers') ply.deed = null;
+    if (ply && final > i && ply.deed && FORCES_RE.test(ply.deed)) ply.deed = null;
+  }
   const near = plies.slice(0, mate >= 0 ? mate + 1 : from + count);
   // Something that falls says more than a small plan
   const falls = near.findLastIndex((ply) => ply?.kind === 'wins');

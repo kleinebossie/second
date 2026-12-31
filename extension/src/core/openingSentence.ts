@@ -209,6 +209,8 @@ const MIN_CHANCE = 12;
 const MIN_JUMP = 200;
 const pointsFor = (score: EngineScore, side: Color): number => (score.type === 'mate' ? 0 : side === 'white' ? score.value : -score.value);
 const MAX_MATE = 3;
+/** Win chance that the other side would get with the move that is no longer good. */
+const MIN_COVERED = 6;
 const MIN_SIMPLE_WEIGHT = 1.2;
 /** A smaller purpose says less than what the move makes possible. */
 const MIN_PLAIN_WEIGHT = 1.6;
@@ -319,6 +321,8 @@ function threatGain(pos: Chess, move: NormalMove, line: string[]): string | null
   // Qe2 wins the knight that it attacks, also when it is traded for a bishop later
   const hit = role ? undefined : purposesOf(pos, move).find(({ kind }) => kind === 'attacks')?.square;
   if (gain && hit !== undefined && /^a (?:knight|bishop)$/.test(gain)) return nameTaken(gain, pos.board.getRole(hit));
+  // e7 attacks the rook, so it is no threat to win a knight
+  if (gain && hit !== undefined && /^a (?:knight|bishop) for /.test(gain) && ['rook', 'queen'].includes(roleAt(pos, hit))) return null;
   // After a check, only the piece that falls first is sure
   if (gain && !role && /^two (?!pawns)/.test(gain)) return gain.replace(/^two (\w+)s\b.*/, 'a $1');
   if (gain && role === 'pawn' && !ONLY_PAWNS.test(gain) && gain !== 'a new queen') {
@@ -425,6 +429,33 @@ function isTargetLeft(start: Chess, line: string[], threat: NormalMove): boolean
   return isSame && isEnPrise(again, threat.to) && attackersOf(again, threat.to, start.turn).length <= attackersOf(start, threat.to, start.turn).length;
 }
 
+/** b4 does not stop a threat to win a knight while the knight on g5 is still under attack. */
+function isPieceLeft(start: Chess, next: Chess, loss: string): boolean {
+  const role = /^a (knight|bishop|rook)\b/.exec(loss)?.[1] as Role | undefined;
+  if (!role || next.isCheck()) return false;
+  const before = withTurn(start, next.turn);
+  return [...start.board.pieces(start.turn, role)].some((square) => next.board.pieces(start.turn, role).has(square) && isEnPrise(before, square) && isEnPrise(next, square));
+}
+
+/** exf8=B Rxf8 loses the same as exf8=Q Rxf8, but nobody plays it. */
+const asQueen = (move: NormalMove, line: string[]): NormalMove => (move.promotion && line[1]?.slice(2, 4) === makeSquare(move.to) ? { ...move, promotion: 'queen' } : move);
+
+/** "covers c5, so that Nc5 does not work": what the other side would play if it could move first. */
+async function findCovered(start: Chess, next: Chess, line: string[], score: EngineScore, search: Search): Promise<string | null> {
+  if (start.isCheck() || next.isCheck()) return null;
+  const free = withTurn(start, next.turn);
+  if (free.isEnd() || free.isCheck()) return null;
+  const pv = (await search(makeFen(free.toSetup())))?.pvs[0];
+  const threat = pv && readMove(free, pv.moves[0]);
+  if (!threat || !next.board.has(threat.from) || pv.moves[0] === line[0] || chanceOf(score, start.turn) - chanceOf(pv.score, start.turn) < MIN_COVERED) return null;
+  const san = makeSan(free, threat);
+  const target = capturedRole(free, threat);
+  if (!next.isLegal(threat)) return target ? null : `stops ${nameOf(next.turn)} from playing ${san}`;
+  if (capturedRole(next, threat) !== target || isEnPrise(playOn(free, threat), threat.to) || !isEnPrise(playOn(next, threat), threat.to)) return null;
+  if (!target && roleAt(free, threat.from) === 'pawn') return `makes it harder for ${nameOf(next.turn)} to play ${san}`;
+  return `${target ? `protects the ${target} on ${makeSquare(threat.to)}` : `covers ${makeSquare(threat.to)}`}, so that ${makeSan(next, threat)} does not work`;
+}
+
 /** An attack on the queen that has to be answered. */
 const hitsQueen = (start: Chess, move: NormalMove): boolean => purposesOf(start, move).some(({ kind, text }) => kind === 'attacks' && text.startsWith('attacks the queen'));
 
@@ -510,7 +541,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const isFallen = threatPv !== undefined && threatMove !== null && pv.moves[0]?.slice(2, 4) === threatPv.moves[0].slice(2, 4);
   const stops = async (isBig: boolean): Promise<string | null> => {
     if (!threat || !threatMove || isQueenTrade || (threatPv.moves[0] === pv.moves[0] && mateThreat !== 1) || (!isBig && mateThreat <= 0) || (await isDelayed())) return null;
-    const name = makeSan(withoutMove, threatMove);
+    const name = makeSan(withoutMove, asQueen(threatMove, threatPv.moves));
     const caught = played && !isTaken ? capturedRole(start, played) : undefined;
     const also = caught ? `takes the ${caught} on ${makeSquare(takenAt(start, played!))} and ` : '';
     if (mateThreat > 0 && mateThreat <= MAX_MATE) return `${san} ${also}stops the threat of checkmate with ${name}.`;
@@ -518,7 +549,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
     // The attacked piece goes away with check, and what comes next says more
     if (played && next.isCheck() && threatMove.to === played.from) return null;
     if (played && loss && ONLY_PAWNS.test(loss) && hitsQueen(start, played)) return null;
-    const isReal = loss !== null && isRealThreat(withoutMove, threatMove) && (isBetter || !isTargetLeft(start, line, threatMove)) && !(await isThreatLeft(start, line, threatMove, loss, search));
+    const isReal = loss !== null && isRealThreat(withoutMove, threatMove) && (isBetter || !(isTargetLeft(start, line, threatMove) || isPieceLeft(start, next, loss))) && !(await isThreatLeft(start, line, threatMove, loss, search));
     return isReal ? `${san} ${also}stops ${nameOf(opponent)}'s threat of ${name}${loss === 'a new queen' ? '' : `, which would win ${loss}`}.` : null;
   };
   const stopped = await stops(threatPv !== undefined && chance - chanceOf(threatPv.score, mover) >= MIN_CHANCE);
@@ -534,7 +565,7 @@ async function findDeed(san: string, move: PlayedMove, after: EngineEval, search
   const [planPv] = plan?.pvs ?? [];
   const planMove = planPv && readMove(again, planPv.moves[0]);
   if (plan && planMove && planPv) {
-    const name = makeSan(again, planMove);
+    const name = makeSan(again, asQueen(planMove, planPv.moves));
     const mate = mateFor(plan, mover);
     if (mate > 0 && mate <= MAX_MATE) return `${san} ${saves}threatens checkmate${mate === 1 ? ' with' : ', starting with'} ${name}.`;
     const win = threatGain(again, planMove, planPv.moves);
@@ -566,7 +597,12 @@ export async function openGoodMove(san: string, move: PlayedMove, after: EngineE
   const played = start && readMove(start, move.uci);
   if (!start || !next || !played) return null;
   const simple = openSimpleMove(san, start, played, next, after.pvs[0]?.moves ?? []);
-  const isBareTrade = simple !== null && / takes back with \S+\.$/.test(simple);
+  if (simple === null) {
+    const [pv] = after.pvs;
+    const covered = pv ? await findCovered(start, next, pv.moves, pv.score, search) : null;
+    return covered && `${san} ${covered}.`;
+  }
+  const isBareTrade = / takes back with \S+\.$/.test(simple);
   const then = isBareTrade ? await followTrade(next, after, search) : null;
   return then ? `${simple} Then ${then}` : simple;
 }
