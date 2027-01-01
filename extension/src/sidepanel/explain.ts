@@ -212,7 +212,7 @@ export function maybeRunPendingExplainCommand(): void {
   if (!panel.settingsReady || !panel.hardwareProbeSettled) {
     return;
   }
-  if (panel.isDownloadingModel || panel.isReloadingRuntime) {
+  if (panel.isReloadingRuntime) {
     return;
   }
   if (
@@ -277,8 +277,9 @@ function warmUpModel(options: { knownCached?: boolean } = {}): Promise<void> {
       if (!panel.isGenerating && !panel.isDownloadingModel) {
         setRestingStatus();
         if (panel.currentPageState?.isAllowed) {
-          if ((panel.hasMoveSelected || panel.canExplainPosition) && panel.currentPageState) {
+          if (panel.hasMoveSelected || panel.canExplainPosition) {
             scheduleLocalPreEval(resolveStateMoveContext(panel.currentPageState));
+            scheduleAutoExplain();
           }
         }
       }
@@ -366,13 +367,14 @@ function scheduleAutoExplain(): void {
     !panel.currentPageState?.isAllowed ||
     isUnsupportedVariant(panel.currentPageState.variant) ||
     panel.isGenerating ||
-    panel.isDownloadingModel ||
     panel.isReloadingRuntime ||
     (!panel.hasMoveSelected && !panel.canExplainPosition)
   ) {
     return;
   }
-  if (!panel.modelRunnerInstance?.isModelLoaded() && !panel.lastKnownModelCached) {
+  // Until the panel knows that there is no model, a text could come just before the better one from the model
+  const hasNoModel = panel.warmupUnavailable || isModelBlocked(panel.lastHardwareSupport);
+  if (!panel.modelRunnerInstance?.isModelLoaded() && !panel.lastKnownModelCached && !hasNoModel) {
     return;
   }
   const targetFen = panel.currentMoveCtx?.fenBefore;
@@ -384,7 +386,6 @@ function scheduleAutoExplain(): void {
       !panel.currentPageState?.isAllowed ||
       isUnsupportedVariant(panel.currentPageState.variant) ||
       panel.isGenerating ||
-      panel.isDownloadingModel ||
       panel.isReloadingRuntime ||
       panel.currentMoveCtx?.fenBefore !== targetFen ||
       panel.currentMoveCtx?.moveUci !== targetUci ||

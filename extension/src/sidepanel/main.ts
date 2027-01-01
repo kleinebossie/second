@@ -345,9 +345,7 @@ async function init(): Promise<void> {
   const bannerPromise = Promise.all([settingsPromise, hardwarePromise]).then(async () => {
     const cached = await checkModelBanner();
     updateSettingsModelCard(cached);
-    if (cached && panel.currentPageState?.isAllowed) {
-      ensureAllowedRuntimeWarmup(true);
-    }
+    ensureAllowedRuntimeWarmup(cached);
     maybeRunPendingExplainCommand();
   });
 

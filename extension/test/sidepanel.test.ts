@@ -2445,6 +2445,22 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       expect(text('selected-move-pill')).toBe('3. Bb5');
     });
 
+    it('auto-explains without a model, also the move that is open at the start', async () => {
+      mockLoadSettings.mockResolvedValueOnce(settings({ autoExplain: true }));
+      mockIsModelLoaded.mockReturnValue(false);
+      mockIsModelCached.mockResolvedValue(false);
+      panel.warmupUnavailable = false;
+      await reopen();
+      await settle(900);
+      expect(text('output-text')).toBe(CODE_TEXT);
+      push(nextMove());
+      expect(text('output-text')).not.toBe(CODE_TEXT);
+      await settle(900);
+      expect(text('output-text')).toBe(CODE_TEXT);
+      expect(mockGenerate).not.toHaveBeenCalled();
+      expect(mockLoadModel).not.toHaveBeenCalled();
+    });
+
     it('puts a switch back when the setting could not be saved', async () => {
       mockSaveSettings.mockRejectedValue(new Error('quota'));
       try {
@@ -3445,6 +3461,19 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       await settle(600);
       expect(mockStockfishEvaluate).toHaveBeenCalled();
       expect(text('output-text')).toContain('Explain 3. Bb5 with E');
+      expect(mockGenerate).not.toHaveBeenCalled();
+    });
+
+    it('explains moves from code while the model downloads', async () => {
+      await settle(600);
+      startDownload();
+      await settle(10);
+      expect((document.getElementById('btn-explain-move') as HTMLButtonElement).disabled).toBe(false);
+      click('btn-explain-move');
+      await settle(30);
+      expect(text('output-text')).toBe(CODE_TEXT);
+      expect(text('status-indicator')).toBe('Downloading');
+      expect((document.getElementById('btn-more-detail') as HTMLButtonElement).disabled).toBe(false);
       expect(mockGenerate).not.toHaveBeenCalled();
     });
 

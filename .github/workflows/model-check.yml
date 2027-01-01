@@ -15,8 +15,15 @@ permissions:
 
 jobs:
   model-check:
-    name: Built Extension in Chrome with the Model
-    runs-on: ubuntu-latest
+    name: Built Extension in Chrome with the Model (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 40
     steps:
       - name: Check out repository
