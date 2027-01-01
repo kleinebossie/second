@@ -32,6 +32,7 @@ describe('slips in the short text', () => {
     ['that loses', "Black's better off playing Rhd8. That would've lost a rook to Rxd1+.", { san: 'h5', bestSan: 'Rhd8', source: 'After Rhd8, Rd1 loses a rook to Rxd1+.' }],
     ['who wins', "Black can't take it with Qxd6 because it wins the queen.", { san: 'c5', bestSan: 'Bc6', source: 'After Rd6, Black cannot take the rook on d6 with Qxd6, because Qxd6 wins the queen.' }],
     ['who protects', 'Rae1 was better because it protects the queen.', { san: 'Rfe1', side: 'White', bestSan: 'Rae1', source: 'After Rae1, White can take the knight, because the rook on f1 protects the queen on f4.' }],
+    ['answer turned around', 'Nb5 blocks that b4 pawn, and White can answer a5 with b5.', { san: 'Nb5', side: 'White', bestSan: 'Bg5', source: 'The move Nb5 is a mistake. It blocks the pawn on b4, so White cannot answer a5 with b5. Black is now slightly better.' }],
     ['best reply doubted', "White can challenge the f5 pawn with g4, but it's not the most accurate.", { san: 'b6', bestSan: 'h6', source: "White's best reply is g4, which challenges the pawn on f5." }],
     ['protected once', "White's d4 pawn is now unprotected.", { san: 'Qxf3', side: 'White', source: 'It leaves the pawn on d4 without enough protection.' }],
     ['lost the pawns', "White's best response is a3.", { san: 'O-O-O', bestSan: 'O-O', source: "White's best reply is a3, and later White pushes the pawns towards the black king." }],

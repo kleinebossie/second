@@ -10,6 +10,7 @@ import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { chasesToEdge, findKingAttack, findTrap, isTrapAfter, opensCentre } from './boardReason.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line, takenAt } from './claimBoard.js';
+import { findFaults, takesWing } from './earlyFaults.js';
 import { nextCheck } from './followUp.js';
 import { formatLine, type GamePly } from './gameReview.js';
 import { attackersOf, damageOf, nameAt, type Purpose, type PurposeKind, purposesOf, roleAt, seenFrom, withTurn } from './movePurpose.js';
@@ -22,6 +23,8 @@ type Search = (fen: string) => Promise<EngineEval | null>;
 /** A purpose below this weight is too small to be the reason. */
 const MIN_WEIGHT = 1.4;
 const MIN_REPLY_WEIGHT = 1.6;
+/** Win chance that the better move may still lose in a line that shows why it is better. */
+const MAX_COST = 10;
 /** What a move spoils is worth telling next to a small thing that the better move does. */
 const MIN_ALSO_WEIGHT = 1.7;
 /** Developing a piece is a good idea, but its absence alone is seldom why a move is bad. */
@@ -325,7 +328,12 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   // Pawns in front of the king only matter when something comes near it
   const lineAfter = followLine(next, replyLine.slice(0, 8));
   const isKingHit = lineAfter.moves.some((other, i) => i % 2 === 0 && (lineAfter.all[i + 1].isCheck() || seenFrom(lineAfter.all[i + 1], other.to).intersects(kingAttacks(lineAfter.all[i + 1].board.kingOf(mover)!))));
-  const [damage] = damageOf(start, played).filter((purpose) => isKingHit || purpose.kind !== 'own king' || roleAt(start, played.from) === 'king').filter(({ kind, square, ...rest }) => !(kind === 'own pawns' && replyLine[0].slice(2, 4) === makeSquare(played.to)) && !(kind === 'slow' && namedGain(next, replyLine)) && !sameDamage.has(damageKey({ kind, square, ...rest })) && (kind !== 'leaves' || taken.includes(makeSquare(square!))) && (kind !== 'own king' || played.from !== start.board.kingOf(mover) || bestLine.some((uci) => /^e([18])[acgh]\1$/.test(uci) && uci.startsWith(makeSquare(played.from)))));
+  const spoiled = damageOf(start, played).filter((purpose) => isKingHit || purpose.kind !== 'own king' || roleAt(start, played.from) === 'king').filter(({ kind, square, ...rest }) => !(kind === 'own pawns' && replyLine[0].slice(2, 4) === makeSquare(played.to)) && !(kind === 'slow' && namedGain(next, replyLine)) && !sameDamage.has(damageKey({ kind, square, ...rest })) && (kind !== 'leaves' || taken.includes(makeSquare(square!))) && (kind !== 'own king' || played.from !== start.board.kingOf(mover) || bestLine.some((uci) => /^e([18])[acgh]\1$/.test(uci) && uci.startsWith(makeSquare(played.from)))));
+  const faults = await findFaults({ start, played, best, bestLine, next, replyLine }, async (pos) => {
+    const pv = (await searchFrom(pos))?.pvs[0];
+    return pv !== undefined && chanceOf(pv.score, mover) >= bestChance - MAX_COST;
+  });
+  const [damage] = [...faults, ...spoiled].sort((a, b) => b.weight - a.weight);
 
   // A move that is worse than skipping the turn does harm. Otherwise it misses something.
   const harm = passChance === null ? 0 : passChance - playedChance - (bestChance - passChance);
@@ -335,7 +343,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const betterWeight = (betterIdea?.weight ?? 0) * (1 - tilt);
 
   const bestSan = makeSan(start, best);
-  const better = betterIdea && betterIdea.weight >= MIN_WEIGHT ? { ...betterIdea, text: nameTrap(betterIdea.text, start, best) } : null;
+  const better = betterIdea && betterIdea.weight >= MIN_WEIGHT ? { ...betterIdea, text: `${nameTrap(betterIdea.text, start, best)}${betterIdea.kind === 'attacks' ? takesWing(start, best, bestLine, betterIdea.square) : ''}` } : null;
   const instead = better ? `${bestSan} ${better.kind === 'plan' ? 'prepares ' : ''}${better.text}` : undefined;
   const lets = (): MoveReason => {
     const { kind, text, weight, square } = replyIdea!;

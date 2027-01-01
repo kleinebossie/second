@@ -28,6 +28,14 @@ describe('notes for the model', () => {
     );
   });
 
+  it('knows who plays a move that the other side cannot answer', () => {
+    const source = 'The move Nb5 is a mistake. It blocks the pawn on b4, so White cannot answer a5 with b5. Black is now slightly better. The best move is Bg5, which pins the knight on f6 to the queen and keeps White slightly better.';
+    const input: CoachInput = { ...MOVE, fenBefore: 'r1bqk2r/ppp2ppp/1bn2n2/3p4/1P1P1B2/P1N1P3/5PPP/R2QKBNR w KQkq - 1 9', uci: 'c3b5', san: 'Nb5', bestSan: 'Bg5', source };
+    const better = 'Black is slightly better now, but Bg5 was a better choice to pin the f6 knight against the queen and keep White slightly better.';
+    expect(checkCoachText(input, `Nb5 blocks that b4 pawn, which means White can't even play b5 in answer to a5. ${better}`)).toEqual([]);
+    expect(checkCoachText(input, `Nb5 blocks that b4 pawn, which means White can't even play a5. ${better}`)).toContain('subject White a5');
+  });
+
   it('leaves out a reply without a purpose, and every reply next to a better move', () => {
     const good = { ...MOVE, verdict: 'Good' };
     expect(formatNotes({ ...good, source: "Bf4 develops the bishop. Black's best reply is e6." })).not.toContain('REPLY');

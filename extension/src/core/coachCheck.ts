@@ -122,6 +122,11 @@ function findOwners(input: CoachInput, wanted: Set<string>): Owners {
     put(take, side as Side);
     put(punish, otherSide(side as Side));
   }
+  // "so White cannot answer a5 with b5"
+  for (const [, side, hit, push] of input.source.matchAll(/(White|Black) cannot answer (\S+) with (\S+?)\.(?= |$)/g)) {
+    put(hit, otherSide(side as Side));
+    put(push, side as Side);
+  }
   for (const [, san, king] of input.source.matchAll(/ater,? (\S+) keeps the (white|black) king from castling/g)) put(san, king === 'white' ? 'Black' : 'White');
   // "After Bf5, Ba3 loses a bishop to Bxa3." "After Qd7, exf5 allows Qxf7#." "After h3, if Black plays Bd4, hxg4 wins a bishop."
   const against = /After \S+, (?:if (?:White|Black) plays |the \w+ can answer )?(\S+?),? (?:loses .* to|allows(?: checkmate, starting with)?|with|(?=\S+ wins)) ?(\S+?)[,.]?(?= |$)/;
@@ -253,6 +258,8 @@ const IF_RE = /\b(?:[Ii]f|[Hh]ad|when|once|unless)\b[^.]*$/;
 const CLAUSE_RE = /(?<=[.!?;])\s+|, (?:but|though|although|so|while|because|which|since|and Black|and White)\b|, (?=if\b)/;
 const SUBJECT_RE = /\b(White|Black)(?:'ll| will| can| could| should| should've| plays| has to| wanted to| was looking to| wants| wants to| gets to| needs to)\b/;
 const NOT_SUBJECT_RE = /\b(after|against|to stop|stops?|prevents?|facing|threat|because|into|for|from|by)\b/;
+/** "White can't play b5 in answer to a5" */
+const ANSWERED_RE = /\b(?:(?:answer|respond|response|reply) to|answer|meet) $/;
 
 const PIECE = '(?:queen|rook|bishop|knight|pawn)';
 const HANGS = "(?: (?!and|or|with|after)[\\w']+){0,3} (?:hanging|hangs|hung|undefended|unprotected|for free)\\b";
@@ -312,7 +319,7 @@ function findWrongOwners(text: string, input: CoachInput, owners: Owners): strin
       // "If Black plays Nc6, hxg4 wins a bishop": what comes after the comma is the answer
       const rest = (isIf && i > 0 ? full.split(', ')[0] : full).split(/\b(?:they|both)\b/)[0];
       for (const { 0: san, index } of rest.matchAll(new RegExp(`(?<! on )(?:${SAN})${NOT_A_SQUARE}`, 'g'))) {
-        if (isWrong(subject[1], san) && !NOT_SUBJECT_RE.test(rest.slice(0, index))) problems.push(`subject ${subject[1]} ${san}`);
+        if (isWrong(subject[1], san) && !NOT_SUBJECT_RE.test(rest.slice(0, index)) && !ANSWERED_RE.test(rest.slice(0, index))) problems.push(`subject ${subject[1]} ${san}`);
       }
     }
   }

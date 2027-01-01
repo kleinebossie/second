@@ -223,6 +223,8 @@ function findTurnedReasons(text: string, { bestSan, source }: Pick<CoachInput, '
   const reply = bare(/best reply is (\S+?)[,.](?= |$)/.exec(source)?.[1] ?? '');
   if (reply && new RegExp(`${escapeRe(reply)}(?!\\w)[^.]*\\bbut (?:it|that)(?:'s| is) not (?:the|a) `).test(text)) problems.push('best reply doubted');
   if (/without enough protection/.test(source) && /\b(?:un(?:protected|defended|guarded)|hanging|no protection|not protected)\b/.test(text)) problems.push('protected once');
+  const unanswered = /cannot answer (\S+) with (\S+?)\.(?= |$)/.exec(source);
+  if (unanswered && text.includes(` ${unanswered[2]}`) && !/\b(?:can't|cannot|can no longer|couldn't|could not|no longer|unable|stops?|prevents?|without)\b/.test(text)) problems.push('answer turned around');
   if (/pushes the pawns towards the/.test(source) && !/\bpush/.test(text)) problems.push('lost the pawns');
   if (/\bking for the pawns\b|\bneeds to be used\b|\beven then\b/.test(text)) problems.push('odd words');
   return problems;
