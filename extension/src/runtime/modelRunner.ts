@@ -1039,7 +1039,8 @@ export class ModelRunner {
       }
 
       if (activeErr) {
-        console.warn('[ModelRunner] Inference error:', activeErr);
+        // Stopping a text is normal. Chrome lists every warning as an error of the extension
+        if (!isUserAbort) console.warn('[ModelRunner] Inference error:', activeErr);
         if (!handledMidStreamGpu && isWasmCrash(activeErr)) {
           // Teardown poisoned runtime so subsequent requests can reinitialize cleanly.
           await this.teardownWllama();

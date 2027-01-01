@@ -18,12 +18,14 @@ import type {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const OVERLAY_ELEMENT_ID = 'second-board-overlay';
 
+/** The colors and the transparency of the arrows that people draw on Lichess. They stand out on all of its boards. */
 export const BOARD_OVERLAY_COLORS: Record<BoardArrowColor, string> = {
-  gold: '#e5c07b',
-  emerald: '#34d399',
-  coral: '#f87171',
-  slate: '#a2a3ab',
+  gold: '#e68f00',
+  emerald: '#15781b',
+  coral: '#882020',
+  slate: '#4a4a4a',
 };
+const OPACITY = '0.6';
 
 export interface BoardCoords {
   /** Top-left X in 0..7 board units */
@@ -91,192 +93,56 @@ function placeOverlay(svg: SVGSVGElement, frame: BoardFrame): void {
   );
 }
 
-function renderSquareHighlightNormalized(
-  sq: string,
-  color: BoardArrowColor | undefined,
-  isFlipped: boolean,
-  opacityOverride?: number
-): SVGGElement {
-  const coords = normalizedSquareToBoardCoords(sq, isFlipped);
-  const colorKey: BoardArrowColor =
-    color && color in BOARD_OVERLAY_COLORS ? color : 'gold';
-  const hex = BOARD_OVERLAY_COLORS[colorKey];
-  const opacity =
-    typeof opacityOverride === 'number' && Number.isFinite(opacityOverride)
-      ? Math.max(0.15, Math.min(1, opacityOverride))
-      : 0.92;
+const num = (value: number): string => value.toFixed(3);
 
+function makeGroup(kind: 'arrow' | 'square', color: BoardArrowColor | undefined, data: Record<string, string>): { group: SVGGElement; hex: string } {
+  const colorKey: BoardArrowColor = color && color in BOARD_OVERLAY_COLORS ? color : 'gold';
   const group = document.createElementNS(SVG_NS, 'g');
-  group.setAttribute('class', 'second-overlay-square');
-  group.setAttribute('data-square', sq);
-  group.setAttribute('data-color', colorKey);
-  group.setAttribute('opacity', opacity.toFixed(2));
+  group.setAttribute('class', `second-overlay-${kind}`);
+  group.setAttribute('opacity', OPACITY);
+  for (const [name, value] of Object.entries({ ...data, color: colorKey })) group.setAttribute(`data-${name}`, value);
+  return { group, hex: BOARD_OVERLAY_COLORS[colorKey] };
+}
 
-  const xFill = (coords.x + 0.035).toFixed(3);
-  const yFill = (coords.y + 0.035).toFixed(3);
-  const xRing = (coords.x + 0.055).toFixed(3);
-  const yRing = (coords.y + 0.055).toFixed(3);
+/** The sizes of the arrows and circles that people draw on Lichess, in squares. */
+const LINE = 10 / 64;
+const CIRCLE_LINE = 4 / 64;
+/** The line stops this far before the center of the square. With more arrows to that square, their heads need more room. */
+const MARGIN = 10 / 64;
+const SHARED_MARGIN = 20 / 64;
+/** Of the head, in widths of the line: from its base to the end of the line, from there to the tip, and half its width. */
+const HEAD = { back: 2.05 * LINE, tip: 0.95 * LINE, half: 2 * LINE };
 
-  // Perimeter-hugging square frame with dark contrast halo; solid ringRect prevents dark-halo color bleed
-  const fillRect = document.createElementNS(SVG_NS, 'rect');
-  fillRect.setAttribute('x', xFill);
-  fillRect.setAttribute('y', yFill);
-  fillRect.setAttribute('width', '0.93');
-  fillRect.setAttribute('height', '0.93');
-  fillRect.setAttribute('rx', '0.11');
-  fillRect.setAttribute('fill', hex);
-  fillRect.setAttribute('fill-opacity', '0.11');
-  fillRect.setAttribute('stroke', 'none');
-
-  const haloRect = document.createElementNS(SVG_NS, 'rect');
-  haloRect.setAttribute('x', xRing);
-  haloRect.setAttribute('y', yRing);
-  haloRect.setAttribute('width', '0.89');
-  haloRect.setAttribute('height', '0.89');
-  haloRect.setAttribute('rx', '0.095');
-  haloRect.setAttribute('fill', 'none');
-  haloRect.setAttribute('stroke', '#0e0f13');
-  haloRect.setAttribute('stroke-opacity', '0.5');
-  haloRect.setAttribute('stroke-width', '0.088');
-
-  const ringRect = document.createElementNS(SVG_NS, 'rect');
-  ringRect.setAttribute('x', xRing);
-  ringRect.setAttribute('y', yRing);
-  ringRect.setAttribute('width', '0.89');
-  ringRect.setAttribute('height', '0.89');
-  ringRect.setAttribute('rx', '0.095');
-  ringRect.setAttribute('fill', 'none');
-  ringRect.setAttribute('stroke', hex);
-  ringRect.setAttribute('stroke-width', '0.052');
-  ringRect.setAttribute('stroke-opacity', '1');
-
-  group.appendChild(fillRect);
-  group.appendChild(haloRect);
-  group.appendChild(ringRect);
+function renderSquare(sq: string, color: BoardArrowColor | undefined, isFlipped: boolean): SVGGElement {
+  const { cx, cy } = normalizedSquareToBoardCoords(sq, isFlipped);
+  const { group, hex } = makeGroup('square', color, { square: sq });
+  const circle = document.createElementNS(SVG_NS, 'circle');
+  for (const [name, value] of Object.entries({ cx, cy, r: 0.5 - CIRCLE_LINE / 2, fill: 'none', stroke: hex, 'stroke-width': CIRCLE_LINE })) circle.setAttribute(name, String(value));
+  group.appendChild(circle);
   return group;
 }
 
-interface ArrowLayoutOptions {
-  extraEndInset?: number;
-  lateralOffset?: number;
-}
+/** One shape for the line and the head: two transparent shapes would show where they overlap. */
+function renderArrow(fromSq: string, toSq: string, color: BoardArrowColor | undefined, isFlipped: boolean, isShared: boolean): SVGGElement {
+  if (fromSq === toSq) return renderSquare(fromSq, color, isFlipped);
+  const from = normalizedSquareToBoardCoords(fromSq, isFlipped);
+  const to = normalizedSquareToBoardCoords(toSq, isFlipped);
+  const length = Math.hypot(to.cx - from.cx, to.cy - from.cy);
+  const [ux, uy] = [(to.cx - from.cx) / length, (to.cy - from.cy) / length];
+  const end = length - (isShared ? SHARED_MARGIN : MARGIN);
+  /** A point so far along the arrow, and so far to its side. */
+  const at = (along: number, side = 0) => [num(from.cx + ux * along - uy * side), num(from.cy + uy * along + ux * side)];
+  const [half, neck, tip] = [LINE / 2, end - HEAD.back, end + HEAD.tip];
+  const points = [at(0, half), at(neck, half), at(neck, HEAD.half), at(tip), at(neck, -HEAD.half), at(neck, -half), at(0, -half)].map((point) => point.join(' '));
 
-function buildUnifiedArrowPath(
-  from: BoardCoords,
-  to: BoardCoords,
-  options: ArrowLayoutOptions = {}
-): { d: string; tipX: number; tipY: number; tailX: number; tailY: number } | null {
-  const dx = to.cx - from.cx;
-  const dy = to.cy - from.cy;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 0.01) return null;
-
-  const ux = dx / dist;
-  const uy = dy / dist;
-  // Unit perpendicular vector (90° clockwise in screen coordinates: y-down)
-  const px = -uy;
-  const py = ux;
-
-  // Tail starts cleanly clear of origin piece center; tip lands cleanly at destination center
-  // (or slightly pulled back when multiple arrows converge on the same square).
-  const startOffset = Math.min(0.24, dist * 0.24);
-  const baseEndInset = Math.min(0.04, dist * 0.06);
-  const endInset = Math.min(dist * 0.3, baseEndInset + (options.extraEndInset ?? 0));
-  const lateral = options.lateralOffset ?? 0;
-
-  const tailX = from.cx + ux * startOffset + px * lateral;
-  const tailY = from.cy + uy * startOffset + py * lateral;
-  const tipX = to.cx - ux * endInset + px * lateral;
-  const tipY = to.cy - uy * endInset + py * lateral;
-
-  const visibleLen = Math.hypot(tipX - tailX, tipY - tailY);
-  if (visibleLen < 0.05) return null;
-
-  const shaftHalf = 0.075;
-  const headLen = Math.min(0.38, Math.max(0.26, visibleLen * 0.42));
-  const headHalf = lateral > 0 ? Math.min(0.18, headLen * 0.56) : Math.min(0.225, headLen * 0.62);
-
-  const neckX = tipX - ux * headLen;
-  const neckY = tipY - uy * headLen;
-
-  const tailNegX = tailX - px * shaftHalf;
-  const tailNegY = tailY - py * shaftHalf;
-  const tailPosX = tailX + px * shaftHalf;
-  const tailPosY = tailY + py * shaftHalf;
-
-  const neckPosX = neckX + px * shaftHalf;
-  const neckPosY = neckY + py * shaftHalf;
-  const wingPosX = neckX + px * headHalf;
-  const wingPosY = neckY + py * headHalf;
-
-  const wingNegX = neckX - px * headHalf;
-  const wingNegY = neckY - py * headHalf;
-  const neckNegX = neckX - px * shaftHalf;
-  const neckNegY = neckY - py * shaftHalf;
-
-  // Single unified closed arrow polygon: semicircular rounded tail + shaft + flared triangular head
-  const d =
-    `M ${tailNegX.toFixed(3)} ${tailNegY.toFixed(3)} ` +
-    `A 0.075 0.075 0 0 0 ${tailPosX.toFixed(3)} ${tailPosY.toFixed(3)} ` +
-    `L ${neckPosX.toFixed(3)} ${neckPosY.toFixed(3)} ` +
-    `L ${wingPosX.toFixed(3)} ${wingPosY.toFixed(3)} ` +
-    `L ${tipX.toFixed(3)} ${tipY.toFixed(3)} ` +
-    `L ${wingNegX.toFixed(3)} ${wingNegY.toFixed(3)} ` +
-    `L ${neckNegX.toFixed(3)} ${neckNegY.toFixed(3)} Z`;
-
-  return { d, tipX, tipY, tailX, tailY };
-}
-
-function renderArrowNormalized(
-  fromSq: string,
-  toSq: string,
-  color: BoardArrowColor | undefined,
-  arrowOpacity: number | undefined,
-  isFlipped: boolean,
-  options: ArrowLayoutOptions
-): SVGGElement | null {
-  const colorKey: BoardArrowColor =
-    color && color in BOARD_OVERLAY_COLORS ? color : 'gold';
-
-  // Same-square fallback renders as a square highlight (preserving custom opacity if provided)
-  if (fromSq === toSq) {
-    return renderSquareHighlightNormalized(fromSq, colorKey, isFlipped, arrowOpacity);
-  }
-
-  const fromCoords = normalizedSquareToBoardCoords(fromSq, isFlipped);
-  const toCoords = normalizedSquareToBoardCoords(toSq, isFlipped);
-  const geometry = buildUnifiedArrowPath(fromCoords, toCoords, options);
-  if (!geometry) return null;
-
-  const hex = BOARD_OVERLAY_COLORS[colorKey];
-  const opacity =
-    typeof arrowOpacity === 'number' && Number.isFinite(arrowOpacity)
-      ? Math.max(0.15, Math.min(1, arrowOpacity))
-      : 0.82;
-
-  const group = document.createElementNS(SVG_NS, 'g');
-  group.setAttribute('class', 'second-overlay-arrow');
-  group.setAttribute('data-from', fromSq);
-  group.setAttribute('data-to', toSq);
-  group.setAttribute('data-color', colorKey);
-  group.setAttribute('opacity', opacity.toFixed(2));
-
-  // Single unified polygon with paint-order="stroke fill" eliminates any seam or protruding halo cap
-  const arrowPath = document.createElementNS(SVG_NS, 'path');
-  arrowPath.setAttribute('class', 'second-overlay-arrow-path');
-  arrowPath.setAttribute('d', geometry.d);
-  arrowPath.setAttribute('fill', hex);
-  arrowPath.setAttribute('stroke', '#0e0f13');
-  arrowPath.setAttribute('stroke-opacity', '0.62');
-  arrowPath.setAttribute('stroke-width', '0.072');
-  arrowPath.setAttribute('stroke-linejoin', 'round');
-  arrowPath.setAttribute('paint-order', 'stroke fill');
-  arrowPath.setAttribute('data-tail-x', geometry.tailX.toFixed(3));
-  arrowPath.setAttribute('data-tail-y', geometry.tailY.toFixed(3));
-  arrowPath.setAttribute('data-tip-x', geometry.tipX.toFixed(3));
-  arrowPath.setAttribute('data-tip-y', geometry.tipY.toFixed(3));
-
-  group.appendChild(arrowPath);
+  const { group, hex } = makeGroup('arrow', color, { from: fromSq, to: toSq });
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('class', 'second-overlay-arrow-path');
+  path.setAttribute('d', `M ${points.join(' L ')} A ${num(half)} ${num(half)} 0 0 0 ${points[0]} Z`);
+  path.setAttribute('fill', hex);
+  const [[tailX, tailY], [tipX, tipY]] = [at(0), at(tip)];
+  for (const [name, value] of Object.entries({ 'tail-x': tailX, 'tail-y': tailY, 'tip-x': tipX, 'tip-y': tipY })) path.setAttribute(`data-${name}`, value);
+  group.appendChild(path);
   return group;
 }
 
@@ -455,81 +321,23 @@ class BoardOverlayController {
 
     const fragment = document.createDocumentFragment();
 
-    for (let i = 0; i < squares.length; i++) {
-      const sq = squares[i];
-      const normSq = normalizeSquare(sq.square);
-      if (normSq) {
-        fragment.appendChild(renderSquareHighlightNormalized(normSq, sq.color, flipped));
-      }
+    for (const { square, color } of squares) {
+      const sq = normalizeSquare(square);
+      if (sq) fragment.appendChild(renderSquare(sq, color, flipped));
     }
 
-    if (arrows.length === 1) {
-      const arrow = arrows[0];
-      const fromSq = normalizeSquare(arrow.from);
-      const toSq = normalizeSquare(arrow.to);
-      if (fromSq && toSq) {
-        const arrowEl = renderArrowNormalized(fromSq, toSq, arrow.color, arrow.opacity, flipped, {});
-        if (arrowEl) fragment.appendChild(arrowEl);
-      }
-    } else if (arrows.length > 1) {
-      // Pre-scan arrow pairs once to normalize squares, separate opposing arrows, and stagger converging arrowheads
-      const normalizedArrows: Array<{
-        fromSq: string;
-        toSq: string;
-        color?: BoardArrowColor;
-        opacity?: number;
-      }> = [];
-      const destCounts = new Map<string, number>();
-      const directedEdges = new Set<string>();
-
-      for (let i = 0; i < arrows.length; i++) {
-        const arrow = arrows[i];
-        const fromSq = normalizeSquare(arrow.from);
-        const toSq = normalizeSquare(arrow.to);
-        if (!fromSq || !toSq) continue;
-        normalizedArrows.push({ fromSq, toSq, color: arrow.color, opacity: arrow.opacity });
-        if (fromSq !== toSq) {
-          destCounts.set(toSq, (destCounts.get(toSq) ?? 0) + 1);
-          directedEdges.add(`${fromSq}->${toSq}`);
-        }
-      }
-
-      const destSeen = new Map<string, number>();
-      const arrowEls: Array<{ el: SVGGElement; fromSq: string; length: number }> = [];
-      for (let i = 0; i < normalizedArrows.length; i++) {
-        const arrow = normalizedArrows[i];
-        let options: ArrowLayoutOptions = {};
-        if (arrow.fromSq !== arrow.toSq) {
-          const destTotal = destCounts.get(arrow.toSq) ?? 1;
-          const destIdx = destSeen.get(arrow.toSq) ?? 0;
-          destSeen.set(arrow.toSq, destIdx + 1);
-          const hasOpposite = directedEdges.has(`${arrow.toSq}->${arrow.fromSq}`);
-          if ((destTotal > 1 && destIdx > 0) || hasOpposite) {
-            options = {
-              extraEndInset:
-                destTotal > 1 && destIdx > 0 ? Math.min(0.22, 0.15 + (destIdx - 1) * 0.06) : 0,
-              lateralOffset: hasOpposite ? 0.125 : 0,
-            };
-          }
-        }
-        const arrowEl = renderArrowNormalized(
-          arrow.fromSq,
-          arrow.toSq,
-          arrow.color,
-          arrow.opacity,
-          flipped,
-          options
-        );
-        if (arrowEl) {
-          const from = normalizedSquareToBoardCoords(arrow.fromSq, flipped);
-          const to = normalizedSquareToBoardCoords(arrow.toSq, flipped);
-          const length = Math.hypot(to.x - from.x, to.y - from.y);
-          // From one square the shorter arrow goes on top: a longer one along the same line would hide it
-          const shorter = arrowEls.find((a) => a.fromSq === arrow.fromSq && a.length < length);
-          fragment.insertBefore(arrowEl, shorter?.el ?? null);
-          arrowEls.push({ el: arrowEl, fromSq: arrow.fromSq, length });
-        }
-      }
+    const moves = arrows.map((arrow) => ({ ...arrow, from: normalizeSquare(arrow.from), to: normalizeSquare(arrow.to) }));
+    const drawn: { el: SVGGElement; from: string; length: number }[] = [];
+    for (const { from, to, color } of moves) {
+      if (!from || !to) continue;
+      const isShared = moves.some((other) => other.to === to && other.from !== from);
+      const el = renderArrow(from, to, color, flipped, isShared);
+      const [a, b] = [from, to].map((sq) => normalizedSquareToBoardCoords(sq, flipped));
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      // From one square the shorter arrow goes on top: a longer one along the same line would hide it
+      const shorter = drawn.find((other) => other.from === from && other.length < length);
+      fragment.insertBefore(el, shorter?.el ?? null);
+      drawn.push({ el, from, length });
     }
 
     svg.replaceChildren(fragment);
