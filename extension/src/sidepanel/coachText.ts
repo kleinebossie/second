@@ -40,45 +40,93 @@ function readInput(run: ExplanationRun, { facts, request, verdict }: TextBasis, 
   return moveUci && moveSan && verdict ? { fenBefore, uci: moveUci, san: moveSan, side, bestSan, verdict: verdict.verdict, source, facts } : null;
 }
 
-/** Asks again until a text matches the notes. Null when the model fails, is too slow or never gets it right. */
-async function ask(run: ExplanationRun, runner: ModelRunner, task: CoachTask, notes: string, maxTokens: number, check: (text: string) => string[]): Promise<CoachText | null> {
-  if (lateInARow >= MAX_LATE && !run.needsModel) return null;
-  const prompt = formatCoachPrompt(notes, task);
+/** One text that the model is working on. */
+interface Writing {
+  /** Who wants it. A click takes over the text that was started before it. */
+  run: ExplanationRun;
+  prompt: string;
+  hasBegun: boolean;
+  /** Nobody waits for it any more, so there is no next try and no error. */
+  isDropped: boolean;
+  isDone: boolean;
+  text: Promise<CoachText | null>;
+}
+
+/** The text that was started before the click, until a click takes it over. */
+let ahead: Writing | null = null;
+
+/** The engine must not search for a review at the same time. */
+export const isWritingAhead = (): boolean => ahead !== null && !ahead.isDone;
+
+/** The reader went on, or the page is locked. */
+export function dropTextAhead(runner: ModelRunner | null): void {
+  if (!ahead) return;
+  ahead.isDropped = true;
+  if (!ahead.isDone) runner?.stop();
+  ahead = null;
+}
+
+/** Asks again until a text matches the notes. Null when the model fails or never gets it right. */
+async function write(writing: Writing, runner: ModelRunner, task: CoachTask, notes: string, maxTokens: number, check: (text: string) => string[]): Promise<CoachText | null> {
+  const { prompt } = writing;
   const start = Date.now();
-  let hasBegun = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // A model that hangs can also take long to stop, so nobody waits for that
-  const late = new Promise<null>((resolve) => {
-    const giveUp = () => {
-      resolve(null);
-      if (!isCurrentRun(run)) return;
-      lateInARow++;
-      runner.stop();
-    };
-    timer = setTimeout(() => {
-      if (hasBegun) timer = setTimeout(giveUp, FINISH_LIMIT_MS);
-      else giveUp();
-    }, COACH_LIMIT_MS);
-  });
   try {
     for (let tries = 0; tries < MAX_TRIES && Date.now() - start < RETRY_LIMIT_MS; tries++) {
-      const temperature = tries === 0 ? run.temperature : RETRY_TEMPERATURE;
-      hasBegun = false;
-      const writing = runner.generate(prompt, () => (hasBegun = true), { maxTokens, temperature, userMessage: coachMessage(notes, task), systemMessage: SYSTEM_MESSAGE });
-      const result = await Promise.race([writing, late]);
-      if (!result || !isCurrentRun(run)) return null;
+      const temperature = tries === 0 ? writing.run.temperature : RETRY_TEMPERATURE;
+      writing.hasBegun = false;
+      const result = await runner.generate(prompt, () => (writing.hasBegun = true), { maxTokens, temperature, userMessage: coachMessage(notes, task), systemMessage: SYSTEM_MESSAGE });
+      // Just after a click, the run of that click did not take it over yet
+      const isWanted = ahead === writing || isCurrentRun(writing.run);
+      if (writing.isDropped || !isWanted) return null;
       lateInARow = 0;
       const text = mendCoachText(result.text);
       if (/[.!?]$/.test(text) && check(text).length === 0) return { text, prompt, metrics: result.metrics };
     }
   } catch (err) {
+    // A click that comes later can try it again
+    if (ahead === writing) ahead = null;
+    if (writing.isDropped) return null;
     console.debug('No text from the model:', err);
-    run.modelError = err;
-    run.isStandIn = true;
-  } finally {
-    clearTimeout(timer);
+    writing.run.modelError = err;
+    writing.run.isStandIn = true;
   }
   return null;
+}
+
+/** Waits for a text that matches the notes. Null when there is none, or when it takes too long. */
+async function ask(run: ExplanationRun, runner: ModelRunner, task: CoachTask, notes: string, maxTokens: number, check: (text: string) => string[]): Promise<CoachText | null> {
+  if (lateInARow >= MAX_LATE && !run.needsModel) return null;
+  const prompt = formatCoachPrompt(notes, task);
+  const isReady = ahead?.prompt === prompt && !run.needsModel;
+  const writing: Writing = isReady ? ahead! : { run, prompt, hasBegun: false, isDropped: false, isDone: false, text: Promise.resolve(null) };
+  if (isReady) {
+    writing.run = run;
+    ahead = null;
+  } else {
+    dropTextAhead(runner);
+    writing.text = write(writing, runner, task, notes, maxTokens, check).finally(() => (writing.isDone = true));
+    if (run.isAhead) ahead = writing;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // A model that hangs can also take long to stop, so nobody waits for that
+  const late = new Promise<null>((resolve) => {
+    const giveUp = () => {
+      resolve(null);
+      // A click took it over, or the run was stopped
+      if (writing.run !== run || !isCurrentRun(run)) return;
+      writing.isDropped = true;
+      if (ahead === writing) ahead = null;
+      lateInARow++;
+      runner.stop();
+    };
+    timer = setTimeout(() => {
+      if (writing.hasBegun) timer = setTimeout(giveUp, FINISH_LIMIT_MS);
+      else giveUp();
+    }, COACH_LIMIT_MS);
+  });
+  const coach = await Promise.race([writing.text, late]);
+  clearTimeout(timer);
+  return isCurrentRun(run) ? coach : null;
 }
 
 /** The short text about the move or the position. */

@@ -47,6 +47,8 @@ interface SessionState {
   isGenerating: boolean;
   /** The user looks for a better move, so nothing may show it. */
   isPracticing: boolean;
+  /** The reader will probably ask for a text, so the model may write one before the click. */
+  expectsClick: boolean;
   isDownloadingModel: boolean;
   isReloadingRuntime: boolean;
   isSavingRating: boolean;
@@ -109,6 +111,7 @@ const freshSession = (): SessionState => ({
   settingsReady: false,
   isGenerating: false,
   isPracticing: false,
+  expectsClick: false,
   isDownloadingModel: false,
   isReloadingRuntime: false,
   isSavingRating: false,

@@ -59,7 +59,7 @@ import { joinWalks } from '../core/walkthrough.js';
 import { isPlayingInOtherTab } from './otherTabs.js';
 import { applyAccessResult, revalidateFreshTabState } from './pageAccess.js';
 import { resetCopyButtonIcon } from './sharing.js';
-import { stopAhead } from './writeAhead.js';
+import { expectClick, stopAhead } from './writeAhead.js';
 import {
   announce,
   clearEngineIntelligence,
@@ -158,6 +158,8 @@ export function abortActiveGeneration(options: { userStopped?: boolean } = {}): 
   syncActionControls();
   setRestingStatus();
   if (options.userStopped) {
+    panel.expectsClick = false;
+    stopAhead();
     panel.lastExplanation = null;
     panel.currentVote = null;
     if (ui.downvotePrompt) ui.downvotePrompt.style.display = 'none';
@@ -889,6 +891,7 @@ export async function runExplanation(
     run.isStandIn = !isReady;
     const written = await writeText(run, isReady ? runner : null, evals, basis, code);
     if (written) await saveAndShowExplanation(run, written, evals);
+    if (written && detail === 'short') expectClick();
   } catch (err) {
     if (epoch !== panel.generationEpoch) return;
     abortController.abort();

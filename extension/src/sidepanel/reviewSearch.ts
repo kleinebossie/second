@@ -5,6 +5,7 @@ import { completeLine } from '../core/lineCompletion.js';
 import { findMoveReason, type MoveReason } from '../core/moveReason.js';
 import { findReason } from '../core/openingSentence.js';
 import type { EngineEval } from '../types.js';
+import { isWritingAhead } from './coachText.js';
 import { deriveEvalAfterFromPv, type MoveScores, stockfish } from './evaluation.js';
 import { panel } from './state.js';
 
@@ -28,7 +29,7 @@ export async function searchPosition(fen: string, options: SearchOptions, signal
   if (finished) return finished;
   for (let tries = 0; tries < MAX_TRIES && !signal.aborted; tries++) {
     // The language model needs the processor for itself
-    while ((panel.isGenerating || panel.isWarmingModel) && !signal.aborted) await pause(150);
+    while ((panel.isGenerating || panel.isWarmingModel || isWritingAhead()) && !signal.aborted) await pause(150);
     if (signal.aborted) break;
     await stockfish.evaluate(fen, { ...options, priority: 'low', signal }).catch(() => null);
     const result = stockfish.getCached(fen, options);

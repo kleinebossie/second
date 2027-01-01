@@ -81,7 +81,7 @@ import {
 } from './sharing.js';
 import { listenToReview } from './review.js';
 import { closeCopyFormatMenu, syncShellBannerClasses } from './view.js';
-import { stopAhead } from './writeAhead.js';
+import { expectClick, stopAhead } from './writeAhead.js';
 
 /** Only the newest page check may change the panel. Never set back to zero, so a late one cannot pass for new. */
 let stateEvalSequenceId = 0;
@@ -497,6 +497,7 @@ function setupEventListeners(): void {
   document.addEventListener('keydown', handleDocumentKeydown);
   document.removeEventListener('visibilitychange', resumePreEval);
   document.addEventListener('visibilitychange', resumePreEval);
+  document.documentElement.addEventListener('pointerenter', expectClick);
 
   ui.btnAllowSites.addEventListener('click', () => {
     // The permission listeners below refresh the panel when the user accepts.
