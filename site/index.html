@@ -30,7 +30,7 @@
     "applicationCategory": "EducationalApplication",
     "applicationSubCategory": "BrowserExtension",
     "operatingSystem": "Chrome, Microsoft Edge, Firefox 153+ (Windows, macOS, Linux)",
-    "softwareVersion": "1.3.0",
+    "softwareVersion": "1.2.0",
     "url": "https://kleinebossie.github.io/second/",
     "downloadUrl": "https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb",
     "installUrl": "https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb",
@@ -715,7 +715,7 @@
         <div class="hero-copy">
           <h1>Plain-English post-game analysis for Lichess and Chess.com.</h1>
           <p class="hero-lead">
-            Stockfish computes the evaluation and best move, code works out why the move is good or bad, and a small AI model in your browser puts that into plain English. Review a whole finished game, then practice your own mistakes. Free, open source, and off during live games.
+            Stockfish computes the evaluation and best move, and a small AI model running in your browser side panel writes the explanation. Review a whole finished game, then practice your own mistakes. Free, open source, and off during live games.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="https://chromewebstore.google.com/detail/second-local-ai-chess-coa/ddckghabjikodlmagijjaljbdcebeglb">
@@ -767,7 +767,7 @@
       <div class="container">
         <h2>What it actually outputs</h2>
         <p class="section-intro">
-          Stockfish computes the score and best line, code finds the reason and writes it down as notes, and <code>Second-1.3-0.8B</code> puts the notes into natural words. These are unedited answers on test-set positions.
+          Stockfish computes the score and best line, a fact extractor checks the board, and <code>Second-1.2</code> writes the explanation. These are unedited outputs from the <code>Second-1.2-2B</code> model on test-set positions, chosen by hand as true examples (more than one in four <code>2B</code> explanations still have a wrong detail when judged strictly).
         </p>
 
         <div class="example-tabs" role="tablist" aria-label="Sample chess positions">
@@ -794,30 +794,30 @@
             <div class="engine-stats">
               <div class="stat-box">
                 <span class="stat-k">Win chances</span>
-                <span class="stat-v" id="ex-swing">51% &rarr; 42%</span>
+                <span class="stat-v" id="ex-swing">53% &rarr; 44%</span>
               </div>
               <div class="stat-box">
                 <span class="stat-k">Best move</span>
-                <span class="stat-v" id="ex-best">Bxd2+</span>
+                <span class="stat-v" id="ex-best">e4</span>
               </div>
             </div>
             <div class="engine-line">
-              Line: <strong id="ex-line">Bxd2+ Qxd2 e4 Ng5 h6 Nh3</strong>
+              Line: <strong id="ex-line">e4 Ng5 h6 Nh3 Bxd2+ Qxd2</strong>
             </div>
             <details class="facts-details">
-              <summary>Notes sent to the model</summary>
+              <summary>Board facts sent to model</summary>
               <ul class="facts-list" id="ex-facts"></ul>
             </details>
           </div>
 
           <div class="pane pane-output">
             <div class="pane-head">
-              <span class="pane-title">Second-1.3-0.8B</span>
+              <span class="pane-title">Second-1.2-2B</span>
               <span class="verdict verdict-inaccuracy" id="ex-verdict">Inaccuracy</span>
             </div>
             <p class="explanation-text" id="ex-text"></p>
             <div class="meta-row">
-              <span id="ex-meta">test set · test_301</span>
+              <span id="ex-meta">club · short · test_301</span>
               <a href="https://huggingface.co/spaces/joebos/second-chess-demo">Open board in Web Demo</a>
             </div>
           </div>
@@ -859,46 +859,59 @@
 
     <section class="section" id="models">
       <div class="container">
-        <h2>One small model</h2>
+        <h2>Which model should I pick?</h2>
         <p class="section-intro">
-          <code>Second-1.3-0.8B</code> (~510 MB) is the only model you need, and it is optional. Without it, you see the explanation from code. With it, the same explanation reads more naturally. Code checks its text before you see it, and falls back to its own text when something does not match.
+          Start with <code>0.8B</code>. In 1.2, <code>2B</code> makes clearly fewer mistakes than <code>0.8B</code> on the same test positions, unlike 1.1 where there was almost no difference. The trade-off is a larger download and slower writing. You can switch between <code>0.8B</code> and <code>2B</code> or delete a model anytime in Settings. There is no 1.2 version of <code>4B</code>; <code>Second-1.1-4B</code> stays on Hugging Face for desktop programs.
         </p>
 
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Blind test on 193 short texts</th>
-                <th>1.2</th>
-                <th>1.3</th>
+                <th>Model</th>
+                <th>Size (Q4_K_M)</th>
+                <th>Provably false texts</th>
+                <th>Blind test: false claim</th>
+                <th>Report</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>Texts with a false claim</td>
-                <td class="num">38%</td>
-                <td class="num">7%</td>
+                <td>
+                  <a href="https://huggingface.co/joebos/Second-1.2-0.8B-GGUF">Second-1.2-0.8B</a>
+                  <span class="tier-badge">Default</span>
+                </td>
+                <td class="num">~510 MB</td>
+                <td class="num">7.0% (was 33.0%)</td>
+                <td class="num">111 of 293 (was 186)</td>
+                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.2.md">Report</a></td>
               </tr>
               <tr>
-                <td>Texts that give the real reason</td>
-                <td class="num">41%</td>
-                <td class="num">85%</td>
+                <td>
+                  <a href="https://huggingface.co/joebos/Second-1.2-2B-GGUF">Second-1.2-2B</a>
+                  <span class="tier-badge">Larger</span>
+                </td>
+                <td class="num">~1.2 GB</td>
+                <td class="num">2.2% (was 24.3%)</td>
+                <td class="num">81 of 293 (was 180)</td>
+                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.2.md">Report</a></td>
               </tr>
               <tr>
-                <td>Sounds like a human coach (1 to 5)</td>
-                <td class="num">3.2</td>
-                <td class="num">3.9</td>
-              </tr>
-              <tr>
-                <td>Preferred text (number of positions)</td>
-                <td class="num">44</td>
-                <td class="num">145</td>
+                <td>
+                  <a href="https://huggingface.co/joebos/Second-1.1-4B-GGUF">Second-1.1-4B</a>
+                  <span class="tier-badge">Desktop / llama.cpp</span>
+                </td>
+                <td class="num">~2.5 GB</td>
+                <td class="num">not measured</td>
+                <td class="num">not measured</td>
+                <td><a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.1-4B.md">Report</a></td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p class="section-intro">
-          An AI reviewer (Gemini 4 Neon) with an engine compared both versions on new positions, without knowing which was which. Read the <a href="https://github.com/kleinebossie/second/blob/main/eval/reports/Second-1.3.md">report with all texts</a>.
+
+        <p class="honest-note">
+          Provably false rates use 600 unseen positions without the claim check, counting only errors a script can prove. In a blind test on 293 new Lichess positions (AI reviewers with an engine), v1.2.0 (1.2 models) versus v1.1.4 (1.1) cut texts with a false claim from 186 to 111 for <code>0.8B</code> and 180 to 81 for <code>2B</code>. More than one in three <code>0.8B</code> and more than one in four <code>2B</code> texts still have a wrong detail when judged strictly; trust Stockfish for score, verdict, and best move. See <a href="https://github.com/kleinebossie/second/tree/main/eval/reports">eval/reports/</a>.
         </p>
       </div>
     </section>
@@ -952,48 +965,63 @@
           move: '6... exd4',
           verdict: 'Inaccuracy',
           verdictClass: 'verdict-inaccuracy',
-          swing: '51% \u2192 42%',
-          best: 'Bxd2+',
-          line: 'Bxd2+ Qxd2 e4 Ng5 h6 Nh3',
-          meta: 'test set \u00b7 test_301',
-          text: 'White can just take that pawn with Nxd4 after exd4, which makes White slightly better. Bxd2+ was the better way to keep it equal.',
+          swing: '53% \u2192 44%',
+          best: 'e4',
+          line: 'e4 Ng5 h6 Nh3 Bxd2+ Qxd2',
+          meta: 'club \u00b7 short \u00b7 test_301',
+          text: 'Capturing the pawn with exd4 is an inaccuracy because it releases central tension too early. White replies with Nxd4 to centralize the knight and gain a slight advantage. The best move is e4, which keeps strong pawn control and avoids immediate trade.',
           facts: [
-            'Black played exd4, an inaccuracy.',
-            'MAIN POINT: The move exd4 is an inaccuracy. It lets White play Nxd4, which takes the pawn on d4.',
-            'BETTER MOVE: The best move is Bxd2+, which keeps the position about equal.',
-            'EVALUATION: White is now slightly better.'
+            'After exd4, White is slightly better.',
+            'After e4, the position would be about equal.',
+            'exd4 captures the pawn on d4.',
+            'exd4 is an even trade, because White recaptures with Nxd4.',
+            'After exd4, White\'s best reply is Nxd4.',
+            'After exd4, White\'s recapture Nxd4 centralizes the knight.',
+            'Best move e4 gains space and attacks the knight on f3 instead of trading in the center.',
+            'Unlike exd4, e4 keeps stronger central pawn control.',
+            'exd4 releases central tension on d4.'
           ]
         },
         test_297: {
           move: '45... Bc6',
           verdict: 'Blunder',
           verdictClass: 'verdict-blunder',
-          swing: '63% \u2192 8%',
+          swing: '49% \u2192 14%',
           best: 'Qf6',
-          line: 'Qf6 Kh3 Rxh4+ gxh4 Rg4 Qxg4',
-          meta: 'test set \u00b7 test_297',
-          text: 'Bc6 is a blunder because it loses an exchange and a pawn. Bxf5 attacks both rooks at once, which lets White win an exchange and a pawn. Qf6 was the better move to protect f5 and keep Black clearly better.',
+          line: 'Qf6 Rd5 Bc6 Qe5 Bxd5 Qxd5',
+          meta: 'club \u00b7 short \u00b7 test_297',
+          text: 'The move Bc6 is a blunder that lets White win. White replies with Bxf5, capturing a pawn and forking the rooks. This pin traps the black rook against the king. The best move is Qf6, which keeps the position equal.',
           facts: [
-            'Black played Bc6, a blunder.',
-            'MAIN POINT: The move Bc6 is a blunder because it loses the exchange and a pawn. Bxf5 attacks the rook on g4 and the rook on g6 at once.',
-            'BETTER MOVE: The best move is Qf6, which protects the pawn on f5 and keeps Black clearly better.',
-            'EVALUATION: White is now winning.'
+            'After Bc6, White is winning.',
+            'After Qf6, the position would be about equal.',
+            'After Bc6, White\'s best reply is Bxf5.',
+            'After Bc6, White captures the pawn on f5 with Bxf5.',
+            'Bxf5 forks the rook on g4 and the rook on g6.',
+            'Bxf5 pins the rook on g6 to the king on h7.',
+            'Unlike Bc6, the best line with Qf6 avoids losing material.',
+            'Black has more central space.',
+            'White is up a pawn.'
           ]
         },
         test_275: {
           move: '5... Bb7',
           verdict: 'Blunder',
           verdictClass: 'verdict-blunder',
-          swing: '49% \u2192 3%',
+          swing: '48% \u2192 5%',
           best: 'Be7',
           line: 'Be7 Bxe7 Nxe7 e3 Ba6 Ne5',
-          meta: 'test set \u00b7 test_275',
-          text: 'That Bb7 move just hangs the queen for a bishop after White plays Bxd8. The queen on d8 was already targeted, so White is winning. Be7 was better to offer a trade, stop that threat, and keep it equal.',
+          meta: 'club \u00b7 short \u00b7 test_275',
+          text: 'The move Bb7 is a blunder because it allows White to capture the queen with Bxd8. This leaves Black in a losing position. The best move is Be7, which develops the bishop safely and keeps the game equal.',
           facts: [
-            'Black played Bb7, a blunder.',
-            'MAIN POINT: The move Bb7 is a blunder because it loses the queen for a bishop. The queen on d8 was already under attack, and White takes it with Bxd8.',
-            'BETTER MOVE: The best move is Be7, which offers a bishop trade, stops the threat of Bxd8 and keeps the position about equal.',
-            'EVALUATION: White is now winning.'
+            'After Bb7, White is winning.',
+            'After Be7, the position would be about equal.',
+            'Bb7 attacks the knight on f3.',
+            'After Bb7, White\'s best reply is Bxd8.',
+            'After Bb7, White captures the queen on d8 with Bxd8.',
+            'Best move Be7 develops the bishop and prepares castling.',
+            'Unlike Bb7, the best line with Be7 avoids losing material.',
+            'White can capture the queen on d8 with Bxd8.',
+            'White leads in piece development.'
           ]
         },
         test_164: {
@@ -1002,14 +1030,16 @@
           verdictClass: 'verdict-best',
           swing: '93% \u2192 93%',
           best: 'Rc7',
-          line: 'Rc7 Qf8 Rxb7 Rb8 Ra7 g5',
-          meta: 'test set \u00b7 test_164',
-          text: 'Rc7 threatens Rxe7 to grab the queen. Black\'s best response is Qf8 to save it, but White remains winning.',
+          line: 'Rc7 Qf8 Rxb7 Rb8 Rbc7 Rf5',
+          meta: 'beginner \u00b7 short \u00b7 test_164',
+          text: 'White plays Rc7 to attack the black queen. The queen has no defenders, so it must move away. Black replies by moving the queen to f8 for safety. This move keeps White in a winning position. The attack forces Black to react carefully. White maintains control with this strong choice.',
           facts: [
-            'White played Rc7, the best move.',
-            'MAIN POINT: Rc7 threatens Rxe7, which would win the queen.',
-            'REPLY (optional): Black\'s best reply is Qf8, which moves the queen out of danger.',
-            'EVALUATION: It is the best move and keeps White winning.'
+            'After Rc7, White is winning.',
+            'Rc7 attacks the queen on e7.',
+            'After Rc7, Black\'s best reply is Qf8.',
+            'Qf8 moves the attacked queen to safety.',
+            'The queen on e7 is not defended.',
+            'White threatens Rxe7.'
           ]
         }
       };
