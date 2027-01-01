@@ -59,7 +59,7 @@ import { joinWalks } from '../core/walkthrough.js';
 import { isPlayingInOtherTab } from './otherTabs.js';
 import { applyAccessResult, revalidateFreshTabState } from './pageAccess.js';
 import { resetCopyButtonIcon } from './sharing.js';
-import { expectClick, stopAhead } from './writeAhead.js';
+import { expectClick, followReader, prepareNext, stopAhead } from './writeAhead.js';
 import {
   announce,
   clearEngineIntelligence,
@@ -623,7 +623,7 @@ function applyPageState(state: BoardPageState, options: PageStateOptions): void 
   panel.lastResolvedLineKey = nextLineKey ?? (stateChanged ? undefined : panel.lastResolvedLineKey);
 
   if (stateChanged) {
-    stopAhead();
+    followReader(moveCtx);
     if (abortInFlight && panel.isGenerating) {
       abortActiveGeneration();
     }
@@ -748,6 +748,7 @@ async function askForModel(run: ExplanationRun): Promise<void> {
 function showRunStarted(run: ExplanationRun, isModelLoaded: boolean): void {
   const waitsForModel = run.needsModel && !isModelLoaded;
   cancelLocalPreEval(makePreEvalKey(run.moveCtx));
+  followReader(run.moveCtx);
   resetExplanation();
   ui.downvotePrompt.style.display = 'none';
   ui.reviewPrompt.style.display = 'none';
@@ -891,7 +892,9 @@ export async function runExplanation(
     run.isStandIn = !isReady;
     const written = await writeText(run, isReady ? runner : null, evals, basis, code);
     if (written) await saveAndShowExplanation(run, written, evals);
-    if (written && detail === 'short') expectClick();
+    if (!written || !isCurrentRun(run)) return;
+    if (detail === 'short') expectClick();
+    prepareNext();
   } catch (err) {
     if (epoch !== panel.generationEpoch) return;
     abortController.abort();

@@ -442,6 +442,17 @@ function reviewedPair(moveCtx: MoveContext): ScorePair | null {
   return reviewed && { evalBefore: reviewed.before, evalAfter: reviewed.after };
 }
 
+/** The same scores as the early evaluation finds, for a move that is not on the board yet. */
+export async function searchAhead(moveCtx: MoveContext, signal: AbortSignal): Promise<ScorePair> {
+  const known = reviewedPair(moveCtx);
+  if (known) return known;
+  const search = (fen: string, multiPv: number) =>
+    (panel.currentSettings.cloudEval && cloudEval.getCached(fen)) || stockfish.evaluate(fen, { multiPv, priority: 'low', signal });
+  const evalBefore = await search(moveCtx.fenBefore, 3);
+  const evalAfter = deriveEvalAfterFromPv(evalBefore, moveCtx.moveUci, moveCtx.fenAfter) ?? (moveCtx.fenAfter ? await search(moveCtx.fenAfter, 1) : null);
+  return { evalBefore, evalAfter };
+}
+
 /** The scores before and after a move: those of the review, or else new ones. */
 export async function evaluateMovePair(moveCtx: MoveContext, signal: AbortSignal, thisEpoch: number): Promise<ScorePair> {
   const known = reviewedPair(moveCtx);

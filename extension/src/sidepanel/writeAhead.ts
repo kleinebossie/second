@@ -3,24 +3,33 @@
  *
  * Code does its part for every move, because that is little work. The model is a lot of work, so it only starts after a
  * sign that this reader wants a text, and every sign pays for one text. So at most one of them is written for nothing.
+ *
+ * After a text, most readers go on to the next move, or to the next one of the same side. That one is prepared while they
+ * read, which costs at most one more text.
  */
 
 import type { MoveContext } from '../core/moveResolution.js';
 import { dropTextAhead, writeCoachText } from './coachText.js';
-import { completeScores, onScores, type ScorePair } from './evaluation.js';
-import { type ExplanationRun, findCodeText, isCurrentRun, prepareText } from './explanationRun.js';
+import { getCachedExplanation, makeExplanationCacheKey } from '../storage/explanationCache.js';
+import { completeScores, onScores, resolveStateMoveContext, type ScorePair, searchAhead } from './evaluation.js';
+import { EXPLANATION_LEVEL, type ExplanationRun, findCodeText, isCurrentRun, prepareText } from './explanationRun.js';
 import { makePreEvalKey } from './helpers.js';
 import { getPromptBuilderModule } from './modelAccess.js';
 import { panel } from './state.js';
 
+/** Someone who stays this long after a text is reading it. */
+const READING_MS = 1000;
+
 interface Preparation {
   key: string;
-  abortController: AbortController;
+  run: ExplanationRun;
   /** Starts the model, once the notes are there. */
   startModel?: () => void;
 }
 
 let current: Preparation | null = null;
+/** The half move of the last text. */
+let lastPly = 0;
 
 /** A sign that a click is near: the reader just got a text, or moves the pointer into the panel. */
 export function expectClick(): void {
@@ -30,23 +39,29 @@ export function expectClick(): void {
 
 /** Another move, a locked page or a hidden window: nothing may go on for the move before. */
 export function stopAhead(): void {
-  current?.abortController.abort();
+  current?.run.abortController.abort();
   current = null;
   dropTextAhead(panel.modelRunnerInstance);
 }
 
-/** Finds the text from code. Stockfish keeps its answers, so after a click the same work takes no time. Then it lets the model start. */
-async function prepare(moveCtx: MoveContext, scores: ScorePair): Promise<void> {
+/** The reader goes to another move. Only what was prepared for that move goes on. */
+export function followReader(moveCtx: MoveContext): void {
+  if (current?.key !== makePreEvalKey(moveCtx)) stopAhead();
+}
+
+/**
+ * Finds the text from code. Stockfish keeps its answers, so after a click the same work takes no time. Then it lets the
+ * model start. Without scores, the move is the next one and the reader still reads the text about the move before it.
+ */
+async function prepare(moveCtx: MoveContext, scores?: ScorePair): Promise<void> {
   const key = makePreEvalKey(moveCtx);
-  if (current?.key === key) {
+  if (current?.key === key && isCurrentRun(current.run)) {
     // The model can be there by now
     current.startModel?.();
     return;
   }
   stopAhead();
   const abortController = new AbortController();
-  const own: Preparation = { key, abortController };
-  current = own;
   // A click makes the epoch higher, and from then on the run of that click does the work
   const run: ExplanationRun = {
     epoch: panel.generationEpoch,
@@ -61,19 +76,47 @@ async function prepare(moveCtx: MoveContext, scores: ScorePair): Promise<void> {
     isAhead: true,
     modelError: null,
   };
-  const [evals, promptBuilder] = await Promise.all([completeScores(moveCtx, scores, 'low', abortController.signal), getPromptBuilderModule()]);
+  const own: Preparation = { key, run };
+  current = own;
+  if (!scores) {
+    await new Promise((resolve) => setTimeout(resolve, READING_MS));
+    const known = await getCachedExplanation(makeExplanationCacheKey(moveCtx.fenBefore, moveCtx.moveUci, EXPLANATION_LEVEL, 'short', panel.currentSettings.cloudEval));
+    if (known || !isCurrentRun(run)) return;
+  }
+  const pair = scores ?? (await searchAhead(moveCtx, abortController.signal));
+  if (!isCurrentRun(run)) return;
+  const [evals, promptBuilder] = await Promise.all([completeScores(moveCtx, pair, 'low', abortController.signal), getPromptBuilderModule()]);
   if (!isCurrentRun(run)) return;
   const basis = prepareText(run, evals, promptBuilder);
   const code = await findCodeText(run, evals, basis);
   if (!code) return;
   own.startModel = () => {
     const runner = panel.modelRunnerInstance;
-    if (!panel.expectsClick || !isCurrentRun(run) || !runner?.isModelLoaded() || panel.isGenerating || panel.isReloadingRuntime) return;
-    panel.expectsClick = false;
+    if (!isCurrentRun(run) || !runner?.isModelLoaded() || panel.isGenerating || panel.isReloadingRuntime) return;
+    // The text that the reader has read pays for the next one
+    if (scores) {
+      if (!panel.expectsClick) return;
+      panel.expectsClick = false;
+    }
     own.startModel = undefined;
     void writeCoachText(run, runner, basis, evals.evalBefore.pvs[0]?.moves[0], code);
   };
   own.startModel();
 }
 
-onScores((moveCtx, scores) => void prepare(moveCtx, scores).catch((err) => console.debug('Nothing was prepared:', err)));
+const logFailure = (err: unknown) => console.debug('Nothing was prepared:', err);
+
+/** Prepares the move that the reader will probably ask about next, unless there is a text about it already. */
+export function prepareNext(): void {
+  const state = panel.currentPageState;
+  const moves = state?.moves ?? [];
+  const ply = state?.activeLine?.length || state?.activePly || 0;
+  // Some readers only look at the moves of one side
+  const next = ply + (ply - lastPly === 2 ? 2 : 1);
+  lastPly = ply;
+  const isInGame = ply > 0 && next <= moves.length && (state?.activeLine ?? []).every((san, i) => san === moves[i]);
+  if (!state?.isAllowed || !isInGame || panel.isPracticing) return;
+  prepare(resolveStateMoveContext({ ...state, activeLine: undefined, activePly: next, selectedMoveSan: moves[next - 1], fen: undefined })).catch(logFailure);
+}
+
+onScores((moveCtx, scores) => void prepare(moveCtx, scores).catch(logFailure));
