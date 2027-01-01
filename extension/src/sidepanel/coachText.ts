@@ -23,6 +23,8 @@ const MAX_NEXT_TOKENS = 140;
 /** The first try uses the best words. Every later one needs other words. */
 const RETRY_TEMPERATURE = 0.7;
 const MAX_TRIES = 4;
+/** The next sentence can still put these right. Any other problem stays, so the rest of that text is not worth the wait. */
+const CAN_COME_RIGHT = /^(length|lost|whose|claim|subject)/;
 
 let lateInARow = 0;
 
@@ -69,16 +71,31 @@ export function dropTextAhead(runner: ModelRunner | null): void {
 /** Asks again until a text matches the notes. Null when the model fails or never gets it right. */
 async function write(writing: Writing, runner: ModelRunner, task: CoachTask, notes: string, maxTokens: number, check: (text: string) => string[]): Promise<CoachText | null> {
   const { prompt } = writing;
+  // In a longer text, moves that are left out can still follow
+  const isFalse = (part: string): boolean => task !== 'go_on' && /[.!?]$/.test(part) && check(mendCoachText(part)).some((problem) => !CAN_COME_RIGHT.test(problem));
   const start = Date.now();
   try {
     for (let tries = 0; tries < MAX_TRIES && Date.now() - start < RETRY_LIMIT_MS; tries++) {
       const temperature = tries === 0 ? writing.run.temperature : RETRY_TEMPERATURE;
       writing.hasBegun = false;
-      const result = await runner.generate(prompt, () => (writing.hasBegun = true), { maxTokens, temperature, userMessage: coachMessage(notes, task), systemMessage: SYSTEM_MESSAGE });
+      let part = '';
+      let isStopped = false;
+      const onToken = (token: string) => {
+        writing.hasBegun = true;
+        part += token;
+        if (isStopped || !isFalse(part)) return;
+        isStopped = true;
+        runner.stop();
+      };
+      const result = await runner.generate(prompt, onToken, { maxTokens, temperature, userMessage: coachMessage(notes, task), systemMessage: SYSTEM_MESSAGE }).catch((err) => {
+        if (isStopped) return null;
+        throw err;
+      });
       // Just after a click, the run of that click did not take it over yet
       const isWanted = ahead === writing || isCurrentRun(writing.run);
       if (writing.isDropped || !isWanted) return null;
       lateInARow = 0;
+      if (!result) continue;
       const text = mendCoachText(result.text);
       if (/[.!?]$/.test(text) && check(text).length === 0) return { text, prompt, metrics: result.metrics };
     }

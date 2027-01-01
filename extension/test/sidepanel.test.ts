@@ -2823,6 +2823,23 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         });
       });
 
+      it('stops a text at the end of a false sentence, and not at one that can still come right', async () => {
+        mockGenerate.mockImplementationOnce((async (_prompt: string, onToken: (token: string) => void) => {
+          onToken('White develops');
+          onToken('.');
+          expect(mockStop).not.toHaveBeenCalled();
+          onToken(' White pins the queen with Bb5+.');
+          expect(mockStop).toHaveBeenCalledTimes(1);
+          throw new Error('Generation aborted');
+        }) as any);
+        mockGenerate.mockImplementationOnce(say('White simply develops the bishop with Bb5.'));
+        mockStop.mockClear();
+        click('btn-explain-move', 1);
+        await settle();
+        expect(text('output-text')).toBe('White simply develops the bishop with Bb5.');
+        expect(mockGenerate).toHaveBeenCalledTimes(2);
+      });
+
       it('writes without the short searches when they take too long', async () => {
         const usual = mockStockfishEvaluate.getMockImplementation() as any;
         const isShort = (opts: any) => opts?.timeMs === 150;
