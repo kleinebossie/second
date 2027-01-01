@@ -268,7 +268,6 @@ async function getPositionEvaluation(
     skipCloudEval?: boolean;
     priority?: 'high' | 'low';
     onCloudMiss?: () => void;
-    onSfAttached?: () => void;
     onProgress?: (partial: EngineEval) => void;
   } = {}
 ): Promise<EngineEval> {
@@ -279,23 +278,19 @@ async function getPositionEvaluation(
   const priority = options.priority ?? 'high';
   const useCloud = panel.currentSettings.cloudEval && !options.skipCloudEval;
   const runLocalSf = (sfSignal?: AbortSignal) => {
-    const p =
-      options.useAuxWorker && typeof stockfish.evaluateAux === 'function'
-        ? stockfish.evaluateAux(fen, { signal: sfSignal, multiPv, priority })
-        : stockfish.evaluate(fen, {
-            signal: sfSignal,
-            multiPv,
-            priority,
-            onProgress: options.onProgress,
-          });
-    options.onSfAttached?.();
-    return p;
+    return options.useAuxWorker && typeof stockfish.evaluateAux === 'function'
+      ? stockfish.evaluateAux(fen, { signal: sfSignal, multiPv, priority })
+      : stockfish.evaluate(fen, {
+          signal: sfSignal,
+          multiPv,
+          priority,
+          onProgress: options.onProgress,
+        });
   };
 
   if (useCloud) {
     const cachedCloud = cloudEval.getCached?.(fen);
     if (cachedCloud) {
-      options.onSfAttached?.();
       return { ...cachedCloud, fen };
     }
   }
@@ -308,7 +303,6 @@ async function getPositionEvaluation(
 
   if (cloudUnavailable) {
     if (cachedSf) {
-      options.onSfAttached?.();
       return cachedSf;
     }
     setStatusIndicator('Stockfish...', 'busy');
@@ -317,7 +311,6 @@ async function getPositionEvaluation(
   }
 
   if (cachedSf) {
-    options.onSfAttached?.();
     setStatusIndicator('Evaluating...', 'busy');
     const cloudController = new AbortController();
     const onParentAbort = () => cloudController.abort();
@@ -451,6 +444,7 @@ async function completeMistake(moveCtx: MoveContext, evalBefore: EngineEval, eva
   return { evalBefore: await completeLine(fenBefore, evalBefore, search), evalAfter: await completeLine(fenAfter, evalAfter, search) };
 }
 
+/** A search that already runs for the same move goes on. Only the end of this one stops the early evaluation. */
 async function searchMovePair(moveCtx: MoveContext, signal: AbortSignal, thisEpoch: number): Promise<ScorePair> {
   const afterController = new AbortController();
   const onParentAbort = () => afterController.abort();
@@ -510,7 +504,6 @@ async function searchMovePair(moveCtx: MoveContext, signal: AbortSignal, thisEpo
         beforeMissedCloud = true;
         startParallelAfter();
       },
-      onSfAttached: () => cancelLocalPreEval(),
       onProgress: progressCoalescer.push,
     });
     progressCoalescer.cancel();

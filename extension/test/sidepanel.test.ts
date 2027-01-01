@@ -1497,6 +1497,32 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(mockAbortLoad).toHaveBeenCalled();
   });
 
+  it('goes on with the search after the move that already runs at the click', async () => {
+    const before = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    const signals: AbortSignal[] = [];
+    mockStockfishEvaluate.mockImplementation((fen: string, opts?: any) => {
+      // The best move is another one than the move that was played, so the position after it needs its own search
+      const scores = { fen, depth: 18, pvs: [{ moves: ['f1b5'], score: { type: 'cp', value: 18 } }] };
+      if (fen === before) {
+        mockSfCache.set(fen, scores);
+        return Promise.resolve(scores);
+      }
+      signals.push(opts.signal);
+      return new Promise(() => {});
+    });
+    mockLoadSettings.mockResolvedValueOnce({ level: 'club', cloudEval: false });
+    await initSidepanel();
+    await new Promise((r) => setTimeout(r, 360));
+    expect(signals).toHaveLength(1);
+
+    document.getElementById('btn-explain-move')!.click();
+    await new Promise((r) => setTimeout(r, 40));
+    expect(signals).toHaveLength(2);
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
+    document.getElementById('btn-stop-generation')!.click();
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+  });
+
   it('survives a fast Stockfish failure in getPositionEvaluation when Cloud Eval succeeds', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
