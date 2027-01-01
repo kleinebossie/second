@@ -30,7 +30,7 @@ export interface HighlightOptions {
   legalPawnMovesBefore?: ReadonlySet<string>;
   /** Legal bare pawn pushes in fenAfter (opponent replies). */
   legalPawnMovesAfter?: ReadonlySet<string>;
-  /** When true, emit interactive keyboard/tooltip attributes directly in rendered HTML. */
+  /** When true, emit interactive keyboard attributes directly in rendered HTML. */
   interactive?: boolean;
 }
 
@@ -396,10 +396,8 @@ export function tokenizeCommentary(text: string, options?: HighlightOptions): Co
   return tokenizeCleanCommentary(stripInlineMarkdown(text), options);
 }
 
-const MOVE_INTERACTIVE_ATTRS =
-  ' tabindex="0" role="button" title="Highlight move on board"';
-const SQUARE_INTERACTIVE_ATTRS =
-  ' tabindex="0" role="button" title="Highlight square on board"';
+/** Without a title: its box would cover the text and the small board. */
+const INTERACTIVE_ATTRS = ' tabindex="0" role="button"';
 
 function renderTokensToHtml(tokens: CommentaryToken[], interactive = false): string {
   let html = '';
@@ -410,12 +408,12 @@ function renderTokensToHtml(tokens: CommentaryToken[], interactive = false): str
     switch (tok.kind) {
       case 'move': {
         const phaseAttr = tok.movePhase ? ` data-move-phase="${tok.movePhase}"` : '';
-        const interAttr = interactive ? MOVE_INTERACTIVE_ATTRS : '';
+        const interAttr = interactive ? INTERACTIVE_ATTRS : '';
         html += `<span class="tok-move" data-move="${escapedRaw}"${phaseAttr}${interAttr}>${escaped}</span>`;
         break;
       }
       case 'square': {
-        const interAttr = interactive ? SQUARE_INTERACTIVE_ATTRS : '';
+        const interAttr = interactive ? INTERACTIVE_ATTRS : '';
         html += `<span class="tok-square" data-square="${escapedRaw}"${interAttr}>${escaped}</span>`;
         break;
       }

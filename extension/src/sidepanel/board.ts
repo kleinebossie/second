@@ -1,9 +1,10 @@
 /** Talks to the chess page: arrows, highlights, moves and the toolbar badge. */
 
-import { resolveSanToSquares } from '../core/analysisInsights.js';
-import type { BoardArrow, BoardHighlightPayload, NavigateMoveDirection, TabBadgeState } from '../types.js';
+import { findMoveInText, type TextMove } from '../core/moveInText.js';
+import type { BoardArrow, BoardHighlightPayload, EngineEval, NavigateMoveDirection, TabBadgeState } from '../types.js';
 import { extractSanFromMoveToken } from './highlighter.js';
 import { ui } from './elements.js';
+import { hidePreview, hidePreviewWithText, showPreview } from './linePreview.js';
 import { panel } from './state.js';
 import { isUnsupportedVariant, parseUciToEndpoints } from './helpers.js';
 
@@ -102,12 +103,24 @@ export function applyDefaultBoardArrows(): void {
     clearBoardHighlight();
     return;
   }
+  // Stockfish keeps searching while someone points at a move in the text. That arrow stays until they leave the move
+  if (panel.lastHoveredTokenEl?.isConnected && panel.lastHoveredTokenEl.classList.contains('is-hovered')) return;
   const arrows = buildDefaultBoardArrows();
   if (arrows.length > 0) {
     highlightBoard({ arrows });
   } else {
     clearBoardHighlight();
   }
+}
+
+function findMove(moveEl: HTMLElement, san: string): TextMove | null {
+  const { currentMoveCtx: moveCtx, currentEvalBefore: before, currentEvalAfter: after } = panel;
+  if (!moveCtx) return null;
+  const range = document.createRange();
+  range.setStart(moveEl.parentElement!, 0);
+  range.setEndBefore(moveEl);
+  const linesOf = (scores: EngineEval | null) => (scores?.pvs ?? []).map(({ moves }) => moves);
+  return findMoveInText({ ...moveCtx, linesBefore: linesOf(before), linesAfter: linesOf(after) }, san, range.toString(), moveEl.dataset.movePhase === 'after');
 }
 
 function handleCommentaryTokenHover(target: HTMLElement | null): void {
@@ -117,22 +130,20 @@ function handleCommentaryTokenHover(target: HTMLElement | null): void {
   if (moveEl) {
     if (moveEl === panel.lastHoveredTokenEl) return;
     panel.lastHoveredTokenEl = moveEl;
-    const rawMove = moveEl.dataset.move || '';
-    const san = extractSanFromMoveToken(rawMove);
-    if (!san) return;
-    const preferAfter = moveEl.dataset.movePhase === 'after';
-    const resolved = preferAfter
-      ? (panel.currentMoveCtx.fenAfter ? resolveSanToSquares(panel.currentMoveCtx.fenAfter, san) : null) ??
-        resolveSanToSquares(panel.currentMoveCtx.fenBefore, san)
-      : resolveSanToSquares(panel.currentMoveCtx.fenBefore, san) ??
-        (panel.currentMoveCtx.fenAfter ? resolveSanToSquares(panel.currentMoveCtx.fenAfter, san) : null);
-    if (resolved) {
-      moveEl.classList.add('is-hovered');
-      highlightBoard({
-        arrows: [{ from: resolved.from, to: resolved.to, color: 'gold', opacity: 0.92 }],
-        squares: [{ square: resolved.to, color: 'gold' }],
-      });
+    const san = extractSanFromMoveToken(moveEl.dataset.move || '');
+    const found = san ? findMove(moveEl, san) : null;
+    if (!found) return;
+    moveEl.classList.add('is-hovered');
+    if (found.fen) {
+      moveEl.dataset.fen = found.fen;
+      moveEl.dataset.squares = `${found.from} ${found.to}`;
+      showPreview(moveEl);
+      return;
     }
+    highlightBoard({
+      arrows: [{ from: found.from, to: found.to, color: 'gold', opacity: 0.92 }],
+      squares: [{ square: found.to, color: 'gold' }],
+    });
     return;
   }
 
@@ -156,6 +167,7 @@ function handleCommentaryTokenLeave(target: HTMLElement | null): void {
     panel.lastHoveredTokenEl = null;
   }
   tokenEl.classList.remove('is-hovered');
+  hidePreview();
   applyDefaultBoardArrows();
 }
 
@@ -177,6 +189,7 @@ export function listenToBoardHighlights(): void {
   ui.bestMoveChip.addEventListener('blur', () => applyDefaultBoardArrows());
 
   // Interactive Commentary Tokens (Hover & Focus -> Live Lichess Board Arrows)
+  hidePreviewWithText(ui.outputText);
   ui.outputText.addEventListener('mouseover', (e) => {
     handleCommentaryTokenHover(e.target as HTMLElement | null);
   });

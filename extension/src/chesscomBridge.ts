@@ -26,6 +26,8 @@ export interface ChesscomBoardState {
   /** SAN moves from the start position to the position on the board. */
   line: string[];
   isVariation: boolean;
+  /** Black is at the bottom. Missing when the board does not say it. */
+  isFlipped?: boolean;
   whitePlayer?: string;
   blackPlayer?: string;
 }
@@ -52,6 +54,7 @@ interface ChesscomGameApi {
   getCurrentFullLine?: () => MoveNode[];
   getSelectedNode?: () => MoveNode | null;
   isGameOver?: () => boolean;
+  getOptions?: () => { flipped?: unknown } | undefined;
   moveBackward?: () => void;
   moveForward?: () => void;
   selectNode?: (line: number, move: number) => void;
@@ -76,6 +79,7 @@ function readBoard(game: ChesscomGameApi): ChesscomBoardState {
     const line = sans(game.getCurrentFullLine?.());
     const fen = game.getFEN?.();
     const headers = game.getHeaders?.() ?? {};
+    const flipped = game.getOptions?.()?.flipped;
     return {
       mode: game.getMode?.()?.name,
       isGameOver: game.isGameOver?.() === true,
@@ -85,6 +89,7 @@ function readBoard(game: ChesscomGameApi): ChesscomBoardState {
       moves: sans(mainLine),
       line,
       isVariation: (game.getSelectedNode?.()?.ids?.line ?? 0) !== 0,
+      isFlipped: typeof flipped === 'boolean' ? flipped : undefined,
       whitePlayer: knownName(headers.White),
       blackPlayer: knownName(headers.Black),
     };

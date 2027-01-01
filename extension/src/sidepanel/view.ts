@@ -297,6 +297,7 @@ export function showModelAdvice(advice: string): void {
 
 export function clearEngineIntelligence(): void {
   panel.currentEvalBefore = null;
+  panel.currentEvalAfter = null;
   panel.currentVerdictResult = null;
   panel.currentFormattedPvs = [];
   panel.lastHoveredTokenEl = null;
@@ -372,6 +373,7 @@ export function renderEngineIntelligence(
   }
 
   panel.currentEvalBefore = evalBefore;
+  panel.currentEvalAfter = evalAfter;
 
   const displayEval = evalAfter || evalBefore;
   const displayFen = evalAfter ? moveCtx.fenAfter || moveCtx.fenBefore : moveCtx.fenBefore;

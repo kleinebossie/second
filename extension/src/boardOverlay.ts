@@ -3,10 +3,11 @@
  *
  * Renders crisp, pointer-events-none arrows and square highlights directly
  * over Lichess's Chessground board (`.cg-wrap` / `cg-container`) or chess.com's
- * `<wc-chess-board>`, using a normalized `0 0 8 8` SVG coordinate system that
- * automatically adapts to board orientation and resizes.
+ * `<wc-chess-board>`, using a normalized `0 0 8 8` SVG coordinate system. The overlay lies exactly
+ * on the squares that `boardFrame.ts` measures, and follows them when the board turns or changes size.
  */
 
+import { type BoardFrame, findBoardHost, measureBoard } from './boardFrame.js';
 import type {
   BoardArrow,
   BoardArrowColor,
@@ -74,49 +75,21 @@ export function squareToBoardCoords(square: string, isFlipped: boolean): BoardCo
   return normalizedSquareToBoardCoords(sq, isFlipped);
 }
 
-/**
- * Finds the board container element suitable for hosting the SVG overlay.
- */
-function findBoardHost(root: ParentNode = document): HTMLElement | null {
-  if (typeof document === 'undefined') return null;
-  return (
-    // The main board first: mini boards elsewhere on the page can come earlier in the document
-    root.querySelector<HTMLElement>('.main-board .cg-wrap cg-container') ||
-    root.querySelector<HTMLElement>('.main-board .cg-wrap') ||
-    root.querySelector<HTMLElement>('.cg-wrap cg-container') ||
-    root.querySelector<HTMLElement>('.cg-wrap') ||
-    root.querySelector<HTMLElement>('cg-container') ||
-    root.querySelector<HTMLElement>('cg-board') ||
-    root.querySelector<HTMLElement>('wc-chess-board')
+/** Lays the overlay exactly on the squares. Percentages keep it there while the board changes size. */
+function placeOverlay(svg: SVGSVGElement, frame: BoardFrame): void {
+  const { style } = svg;
+  const place = (left: string, top: string, width: string, height: string) => Object.assign(style, { left, top, width, height });
+  place('0', '0', '100%', '100%');
+  const full = svg.getBoundingClientRect();
+  if (!(full.width > 0 && full.height > 0 && frame.width > 0 && frame.height > 0)) return;
+  const percent = (part: number, whole: number) => `${((part / whole) * 100).toFixed(4)}%`;
+  place(
+    percent(frame.left - full.left, full.width),
+    percent(frame.top - full.top, full.height),
+    percent(frame.width, full.width),
+    percent(frame.height, full.height)
   );
 }
-
-/**
- * Returns true when the board is oriented with Black at the bottom.
- */
-function isBoardFlipped(
-  host?: HTMLElement | null,
-  wrap?: Element | null,
-  root: ParentNode = document
-): boolean {
-  if (host?.tagName === 'WC-CHESS-BOARD') return host.classList.contains('flipped');
-  if (wrap && wrap.isConnected) {
-    return wrap.classList.contains('orientation-black');
-  }
-  if (host) {
-    const foundWrap = host.closest('.cg-wrap');
-    if (foundWrap) {
-      return foundWrap.classList.contains('orientation-black');
-    }
-    if (host.classList.contains('orientation-black')) {
-      return true;
-    }
-  }
-  return Boolean(root.querySelector('.cg-wrap.orientation-black'));
-}
-
-/** The side at the bottom of the main board. */
-export const readOrientation = (): 'white' | 'black' => (isBoardFlipped(findBoardHost()) ? 'black' : 'white');
 
 function renderSquareHighlightNormalized(
   sq: string,
@@ -333,18 +306,22 @@ function payloadsEqual(
   return true;
 }
 
+/** Longer than the pieces take to slide to their squares. */
+const SETTLE_MS = 350;
+
 class BoardOverlayController {
   private svgEl: SVGSVGElement | null = null;
   private hostEl: HTMLElement | null = null;
-  private wrapEl: Element | null = null;
   private hostMutatedPosition = false;
   private currentPayload: BoardHighlightPayload | null = null;
-  private orientationObserver: MutationObserver | null = null;
+  private boardObserver: MutationObserver | null = null;
+  private sizeObserver: ResizeObserver | null = null;
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private lastFlipped: boolean | null = null;
 
   private ensureOverlay(host: HTMLElement): SVGSVGElement {
     if (this.svgEl && this.svgEl.isConnected && this.hostEl === host) {
-      if (!this.orientationObserver) {
+      if (!this.boardObserver) {
         this.attachObservers(host);
       }
       return this.svgEl;
@@ -368,12 +345,10 @@ class BoardOverlayController {
     svg.setAttribute('id', OVERLAY_ELEMENT_ID);
     svg.setAttribute('class', 'second-board-overlay');
     svg.setAttribute('viewBox', '0 0 8 8');
-    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('aria-hidden', 'true');
     svg.style.position = 'absolute';
-    svg.style.inset = '0';
-    svg.style.width = '100%';
-    svg.style.height = '100%';
+    svg.style.margin = '0';
     svg.style.pointerEvents = 'none';
     svg.style.zIndex = '5';
     svg.style.overflow = 'visible';
@@ -391,7 +366,6 @@ class BoardOverlayController {
     host.appendChild(svg);
     this.svgEl = svg;
     this.hostEl = host;
-    this.wrapEl = host.closest('.cg-wrap') || host;
     this.attachObservers(host);
     return svg;
   }
@@ -400,39 +374,48 @@ class BoardOverlayController {
     this.detachObservers();
 
     const wrap = host.closest('.cg-wrap') || host;
-    this.wrapEl = wrap;
-    if (typeof MutationObserver !== 'undefined' && wrap) {
-      try {
-        this.orientationObserver = new MutationObserver(() => {
-          const flipped = isBoardFlipped(host, this.wrapEl);
-          // Chessground's redrawAll() replaces the container and takes the overlay with it
-          const removed = !this.svgEl?.isConnected;
-          if (removed && host.isConnected && document.getElementById(OVERLAY_ELEMENT_ID)) {
-            // A newer copy of this script (after an extension update) took over the board. Drawing
-            // again would remove its arrows, and the two copies would replace each other forever.
-            this.clear();
-            return;
-          }
-          if (this.currentPayload && (removed || flipped !== this.lastFlipped)) {
-            this.render(this.currentPayload);
-          }
-        });
-        this.orientationObserver.observe(wrap, {
-          attributes: true,
-          attributeFilter: ['class'],
-          childList: true,
-        });
-      } catch {
-        this.orientationObserver = null;
+    const isChesscom = host.tagName === 'WC-CHESS-BOARD';
+    if (typeof MutationObserver === 'undefined') return;
+    this.boardObserver = new MutationObserver((changes) => {
+      if (changes.every(({ target }) => this.svgEl?.contains(target))) return;
+      // Chessground's redrawAll() replaces the container and takes the overlay with it
+      const removed = !this.svgEl?.isConnected;
+      if (removed && host.isConnected && document.getElementById(OVERLAY_ELEMENT_ID)) {
+        // A newer copy of this script (after an extension update) took over the board. Drawing
+        // again would remove its arrows, and the two copies would replace each other forever.
+        this.clear();
+        return;
       }
-    }
+      if (removed && this.currentPayload) this.render(this.currentPayload);
+      else this.follow();
+    });
+    // On Chess.com the pieces say where the board is, so a change of any of them counts
+    this.boardObserver.observe(wrap, { attributes: true, attributeFilter: ['class'], childList: true, subtree: isChesscom });
+    if (typeof ResizeObserver === 'undefined') return;
+    this.sizeObserver = new ResizeObserver(() => this.follow());
+    this.sizeObserver.observe(host);
   }
 
   private detachObservers(): void {
-    if (this.orientationObserver) {
-      this.orientationObserver.disconnect();
-      this.orientationObserver = null;
-    }
+    this.boardObserver?.disconnect();
+    this.boardObserver = null;
+    this.sizeObserver?.disconnect();
+    this.sizeObserver = null;
+    clearTimeout(this.settleTimer);
+  }
+
+  /** The board turned, moved or changed size. Pieces can still slide for a moment, so look again after that. */
+  private follow(): void {
+    this.fit();
+    clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => this.fit(), SETTLE_MS);
+  }
+
+  private fit(): void {
+    if (!this.currentPayload || !this.svgEl || !this.hostEl?.isConnected) return;
+    const frame = measureBoard(this.hostEl);
+    placeOverlay(this.svgEl, frame);
+    if (frame.isFlipped !== this.lastFlipped) this.render(this.currentPayload);
   }
 
   public render(payload: BoardHighlightPayload): boolean {
@@ -450,12 +433,15 @@ class BoardOverlayController {
     if (!host) return false;
 
     const svg = this.ensureOverlay(host);
-    const flipped = isBoardFlipped(host, this.wrapEl);
+    const frame = measureBoard(host);
+    const flipped = frame.isFlipped;
+    svg.style.display = 'block';
+    placeOverlay(svg, frame);
 
     // Skip DOM rebuild when identical arrows, squares, and board orientation are already displayed
     if (
       this.lastFlipped === flipped &&
-      svg.style.display === 'block' &&
+      svg.childNodes.length > 0 &&
       payloadsEqual(this.currentPayload, arrows, squares)
     ) {
       return true;
@@ -547,7 +533,6 @@ class BoardOverlayController {
     }
 
     svg.replaceChildren(fragment);
-    svg.style.display = 'block';
     return true;
   }
 
@@ -575,7 +560,6 @@ class BoardOverlayController {
     this.hostMutatedPosition = false;
     this.svgEl = null;
     this.hostEl = null;
-    this.wrapEl = null;
     this.lastFlipped = null;
   }
 

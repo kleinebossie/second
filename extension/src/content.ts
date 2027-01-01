@@ -41,8 +41,8 @@ import {
   clearBoardHighlight,
   destroyBoardOverlay,
   hasActiveBoardHighlight,
-  readOrientation,
 } from './boardOverlay.js';
+import { readOrientation, reportFlip } from './boardFrame.js';
 import {
   customStartFen,
   detectVariantFromPage,
@@ -92,6 +92,8 @@ function getBridgeStateForUrl(url: string): BridgeObservedState | null {
   return isSamePage(latestBridgeState.url, url) ? latestBridgeState : null;
 }
 
+const TURN_MS = 400;
+
 /** The chess.com board, if the page bridge reported it for the page that is open now. */
 function getChesscomBoard(): ChesscomBoardState | null {
   if (!latestChesscomBoard) return null;
@@ -120,13 +122,17 @@ export function handleBridgeMessage(event: MessageEvent): void {
   if (event.data?.type === CHESSCOM_EVENT_TYPE) {
     const { url, board } = event.data as ChesscomBridgePayload;
     const isReadable = typeof url === 'string' && Array.isArray(board?.moves) && Array.isArray(board?.line);
+    const hasTurned = latestChesscomBoard?.board.isFlipped !== board?.isFlipped;
     latestChesscomBoard = board && isReadable ? { url, board } : null;
+    reportFlip(isReadable ? board?.isFlipped : undefined);
     if (board && isReadable && board.mode === 'playing' && !board.isGameOver) {
       // A rematch can start on the address of the finished game: lock now, not after the next check
       lastObservedAllowed = false;
       clearBoardHighlight();
     }
     onBridgeStateUpdated?.();
+    // The pieces slide to their new squares first
+    if (hasTurned) setTimeout(() => onBridgeStateUpdated?.(), TURN_MS);
     return;
   }
 

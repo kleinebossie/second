@@ -23,6 +23,7 @@ export function html({moves=OPERA,ply=18,white='Paul Morphy',black='Duke Karl / 
   // The user tries another move: Lichess adds it to the tree as a side line
   window.playSideLine=(san,fen,from,to)=>{const path='ab'.repeat(ply)+'zz';document.querySelector('.tview2 interrupt')?.remove();document.querySelectorAll('move').forEach(e=>e.classList.remove('active'));
     document.querySelector('.tview2').insertAdjacentHTML('beforeend','<interrupt><lines><line><move class="active" p="'+path+'"><san>'+san+'</san></move></line></lines></interrupt>');g.set({fen,lastMove:[from,to],turnColor:fen.split(' ')[1]==='w'?'white':'black'});document.querySelector('.copyable').value=fen;(on['analysis.change']||[]).forEach(f=>f(fen,path));};
+  window.squareAt=(x,y)=>g.getKeyAtDomPos([x,y]);window.setLayout=({orientation='white',size=640})=>{document.querySelector('.main-board').style.cssText='width:'+size+'px;height:'+size+'px';g.set({orientation});dispatchEvent(new Event('resize'));g.redrawAll();};
   window.go=go;window.lichess={events:{on:(n,f)=>(on[n]??=[]).push(f),off(){}},analysis:${round}?undefined:{data:()=>({game:{initialFen:pos[0].fen,variant:{key:'${variant}'}}}),navigate:{prev:()=>go(ply-1),next:()=>go(ply+1),first:()=>go(0),last:()=>go(pos.length-1)}}};
   // Lichess's analysis board listens to pointerup, its game page to mousedown, and neither to click
   document.querySelectorAll('move').forEach(e=>e.addEventListener('pointerup',()=>go(+e.dataset.ply)));document.querySelectorAll('aux8').forEach((e,i)=>e.addEventListener('mousedown',()=>go(i+1)));
@@ -33,9 +34,19 @@ const tcn=moves=>{const A='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0
 /** A page with chess.com's <wc-chess-board> and the parts of its .game object that chesscomBridge.ts uses. */
 export function chesscomHtml({moves=OPERA,ply=18,live=false,mode='analysis'}={}){
   const c=new Chess(),start=c.fen(),nodes=moves.map((san,move)=>{const beforeFen=c.fen();c.move(san);return {san,beforeFen,fen:c.fen(),ids:{line:0,move}};});
-  return `<!doctype html><meta charset=utf8><title>Chess board</title><style>body{margin:0;background:#302e2b}wc-chess-board{display:block;position:relative;width:640px;height:640px;margin:28px;background:repeating-conic-gradient(#739552 0 25%,#ebecd0 0 50%) 0 0/25% 25%}</style><wc-chess-board class="board"></wc-chess-board>
-  <script>const nodes=${JSON.stringify(nodes)},on=new Set();let ply=${ply};const go=p=>{ply=Math.max(0,Math.min(nodes.length,p));on.forEach(f=>f());};window.go=go;
-  document.querySelector('wc-chess-board').game={getMode:()=>({name:'${live?'playing':mode}'}),getVariant:()=>'chess',getFEN:()=>nodes[ply-1]?.fen??'${start}',getHeaders:()=>({White:'White',Black:'Black'}),getRawLines:()=>[nodes],getCurrentFullLine:()=>nodes.slice(0,ply),getSelectedNode:()=>nodes[ply-1]??null,isGameOver:()=>${!live},moveBackward:()=>go(ply-1),moveForward:()=>go(ply+1),selectNode:(line,move)=>go(move+1),selectLineStart:()=>go(0),on:(e,f)=>on.add(f),off:(e,f)=>on.delete(f)};</script>`;
+  return `<!doctype html><meta charset=utf8><title>Chess board</title><style>body{margin:0;background:#302e2b}wc-chess-board{display:block;position:relative;width:640px;height:640px;margin:28px}
+  .squares{position:absolute;inset:0;background:repeating-conic-gradient(#739552 0 25%,#ebecd0 0 50%) 0 0/25% 25%}.outside .squares{inset:0 -16px 8px 24px}.piece,.cell{position:absolute;left:0;top:0;width:12.5%;height:12.5%}.piece{background:#555;border-radius:50%;transition:transform .18s}</style><wc-chess-board class="board"><div class="squares"></div></wc-chess-board>
+  <script>const nodes=${JSON.stringify(nodes)},on=new Set();let ply=${ply},isFlipped=false;
+  const host=document.querySelector('wc-chess-board'),squares=host.firstChild,place=sq=>{const x=sq.charCodeAt(0)-97,y=sq[1]-1;return 'translate('+(isFlipped?7-x:x)*100+'%,'+(isFlipped?y:7-y)*100+'%)';};
+  const draw=()=>{const old=[...squares.querySelectorAll('.piece')],now=[];(nodes[ply-1]?.fen??'${start}').split(' ')[0].split('/').forEach((row,r)=>{let f=0;for(const c of row){if(+c){f+=+c;continue;}now.push([(c<'a'?'w':'b')+c.toLowerCase(),f+1,8-r]);f++;}});
+    now.forEach(([name,f,r],i)=>{const el=old[i]??squares.appendChild(document.createElement('div'));el.className='piece '+name+' square-'+f+r;el.style.transform=place('abcdefgh'[f-1]+r);});old.slice(now.length).forEach(e=>e.remove());
+    squares.querySelectorAll('.cell').forEach(e=>e.style.transform=place(e.dataset.square));};
+  for(const f of 'abcdefgh')for(let r=1;r<9;r++){const e=squares.appendChild(document.createElement('div'));e.className='cell';e.dataset.square=f+r;}
+  /** Changes the board like the settings of chess.com do. hasClass: the board says with a class that it is turned. */
+  window.setLayout=({flipped=false,hasClass=true,outside=false,size=640})=>{isFlipped=flipped;host.classList.toggle('flipped',flipped&&hasClass);host.classList.toggle('outside',outside);host.style.width=host.style.height=size+'px';draw();};
+  window.squareAt=(x,y)=>[...squares.querySelectorAll('.cell')].find(e=>{const b=e.getBoundingClientRect();return x>=b.left&&x<b.right&&y>=b.top&&y<b.bottom;})?.dataset.square;
+  const go=p=>{ply=Math.max(0,Math.min(nodes.length,p));draw();on.forEach(f=>f());};window.go=go;draw();
+  host.game={getMode:()=>({name:'${live?'playing':mode}'}),getVariant:()=>'chess',getFEN:()=>nodes[ply-1]?.fen??'${start}',getHeaders:()=>({White:'White',Black:'Black'}),getRawLines:()=>[nodes],getCurrentFullLine:()=>nodes.slice(0,ply),getSelectedNode:()=>nodes[ply-1]??null,isGameOver:()=>${!live},moveBackward:()=>go(ply-1),moveForward:()=>go(ply+1),selectNode:(line,move)=>go(move+1),selectLineStart:()=>go(0),on:(e,f)=>on.add(f),off:(e,f)=>on.delete(f)};</script>`;
 }
 /** Hosts that answer() stands in for. */
 export const isLocalHost=host=>/(^|\.)lichess\.org$/.test(host)||host==='www.chess.com';
