@@ -7,7 +7,7 @@ import { makeSan } from 'chessops/san';
 import { type Color, isNormal, type NormalMove, type Square } from 'chessops/types';
 import { opposite, parseUci, squareRank } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
-import { balance, capturedRole, followLine, isEnPrise, type Line, takingGain } from './claimBoard.js';
+import { balance, capturedRole, followLine, isEnPrise, type Line } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
 
 export interface MoveReason {
@@ -322,9 +322,6 @@ export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'u
     const taker = last && reply.all[plies - 1].board.getRole(last.from);
     const isRook = last && capturedRole(reply.all[plies - 1], last) === 'rook' && reply.all[plies - 1].turn !== mover;
     if (isRook && (taker === 'knight' || taker === 'bishop') && pieces.get(taker) === 0 && isEnPrise(reply.all[plies], last.to)) pieces.set(taker, 1);
-    // Bxe6 fxe6 is a trade, also when the line has something better than taking back
-    const isMinorOnly = pieces.size === 1 && (['knight', 'bishop'] as const).some((role) => pieces.get(role) === -1);
-    if (isMinorOnly && promotions === 0 && reply.moves[0]?.to === played.to && capturedRole(next, reply.moves[0]) !== 'pawn' && takingGain(next, played.to) < 2) return findThreat(move, start, best, reply);
     const text = promotions < 0 ? 'lets a pawn promote' : `loses ${nameLoss(pieces)}`;
     return { kind: 'loses', text, line: formatPlies(move.fenAfter, reply, plies) };
   }

@@ -190,13 +190,15 @@ const checksAndHits: Rule = ({ before, after, move, me, opponent, isSafe }) => {
   return { kind: 'fork', weight: worthOf(roleAt(after, hit)) >= 3 ? 3.2 : 2.5, text: `gives check and attacks the ${nameAt(after, hit)}`, square: hit };
 };
 
-/** The name of a move that is checkmate, for the side to move. */
+/** The name of a move that is checkmate, for the side to move. It tries every move, so it must not look at anything else. */
 function findMate(pos: Chess): string | null {
   for (const [from, squares] of pos.allDests()) {
     for (const to of squares) {
       const isPromotion = pos.board.pawn.has(from) && (to < 8 || to >= 56);
       const move: NormalMove = { from, to, ...(isPromotion ? { promotion: 'queen' as const } : {}) };
-      if (playMove(pos, move).after.isCheckmate()) return makeSan(pos, move);
+      const next = pos.clone();
+      next.play(move);
+      if (next.isCheckmate()) return makeSan(pos, move);
     }
   }
   return null;
