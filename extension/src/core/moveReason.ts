@@ -7,7 +7,7 @@ import { makeSan } from 'chessops/san';
 import { type Color, isNormal, type NormalMove, type Square } from 'chessops/types';
 import { opposite, parseUci, squareRank } from 'chessops/util';
 import type { EngineEval, EngineScore } from '../types.js';
-import { balance, capturedRole, followLine, isEnPrise, type Line, takingGain } from './claimBoard.js';
+import { balance, capturedRole, followLine, isEnPrise, type Line } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
 
 export interface MoveReason {
