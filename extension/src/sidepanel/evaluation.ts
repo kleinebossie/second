@@ -13,6 +13,8 @@ import { applyDefaultBoardArrows } from './board.js';
 import { createProgressCoalescer, isUnsupportedVariant, makePreEvalKey, samePosition } from './helpers.js';
 import { clearEngineIntelligence, renderEngineIntelligence, setStatusIndicator } from './view.js';
 
+const SETTLE_MS = 300;
+
 let preEvalTimer: ReturnType<typeof setTimeout> | null = null;
 let preEvalAbortController: AbortController | null = null;
 let preEvalKey: string | null = null;
@@ -46,6 +48,21 @@ let reviewedScores: ReviewedScores = () => null;
 /** The review searched these moves already. Every other part of the panel takes its scores, so that the best move never changes. */
 export function useReviewedScores(source: ReviewedScores): void {
   reviewedScores = source;
+}
+
+let scoresListener: (moveCtx: MoveContext, scores: ScorePair) => void = () => {};
+
+/** Calls the listener when the reader stays on a move and its scores are there, before any click. */
+export function onScores(listener: typeof scoresListener): void {
+  scoresListener = listener;
+}
+
+/** The same for scores that were there at once. A reader who steps through the moves must not start anything. */
+function tellWhenSettled(moveCtx: MoveContext, scores: ScorePair): void {
+  preEvalTimer = setTimeout(() => {
+    preEvalTimer = null;
+    if (document.visibilityState !== 'hidden' && !panel.isGenerating) scoresListener(moveCtx, scores);
+  }, SETTLE_MS);
 }
 
 export const reviewedScoresOf = (moveCtx: MoveContext): MoveScores | null => reviewedScores(moveCtx);
@@ -106,6 +123,7 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
     cancelLocalPreEval();
     renderEngineIntelligence(moveCtx, reviewed.before, reviewed.after);
     applyDefaultBoardArrows();
+    tellWhenSettled(moveCtx, { evalBefore: reviewed.before, evalAfter: reviewed.after });
     return;
   }
 
@@ -128,6 +146,8 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
     renderEngineIntelligence(moveCtx, existingBefore, existingAfter);
     if (existingAfter || !moveCtx.moveUci) {
       applyDefaultBoardArrows();
+      cancelLocalPreEval();
+      tellWhenSettled(moveCtx, { evalBefore: existingBefore, evalAfter: existingAfter });
       return;
     }
   }
@@ -145,7 +165,7 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
   const targetFen = moveCtx.fenBefore;
   const targetFenAfter = moveCtx.fenAfter;
   const targetMoveUci = moveCtx.moveUci;
-  const settleMs = panel.currentSettings.cloudEval ? 450 : 300;
+  const settleMs = panel.currentSettings.cloudEval ? 450 : SETTLE_MS;
   preEvalTimer = setTimeout(() => {
     preEvalTimer = null;
     if (
@@ -229,6 +249,7 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
         const late = reviewedPair(latestCtx);
         renderEngineIntelligence(latestCtx, late?.evalBefore ?? evalBefore, late?.evalAfter ?? evalAfter);
         applyDefaultBoardArrows();
+        scoresListener(latestCtx, late ?? { evalBefore, evalAfter });
       } catch {
         // The row waits for a score that will not come
         const isCurrent = makePreEvalKey(panel.currentMoveCtx) === targetKey;
@@ -411,7 +432,7 @@ async function getPositionEvaluation(
   }
 }
 
-interface ScorePair {
+export interface ScorePair {
   evalBefore: EngineEval;
   evalAfter: EngineEval | null;
 }
@@ -429,7 +450,12 @@ export async function evaluateMovePair(moveCtx: MoveContext, signal: AbortSignal
     return known;
   }
   const pair = await searchMovePair(moveCtx, signal, thisEpoch);
-  const full = pair.evalAfter ? await completeMistake(moveCtx, pair.evalBefore, pair.evalAfter, 'high', signal) : pair;
+  return completeScores(moveCtx, pair, 'high', signal);
+}
+
+/** The scores with lines that are long enough for the reason of a mistake. */
+export async function completeScores(moveCtx: MoveContext, pair: ScorePair, priority: 'high' | 'low', signal: AbortSignal): Promise<ScorePair> {
+  const full = pair.evalAfter ? await completeMistake(moveCtx, pair.evalBefore, pair.evalAfter, priority, signal) : pair;
   // The review can have finished during the search
   return reviewedPair(moveCtx) ?? full;
 }

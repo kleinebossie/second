@@ -47,6 +47,7 @@ import {
   scrollToModelBanner,
   joinCodeText,
   showShortText,
+  showVerdict,
   showExplanationError,
   showNoText,
   showWasmBlocked,
@@ -58,6 +59,7 @@ import { joinWalks } from '../core/walkthrough.js';
 import { isPlayingInOtherTab } from './otherTabs.js';
 import { applyAccessResult, revalidateFreshTabState } from './pageAccess.js';
 import { resetCopyButtonIcon } from './sharing.js';
+import { stopAhead } from './writeAhead.js';
 import {
   announce,
   clearEngineIntelligence,
@@ -509,6 +511,7 @@ function applyPageState(state: BoardPageState, options: PageStateOptions): void 
   } else {
     modelReleaseTimer ??= setInterval(() => void panel.modelRunnerInstance?.unloadModel?.(), MODEL_RELEASE_MS);
     cancelLocalPreEval();
+    stopAhead();
     cancelAutoExplainTimer();
     clearBoardHighlight();
     clearEngineIntelligence();
@@ -537,6 +540,7 @@ function applyPageState(state: BoardPageState, options: PageStateOptions): void 
   // Non-standard variant guard
   if (isUnsupportedVariant(state.variant)) {
     cancelLocalPreEval();
+    stopAhead();
     cancelAutoExplainTimer();
     clearBoardHighlight();
     clearEngineIntelligence();
@@ -617,6 +621,7 @@ function applyPageState(state: BoardPageState, options: PageStateOptions): void 
   panel.lastResolvedLineKey = nextLineKey ?? (stateChanged ? undefined : panel.lastResolvedLineKey);
 
   if (stateChanged) {
+    stopAhead();
     if (abortInFlight && panel.isGenerating) {
       abortActiveGeneration();
     }
@@ -874,6 +879,7 @@ export async function runExplanation(
     if (!isCurrentRun(run)) return;
 
     const basis = prepareText(run, evals, promptBuilder);
+    showVerdict(basis);
     const code = await findCodeText(run, evals, basis);
     if (!isCurrentRun(run)) return;
     if (!code) return showNoText();

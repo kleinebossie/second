@@ -54,6 +54,8 @@ export interface ExplanationRun {
   needsModel: boolean;
   /** Code wrote this text because the model was not ready or failed. The model writes it later. */
   isStandIn: boolean;
+  /** Nobody clicked yet, so nothing may show and every other search goes first. */
+  isAhead?: boolean;
   /** Why the model could not start or write. */
   modelError: unknown;
 }
@@ -72,7 +74,7 @@ interface MoveEvals {
 }
 
 /** False when the user stopped this run or chose another move. */
-export const isCurrentRun = (run: ExplanationRun): boolean => run.epoch === panel.generationEpoch;
+export const isCurrentRun = (run: ExplanationRun): boolean => run.epoch === panel.generationEpoch && !run.abortController.signal.aborted;
 
 /** Removes the text, the rating and the buttons that belong to an explanation. */
 export function resetExplanation(): void {
@@ -214,8 +216,6 @@ export interface TextBasis {
 export function prepareText(run: ExplanationRun, { evalBefore, evalAfter }: MoveEvals, promptBuilder: Awaited<ReturnType<typeof getPromptBuilderModule>>): TextBasis {
   const { moveCtx, isPositionMode, detail } = run;
   const verdict = isPositionMode ? null : readVerdict(moveCtx, evalBefore, evalAfter);
-  if (verdict) panel.currentVerdictResult = verdict;
-  setHeaderVerdict(verdict?.verdict ?? null);
   const request = promptBuilder.buildPromptForInference({
     task: isPositionMode ? 'explain_position' : 'explain_move',
     fen: moveCtx.fenBefore,
@@ -228,17 +228,23 @@ export function prepareText(run: ExplanationRun, { evalBefore, evalAfter }: Move
   return { verdict, request, facts: lines.map((line) => line.slice(2)) };
 }
 
+export function showVerdict({ verdict }: TextBasis): void {
+  if (verdict) panel.currentVerdictResult = verdict;
+  setHeaderVerdict(verdict?.verdict ?? null);
+}
+
 const judgedMove = ({ isPositionMode, moveCtx }: ExplanationRun, { evalBefore, evalAfter }: MoveEvals) => ({
   moveUci: isPositionMode ? undefined : moveCtx.moveUci,
   evalBefore,
   evalAfter: isPositionMode ? null : evalAfter,
 });
 
-const CODE_SEARCH = { depth: 12, timeMs: 150, multiPv: 1, priority: 'high' } as const;
+const CODE_SEARCH = { depth: 12, timeMs: 150, multiPv: 1 } as const;
 /** Much longer than the searches take. */
 const CODE_LIMIT_MS = 3000;
 
-const searchFor = ({ abortController: { signal } }: ExplanationRun) => (fen: string) => stockfish.evaluate(fen, { ...CODE_SEARCH, signal }).catch(() => null);
+const searchFor = ({ abortController: { signal }, isAhead }: ExplanationRun) => (fen: string) =>
+  stockfish.evaluate(fen, { ...CODE_SEARCH, priority: isAhead ? 'low' : 'high', signal }).catch(() => null);
 
 const inTime = <T>(text: Promise<T | null>): Promise<T | null> =>
   Promise.race([text, new Promise<null>((resolve) => setTimeout(resolve, CODE_LIMIT_MS, null))]).catch((err) => {

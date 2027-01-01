@@ -2697,6 +2697,24 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(text('output-text')).toBe(words);
       });
 
+      it('does the short searches before the click, and stops them when the page locks', async () => {
+        const usual = mockStockfishEvaluate.getMockImplementation() as any;
+        const short: any[] = [];
+        mockStockfishEvaluate.mockImplementation(((fen: string, opts: any) => {
+          if (opts?.timeMs !== 150) return usual(fen, opts);
+          short.push(opts);
+          return new Promise(() => {});
+        }) as any);
+        await settle(700);
+        expect(short.length).toBeGreaterThan(0);
+        expect(short.every(({ priority, signal }) => priority === 'low' && !signal.aborted)).toBe(true);
+        expect(text('output-text')).not.toContain('develops');
+        expect(mockGenerate).not.toHaveBeenCalled();
+
+        push({ url: 'https://lichess.org/LiveGam2', pageType: 'game', gameId: 'LiveGam2', isAllowed: false, lockReason: 'Live game.', timestamp: Date.now() });
+        expect(short.every(({ signal }) => signal.aborted)).toBe(true);
+      });
+
       it('writes without the short searches when they take too long', async () => {
         const usual = mockStockfishEvaluate.getMockImplementation() as any;
         const isShort = (opts: any) => opts?.timeMs === 150;
