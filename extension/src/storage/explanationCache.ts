@@ -12,6 +12,7 @@
  */
 
 import type { EngineEval } from '../types.js';
+import { MODEL_NAME } from '../runtime/modelShards.js';
 import type { GenerationMetrics } from '../runtime/tokenStream.js';
 
 export interface CachedExplanationEntry {
@@ -24,6 +25,7 @@ export interface CachedExplanationEntry {
   gameId?: string;
   level: string;
   detail: string;
+  /** The model that was in use. Entries from before 1.3 have '2B' or '0.8B'. */
   modelKey: string;
   prompt?: string;
   text: string;
@@ -469,7 +471,7 @@ async function loadSingleChromeEntry(
 }
 
 /** Raise this when the models, prompt facts or text checks change, so that old explanations are not reused. */
-const EXPLANATION_REVISION = 6;
+const EXPLANATION_REVISION = 7;
 
 /**
  * Builds a deterministic cache key for a move or position explanation.
@@ -479,12 +481,11 @@ export function makeExplanationCacheKey(
   moveUci: string | undefined,
   level: string,
   detail: string,
-  modelKey: string,
   useCloudEval: boolean = true
 ): string {
   const normFen = fenBefore.trim();
   const normMove = (moveUci || '').trim().toLowerCase();
-  return `${normFen}\0${normMove}\0${level}\0${detail}\0${modelKey}\0${useCloudEval ? '1' : '0'}\0r${EXPLANATION_REVISION}`;
+  return `${normFen}\0${normMove}\0${level}\0${detail}\0${MODEL_NAME}\0${useCloudEval ? '1' : '0'}\0r${EXPLANATION_REVISION}`;
 }
 
 /**

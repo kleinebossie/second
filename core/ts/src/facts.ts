@@ -2557,7 +2557,7 @@ function computeStandingFact(posBefore: Chess, move: NormalMove, evalAfter?: Eng
 }
 
 /** Who is better, and by how much, in words: ["Black", "clearly better"] or ["the position", "about equal"]. */
-function describeStanding(score: EngineScore): [string, string] {
+export function describeStanding(score: EngineScore): [string, string] {
   const white = winChanceWhite(score);
   const chance = Math.max(white, 100 - white);
   if (chance < 54) return ["the position", "about equal"];

@@ -12,6 +12,7 @@ body:
     attributes:
       label: Model
       options:
+        - Second-1.3-0.8B
         - Second-1.2-0.8B
         - Second-1.2-2B
         - Second-1.1-0.8B

@@ -1,0 +1,792 @@
+[
+ {
+  "input": {
+   "fenBefore": "r4rk1/p4pp1/7p/1pp1p1n1/3pP1P1/PP1P1q2/1BP1K1n1/R2Q1N1R w - - 0 24",
+   "uci": "e2d2",
+   "san": "Kd2",
+   "side": "White",
+   "bestSan": "Kd2",
+   "verdict": "Only move",
+   "source": "Kd2 is the only legal move, because White is in check. Black's best reply is Qf4+.",
+   "facts": [
+    "After Kd2, Black is winning.",
+    "After Kd2, Black's best reply is Qf4+."
+   ]
+  },
+  "text": "Black has put the king in check, which means White has to play Kd2 to move out of it.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "rn1qkb1r/pp3ppp/2p1pn2/3p1b2/5P2/1P1P1N1P/PBP1P1P1/RN1QKB1R b KQkq - 0 6",
+   "uci": "f8e7",
+   "san": "Be7",
+   "side": "Black",
+   "bestSan": "Bc5",
+   "verdict": "Inaccuracy",
+   "source": "The move Be7 is an inaccuracy because it lets White play g4, which threatens to win a bishop with gxf5. Now the position is about equal. The best move is Bc5, which gives the bishop more room and keeps Black slightly better.",
+   "facts": [
+    "After Be7, the position is about equal.",
+    "After Bc5, Black would be slightly better.",
+    "After Be7, White's best reply is g4."
+   ]
+  },
+  "text": "White gets to play g4 and threaten the bishop with gxf5 if Black plays Be7. The position is about equal now, though Bc5 is stronger and keeps Black slightly better.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "1rbqkb2/p3p1p1/5nr1/1Pp4P/8/2NB1N1P/8/R1BQK2R b KQ - 0 20",
+   "uci": "f6h5",
+   "san": "Nxh5",
+   "side": "Black",
+   "bestSan": "Rg2",
+   "verdict": "Mistake",
+   "source": "The move Nxh5 is a mistake because it allows mate in 1, starting with Bxg6#. The best move is Rg2, which stops the threat of checkmate, although White is still winning.",
+   "facts": [
+    "After Rg2, White would be winning.",
+    "After Nxh5, White's best reply is Bxg6#.",
+    "After Nxh5, White captures the rook on g6 with Bxg6#."
+   ]
+  },
+  "text": "Black just hung a mate in one with Nxh5. White plays Bxg6# and it's over. Rg2 was the move to stay in the fight, though White is still winning.",
+  "problem": "claim free"
+ },
+ {
+  "input": {
+   "fenBefore": "r1b2rk1/pp3pp1/1b2p2p/4P1q1/8/1P1B1Q2/PB3PPP/R3R1K1 w - - 3 17",
+   "uci": "a1c1",
+   "san": "Rac1",
+   "side": "White",
+   "bestSan": "h4",
+   "verdict": "Inaccuracy",
+   "source": "The move Rac1 is an inaccuracy because it lets Black play Rd8, which takes the open d-file. White is now only slightly better. The best move is h4, which pushes a pawn towards the black king and keeps White clearly better.",
+   "facts": [
+    "After Rac1, White is slightly better.",
+    "After h4, White would be clearly better.",
+    "After Rac1, Black's best reply is Rd8."
+   ]
+  },
+  "text": "Black gets the open d-file after Rac1 by playing Rd8. White's position is still slightly better, but h4 was the much stronger way to keep the pressure on the king.",
+  "problem": "claim attack"
+ },
+ {
+  "input": {
+   "fenBefore": "r1bqk1r1/ppp1npBp/2n1p1p1/3pP3/3P4/2P2N2/PP3PPP/RN1QKB1R b KQq - 0 8",
+   "uci": "g8g7",
+   "san": "Rxg7",
+   "side": "Black",
+   "bestSan": "Rxg7",
+   "verdict": "Only move",
+   "source": "Rxg7 takes the bishop on g7, so material is even again. White's best reply is h4. It is the only good move: after Nxd4, White would be winning.",
+   "facts": [
+    "After Rxg7, White is clearly better.",
+    "After the second-best move Nxd4, White would be winning.",
+    "After Rxg7, White's best reply is h4."
+   ]
+  },
+  "text": "Black has to play Rxg7. It's the only good move to stay even, because White's Nxd4 would be winning otherwise.",
+  "problem": "claim evenpos"
+ },
+ {
+  "input": {
+   "fenBefore": "r4rk1/p4ppp/2q1pb2/8/1p1B2Q1/2P5/PP3PPP/2KR3R b - - 1 17",
+   "uci": "b4c3",
+   "san": "bxc3",
+   "side": "Black",
+   "bestSan": "e5",
+   "verdict": "Blunder",
+   "source": "The move bxc3 is a blunder because it loses a bishop for a pawn. The bishop on f6 was already under attack, and White takes it with Bxf6. The pawn on g7 is pinned and cannot take back. White is now winning. The best move is e5, which protects the bishop on f6 and keeps Black winning.",
+   "facts": [
+    "After bxc3, White is winning.",
+    "After e5, Black would be winning.",
+    "After bxc3, White's best reply is Bxf6.",
+    "After bxc3, White captures the bishop on f6 with Bxf6."
+   ]
+  },
+  "text": "Taking on c3 is just a mistake. White plays Bxf6 and wins a piece because that g7 pawn is pinned. e5 was the move to keep the advantage.",
+  "problem": "lost reason of best move"
+ },
+ {
+  "input": {
+   "fenBefore": "3r3r/pp2Q1pp/2p2pk1/8/8/2B3R1/PPq2PPP/R5K1 b - - 1 20",
+   "uci": "g6h6",
+   "san": "Kh6",
+   "side": "Black",
+   "bestSan": "Kh5",
+   "verdict": "Inaccuracy",
+   "source": "The move Kh6 is an inaccuracy because it allows mate in 2, starting with Qxg7+. The best move is Kh5, after which White is winning.",
+   "facts": [
+    "After Kh5, White would be winning.",
+    "After Kh6, White's best reply is Qxg7+.",
+    "After Kh6, White captures the pawn on g7 with Qxg7+."
+   ]
+  },
+  "text": "White gets a mate in two if Black plays Kh6 by playing Qxg7+. Kh5 is a stronger choice, though White is winning regardless.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r4rk1/1bp2p2/p3p1p1/1p1pPn2/3P4/2P2Q2/PP1N1Pq1/R3KR2 b Q - 3 18",
+   "uci": "g2h2",
+   "san": "Qh2",
+   "side": "Black",
+   "bestSan": "Qxf3",
+   "verdict": "Blunder",
+   "source": "The move Qh2 is a blunder because it loses a knight after Rh1. Now the position is about equal. The best move is Qxf3, which trades queens and keeps Black winning.",
+   "facts": [
+    "After Qh2, the position is about equal.",
+    "After Qxf3, Black would be winning.",
+    "After Qh2, White's best reply is Rh1."
+   ]
+  },
+  "text": "Losing a knight to Rh1 is a big mistake. The position is equal now. Black should've played Qxf3 to keep the advantage.",
+  "problem": "lost reason of best move"
+ },
+ {
+  "input": {
+   "fenBefore": "1r6/pp6/2p1n1p1/P1P1p1kp/R2PP1p1/2R1PrP1/6K1/8 b - - 0 38",
+   "uci": "e5d4",
+   "san": "exd4",
+   "side": "Black",
+   "bestSan": "exd4",
+   "verdict": "Best",
+   "source": "exd4 takes the pawn on d4. White's best reply is Rc2, which moves the rook out of danger. It is the best move and keeps Black winning.",
+   "facts": [
+    "After exd4, Black is winning.",
+    "After exd4, White's best reply is Rc2."
+   ]
+  },
+  "text": "Black takes the pawn on d4 with exd4. White's best response is Rc2 to get that rook to safety, which keeps Black winning.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r3k1r1/p1Q2p1N/4q3/2p4p/6pP/8/PPP2PP1/2KRR3 w - - 3 28",
+   "uci": "e1e6",
+   "san": "Rxe6+",
+   "side": "White",
+   "bestSan": "Qd7#",
+   "verdict": "Good",
+   "source": "Rxe6+ forces checkmate: after fxe6, Qd7# is mate.",
+   "facts": [
+    "After Rxe6+, Black's best reply is fxe6."
+   ]
+  },
+  "text": "Black is facing an unavoidable mate here. If they take the rook with fxe6, White delivers Qd7# immediately.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r2qk2r/1p6/p2p2p1/2p1pP2/2P4P/2NP1Q2/PP5R/2K5 b kq - 0 21",
+   "uci": "h8h4",
+   "san": "Rxh4",
+   "side": "Black",
+   "bestSan": "gxf5",
+   "verdict": "Inaccuracy",
+   "source": "The move Rxh4 is an inaccuracy. It lets White play Rg2, which puts pressure on the weak pawn on g6. The best move is gxf5, which trades pawns on f5.",
+   "facts": [
+    "After Rxh4, White is slightly better.",
+    "After gxf5, White would be slightly better.",
+    "After Rxh4, White's best reply is Rg2."
+   ]
+  },
+  "text": "White gets pressure on the g6 pawn after Rg2 if you play Rxh4. It's an inaccuracy, so gxf5 is better to keep things stable.",
+  "problem": "lost reason of best move"
+ },
+ {
+  "input": {
+   "fenBefore": "5rk1/4Q2p/p5p1/2p5/3p2P1/8/PP3P1P/3R2K1 b - - 0 30",
+   "uci": "a6a5",
+   "san": "a5",
+   "side": "Black",
+   "bestSan": "h6",
+   "verdict": "Good",
+   "source": "a5 is a reasonable move. White's best reply is Qxc5, which takes the pawn on c5. White is winning. h6 is just as good.",
+   "facts": [
+    "After a5, White is winning.",
+    "After h6, White would be winning.",
+    "After a5, White's best reply is Qxc5.",
+    "After a5, White captures the pawn on c5 with Qxc5."
+   ]
+  },
+  "text": "a5 is just a reasonable move here. White can grab the pawn on c5 with Qxc5, but h6 is just as good. White is winning.",
+  "problem": "square"
+ },
+ {
+  "input": {
+   "fenBefore": "2r5/4k3/4p3/1B3p2/1K1qbQ2/1P4P1/7P/6R1 w - - 1 31",
+   "uci": "b4a5",
+   "san": "Ka5",
+   "side": "White",
+   "bestSan": "Bc4",
+   "verdict": "Mistake",
+   "source": "The move Ka5 is a mistake because it allows mate in 3, starting with Ra8+. The best move is Bc4, after which Black is winning.",
+   "facts": [
+    "After Bc4, Black would be winning.",
+    "After Ka5, Black's best reply is Ra8+."
+   ]
+  },
+  "text": "Ka5 is a mistake because it lets Black mate in three starting with Ra8+. Bc4 is better, but Black's still winning.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r1b1k2r/pppp1ppp/n7/8/1P6/4PqP1/2PQ1P1P/4KBR1 b kq - 2 18",
+   "uci": "d7d6",
+   "san": "d6",
+   "side": "Black",
+   "bestSan": "Qe4",
+   "verdict": "Good",
+   "source": "d6 opens the way for the bishop on c8. White's best reply is Qd4, which attacks the pawn on g7. Black is winning. Just as good is Qe4, which attacks the pawn on b4.",
+   "facts": [
+    "After d6, Black is winning.",
+    "After Qe4, Black would be winning.",
+    "After d6, White's best reply is Qd4."
+   ]
+  },
+  "text": "This opens up the path for the bishop on c8. White's best response is Qd4 to hit g7, though Qe4 attacking b4 is just as good. Black's winning here.",
+  "problem": "square"
+ },
+ {
+  "input": {
+   "fenBefore": "8/8/7p/1N6/P6p/7k/1PP5/4K3 w - - 0 49",
+   "uci": "a4a5",
+   "san": "a5",
+   "side": "White",
+   "bestSan": "a5",
+   "verdict": "Best",
+   "source": "a5 pushes the passed pawn. Black's best reply is Kg4, which brings the king towards the centre. It is the best move and keeps White winning.",
+   "facts": [
+    "After a5, White is winning.",
+    "After a5, Black's best reply is Kg4."
+   ]
+  },
+  "text": "White's passed pawn needs to move. Black plays Kg4 to bring the king closer to the center, but White stays winning.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "8/3k4/p2n4/3p1P1R/P2P4/1P1K2P1/7P/8 b - - 2 46",
+   "uci": "d6e4",
+   "san": "Ne4",
+   "side": "Black",
+   "bestSan": "Ke7",
+   "verdict": "Good",
+   "source": "Ne4 puts the knight on a strong square where no pawn can chase it. White's best reply is b4. White is winning. Ke7 is just as good.",
+   "facts": [
+    "After Ne4, White is winning.",
+    "After Ke7, White would be winning.",
+    "After Ne4, White's best reply is b4."
+   ]
+  },
+  "text": "Black finds a strong outpost on e4 where the knight can't be chased. Ke7 is an alternative that's just as good, though White's still winning.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "rnb1k1nr/ppp2ppp/3p1q2/2b5/4P3/2NN4/PPPP1PPP/R1BQKB1R b KQkq - 1 5",
+   "uci": "b8a6",
+   "san": "Na6",
+   "side": "Black",
+   "bestSan": "Bb6",
+   "verdict": "Mistake",
+   "source": "The move Na6 is a mistake. The better move Bb6 prepares Qh4, which attacks the pawn on e4. White is now winning. With Bb6, White would be better, but not winning.",
+   "facts": [
+    "After Na6, White is winning.",
+    "After Bb6, White would be clearly better.",
+    "After Na6, White's best reply is Nxc5."
+   ]
+  },
+  "text": "Na6 is a mistake here. Bb6 was much better because it prepares Qh4 to attack the e4 pawn, which would leave White better but not winning. Now White is just winning.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r1bq1k1r/1p1n1R2/p1ppp2N/8/3PNp2/8/PPP1Q3/1K5R b - - 7 25",
+   "uci": "f8e8",
+   "san": "Ke8",
+   "side": "Black",
+   "bestSan": "Ke8",
+   "verdict": "Only move",
+   "source": "Ke8 is the only legal move, because Black is in check. White's best reply is Nxd6#.",
+   "facts": [
+    "After Ke8, White's best reply is Nxd6#.",
+    "After Ke8, White captures the pawn on d6 with Nxd6#."
+   ]
+  },
+  "text": "White's checking the king, so Black's only option is Ke8.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "rn2kbnr/pp3ppp/1qp1p3/3pP3/3P2b1/2P2N2/PP1N1PPP/R1BQKB1R b KQkq - 0 6",
+   "uci": "b8d7",
+   "san": "Nd7",
+   "side": "Black",
+   "bestSan": "Bh5",
+   "verdict": "Good",
+   "source": "Nd7 develops the knight. White's best reply is a4. White is slightly better. Just as good is Bh5, which pins the knight on f3 to the queen.",
+   "facts": [
+    "After Nd7, White is slightly better.",
+    "After Bh5, White would be slightly better.",
+    "After Nd7, White's best reply is a4."
+   ]
+  },
+  "text": "Nd7 develops the knight. It's fine. Bh5 is just as good because it pins the knight on f3 to the queen, and White stays slightly better.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "8/2b2k1p/5ppP/2p1p3/1p2P3/1P1KPP2/rB1P1P2/1R6 b - - 5 32",
+   "uci": "f6f5",
+   "san": "f5",
+   "side": "Black",
+   "bestSan": "Bd6",
+   "verdict": "Blunder",
+   "source": "The move f5 is a blunder because it lets White play Kc4, which attacks the pawn on c5. White is now clearly better. The best move is Bd6, which keeps the position about equal.",
+   "facts": [
+    "After f5, White is clearly better.",
+    "After Bd6, the position would be about equal.",
+    "After f5, White's best reply is Kc4."
+   ]
+  },
+  "text": "Black wanted to push f5, but it leaves the c5 pawn vulnerable to Kc4. Bd6 was the way to go to stay equal. Now White is clearly better.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r2qkb1r/ppp1pppp/5n2/3PP3/3Q2b1/2Np1N2/PP3PPP/R1B1K2R b KQkq - 0 9",
+   "uci": "g4f3",
+   "san": "Bxf3",
+   "side": "Black",
+   "bestSan": "c5",
+   "verdict": "Good",
+   "source": "Bxf3 takes the knight on f3. White's best reply is exf6, which takes the knight on f6. White is winning. c5 is a little stronger.",
+   "facts": [
+    "After Bxf3, White is winning.",
+    "After c5, White would be winning.",
+    "After Bxf3, White's best reply is exf6.",
+    "After Bxf3, White captures the knight on f6 with exf6."
+   ]
+  },
+  "text": "Bxf3 grabs the knight. It's a fine move, but c5 was a little stronger. White is winning.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r1bqkbnr/pp1ppppp/2n5/2p5/8/5NP1/PPPPPPBP/RNBQK2R b KQkq - 2 3",
+   "uci": "d7d5",
+   "san": "d5",
+   "side": "Black",
+   "bestSan": "Nf6",
+   "verdict": "Good",
+   "source": "d5 takes space in the centre. White's best reply is d4, which attacks the pawn on c5. The position is about equal. A little stronger is Nf6, which develops the knight.",
+   "facts": [
+    "After d5, the position is about equal.",
+    "After Nf6, the position would be about equal.",
+    "After d5, White's best reply is d4."
+   ]
+  },
+  "text": "d5 grabs some space in the middle, which is fine. Nf6 is a little stronger to develop the knight, but the position stays about equal.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "8/pR6/n7/6k1/1P5p/P3KPP1/7P/8 w - - 0 41",
+   "uci": "g3h4",
+   "san": "gxh4+",
+   "side": "White",
+   "bestSan": "g4",
+   "verdict": "Good",
+   "source": "gxh4+ takes the pawn on h4, and Black takes back with Kxh4. White is winning. g4 is just as good.",
+   "facts": [
+    "After gxh4+, White is winning.",
+    "After g4, White would be winning.",
+    "After gxh4+, Black's best reply is Kxh4."
+   ]
+  },
+  "text": "Black's pawn on h4 is gone after gxh4+. Once Black plays Kxh4, White is winning. You could also play g4.",
+  "problem": "says you"
+ },
+ {
+  "input": {
+   "fenBefore": "3rkr2/R2n2pp/2Bbpp2/1P2P3/3P4/1p4P1/1B3P1P/5RK1 b - - 0 22",
+   "uci": "d6b4",
+   "san": "Bb4",
+   "side": "Black",
+   "bestSan": "fxe5",
+   "verdict": "Good",
+   "source": "Bb4 moves the bishop out of danger. White's best reply is d5, which attacks the pawn on e6. White is winning. fxe5 is a little stronger.",
+   "facts": [
+    "After Bb4, White is winning.",
+    "After fxe5, White would be winning.",
+    "After Bb4, White's best reply is d5."
+   ]
+  },
+  "text": "That bishop gets out of danger here, but White's best reply is d5 to attack the e6 pawn. White's winning, though fxe5 is a little stronger.",
+  "problem": "square"
+ },
+ {
+  "input": {
+   "fenBefore": "8/N2k4/4p2p/2p1p2K/1p2P1P1/1P1Pb3/2P5/8 w - - 31 51",
+   "uci": "a7b5",
+   "san": "Nb5",
+   "side": "White",
+   "bestSan": "Kg6",
+   "verdict": "Good",
+   "source": "Nb5 is a reasonable move. Black's best reply is Bd2, to follow with Kc6, which attacks the knight on b5. The position is about equal. Just as good is Kg6, which brings the king towards the centre.",
+   "facts": [
+    "After Nb5, the position is about equal.",
+    "After Kg6, the position would be about equal.",
+    "After Nb5, Black's best reply is Bd2."
+   ]
+  },
+  "text": "Nb5 is a solid choice here. Kg6 is just as good, bringing the king toward the center to keep things equal.",
+  "problem": "praise"
+ },
+ {
+  "input": {
+   "fenBefore": "rn1qkb1r/ppp1ppp1/7p/2np4/6bB/2NP1N2/PPP1QPPP/R3KB1R b KQkq - 1 7",
+   "uci": "g7g5",
+   "san": "g5",
+   "side": "Black",
+   "bestSan": "Nc6",
+   "verdict": "Mistake",
+   "source": "The move g5 is a mistake. The better move Nc6 develops the knight.",
+   "facts": [
+    "After g5, Black is clearly better.",
+    "After Nc6, Black would be clearly better.",
+    "After g5, White's best reply is Bg3."
+   ]
+  },
+  "text": "g5 is a mistake. Just play Nc6 to develop. White is now better.",
+  "problem": "side White better"
+ },
+ {
+  "input": {
+   "fenBefore": "r1bQk2r/pp3p1N/4pn1p/8/3P4/2P5/PPB2PPP/R3R1K1 b - - 0 20",
+   "uci": "e8d8",
+   "san": "Kxd8",
+   "side": "Black",
+   "bestSan": "Kxd8",
+   "verdict": "Only move",
+   "source": "Kxd8 is the only legal move, because Black is in check. White's best reply is Nxf6, which takes the knight on f6.",
+   "facts": [
+    "After Kxd8, White is winning.",
+    "After Kxd8, White's best reply is Nxf6.",
+    "After Kxd8, White captures the knight on f6 with Nxf6."
+   ]
+  },
+  "text": "Black has to take the queen with Kxd8. It's the only legal move. White'll probably just play Nxf6 next.",
+  "problem": "piece"
+ },
+ {
+  "input": {
+   "fenBefore": "8/5kp1/1q1p3p/1p1PbP2/pPpNp3/P1P1P3/4R1K1/6R1 w - - 4 35",
+   "uci": "g2h3",
+   "san": "Kh3",
+   "side": "White",
+   "bestSan": "Rf2",
+   "verdict": "Good",
+   "source": "Kh3 is a reasonable move. Black's best reply is Qb7, which attacks the pawn on d5. Black is clearly better. Rf2 is a little stronger.",
+   "facts": [
+    "After Kh3, Black is clearly better.",
+    "After Rf2, Black would be clearly better.",
+    "After Kh3, Black's best reply is Qb7."
+   ]
+  },
+  "text": "Black is clearly better here, even with Kh3. White should have played Rf2 to keep things more solid.",
+  "problem": "praise"
+ },
+ {
+  "input": {
+   "fenBefore": "3r4/pbk4p/1p3p2/1B4p1/3pp3/1P4P1/P1P2P1P/2K1R3 b - - 2 24",
+   "uci": "c7d6",
+   "san": "Kd6",
+   "side": "Black",
+   "bestSan": "a6",
+   "verdict": "Good",
+   "source": "Kd6 brings the king towards the centre. White's best reply is Bc4. Black is winning. Just as good is a6, which attacks the bishop on b5.",
+   "facts": [
+    "After Kd6, Black is winning.",
+    "After a6, Black would be winning.",
+    "After Kd6, White's best reply is Bc4."
+   ]
+  },
+  "text": "Bringing the king towards the centre with Kd6 is a solid choice. It's just as good to play a6 to kick the bishop from b5, but Black is winning either way.",
+  "problem": "praise"
+ },
+ {
+  "input": {
+   "fenBefore": "3r4/p2q1pkp/1p3b2/3B3Q/3P4/P3B1P1/1P3PK1/8 w - - 1 27",
+   "uci": "d5e4",
+   "san": "Be4",
+   "side": "White",
+   "bestSan": "Qh6+",
+   "verdict": "Good",
+   "source": "Be4 stops Black's threat of Qxd5+, which would win a bishop. If Black takes the pawn on d4 with Bxd4, Qh6+ wins a bishop. Black's best reply is Kf8. The position is about equal. Qh6+ is a little stronger.",
+   "facts": [
+    "After Be4, the position is about equal.",
+    "After Qh6+, White would be slightly better.",
+    "After Be4, Black's best reply is Kf8."
+   ]
+  },
+  "text": "Black's threat was Qxd5+, which would have grabbed a bishop. Be4 prevents that, even though Black could try Bxd4 to run into Qh6+. The position stays about equal.",
+  "problem": "whose better move"
+ },
+ {
+  "input": {
+   "fenBefore": "rn1qkb1r/ppp1pppp/3p1n2/8/2P1P1b1/5N2/PP1P1PPP/RNBQKB1R w KQkq - 1 4",
+   "uci": "d1e2",
+   "san": "Qe2",
+   "side": "White",
+   "bestSan": "Nc3",
+   "verdict": "Inaccuracy",
+   "source": "The move Qe2 is an inaccuracy. It blocks the bishop on f1. Black is now slightly better. The best move is Nc3, which develops the knight and keeps the position about equal.",
+   "facts": [
+    "After Qe2, Black is slightly better.",
+    "After Nc3, the position would be about equal.",
+    "After Qe2, Black's best reply is Nc6."
+   ]
+  },
+  "text": "White's position is just slightly better for Black now since Qe2 blocks the bishop on f1. Instead, Nc3 develops a piece and keeps the game balanced.",
+  "problem": "muddled"
+ },
+ {
+  "input": {
+   "fenBefore": "rnbqkbnr/ppp2ppp/8/8/4Q3/2P5/PP3PPP/RNB1KBNR b KQkq - 0 5",
+   "uci": "f8e7",
+   "san": "Be7",
+   "side": "Black",
+   "bestSan": "Be7",
+   "verdict": "Best",
+   "source": "Be7 gets out of check. White's best reply is Nf3. It is the best move and keeps the position about equal.",
+   "facts": [
+    "After Be7, the position is about equal.",
+    "After Be7, White's best reply is Nf3."
+   ]
+  },
+  "text": "Since White is checking the king, Black plays Be7 to step out of the way. This keeps the position about equal.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "rnb1rk2/ppb2ppp/2p2p2/8/2B5/1P1P1NP1/P1P3KP/R1B2R2 w - - 1 15",
+   "uci": "a2a4",
+   "san": "a4",
+   "side": "White",
+   "bestSan": "Ng5",
+   "verdict": "Good",
+   "source": "a4 gains space on the queenside. Black's best reply is Bd6. Black is slightly better. Ng5 is a little stronger.",
+   "facts": [
+    "After a4, Black is slightly better.",
+    "After Ng5, Black would be slightly better.",
+    "After a4, Black's best reply is Bd6."
+   ]
+  },
+  "text": "A4 grabs some queenside space. Ng5 is a bit stronger. Black's slightly better.",
+  "problem": "capital square"
+ },
+ {
+  "input": {
+   "fenBefore": "r1b1k2r/pp3ppp/2B1p3/8/8/2P2N2/PP3bPP/R1BK3R b kq - 0 12",
+   "uci": "b7c6",
+   "san": "bxc6",
+   "side": "Black",
+   "bestSan": "bxc6",
+   "verdict": "Only move",
+   "source": "bxc6 takes the bishop on c6. White's best reply is a4. It is the only good move: after Ke7, White would be winning.",
+   "facts": [
+    "After bxc6, Black is clearly better.",
+    "After the second-best move Ke7, White would be winning.",
+    "After bxc6, White's best reply is a4."
+   ]
+  },
+  "text": "If Black doesn't play bxc6 to capture the bishop, White plays Ke7 and wins. It's the only way to stay in the game.",
+  "problem": "side White Ke7"
+ },
+ {
+  "input": {
+   "fenBefore": "r3k1r1/1pp2p2/p2p3p/7b/2N1PPq1/P1P1Bn2/BP3QP1/R5K1 w q - 1 21",
+   "uci": "g1f1",
+   "san": "Kf1",
+   "side": "White",
+   "bestSan": "Kh1",
+   "verdict": "Mistake",
+   "source": "The move Kf1 is a mistake. Black's best reply is Nh4, which attacks the pawn on g2. The best move is Kh1, which gives better chances.",
+   "facts": [
+    "After Kf1, Black is winning.",
+    "After Kh1, Black would be winning.",
+    "After Kf1, Black's best reply is Nh4."
+   ]
+  },
+  "text": "Black's Nh4 is going to pick up the g2 pawn because you played Kf1. Kh1 was the way to go to stay in the game.",
+  "problem": "says you"
+ },
+ {
+  "input": {
+   "fenBefore": "r2qk2r/2bn1pp1/pp2p2p/1BpnP3/Q1P5/5N2/PP3PPP/R1BR2K1 w kq - 0 15",
+   "uci": "b5d7",
+   "san": "Bxd7+",
+   "side": "White",
+   "bestSan": "Bxd7+",
+   "verdict": "Best",
+   "source": "Bxd7+ takes the knight on d7, and Black takes back with Qxd7. Then Qxd7+ takes the queen there. It is the best move and keeps White winning.",
+   "facts": [
+    "After Bxd7+, White is winning.",
+    "After Bxd7+, Black's best reply is Qxd7."
+   ]
+  },
+  "text": "Black's knight on d7 is gone after Bxd7+. Once Black plays Qxd7, White follows up with Qxd7+ to win the queen. White's winning here.",
+  "problem": "side White Qxd7+"
+ },
+ {
+  "input": {
+   "fenBefore": "2r5/p1qk1Q1p/2pbr3/4B3/8/2P3P1/PP3P1P/3RR1K1 b - - 0 22",
+   "uci": "e6e7",
+   "san": "Re7",
+   "side": "Black",
+   "bestSan": "Re7",
+   "verdict": "Best",
+   "source": "Re7 gets out of check and threatens Rxf7, which would win the queen. White's best reply is Qf5+, which moves the queen out of danger. It is the best move, but White is still winning.",
+   "facts": [
+    "After Re7, White is winning.",
+    "After Re7, White's best reply is Qf5+."
+   ]
+  },
+  "text": "This gets the king out of check. It threatens Rxf7 to grab the queen, but White has Qf5+ to stay ahead.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r1bB3r/1p1n1k1p/2p3p1/3n1p2/p2Pp2Q/qB6/P1PKNP1P/3R3R w - - 0 20",
+   "uci": "b3d5",
+   "san": "Bxd5+",
+   "side": "White",
+   "bestSan": "Bxd5+",
+   "verdict": "Only move",
+   "source": "Bxd5+ takes the knight on d5, and Black takes back with cxd5. It is the only good move: after Ra1, Black would be winning.",
+   "facts": [
+    "After Bxd5+, Black is clearly better.",
+    "After the second-best move Ra1, Black would be winning.",
+    "After Bxd5+, Black's best reply is cxd5."
+   ]
+  },
+  "text": "Black's position is clearly better after cxd5. White has to play Bxd5+ to avoid losing immediately to Ra1.",
+  "problem": "own move as a danger Ra1"
+ },
+ {
+  "input": {
+   "fenBefore": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+   "uci": "b8c6",
+   "san": "Nc6",
+   "side": "Black",
+   "bestSan": "Nf6",
+   "verdict": "Good",
+   "source": "Nc6 protects the pawn on e5. White's best reply is Bb5. The position is about equal. Just as good is Nf6, which attacks the pawn on e4.",
+   "facts": [
+    "After Nc6, the position is about equal.",
+    "After Nf6, the position would be about equal.",
+    "After Nc6, White's best reply is Bb5."
+   ]
+  },
+  "text": "The pawn on e5 needs protection, so Nc6 does the job. You could also play Nf6 to pressure e4, which is just as good. It's about equal.",
+  "problem": "says you"
+ },
+ {
+  "input": {
+   "fenBefore": "r3k2r/2qpnppp/p1n1p3/2b1P3/2p5/5Q2/PPPP1PPP/R1B2RK1 w kq - 2 13",
+   "uci": "f1e1",
+   "san": "Re1",
+   "side": "White",
+   "bestSan": "d3",
+   "verdict": "Good",
+   "source": "Re1 adds protection to the pawn on e5. If Black takes the pawn on e5 with Nxe5, Qxa8+ wins a rook. Black's best reply is Bd4. Black is winning. Just as good is d3, which attacks the pawn on c4.",
+   "facts": []
+  },
+  "text": "Re1 protects e5. If Black plays Nxe5 and then Qxa8+, White loses a rook. d3 is just as good to attack c4, but Black is winning regardless.",
+  "problem": "side White loses"
+ },
+ {
+  "input": {
+   "fenBefore": "r3k2r/ppq2ppp/2p1pnb1/8/2B3P1/2N2Q1P/PPP2P2/2KRR3 w kq - 2 17",
+   "uci": "h3h4",
+   "san": "h4",
+   "side": "White",
+   "bestSan": "g5",
+   "verdict": "Good",
+   "source": "h4 threatens h5, which would win a bishop for a pawn. Black's best reply is h6. Black is slightly better. A little stronger is g5, which attacks the knight on f6.",
+   "facts": []
+  },
+  "text": "Black's bishop on f6 is under threat from h4. Playing h5 would have won a piece for a pawn, but g5 is a little stronger by attacking the knight on f6. Black remains slightly better.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "5rk1/p4ppp/5p2/2bB4/2P5/Q3N1P1/1r3PKP/4R3 b - - 0 21",
+   "uci": "c5a3",
+   "san": "Bxa3",
+   "side": "Black",
+   "bestSan": "Bxa3",
+   "verdict": "Only move",
+   "source": "Bxa3 takes the queen on a3. White's best reply is g4, to follow with Ra1, which attacks the pawn on a7. It is the only good move: after Rxf2+, White would be winning.",
+   "facts": [
+    "After Bxa3, Black is winning.",
+    "After the second-best move Rxf2+, White would be winning.",
+    "After Bxa3, White's best reply is g4."
+   ]
+  },
+  "text": "White's queen is gone. Black plays Bxa3 to stay winning, because anything else lets White win with Rxf2+. White's best try is g4 and then Ra1, but Black is just winning here.",
+  "problem": "side White with Rxf2+"
+ },
+ {
+  "input": {
+   "fenBefore": "2k5/1p1r4/p2p1p2/Q1pPp3/2P5/2P5/PPN1q3/1K2R3 b - - 4 41",
+   "uci": "e2d2",
+   "san": "Qd2",
+   "side": "Black",
+   "bestSan": "Qxc4",
+   "verdict": "Blunder",
+   "source": "The move Qd2 is a blunder because it misses a chance to win two pawns with Qxc4, followed by Qxd5. White is now winning. With Qxc4, White would be better, but not winning.",
+   "facts": [
+    "After Qd2, White is winning.",
+    "After Qxc4, White would be clearly better.",
+    "After Qd2, White's best reply is Qb6."
+   ]
+  },
+  "text": "That Qd2 is a blunder because it lets White grab two pawns with Qxc4 and then Qxd5. White is winning now, though Qxc4 was just better.",
+  "problem": "side White with Qxc4"
+ },
+ {
+  "input": {
+   "fenBefore": "2r1r1k1/1QP2p2/1p4p1/p6p/8/P5B1/2q2PPP/6RK w - - 0 25",
+   "uci": "h2h4",
+   "san": "h4",
+   "side": "White",
+   "bestSan": "h4",
+   "verdict": "Best",
+   "source": "h4 pushes a pawn towards the black king. Black's best reply is Kh7. It is the best move and keeps the position about equal.",
+   "facts": [
+    "After h4, the position is about equal.",
+    "After h4, Black's best reply is Kh7."
+   ]
+  },
+  "text": "White starts pushing that pawn towards the Black king with h4. It's the best move and keeps everything about equal.",
+  "problem": null
+ },
+ {
+  "input": {
+   "fenBefore": "r2q1rk1/1pp1bppp/p1n1b3/3npP2/P2pP3/3P2PP/1PP1N1B1/R1BQ1RK1 b - - 0 12",
+   "uci": "e6c8",
+   "san": "Bc8",
+   "side": "Black",
+   "bestSan": "Ne3",
+   "verdict": "Inaccuracy",
+   "source": "The move Bc8 is an inaccuracy because it loses a knight. The knight on d5 was already under attack, and White takes it with exd5. Now the position is about equal. The best move is Ne3, which opens the way for the bishop on e6 and keeps Black clearly better.",
+   "facts": []
+  },
+  "text": "That bishop on c8 is just hanging. White'll play exd5 and win a piece, making things equal. Ne3 was the better way to go to open up the e6 bishop and keep the advantage.",
+  "problem": "hanging c8"
+ }
+]

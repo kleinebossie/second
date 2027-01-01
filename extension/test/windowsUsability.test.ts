@@ -16,13 +16,12 @@ import {
 import {
   checkHardwareCapabilities,
   computeWllamaOpfsKey,
-  MODEL_CONFIGS,
 } from '../src/runtime/modelMetadata.js';
 import {
   ModelRunner,
 } from '../src/runtime/modelRunner.js';
 import { computeOptimalThreads } from '../src/runtime/loadSettings.js';
-import { patchOpfsHeaderInPlace } from '../src/runtime/ggufHeader.js';
+import { MODEL_URL } from '../src/runtime/modelShards.js';
 import { StockfishEngine } from '../src/engine/stockfish.js';
 
 // Chrome 110+ on Windows freezes UA to Win64; x64 even on 32-bit Chrome (WOW64 / x86)
@@ -71,22 +70,6 @@ function stubNavigatorProps(props: Record<string, unknown>): () => void {
       }
     }
   };
-}
-
-function makeUnpatchedQwen35Header(): Uint8Array {
-  const enc = new TextEncoder();
-  const buf = new Uint8Array(256);
-  buf.set([0x47, 0x47, 0x55, 0x46], 0); // GGUF
-  const dv = new DataView(buf.buffer);
-  const k1 = enc.encode('qwen35.nextn_predict_layers');
-  buf.set(k1, 16);
-  dv.setUint32(16 + k1.length, 4, true);
-  dv.setUint32(16 + k1.length + 4, 1, true);
-  const k2 = enc.encode('qwen35.block_count');
-  buf.set(k2, 80);
-  dv.setUint32(80 + k2.length, 4, true);
-  dv.setUint32(80 + k2.length + 4, 25, true);
-  return buf;
 }
 
 describe('Windows Platform & Usability Utilities', () => {
@@ -168,7 +151,7 @@ describe('Windows Platform & Usability Utilities', () => {
   });
 
   it('checks storage quota accounting for resumable saved bytes and reclaimable non-contiguous bytes', async () => {
-    // 900 MB free: too small for fresh 2B (needs 1386 MB), enough when 600 MB resumable saved,
+    // 900 MB free: too small for a fresh 1205 MB model (needs 1386 MB), enough when 600 MB resumable saved,
     // and non-contiguous reclaimable bytes add back to available space on truncate(0).
     const nav = {
       storage: {
@@ -193,108 +176,45 @@ describe('Windows Platform & Usability Utilities', () => {
     expect(reclaimCheck.availableMB).toBe(1400);
   });
 
-  it('probes partial OPFS downloads respecting wllama partial.contiguous prefix and completed shards', async () => {
-    const [shard1Url, shard2Url] = MODEL_CONFIGS['2B'].shards;
-    const key1 = await computeWllamaOpfsKey(shard1Url);
-    const key2 = await computeWllamaOpfsKey(shard2Url);
-
-    // Case 1: Only non-contiguous partial bytes (contiguous: 0) -> must NOT claim resumable bytes!
-    const nonContigFiles: Record<string, { size: number; text?: string }> = {
-      [key1]: { size: 200 * 1024 * 1024 },
-      [`__metadata____partial__${key1}`]: {
-        size: 128,
-        text: JSON.stringify({ originalURL: shard1Url, originalSize: 420 * 1024 * 1024, contiguous: 0 }),
-      },
+  it('counts only the part of an unfinished download that wllama can continue', async () => {
+    const MB = 1024 * 1024;
+    const key = await computeWllamaOpfsKey(MODEL_URL);
+    const probe = (sizeMB: number, metaPrefix: string, meta: Record<string, unknown>) => {
+      const files: Record<string, { size: number; text?: string }> = {
+        [key]: { size: sizeMB * MB },
+        [`${metaPrefix}${key}`]: {
+          size: 128,
+          text: JSON.stringify({ originalURL: MODEL_URL, originalSize: 510 * MB, ...meta }),
+        },
+      };
+      const cacheDir = {
+        getFileHandle: async (name: string) => {
+          const entry = files[name];
+          if (!entry) throw new Error('NotFoundError');
+          return { getFile: async () => ({ size: entry.size, text: async () => entry.text ?? '' }) };
+        },
+      };
+      return probePartialDownloadBytes({
+        storage: { getDirectory: async () => ({ getDirectoryHandle: async () => cacheDir }) as any },
+      });
     };
-    const makeOpfsNav = (files: Record<string, { size: number; text?: string }>) => ({
-      storage: {
-        getDirectory: async () =>
-          ({
-            getDirectoryHandle: async () => ({
-              getFileHandle: async (name: string) => {
-                const entry = files[name];
-                if (!entry) throw new Error('NotFoundError');
-                return {
-                  getFile: async () => ({
-                    size: entry.size,
-                    text: async () => entry.text ?? '',
-                  }),
-                };
-              },
-            }),
-          }) as any,
-      },
+    const partial = '__metadata____partial__';
+    const nothing = (physicalMB: number) => ({ hasPartial: false, resumableBytes: 0, physicalBytes: physicalMB * MB });
+
+    // The parts on the disk do not start at byte 0
+    expect(await probe(200, partial, { contiguous: 0 })).toEqual(nothing(200));
+    // 300 MB on the disk, of which the first 256 MB have no gaps
+    expect(await probe(300, partial, { etag: '"strong"', contiguous: 256 * MB })).toEqual({
+      hasPartial: true,
+      resumableBytes: 256 * MB,
+      physicalBytes: 300 * MB,
     });
-
-    const nonContigInfo = await probePartialDownloadBytes('2B', makeOpfsNav(nonContigFiles));
-    expect(nonContigInfo.hasPartial).toBe(false);
-    expect(nonContigInfo.resumableBytes).toBe(0);
-    expect(nonContigInfo.physicalBytes).toBe(200 * 1024 * 1024);
-
-    // Case 2: Shard 1 complete (420 MB) + Shard 2 has 300 MB on disk with 256 MB contiguous + strong ETag
-    const mixedFiles: Record<string, { size: number; text?: string }> = {
-      [key1]: { size: 420 * 1024 * 1024 },
-      [`__metadata__${key1}`]: {
-        size: 128,
-        text: JSON.stringify({ originalURL: shard1Url, originalSize: 420 * 1024 * 1024 }),
-      },
-      [key2]: { size: 300 * 1024 * 1024 },
-      [`__metadata____partial__${key2}`]: {
-        size: 128,
-        text: JSON.stringify({
-          originalURL: shard2Url,
-          originalSize: 420 * 1024 * 1024,
-          etag: '"strong-etag-2"',
-          contiguous: 256 * 1024 * 1024,
-        }),
-      },
-    };
-    const mixedInfo = await probePartialDownloadBytes('2B', makeOpfsNav(mixedFiles));
-    expect(mixedInfo.hasPartial).toBe(true);
-    expect(mixedInfo.resumableBytes).toBe((420 + 256) * 1024 * 1024);
-    expect(mixedInfo.completeBytes).toBe(420 * 1024 * 1024);
-    expect(mixedInfo.physicalBytes).toBe((420 + 300) * 1024 * 1024);
-
-    // Case 3: Stale __metadata__ with missing/truncated shard file AND weak ETag (W/"...") must NOT count as resumable
-    const corruptFiles: Record<string, { size: number; text?: string }> = {
-      // Shard 1 file is truncated (100 MB != 420 MB originalSize) -> wllama will discard it
-      [key1]: { size: 100 * 1024 * 1024 },
-      [`__metadata__${key1}`]: {
-        size: 128,
-        text: JSON.stringify({ originalURL: shard1Url, originalSize: 420 * 1024 * 1024 }),
-      },
-      // Shard 2 has a weak ETag (e.g. corporate antivirus/proxy) -> wllama cannot resume it
-      [key2]: { size: 256 * 1024 * 1024 },
-      [`__metadata____partial__${key2}`]: {
-        size: 128,
-        text: JSON.stringify({
-          originalURL: shard2Url,
-          originalSize: 420 * 1024 * 1024,
-          etag: 'W/"weak-proxy-etag"',
-          contiguous: 256 * 1024 * 1024,
-        }),
-      },
-    };
-    const corruptInfo = await probePartialDownloadBytes('2B', makeOpfsNav(corruptFiles));
-    expect(corruptInfo.hasPartial).toBe(false);
-    expect(corruptInfo.resumableBytes).toBe(0);
-    expect(corruptInfo.physicalBytes).toBe((100 + 256) * 1024 * 1024);
-
-    // Case 4: Single-stream fallback omits `contiguous` -> wllama resumes from file.size when ETag is strong
-    const singleStreamFiles: Record<string, { size: number; text?: string }> = {
-      [key1]: { size: 180 * 1024 * 1024 },
-      [`__metadata____partial__${key1}`]: {
-        size: 128,
-        text: JSON.stringify({
-          originalURL: shard1Url,
-          originalSize: 420 * 1024 * 1024,
-          etag: '"strong-single-stream"',
-        }),
-      },
-    };
-    const singleInfo = await probePartialDownloadBytes('2B', makeOpfsNav(singleStreamFiles));
-    expect(singleInfo.hasPartial).toBe(true);
-    expect(singleInfo.resumableBytes).toBe(180 * 1024 * 1024);
+    // A weak ETag, for example from a proxy or a virus scanner
+    expect(await probe(256, partial, { etag: 'W/"weak"', contiguous: 256 * MB })).toEqual(nothing(256));
+    // The file is shorter than its metadata says, so wllama throws it away
+    expect(await probe(100, '__metadata__', {})).toEqual(nothing(100));
+    // A download in one stream has no `contiguous`: the size of the file counts
+    expect(await probe(180, partial, { etag: '"strong"' })).toMatchObject({ hasPartial: true, resumableBytes: 180 * MB });
   });
 
   it('serializes model file access with shared/exclusive modes, waiting callback, AbortSignal, and ifAvailable fast-fail', async () => {
@@ -397,23 +317,23 @@ describe('Windows Platform & Usability Utilities', () => {
   });
 
   it('formats common Windows errors including Modern Standby drops and Edge Enhanced Security', () => {
-    expect(formatFriendlyError('QuotaExceededError: Cannot write past 1024', 'download').suggest08B).toBe(true);
-    expect(formatFriendlyError('NoModificationAllowedError', 'delete').message).not.toMatch(/Windows/);
-    expect(formatFriendlyError('TypeError: Failed to fetch', 'download').message).not.toMatch(/Windows/);
+    expect(formatFriendlyError('QuotaExceededError: Cannot write past 1024', 'download')).toMatch(/Free up disk space/);
+    expect(formatFriendlyError('NoModificationAllowedError', 'delete')).not.toMatch(/Windows/);
+    expect(formatFriendlyError('TypeError: Failed to fetch', 'download')).not.toMatch(/Windows/);
     const restoreNav = stubNavigatorProps({ userAgent: WIN_CHROME_131_FROZEN_UA });
     try {
-      expect(formatFriendlyError('NoModificationAllowedError', 'delete').message).toMatch(/Windows Defender/i);
-      expect(formatFriendlyError('TypeError: Failed to fetch', 'download').message).toMatch(/antivirus|firewall/i);
+      expect(formatFriendlyError('NoModificationAllowedError', 'delete')).toMatch(/Windows Defender/i);
+      expect(formatFriendlyError('TypeError: Failed to fetch', 'download')).toMatch(/antivirus|firewall/i);
     } finally {
       restoreNav();
     }
-    expect(formatFriendlyError('net::ERR_NETWORK_CHANGED', 'download').message).toMatch(/resume/i);
-    expect(formatFriendlyError('Failed to fetch https://x/y.gguf: HTTP 404', 'download').message).toMatch(/HTTP 404/);
-    expect(formatFriendlyError('Failed to fetch https://x/y.gguf: HTTP 403', 'download').message).toMatch(/connection/i);
-    expect(formatFriendlyError('Incomplete download: 500 of 1000 bytes', 'download').message).toMatch(/resume/i);
-    expect(formatFriendlyError('WebAssembly.CompileError: relaxed simd', 'load').message).toMatch(/Relaxed SIMD/);
-    expect(formatFriendlyError('DXGI_ERROR_DEVICE_REMOVED during WebGPU', 'generate').suggestCpuFallback).toBe(true);
-    expect(formatFriendlyError('RangeError: Invalid typed array length', 'generate').suggest08B).toBe(true);
+    expect(formatFriendlyError('net::ERR_NETWORK_CHANGED', 'download')).toMatch(/resume/i);
+    expect(formatFriendlyError('Failed to fetch https://x/y.gguf: HTTP 404', 'download')).toMatch(/HTTP 404/);
+    expect(formatFriendlyError('Failed to fetch https://x/y.gguf: HTTP 403', 'download')).toMatch(/connection/i);
+    expect(formatFriendlyError('Incomplete download: 500 of 1000 bytes', 'download')).toMatch(/resume/i);
+    expect(formatFriendlyError('WebAssembly.CompileError: relaxed simd', 'load')).toMatch(/Relaxed SIMD/);
+    expect(formatFriendlyError('DXGI_ERROR_DEVICE_REMOVED during WebGPU', 'generate')).toMatch(/WebGPU|GPU/);
+    expect(formatFriendlyError('RangeError: Invalid typed array length', 'generate')).toMatch(/Close other tabs/);
   });
 
   it('keeps Linux manifest shortcuts unchanged while setting non-conflicting Chrome+Edge Windows shortcuts and min Chrome version', () => {
@@ -663,7 +583,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     };
     const runner = new ModelRunner(mockWllama, { windowsTeardownSettleMs: 0 });
     try {
-      await runner.loadModel('2B');
+      await runner.loadModel();
       expect(loadModelFromUrl).toHaveBeenCalledTimes(1);
       const opts = loadModelFromUrl.mock.calls[0]?.[1];
       expect(opts.connections).toBe(2);
@@ -719,7 +639,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     const runner = new ModelRunner(mockWllama, { windowsTeardownSettleMs: 0 });
     runner.setWebGpuFallbackCallback(fallbackCb);
     try {
-      await expect(runner.loadModel('2B')).rejects.toThrow(/storage is full/);
+      await expect(runner.loadModel()).rejects.toThrow(/storage is full/);
       expect(loadModelFromUrl).toHaveBeenCalledTimes(1);
       expect(fallbackCb).not.toHaveBeenCalled();
     } finally {
@@ -772,7 +692,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     });
     runner.setWebGpuFallbackCallback(fallbackCb);
     try {
-      await runner.loadModel('2B');
+      await runner.loadModel();
       expect(callCount).toBe(2);
       expect(runner.getRuntimeInfo().backend).toBe('cpu');
       expect(fallbackCb).toHaveBeenCalledTimes(1);
@@ -827,7 +747,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     });
     runner.setWebGpuFallbackCallback(fallbackCb);
     try {
-      await runner.loadModel('2B');
+      await runner.loadModel();
       expect(runner.getRuntimeInfo().backend).toBe('webgpu');
       const res = await runner.generate('<|im_start|>assistant\n', () => {});
       expect(res.text).toBe('Solid central move.');
@@ -885,7 +805,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     const runner = new ModelRunner(mockWllama, { windowsTeardownSettleMs: 0 });
     runner.setWebGpuFallbackCallback(fallbackCb);
     try {
-      await runner.loadModel('2B');
+      await runner.loadModel();
       expect(runner.isModelLoaded()).toBe(true);
       await expect(runner.generate('<|im_start|>assistant\n', () => {})).rejects.toThrow(
         /DXGI_ERROR_DEVICE_REMOVED/
@@ -894,7 +814,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
       expect(runner.isModelLoaded()).toBe(false);
       expect(fallbackCb).toHaveBeenCalledTimes(1);
 
-      await runner.loadModel('2B');
+      await runner.loadModel();
       expect(runner.getRuntimeInfo().backend).toBe('cpu');
       const retryRes = await runner.generate('<|im_start|>assistant\n', () => {});
       expect(retryRes.text).toBe('Recovered on CPU.');
@@ -965,7 +885,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     runner.setWebGpuFallbackCallback(fallbackCb);
     try {
       // 1. Mid-stream stall watchdog fires after first token and tears down WebGPU
-      await runner.loadModel('2B');
+      await runner.loadModel();
       await expect(runner.generate('<|im_start|>assistant\n', () => {})).rejects.toThrow(
         /WebGPU error during generation.*stalled/i
       );
@@ -974,7 +894,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
 
       // 2. Mid-stream WllamaRuntimeError '(ABORT)' on Windows WebGPU must be formatted as GPU fallback, NOT OOM
       runner.setWebGpuEnabled(true);
-      await runner.loadModel('2B');
+      await runner.loadModel();
       mode = 'runtime-abort';
       let caughtMsg = '';
       try {
@@ -984,8 +904,8 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
       }
       expect(caughtMsg).toMatch(/WebGPU error during generation/i);
       const formatted = formatFriendlyError(caughtMsg, 'generate');
-      expect(formatted.suggestCpuFallback).toBe(true);
-      expect(formatted.suggest08B).toBeUndefined();
+      expect(formatted).toMatch(/GPU/);
+      expect(formatted).not.toMatch(/memory/i);
 
       // 3. Wedged worker with real Wllama loaded/exit semantics must cleanly recover on BOTH
       // stop()-then-generate() AND overlapping generate()-preempts-wedged-generate(), plus deleteModelCache()
@@ -1014,7 +934,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         wedgedWaitTimeoutMs: 35,
         windowsTeardownSettleMs: 0,
       });
-      await realRunner.loadModel('2B');
+      await realRunner.loadModel();
       mode = 'wedged';
       const wedgedGen = realRunner.generate('<|im_start|>assistant\n', () => {});
       void wedgedGen.catch(() => {});
@@ -1027,7 +947,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
 
       // deleteModelCache() while an active generation AND in-flight loadModel() are wedged
       realRunner.setWebGpuEnabled(true);
-      await realRunner.loadModel('2B');
+      await realRunner.loadModel();
       mode = 'wedged';
       const wedgedGen2 = realRunner.generate('<|im_start|>assistant\n', () => {});
       void wedgedGen2.catch(() => {});
@@ -1079,7 +999,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         modelManager: { clear: vi.fn(async () => {}) },
       };
       const cachedRunner = new ModelRunner(cachedMock, { windowsTeardownSettleMs: 0 });
-      await cachedRunner.loadModel('2B', undefined, { knownCached: true });
+      await cachedRunner.loadModel(undefined, { knownCached: true });
       expect(
         lockCalls.some((c) => c.name === 'second-opfs-model-io' && c.opts?.mode === 'shared')
       ).toBe(true);
@@ -1095,7 +1015,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         wedgedWaitTimeoutMs: 30,
         windowsTeardownSettleMs: 0,
       });
-      const pendingLoad = stalledRunner.loadModel('2B');
+      const pendingLoad = stalledRunner.loadModel();
       void pendingLoad.catch(() => {});
       await new Promise((r) => setTimeout(r, 15));
       await stalledRunner.deleteModelCache();
@@ -1105,8 +1025,8 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     }
   });
 
-  it('tracks reachedModelInit across reused wllama instances and preserves Linux v4 exit() teardown on model switches', async () => {
-    // 1. Linux wllama v4-shaped instance (has exit(), NO unloadModel()) MUST call exit() when switching models
+  it('tracks reachedModelInit across reused wllama instances and preserves Linux v4 exit() teardown on reloads', async () => {
+    // 1. Linux wllama v4-shaped instance (has exit(), NO unloadModel()) MUST call exit() when it loads again
     const restoreLinux = stubNavigatorProps({
       userAgent: UBUNTU_CHROME_UA,
       userAgentData: { platform: 'Linux' },
@@ -1118,9 +1038,9 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         loadModelFromUrl: vi.fn(async () => {}),
       };
       const linuxRunner = new ModelRunner(linuxV4Mock);
-      await linuxRunner.loadModel('2B');
+      await linuxRunner.loadModel();
       exitSpy.mockClear();
-      await linuxRunner.loadModel('0.8B');
+      await linuxRunner.loadModel(undefined, true);
       expect(exitSpy).toHaveBeenCalledTimes(1);
     } finally {
       restoreLinux();
@@ -1165,12 +1085,12 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         }),
       };
       const runner = new ModelRunner(reusedMock, { windowsTeardownSettleMs: 0 });
-      await runner.loadModel('2B');
+      await runner.loadModel();
       expect(runner.getRuntimeInfo().backend).toBe('webgpu');
 
       // Second load on same reused instance fails inside loadModel() -> MUST still fall back to CPU
       shouldFailGpu = true;
-      await runner.loadModel('0.8B');
+      await runner.loadModel(undefined, true);
       expect(runner.getRuntimeInfo().backend).toBe('cpu');
     } finally {
       restoreWin();
@@ -1216,7 +1136,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         gpuLoadTimeoutMs: 25_000,
         windowsTeardownSettleMs: 0,
       });
-      const pendingLoad = cancelRunner.loadModel('2B');
+      const pendingLoad = cancelRunner.loadModel();
       setTimeout(() => cancelRunner.abortLoad(), 20);
       await expect(pendingLoad).rejects.toThrow(/aborted/i);
 
@@ -1239,7 +1159,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
       };
       const opfsRunner = new ModelRunner(opfsErrMock, { windowsTeardownSettleMs: 0 });
       opfsRunner.setWebGpuFallbackCallback(fallbackCb);
-      await expect(opfsRunner.loadModel('2B')).rejects.toThrow(/NotReadableError/);
+      await expect(opfsRunner.loadModel()).rejects.toThrow(/NotReadableError/);
       expect(fallbackCb).not.toHaveBeenCalled();
 
       // 3. Clicking stop() on a wedged Windows WebGPU stream terminates worker within wedgedWaitTimeoutMs
@@ -1254,7 +1174,7 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
         wedgedWaitTimeoutMs: 30,
         windowsTeardownSettleMs: 0,
       });
-      await stopRunner.loadModel('2B');
+      await stopRunner.loadModel();
       const genPromise = stopRunner.generate('<|im_start|>assistant\n', () => {});
       setTimeout(() => stopRunner.stop(), 10);
       await expect(genPromise).rejects.toThrow(/aborted/i);
@@ -1264,137 +1184,6 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
       if (origSuspending === undefined) delete (WebAssembly as any).Suspending;
       else (WebAssembly as any).Suspending = origSuspending;
     }
-  });
-
-  it('uses MV3 CSP-safe static sync-handle Worker for Windows OPFS header patch and never falls into createWritable on lock exhaustion', async () => {
-    expect(fs.existsSync(path.resolve(__dirname, '../public/opfs-header-patch-worker.js'))).toBe(true);
-    const header = makeUnpatchedQwen35Header();
-    const createWritableSpy = vi.fn();
-    const workerUrls: string[] = [];
-
-    let workerAttempts = 0;
-    let workerMode: 'succeed-on-2' | 'always-locked' | 'timeout' = 'succeed-on-2';
-    class MockOpfsWorker {
-      onmessage: ((e: any) => void) | null = null;
-      onerror: ((e: any) => void) | null = null;
-      constructor(url: string) {
-        workerUrls.push(String(url));
-      }
-      postMessage() {
-        workerAttempts++;
-        setTimeout(() => {
-          if (workerMode === 'succeed-on-2' && workerAttempts >= 2) {
-            this.onmessage?.({ data: { ok: true } });
-          } else if (workerMode === 'timeout') {
-            this.onmessage?.({
-              data: { ok: false, name: 'Error', message: 'OPFS sync header patch timed out' },
-            });
-          } else {
-            this.onmessage?.({
-              data: { ok: false, name: 'NoModificationAllowedError', message: 'Locked by Defender' },
-            });
-          }
-        }, 0);
-      }
-      terminate = vi.fn();
-    }
-
-    const origWorker = globalThis.Worker;
-    (globalThis as any).Worker = MockOpfsWorker;
-    const restore = stubNavigatorProps({
-      userAgent: WIN_CHROME_131_FROZEN_UA,
-      userAgentData: { platform: 'Windows' },
-      storage: {
-        getDirectory: async () => ({
-          getDirectoryHandle: async () => ({
-            getFileHandle: async () => ({
-              getFile: async () => new Blob([header.buffer as ArrayBuffer]),
-              createWritable: createWritableSpy,
-            }),
-          }),
-        }),
-      },
-    });
-    try {
-      const okStatus = await patchOpfsHeaderInPlace('https://example.com/a.gguf', 'key_a', [1, 1]);
-      expect(okStatus).toBe('patched');
-      expect(workerAttempts).toBe(2);
-      expect(createWritableSpy).not.toHaveBeenCalled();
-      expect(workerUrls.length).toBe(2);
-      expect(workerUrls.every((u) => u.endsWith('opfs-header-patch-worker.js') && !u.startsWith('blob:'))).toBe(
-        true
-      );
-
-      // Exhausted lock error must return 'unsupported' directly, NEVER calling createWritable(.crswap)
-      workerAttempts = 0;
-      workerMode = 'always-locked';
-      const lockedStatus = await patchOpfsHeaderInPlace('https://example.com/a.gguf', 'key_a', [1, 1]);
-      expect(lockedStatus).toBe('unsupported');
-      expect(workerAttempts).toBe(3);
-      expect(createWritableSpy).not.toHaveBeenCalled();
-
-      // Worker timeout must ALSO return 'unsupported' directly, NEVER calling createWritable(.crswap)
-      workerAttempts = 0;
-      workerMode = 'timeout';
-      const timedOutStatus = await patchOpfsHeaderInPlace('https://example.com/a.gguf', 'key_a', [1, 1]);
-      expect(timedOutStatus).toBe('unsupported');
-      expect(createWritableSpy).not.toHaveBeenCalled();
-    } finally {
-      restore();
-      globalThis.Worker = origWorker;
-    }
-  });
-
-  it('executes the real public/opfs-header-patch-worker.js script for success, short write, and lock cleanup', async () => {
-    const workerSrc = fs.readFileSync(
-      path.resolve(__dirname, '../public/opfs-header-patch-worker.js'),
-      'utf-8'
-    );
-    const messages: any[] = [];
-    const fakeSelf: any = {
-      onmessage: null,
-      postMessage: (msg: any) => messages.push(msg),
-    };
-    const writeSpy = vi.fn((buf: Uint8Array) => buf.byteLength);
-    const flushSpy = vi.fn();
-    const closeSpy = vi.fn();
-    let openError: Error | null = null;
-    const fakeNav = {
-      storage: {
-        getDirectory: async () => ({
-          getDirectoryHandle: async () => ({
-            getFileHandle: async () => ({
-              createSyncAccessHandle: async () => {
-                if (openError) throw openError;
-                return { write: writeSpy, flush: flushSpy, close: closeSpy };
-              },
-            }),
-          }),
-        }),
-      },
-    };
-    const runnerFn = new Function('self', 'navigator', workerSrc);
-    runnerFn(fakeSelf, fakeNav);
-    expect(typeof fakeSelf.onmessage).toBe('function');
-
-    // 1. Happy path: writes 64 bytes at offset 0, flushes, closes, posts { ok: true }
-    const bytes = new Uint8Array(64).fill(7);
-    await fakeSelf.onmessage({ data: { key: 'shard1.gguf', headerBytes: bytes.buffer } });
-    expect(writeSpy).toHaveBeenCalledWith(expect.any(Uint8Array), { at: 0 });
-    expect(flushSpy).toHaveBeenCalledTimes(1);
-    expect(closeSpy).toHaveBeenCalledTimes(1);
-    expect(messages[0]).toEqual({ ok: true });
-
-    // 2. Short write posts QuotaExceededError and still closes handle
-    writeSpy.mockReturnValueOnce(12);
-    await fakeSelf.onmessage({ data: { key: 'shard1.gguf', headerBytes: new Uint8Array(64).buffer } });
-    expect(messages[1]).toMatchObject({ ok: false, name: 'QuotaExceededError' });
-    expect(closeSpy).toHaveBeenCalledTimes(2);
-
-    // 3. Locked file surfaces NoModificationAllowedError cleanly
-    openError = Object.assign(new Error('File is locked'), { name: 'NoModificationAllowedError' });
-    await fakeSelf.onmessage({ data: { key: 'shard1.gguf', headerBytes: new Uint8Array(64).buffer } });
-    expect(messages[2]).toMatchObject({ ok: false, name: 'NoModificationAllowedError' });
   });
 
   it('retries Windows OPFS cache deletion and still cleans CacheStorage on partial failure', async () => {
@@ -1612,7 +1401,7 @@ describe('Slow but healthy Windows PCs (default timeouts)', () => {
       const runner = new ModelRunner(mock);
       const fallbackCb = vi.fn();
       runner.setWebGpuFallbackCallback(fallbackCb);
-      const load = runner.loadModel('0.8B');
+      const load = runner.loadModel();
       await vi.advanceTimersByTimeAsync(1_000);
       await load;
       expect(runner.getRuntimeInfo().backend).toBe(backend);
@@ -1649,7 +1438,7 @@ describe('Slow but healthy Windows PCs (default timeouts)', () => {
       }
     };
     const runner = new ModelRunner(mock);
-    const load = runner.loadModel('0.8B');
+    const load = runner.loadModel();
     await vi.advanceTimersByTimeAsync(1_000);
     await load;
     const results = [];
@@ -1667,7 +1456,7 @@ describe('Slow but healthy Windows PCs (default timeouts)', () => {
     vi.useFakeTimers();
     const mock = makeSlowWllama(() => 100, 40_000);
     const runner = new ModelRunner(mock);
-    const load = runner.loadModel('0.8B');
+    const load = runner.loadModel();
     await vi.advanceTimersByTimeAsync(120_000);
     await load;
     expect(runner.getRuntimeInfo().backend).toBe('webgpu');
@@ -1682,7 +1471,7 @@ describe('Slow but healthy Windows PCs (default timeouts)', () => {
     const runner = new ModelRunner(mock);
     const fallbackCb = vi.fn();
     runner.setWebGpuFallbackCallback(fallbackCb);
-    const load = runner.loadModel('0.8B');
+    const load = runner.loadModel();
     await vi.advanceTimersByTimeAsync(1_000);
     await load;
 
@@ -1700,7 +1489,7 @@ describe('Slow but healthy Windows PCs (default timeouts)', () => {
     expect(fallbackCb).toHaveBeenCalledTimes(1);
   });
 
-  it('never starts the old model after a cancelled cached load continues in the background', async () => {
+  it('never starts the model of a replaced load that continues in the background', async () => {
     useWindowsPc(false);
     const started: string[] = [];
     let releaseOld!: () => void;
@@ -1723,10 +1512,10 @@ describe('Slow but healthy Windows PCs (default timeouts)', () => {
       instances.shift()
     );
     const runner = new ModelRunner(undefined, { windowsTeardownSettleMs: 0 });
-    const old = runner.loadModel('2B', undefined, { knownCached: true });
+    const old = runner.loadModel(undefined, { knownCached: true });
     void old.catch(() => {});
     await sleep(20);
-    await runner.loadModel('0.8B', undefined, { knownCached: true });
+    await runner.loadModel(undefined, { knownCached: true, forceReload: true });
     releaseOld();
     await sleep(20);
     expect(started).toEqual(['new']);
@@ -1764,14 +1553,14 @@ describe('Slow but healthy Windows PCs (default timeouts)', () => {
       },
     };
     const runner = new ModelRunner(mock, { windowsTeardownSettleMs: 0 });
-    const first = runner.loadModel('0.8B');
+    const first = runner.loadModel();
     void first.catch(() => {});
     await sleep(20);
     runner.cancelDownload();
     const t0 = Date.now();
     await expect(first).rejects.toThrow(/aborted/i);
     expect(Date.now() - t0).toBeLessThan(50); // Cancel still answers at once
-    await runner.loadModel('0.8B');
+    await runner.loadModel();
     expect(events).toEqual(['open1', 'close1', 'open2']);
   });
 
@@ -1808,12 +1597,12 @@ describe('Slow but healthy Windows PCs (default timeouts)', () => {
       modelManager: { clear: async () => void events.push('clear') },
     };
     const runner = new ModelRunner(mock, { windowsTeardownSettleMs: 0 });
-    const first = runner.loadModel('0.8B');
+    const first = runner.loadModel();
     void first.catch(() => {});
     await sleep(20);
     runner.cancelDownload();
     await expect(first).rejects.toThrow(/aborted/i);
-    const retry = runner.loadModel('0.8B');
+    const retry = runner.loadModel();
     void retry.catch(() => {});
     await sleep(10);
     await runner.deleteModelCache();

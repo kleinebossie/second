@@ -1,7 +1,6 @@
 /** Small functions without state. */
 
 import type { MoveContext } from '../core/moveResolution.js';
-import { SENTENCE_RE } from '../core/claimPatterns.js';
 import type { EngineEval } from '../types.js';
 
 /**
@@ -58,6 +57,8 @@ export function isUnsupportedVariant(variant?: string): boolean {
   return norm !== '' && norm !== 'standard' && norm !== 'fromposition' && norm !== 'chess960';
 }
 
+export const sideToMoveLabel = (fen: string): string => (fen.trim().split(/\s+/)[1] === 'b' ? 'Black to move' : 'White to move');
+
 /** Compares pieces, turn and castling. A site can write the rest of a FEN in another way. */
 export const samePosition = (a: string | undefined, b: string): boolean =>
   a !== undefined && a.split(' ').slice(0, 3).join(' ') === b.split(' ').slice(0, 3).join(' ');
@@ -106,10 +107,3 @@ export function openExternalUrl(url: string): void {
   }
 }
 
-/** The model stops at a token limit. Leave out a last sentence that it could not finish, when there is a finished one before it. */
-export function trimUnfinishedSentence(text: string): string {
-  if (/[.!?…+#]["'”’)\]*]*$/.test(text)) return text;
-  const sentences = text.match(SENTENCE_RE) ?? [];
-  if (sentences.length < 2) return text;
-  return text.slice(0, text.lastIndexOf(sentences[sentences.length - 1])).trim();
-}

@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { modelSizeText } from '../src/runtime/modelShards';
+import { MODEL_SIZE_MB } from '../src/runtime/modelShards';
 
 const {
   mockIsModelLoaded,
-  mockGetCurrentModel,
   mockIsModelCached,
   mockLoadModel,
   mockAbortLoad,
@@ -25,17 +24,15 @@ const {
   mockStockfishEvaluate,
 } = vi.hoisted(() => ({
   mockIsModelLoaded: vi.fn(() => false),
-  mockGetCurrentModel: vi.fn((): '2B' | '0.8B' | null => null),
-  mockIsModelCached: vi.fn(async (_m?: string) => false),
-  mockLoadModel: vi.fn(async (_m?: string, _cb?: any, _opts?: any) => {}),
+  mockIsModelCached: vi.fn(async () => false),
+  mockLoadModel: vi.fn(async (_cb?: any, _opts?: any) => {}),
   mockAbortLoad: vi.fn(),
   mockCancelDownload: vi.fn(),
   mockSetWebGpuEnabled: vi.fn(),
   mockSetWebGpuFallbackCallback: vi.fn(),
-  mockGetRuntimeInfo: vi.fn((): { backend: 'webgpu' | 'cpu'; threads: number; modelKey: string; loaded: boolean } => ({
+  mockGetRuntimeInfo: vi.fn((): { backend: 'webgpu' | 'cpu'; threads: number; loaded: boolean } => ({
     backend: 'webgpu',
     threads: 4,
-    modelKey: '',
     loaded: false,
   })),
   mockGenerate: vi.fn(async () => ({
@@ -52,13 +49,11 @@ const {
     isWeakDevice: false,
     isWindows: true,
   })),
-  mockProbeModelCachedInOpfs: vi.fn(async (_m?: string): Promise<boolean | null> => false),
+  mockProbeModelCachedInOpfs: vi.fn(async (): Promise<boolean | null> => false),
   mockHasObsoleteModelFiles: vi.fn(async () => false),
   mockRemoveObsoleteModelFiles: vi.fn(async () => {}),
   mockLoadSettings: vi.fn(async (): Promise<any> => ({
     level: 'club',
-    modelSize: '0.8B',
-    modelSizeExplicit: true,
     cloudEval: false,
     autoExplain: false,
     showBoardArrows: true,
@@ -66,8 +61,6 @@ const {
   })),
   mockSaveSettings: vi.fn(async (partial: any) => ({
     level: 'club',
-    modelSize: '0.8B',
-    modelSizeExplicit: true,
     cloudEval: false,
     autoExplain: false,
     showBoardArrows: true,
@@ -86,13 +79,11 @@ vi.mock('../src/runtime/modelMetadata.js', () => ({
   probeModelCachedInOpfs: mockProbeModelCachedInOpfs,
   hasObsoleteModelFiles: mockHasObsoleteModelFiles,
   removeObsoleteModelFiles: mockRemoveObsoleteModelFiles,
-  removeUnfinishedModelFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => ({
   ModelRunner: class {
     isModelLoaded = mockIsModelLoaded;
-    getCurrentModel = mockGetCurrentModel;
     isModelCached = mockIsModelCached;
     loadModel = mockLoadModel;
     abortLoad = mockAbortLoad;
@@ -134,7 +125,6 @@ vi.mock('../src/storage/settings.js', () => ({
   onSettingsSaved: vi.fn(),
   DEFAULT_SETTINGS: {
     level: 'club',
-    modelSize: '0.8B',
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -157,10 +147,8 @@ vi.mock('../src/lock.js', async (importOriginal) => ({
 
 const html = fs.readFileSync(path.resolve(__dirname, '../sidepanel.html'), 'utf-8');
 
-it('shows the real download sizes in the panel', () => {
-  const sizes = html.match(/~[\d.]+ [MG]B/g) ?? [];
-  expect(sizes.length).toBeGreaterThan(2);
-  expect(new Set(sizes)).toEqual(new Set([modelSizeText('0.8B'), modelSizeText('2B')]));
+it('shows the real download size in the panel', () => {
+  expect(new Set(html.match(/~[\d.]+ [MG]B/g))).toEqual(new Set([`~${MODEL_SIZE_MB} MB`]));
 });
 
 function setupDomAndChrome(ua: string, initialPageState?: any) {
@@ -217,6 +205,11 @@ const LINUX_FIREFOX_UA =
   'Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0';
 
 describe('Model download and settings', () => {
+  // The first import is slow on a busy computer, and should not use up the time of the first test
+  beforeAll(async () => {
+    await import('../src/sidepanel/main.js');
+  }, 30_000);
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockCheckHardware.mockResolvedValue({
@@ -229,11 +222,10 @@ describe('Model download and settings', () => {
       isWindows: true,
     });
     mockIsModelLoaded.mockReturnValue(false);
-    mockGetCurrentModel.mockReturnValue(null);
     mockIsModelCached.mockResolvedValue(false);
     mockProbeModelCachedInOpfs.mockResolvedValue(false);
     mockHasObsoleteModelFiles.mockResolvedValue(false);
-    mockGetRuntimeInfo.mockReturnValue({ backend: 'webgpu', threads: 4, modelKey: '', loaded: false });
+    mockGetRuntimeInfo.mockReturnValue({ backend: 'webgpu', threads: 4, loaded: false });
     mockLoadModel.mockImplementation(async () => {});
     mockGenerate.mockImplementation(async () => ({
       text: 'This move develops cleanly and keeps the position solid.',
@@ -246,8 +238,6 @@ describe('Model download and settings', () => {
     }));
     let settingsState: any = {
       level: 'club',
-      modelSize: '0.8B',
-      modelSizeExplicit: true,
       cloudEval: false,
       autoExplain: false,
       showBoardArrows: true,
@@ -266,10 +256,6 @@ describe('Model download and settings', () => {
 
   it('does not download a model when WebGPU is switched', async () => {
     setupDomAndChrome(WIN_CHROME_UA);
-    mockProbeModelCachedInOpfs.mockImplementation(async (m?: string) => m === '0.8B');
-    mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('0.8B');
-    mockGetRuntimeInfo.mockReturnValue({ backend: 'webgpu', threads: 4, modelKey: '0.8B', loaded: true });
 
     const { initSidepanel } = await import('../src/sidepanel/main.js');
     await initSidepanel();
@@ -277,39 +263,13 @@ describe('Model download and settings', () => {
     await getModelRunner();
 
     document.getElementById('btn-settings-open')!.click();
-    const select = document.getElementById('setting-model') as HTMLSelectElement;
-    select.value = '2B';
-    select.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 40));
-
-    mockLoadModel.mockClear();
+    expect(document.getElementById('settings-model-backend')!.textContent).toBe('Not downloaded');
     const webgpu = document.getElementById('setting-webgpu') as HTMLInputElement;
     webgpu.checked = false;
     webgpu.dispatchEvent(new Event('change'));
     await new Promise((r) => setTimeout(r, 40));
 
     expect(mockLoadModel).not.toHaveBeenCalled();
-  });
-
-  it('does not call a model loaded or cached that is not', async () => {
-    setupDomAndChrome(WIN_CHROME_UA);
-    mockProbeModelCachedInOpfs.mockImplementation(async (m?: string) => m === '0.8B');
-    mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('0.8B');
-    mockGetRuntimeInfo.mockReturnValue({ backend: 'webgpu', threads: 4, modelKey: '0.8B', loaded: true });
-
-    const { initSidepanel } = await import('../src/sidepanel/main.js');
-    await initSidepanel();
-    const { getModelRunner } = await import('../src/sidepanel/modelAccess.js');
-    await getModelRunner();
-
-    document.getElementById('btn-settings-open')!.click();
-    const select = document.getElementById('setting-model') as HTMLSelectElement;
-    select.value = '2B';
-    select.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 40));
-
-    expect(document.getElementById('settings-model-backend')!.textContent).toBe('Not downloaded');
   });
 
   it('shows a crash at the start of the model as an error', async () => {
@@ -358,7 +318,7 @@ describe('Model download and settings', () => {
 
     let emitProgress!: (p: any) => void;
     let resolveLoad!: () => void;
-    mockLoadModel.mockImplementation((_m: any, cb?: any) => {
+    mockLoadModel.mockImplementation((cb?: any) => {
       if (cb) emitProgress = cb;
       return new Promise<void>((res) => {
         resolveLoad = res;
@@ -383,7 +343,7 @@ describe('Model download and settings', () => {
     resolveLoad();
     await new Promise((r) => setTimeout(r, 40));
 
-    expect(document.getElementById('output-text')!.textContent).not.toContain('Loading 0.8B');
+    expect(document.getElementById('output-text')!.textContent).not.toContain('Loading the model');
     expect(document.getElementById('status-indicator')!.textContent).not.toBe('Loading 95%');
   });
 
@@ -399,8 +359,7 @@ describe('Model download and settings', () => {
     });
     mockProbeModelCachedInOpfs.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('0.8B');
-    mockGetRuntimeInfo.mockReturnValue({ backend: 'webgpu', threads: 1, modelKey: '0.8B', loaded: true });
+    mockGetRuntimeInfo.mockReturnValue({ backend: 'webgpu', threads: 1, loaded: true });
 
     const { initSidepanel } = await import('../src/sidepanel/main.js');
     await initSidepanel();
@@ -443,7 +402,7 @@ describe('Model download and settings', () => {
     await new Promise((r) => setTimeout(r, 40));
 
     expect(document.getElementById('download-progress-text')!.textContent).toMatch(
-      /Not enough browser storage space on disk/i
+      /Not enough browser storage for the model.*Free up disk space/i
     );
   });
 
@@ -451,7 +410,7 @@ describe('Model download and settings', () => {
     setupDomAndChrome(WIN_CHROME_UA);
     let cachedNow = false;
     mockProbeModelCachedInOpfs.mockImplementation(async () => cachedNow);
-    mockLoadModel.mockImplementation(async (_m: any, cb?: any) => {
+    mockLoadModel.mockImplementation(async (cb?: any) => {
       cachedNow = true;
       cb?.({ phase: 'loading', percent: 95, loadedBytes: 0, totalBytes: 0, message: 'Init...' });
       throw new Error('Model loading aborted');
@@ -465,41 +424,6 @@ describe('Model download and settings', () => {
 
     expect(document.getElementById('status-indicator')!.textContent).not.toBe('No model');
     expect(document.getElementById('settings-model-backend')!.textContent).toBe('Downloaded');
-  });
-
-  it('drops the error of the other model after a switch', async () => {
-    setupDomAndChrome(WIN_CHROME_UA);
-    let settingsState: any = {
-      level: 'club',
-      modelSize: '2B',
-      modelSizeExplicit: true,
-      cloudEval: false,
-      autoExplain: false,
-      showBoardArrows: true,
-      webGpuEnabled: true,
-    };
-    mockLoadSettings.mockImplementation(async () => ({ ...settingsState }));
-    mockSaveSettings.mockImplementation(async (partial: any) => {
-      settingsState = { ...settingsState, ...partial };
-      return { ...settingsState };
-    });
-    mockLoadModel.mockRejectedValueOnce(new Error('Failed to fetch'));
-
-    const { initSidepanel } = await import('../src/sidepanel/main.js');
-    await initSidepanel();
-
-    document.getElementById('btn-download-model')!.click();
-    await new Promise((r) => setTimeout(r, 60));
-    // Precondition: Download error must be shown
-    expect(document.getElementById('status-indicator')!.textContent).toBe('Download error');
-
-    // Switch to 0.8B (not cached) in Settings
-    const select = document.getElementById('setting-model') as HTMLSelectElement;
-    select.value = '0.8B';
-    select.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 60));
-
-    expect(document.getElementById('status-indicator')!.textContent).toBe('No model');
   });
 
   it('does not promise to replace a model that is gone', async () => {

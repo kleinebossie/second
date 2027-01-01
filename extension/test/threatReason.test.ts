@@ -27,7 +27,7 @@ describe('findThreatReason', () => {
 
   it('names what the reply threatens', async () => {
     const { reason } = reasonOf(undefined, OPENING, 'c5d4 f3d4 g8f6', 'e4e5 f6e4', (board) => (board.includes('4P3/3P4') || board.includes('P3/3P') ? ['e5f6 e7f6 d4c5 f8c5', cp(300)] : QUIET));
-    expect(await reason).toEqual({ kind: 'threat', text: 'allows a threat to win a knight', line: '4. e5, then exf6 exf6 dxc5 Bxc5' });
+    expect(await reason).toEqual({ kind: 'threat', isMinor: true, text: 'allows a threat to win a knight', line: '4. e5, then exf6 exf6 dxc5 Bxc5' });
   });
 
   it('names no threat that takes too long, but still compares with one', async () => {

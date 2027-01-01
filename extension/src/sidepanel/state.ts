@@ -8,10 +8,8 @@ import type { ModelRunner } from '../runtime/modelRunner.js';
 import type { PendingExplainCommand } from '../runtime/platform.js';
 import { DEFAULT_SETTINGS, type ExtensionSettings } from '../storage/settings.js';
 import type { BoardPageState, EngineEval, TabBadgeState } from '../types.js';
-import type { EngineBrief } from './engineBrief.js';
 
 export type CoachLevel = ExtensionSettings['level'];
-export type ModelSize = ExtensionSettings['modelSize'];
 
 export interface ExplanationRecord {
   id: string;
@@ -22,7 +20,8 @@ export interface ExplanationRecord {
   text: string;
   level: CoachLevel;
   detail: 'short' | 'long';
-  model: ModelSize;
+  /** Code wrote it because the model was not ready or failed. */
+  isStandIn?: boolean;
 }
 
 interface SessionState {
@@ -30,14 +29,15 @@ interface SessionState {
   modelRunnerInstance: ModelRunner | null;
   promptBuilderModulePromise: Promise<typeof import('../core/promptBuilder.js')> | null;
   inFlightCacheCheck: Promise<boolean> | null;
-  inFlightCacheModel: ModelSize | null;
   lastKnownModelCached: boolean;
-  /** True only after a cache check confirmed that the selected model is not on this device. */
+  /** True only after a cache check confirmed that the model is not on this device. */
   modelMissing: boolean;
+  /** Without more to tell, there is no button for a longer text. */
+  hasLongerText: boolean;
   /** A model of an older version is still on disk, so the card offers an update instead of a first download. */
   hasOldModel: boolean;
-  /** Move key the user asked to explain before the model was downloaded. */
-  explainAfterDownloadKey: string | null;
+  /** The last thing the panel said about a problem with the model. It says it once, until the model writes again. */
+  lastModelAdvice: string;
   isStartingModel: boolean;
   currentSettings: ExtensionSettings;
   currentPageState: BoardPageState | null;
@@ -56,7 +56,6 @@ interface SessionState {
   generationAbortController: AbortController | null;
   activeTabId: number | null;
   currentWindowId: number | null;
-  activeStreamCancel: (() => void) | null;
   lastHardwareSupport: HardwareSupport | null;
   hasMoveSelected: boolean;
   canExplainPosition: boolean;
@@ -73,7 +72,6 @@ interface SessionState {
   currentEvalBefore: EngineEval | null;
   currentVerdictResult: MoveVerdictResult | null;
   currentFormattedPvs: FormattedPvLine[];
-  currentEngineBrief: EngineBrief | null;
   lastHoveredTokenEl: HTMLElement | null;
   lastExplanation: ExplanationRecord | null;
   currentVote: 'up' | 'down' | null;
@@ -82,7 +80,6 @@ interface SessionState {
   isProbingDownload: boolean;
   webGpuRowShownInModalSession: boolean;
   warmupPromise: Promise<void> | null;
-  warmupTargetModel: ModelSize | null;
   warmupUnavailable: boolean;
   isWarmingModel: boolean;
 }
@@ -100,11 +97,11 @@ const freshSession = (): SessionState => ({
   modelRunnerInstance: null,
   promptBuilderModulePromise: null,
   inFlightCacheCheck: null,
-  inFlightCacheModel: null,
   lastKnownModelCached: false,
   modelMissing: false,
+  hasLongerText: true,
   hasOldModel: false,
-  explainAfterDownloadKey: null,
+  lastModelAdvice: '',
   isStartingModel: false,
   currentSettings: { ...DEFAULT_SETTINGS },
   currentPageState: null,
@@ -121,7 +118,6 @@ const freshSession = (): SessionState => ({
   generationAbortController: null,
   activeTabId: null,
   currentWindowId: null,
-  activeStreamCancel: null,
   lastHardwareSupport: null,
   hasMoveSelected: false,
   canExplainPosition: false,
@@ -137,7 +133,6 @@ const freshSession = (): SessionState => ({
   currentEvalBefore: null,
   currentVerdictResult: null,
   currentFormattedPvs: [],
-  currentEngineBrief: null,
   lastHoveredTokenEl: null,
   lastExplanation: null,
   currentVote: null,
@@ -146,7 +141,6 @@ const freshSession = (): SessionState => ({
   isProbingDownload: false,
   webGpuRowShownInModalSession: false,
   warmupPromise: null,
-  warmupTargetModel: null,
   warmupUnavailable: false,
   isWarmingModel: false,
 });

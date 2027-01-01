@@ -70,14 +70,12 @@ describe('Settings Storage Controller', () => {
   it('saves and updates partial settings including new UX/overlay preferences', async () => {
     await saveSettings({
       level: 'beginner',
-      modelSize: '0.8B',
       autoExplain: true,
       showBoardArrows: false,
     });
     const settings = await loadSettings();
 
     expect(settings.level).toBe('beginner');
-    expect(settings.modelSize).toBe('0.8B');
     expect(settings.cloudEval).toBe(true); // preserved default
     expect(settings.autoExplain).toBe(true);
     expect(settings.showBoardArrows).toBe(false);
@@ -85,13 +83,11 @@ describe('Settings Storage Controller', () => {
 
   it('persists and sanitizes v1.1 onboarding, attribution, and review prompt settings', async () => {
     await saveSettings({
-      modelSizeExplicit: true,
       completedExplanationsCount: 10,
       reviewPromptDismissed: true,
       shareIncludeAttribution: false,
     });
     const settings = await loadSettings();
-    expect(settings.modelSizeExplicit).toBe(true);
     expect(settings.completedExplanationsCount).toBe(10);
     expect(settings.reviewPromptDismissed).toBe(true);
     expect(settings.shareIncludeAttribution).toBe(false);
@@ -131,7 +127,6 @@ describe('Settings Storage Controller', () => {
       JSON.stringify({
         level: 'grandmaster',
         reasoningMode: 'thinking',
-        modelSize: '0.8B',
         cloudEval: 'yes',
         autoExplain: 1,
         showBoardArrows: 'nope',
@@ -140,11 +135,19 @@ describe('Settings Storage Controller', () => {
     const settings = await loadSettings();
     expect(settings).toEqual({
       level: 'club',
-      modelSize: '0.8B',
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
     });
+  });
+
+  it.each(['2B', '0.8B'])('drops the model choice of version 1.2 (%s) and keeps the other settings', async (modelSize) => {
+    const kept = { level: 'beginner', cloudEval: false, autoExplain: true, showBoardArrows: false };
+    localStorage.setItem('second_settings', JSON.stringify({ ...kept, modelSize, modelSizeExplicit: true }));
+    expect(await loadSettings()).toEqual(kept);
+
+    await saveSettings({ level: 'club' });
+    expect(JSON.parse(localStorage.getItem('second_settings')!)).toEqual({ ...kept, level: 'club' });
   });
 
   it('serializes concurrent saveSettings calls without clobbering updates', async () => {
@@ -168,7 +171,6 @@ describe('Settings Storage Controller', () => {
 
     await Promise.all([
       saveSettings({ level: 'beginner' }),
-      saveSettings({ modelSize: '0.8B' }),
       saveSettings({ cloudEval: false }),
       saveSettings({ autoExplain: true }),
     ]);
@@ -176,7 +178,6 @@ describe('Settings Storage Controller', () => {
     const final = await loadSettings();
     expect(final).toEqual({
       level: 'beginner',
-      modelSize: '0.8B',
       cloudEval: false,
       autoExplain: true,
       showBoardArrows: true,

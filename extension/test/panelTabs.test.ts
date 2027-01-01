@@ -5,7 +5,6 @@ import path from 'path';
 
 const {
   mockIsModelLoaded,
-  mockGetCurrentModel,
   mockIsModelCached,
   mockLoadModel,
   mockGenerate,
@@ -18,7 +17,6 @@ const {
   mockPutCachedExplanation,
 } = vi.hoisted(() => ({
   mockIsModelLoaded: vi.fn(() => true),
-  mockGetCurrentModel: vi.fn(() => '2B'),
   mockIsModelCached: vi.fn(async () => true),
   mockLoadModel: vi.fn(async () => {}),
   mockGenerate: vi.fn(async () => ({
@@ -33,16 +31,12 @@ const {
   })),
   mockLoadSettings: vi.fn(async () => ({
     level: 'club' as const,
-    modelSize: '2B' as const,
-    modelSizeExplicit: true,
     cloudEval: false,
     autoExplain: false,
     showBoardArrows: true,
   })),
   mockSaveSettings: vi.fn(async (p: any) => ({
     level: 'club' as const,
-    modelSize: '2B' as const,
-    modelSizeExplicit: true,
     cloudEval: false,
     autoExplain: false,
     showBoardArrows: true,
@@ -58,25 +52,30 @@ const {
   mockPutCachedExplanation: vi.fn(async () => {}),
 }));
 
+// These tests are about the panel, so the texts are fixed
+vi.mock('../src/core/openingSentence.js', async (load) => (await import('./helpers/plainTexts.js')).plainOpening(await load()));
+vi.mock('../src/core/positionText.js', async (load) => (await import('./helpers/plainTexts.js')).plainPosition(await load()));
+vi.mock('../src/core/walkthrough.js', async (load) => (await import('./helpers/plainTexts.js')).plainWalks(await load()));
+vi.mock('../src/core/coachNotes.js', async (load) => (await import('./helpers/plainTexts.js')).plainNotes(await load()));
+vi.mock('../src/core/coachCheck.js', async (load) => (await import('./helpers/plainTexts.js')).plainCheck(await load()));
+
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
   probeModelCachedInOpfs: vi.fn(async () => true),
   hasObsoleteModelFiles: vi.fn(async () => false),
   removeObsoleteModelFiles: vi.fn(async () => {}),
-  removeUnfinishedModelFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => ({
   ModelRunner: class {
     isModelLoaded = mockIsModelLoaded;
-    getCurrentModel = mockGetCurrentModel;
     isModelCached = mockIsModelCached;
     loadModel = mockLoadModel;
     abortLoad = vi.fn();
     cancelDownload = vi.fn();
     setWebGpuEnabled = vi.fn();
     setWebGpuFallbackCallback = vi.fn();
-    getRuntimeInfo = vi.fn(() => ({ backend: 'cpu', threads: 2, modelKey: '2B', loaded: true }));
+    getRuntimeInfo = vi.fn(() => ({ backend: 'cpu', threads: 2, loaded: true }));
     generate = mockGenerate;
     stop = vi.fn();
     deleteModelCache = vi.fn(async () => {});
@@ -121,7 +120,6 @@ vi.mock('../src/storage/settings.js', () => ({
   onSettingsSaved: vi.fn(),
   DEFAULT_SETTINGS: {
     level: 'club',
-    modelSize: '0.8B',
     cloudEval: false,
     autoExplain: false,
     showBoardArrows: true,
@@ -147,7 +145,7 @@ vi.mock('../src/storage/ratings.js', () => ({
 vi.mock('../src/core/promptBuilder.js', () => ({
   buildPromptForInference: vi.fn(() => ({
     prompt: 'prompt',
-    userMessage: 'user',
+    userMessage: 'Best move: Kd2.',
     systemMessage: 'sys',
   })),
   classifyVerdict: vi.fn(() => 'Good'),

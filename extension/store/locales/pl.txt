@@ -1,16 +1,16 @@
 Second to darmowy, otwartoźródłowy panel boczny do omawiania ruchów po zakończonej partii. Działa w zakończonych partiach i na szachownicach analizy na Lichess i Chess.com, a także w studiach na Lichess. W zakończonych partiach możesz też przejrzeć całą partię i przećwiczyć własne błędy. Ważna uwaga na start: interfejs i wszystkie wyjaśnienia są wyłącznie po angielsku.
 
 Jak to działa
-Wybierasz konkretny ruch i prosisz o omówienie. Wyjaśnienia dotyczą jednego ruchu naraz. Stockfish podaje ocenę pozycji, werdykt i najlepszy ruch, a mały model AI na Twoim komputerze dopisuje kilka zdań o tym, dlaczego dany ruch jest dobry albo zły. Przycisk Longer daje szerszy opis. Wyjaśnienie skopiujesz jako zwykły tekst, komentarz do studium Lichess albo kartę na Discorda.
+Wybierasz konkretny ruch i prosisz o omówienie. Wyjaśnienia dotyczą jednego ruchu naraz. Stockfish podaje ocenę pozycji, werdykt i najlepszy ruch. Second sam znajduje powód, korzystając z reguł szachowych i krótkich obliczeń Stockfisha, a potem opisuje go w kilku zdaniach. Mały model AI na Twoim komputerze jest opcjonalny: sprawia tylko, że te zdania brzmią naturalniej, a Second sprawdza w nich każdy ruch, każde pole i każdą bierkę. Przycisk Longer prowadzi przez kolejne ruchy. Wyjaśnienie skopiujesz jako zwykły tekst, komentarz do studium Lichess albo kartę na Discorda.
 
 Przegląd partii
 W zakończonych partiach na Lichess i Chess.com kliknij Review game, żeby Stockfish na Twoim komputerze przeszedł przez całą partię. Dostajesz wykres szans na wygraną, dokładność obu graczy oraz krótką listę ruchów wartych ponownego obejrzenia, każdy z jedną linijką o tym, co kosztował dany błąd. Przycisk Practice pozwala ponownie rozegrać pozycje z własnych błędów i poszukać lepszego ruchu z podpowiedzią i odpowiedzią; błędy nierozwiązane za pierwszym razem wracają po 1, 4 i 14 dniach. Przeglądy są darmowe, bez limitu i niczego nigdzie nie wysyłają. Practice czasem otwiera pozycję na szachownicy analizy Lichess (z Chess.com, ze studium albo przy starszym błędzie), więc Lichess otrzymuje wtedy tę pozycję. Przeglądarka przechowuje do 30 przeglądów i 200 błędów, które możesz usunąć w Settings.
 
-Ograniczenia modelu
-Model AI jest niewielki i popełnia błędy. Choć Second usuwa zdania, które potrafi obalić, w ślepym teście przy surowych kryteriach błędny szczegół wciąż trafiał się w ponad jednej trzeciej wyjaśnień modelu 0.8B i w ponad jednej czwartej wyjaśnień modelu 2B. W kwestii oceny, werdyktu i najlepszego ruchu ufaj Stockfishowi.
+Ograniczenia
+W ślepym teście wersji 1.3 błędny szczegół pojawił się w 7% krótkich wyjaśnień, wobec 38% w wersji 1.2. Second potrafi też wskazać drugorzędny powód i pominąć ten właściwy. W kwestii oceny, werdyktu i najlepszego ruchu ufaj Stockfishowi.
 
 Pobieranie, praca offline i prywatność
-Second jest darmowy i otwartoźródłowy, bez konta, klucza API, subskrypcji ani telemetrii. Przy pierwszym uruchomieniu pobiera jednorazowo model: domyślny Second 0.8B (ok. 510 MB) albo większy Second 2B (ok. 1,2 GB). W Settings możesz go w każdej chwili usunąć. Po pobraniu silnik i model działają offline. Second łączy się z Lichess lub Chess.com tylko po to, żeby sprawdzić, czy partia już się skończyła, oraz z Lichess po Cloud Eval (możesz to wyłączyć). Na Chess.com poprosi o zgodę jeden raz.
+Second jest darmowy i otwartoźródłowy, bez konta, klucza API, subskrypcji ani telemetrii. Możesz zacząć od razu, bez pobierania czegokolwiek. Model AI pobiera się opcjonalnie, tylko raz (ok. 510 MB), a w Settings możesz go w każdej chwili usunąć. Zarówno silnik, jak i model działają offline. Second łączy się z Lichess lub Chess.com tylko po to, żeby sprawdzić, czy partia już się skończyła, oraz z Lichess po Cloud Eval (możesz to wyłączyć). Na Chess.com poprosi o zgodę jeden raz.
 
 Skróty klawiszowe: na Windowsie Ctrl+Shift+2 otwiera panel, a Ctrl+Shift+9 wyjaśnia wybrany ruch. Na Linuksie i macOS są to Alt+Shift+S oraz Alt+Shift+E.
 

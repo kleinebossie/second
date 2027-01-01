@@ -1,6 +1,6 @@
 /** The settings window. */
 
-import { checkHardwareCapabilities, hasObsoleteModelFiles } from '../runtime/modelMetadata.js';
+import { checkHardwareCapabilities } from '../runtime/modelMetadata.js';
 import { describeError, formatFriendlyError } from '../runtime/platform.js';
 import { type ExtensionSettings, saveSettings } from '../storage/settings.js';
 import { getRatings } from '../storage/ratings.js';
@@ -8,12 +8,11 @@ import { clearExplanationCache } from '../storage/explanationCache.js';
 import { loadReviews } from './reviewStore.js';
 import { loadMistakes } from '../storage/mistakes.js';
 import { ui } from './elements.js';
-import { type ModelSize, panel } from './state.js';
+import { panel } from './state.js';
 import { applyDefaultBoardArrows } from './board.js';
 import { cancelLocalPreEval, cloudEval } from './evaluation.js';
-import { cancelAutoExplainTimer, invalidateCurrentCommentary, warmUpModel } from './explain.js';
+import { cancelAutoExplainTimer, invalidateCurrentCommentary } from './explain.js';
 import {
-  checkModelCachedDedup,
   getModelRunner,
   hasWebGpuSwitch,
   isEffectiveWebGpuEnabled,
@@ -21,7 +20,7 @@ import {
   syncWebGpuSettingsRow,
   updateSettingsModelCard,
 } from './modelAccess.js';
-import { checkModelBanner, updateModelBannerDeviceNote } from './modelBanner.js';
+import { checkModelBanner } from './modelBanner.js';
 import {
   setExportButtonCount,
   setRestingStatus,
@@ -34,7 +33,6 @@ import {
 let previouslyFocusedElement: HTMLElement | null = null;
 
 export function applySettingsToUi(): void {
-  ui.settingModel.value = panel.currentSettings.modelSize;
   ui.settingCloudEval.checked = panel.currentSettings.cloudEval;
   ui.settingAutoExplain.checked = Boolean(panel.currentSettings.autoExplain);
   ui.settingBoardArrows.checked = panel.currentSettings.showBoardArrows !== false;
@@ -71,7 +69,6 @@ export function adoptSavedSettings(saved: ExtensionSettings): void {
   applySettingsToUi();
   if (!saved.autoExplain) cancelAutoExplainTimer();
   if (before.showBoardArrows !== saved.showBoardArrows) applyDefaultBoardArrows();
-  if (before.modelSize !== saved.modelSize) void checkModelBanner();
 }
 
 export function openSettingsModal(): void {
@@ -122,64 +119,6 @@ export function closeSettingsModal(): void {
   }
 }
 
-/** The 2B model of an older version is on disk, and nothing shows that this person used 0.8B instead. */
-async function usedOld2B(size: ModelSize): Promise<boolean> {
-  if (await checkModelCachedDedup('0.8B')) return false;
-  return (await hasObsoleteModelFiles('2B')) && (size === '2B' || !(await hasObsoleteModelFiles('0.8B')));
-}
-
-/**
- * Aligns a model size the user never explicitly picked with what is on disk.
- * - Inherited 2B (old default) without cached weights moves to 0.8B.
- * - 0.8B default with only 2B cached stays on 2B, so upgrades never force a second download.
- * - After an update to a new model, the files of the old one count as weights: who used 2B gets the new 2B offered.
- */
-export async function reconcileInheritedModelSize(): Promise<void> {
-  if (panel.currentSettings.modelSizeExplicit) return;
-  const initialSize = panel.currentSettings.modelSize;
-  let nextSize: ModelSize;
-  try {
-    if (initialSize === '0.8B' && (await checkModelCachedDedup('0.8B'))) return;
-    nextSize = (await checkModelCachedDedup('2B')) || (await usedOld2B(initialSize)) ? '2B' : '0.8B';
-  } catch (err) {
-    console.debug('Model size reconciliation skipped:', err);
-    return;
-  }
-  // The user may have picked a model or started a download while the cache probe ran.
-  if (
-    nextSize === initialSize ||
-    panel.currentSettings.modelSizeExplicit ||
-    panel.currentSettings.modelSize !== initialSize ||
-    panel.isDownloadingModel ||
-    panel.isProbingDownload
-  ) {
-    return;
-  }
-  panel.currentSettings = await saveSettings({ modelSize: nextSize }).catch(() => ({
-    ...panel.currentSettings,
-    modelSize: nextSize,
-  }));
-  applySettingsToUi();
-  updateModelBannerDeviceNote();
-}
-
-export async function switchModelSizeSetting(modelSize: ModelSize, explicit = true): Promise<void> {
-  cancelLocalPreEval();
-  panel.currentSettings = await saveSettings({ modelSize, modelSizeExplicit: explicit });
-  ui.settingModel.value = modelSize;
-  panel.warmupUnavailable = false;
-  panel.lastWarmupError = null;
-  updateModelBannerDeviceNote();
-  // An error or a load that was about the other model
-  if (panel.isWarmingModel && panel.warmupTargetModel !== modelSize) panel.modelRunnerInstance?.abortLoad?.();
-  if (!panel.isGenerating && !panel.isDownloadingModel) setRestingStatus();
-  const cached = await checkModelBanner();
-  updateSettingsModelCard(cached);
-  if (cached) {
-    void warmUpModel({ knownCached: true });
-  }
-}
-
 /** Saves the WebGPU switch, and loads the model again when it is in use. */
 async function changeWebGpu(): Promise<void> {
   const toggleEl = ui.settingWebGpu;
@@ -207,12 +146,7 @@ async function changeWebGpu(): Promise<void> {
   updateSettingsModelCard(panel.lastKnownModelCached);
   refreshHardwareSummaryText();
 
-  // Another model can still be loaded after a switch to one that is not downloaded yet
-  const modelSize = panel.currentSettings.modelSize;
-  const shouldReload = Boolean(
-    (panel.modelRunnerInstance?.isModelLoaded() && panel.modelRunnerInstance.getCurrentModel() === modelSize) ||
-      (panel.isWarmingModel && panel.warmupTargetModel === modelSize)
-  );
+  const shouldReload = panel.modelRunnerInstance?.isModelLoaded() || panel.isWarmingModel;
   if (!shouldReload) {
     showSettingsToast(nextEnabled ? 'WebGPU enabled.' : 'Switched to CPU WASM mode.');
     return;
@@ -227,8 +161,7 @@ async function changeWebGpu(): Promise<void> {
       await panel.warmupPromise.catch(() => {});
     }
     const runner = panel.modelRunnerInstance ?? (await getModelRunner());
-    const activeModel = panel.currentSettings.modelSize;
-    await runner.loadModel(activeModel, undefined, { forceReload: true, knownCached: true });
+    await runner.loadModel(undefined, { forceReload: true, knownCached: true });
     const actualBackend = runner.getRuntimeInfo?.()?.backend;
     const refreshedHw = await checkHardwareCapabilities().catch(() => panel.lastHardwareSupport);
     if (refreshedHw) {
@@ -246,8 +179,7 @@ async function changeWebGpu(): Promise<void> {
       showSettingsToast(nextEnabled ? 'WebGPU enabled.' : 'Switched to CPU WASM mode.');
     }
   } catch (err: any) {
-    const friendly = formatFriendlyError(describeError(err), 'load');
-    showSettingsToast(`Saved, but reload failed: ${friendly.message}`, true);
+    showSettingsToast(`Saved, but reload failed: ${formatFriendlyError(describeError(err), 'load')}`, true);
   } finally {
     panel.isReloadingRuntime = false;
     syncActionControls();
@@ -261,21 +193,6 @@ async function changeWebGpu(): Promise<void> {
 
 export function listenToSettingsForm(): void {
   // Settings form listeners with save feedback
-  ui.settingModel.addEventListener('change', async () => {
-    if (panel.isDownloadingModel || panel.isGenerating || panel.isReloadingRuntime) {
-      ui.settingModel.value = panel.currentSettings.modelSize;
-      return;
-    }
-    try {
-      const modelSize: ModelSize = ui.settingModel.value === '0.8B' ? '0.8B' : '2B';
-      await switchModelSizeSetting(modelSize, true);
-      showSettingsToast(`Model: ${modelSize}`);
-    } catch {
-      applySettingsToUi();
-      showSettingsToast('Could not save model.', true);
-    }
-  });
-
   ui.settingCloudEval.addEventListener('change', async () => {
     try {
       panel.currentSettings = await saveSettings({ cloudEval: ui.settingCloudEval.checked });
@@ -372,7 +289,7 @@ export function listenToModelDelete(): void {
       closeSettingsModal();
     } catch (err: any) {
       const rawErr = describeError(err);
-      const displayErr = formatFriendlyError(rawErr, 'delete').message;
+      const displayErr = formatFriendlyError(rawErr, 'delete');
       showSettingsToast(displayErr, true);
       // Some files can be gone already
       panel.lastKnownModelCached = false;

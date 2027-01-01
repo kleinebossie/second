@@ -3,7 +3,6 @@
  *
  * Implements in-browser local inference:
  * - Checks WebGPU / WebAssembly support.
- * - Detects weak hardware / suggests 0.8B fallback.
  * - Handles first-time user consent to download weights.
  * - Streams tokens word-by-word for move explanations.
  * - Caches weights and allows deleting model files.
@@ -12,23 +11,19 @@
 import { DOWNLOAD_CONFIG, Wllama } from '@wllama/wllama';
 import {
   HardwareSupport,
-  ModelConfig,
-  ModelKey,
-  MODEL_CONFIGS,
+  MODEL,
   checkHardwareCapabilities,
   probeModelCachedInOpfs,
   removeObsoleteModelFiles,
 } from './modelMetadata.js';
-import { MODEL_SHARDS } from './modelShards.js';
+import { MODEL_URL } from './modelShards.js';
 import { isWindowsPlatform, withModelFileLock } from './platform.js';
 import { startCompletion } from './completion.js';
 import {
   type ModelDownloadProgress,
   type ProgressCallback,
-  type SavedDownload,
   createDownloadProgress,
 } from './downloadProgress.js';
-import { patchGgufHeaderBlob, patchOpfsHeaderInPlace } from './ggufHeader.js';
 import { runWithGpuWatchdog } from './gpuWatchdog.js';
 import { chooseLoadSettings, computeOptimalThreads } from './loadSettings.js';
 import {
@@ -41,9 +36,6 @@ import {
   sleepMs,
 } from './runtimeErrors.js';
 import { DEFAULT_STOP_TOKENS, type GenerationMetrics, type TokenCallback, TokenStream } from './tokenStream.js';
-
-export type { HardwareSupport, ModelConfig, ModelKey };
-export { MODEL_CONFIGS };
 
 export interface ModelRunnerOptions {
   gpuLoadTimeoutMs?: number;
@@ -73,7 +65,6 @@ const DEFAULT_WIN_TEARDOWN_SETTLE_MS = 120;
 export interface RuntimeInfo {
   backend: 'webgpu' | 'cpu';
   threads: number;
-  modelKey: string;
   loaded: boolean;
 }
 
@@ -83,36 +74,34 @@ DOWNLOAD_CONFIG.savePrefixEvery = DOWNLOAD_CONFIG.partSize;
 
 /**
  * wllama stores the model in OPFS itself, but fetches it with the default cache mode and has no
- * option to change that. Chrome then keeps a second full copy (510 MB for 0.8B) in its HTTP cache.
+ * option to change that. Chrome then keeps a second full copy (510 MB) in its HTTP cache.
  */
 function keepModelOutOfHttpCache(): void {
   const original = globalThis.fetch as typeof fetch & { bypassesModelCache?: boolean };
   if (typeof original !== 'function' || original.bypassesModelCache) return;
-  const modelUrls = new Set<unknown>(Object.values(MODEL_SHARDS).flat());
   const wrapped: typeof original = (input, init) =>
-    original(input, modelUrls.has(input) ? { ...init, cache: 'no-store' } : init);
+    original(input, input === MODEL_URL ? { ...init, cache: 'no-store' } : init);
   wrapped.bypassesModelCache = true;
   globalThis.fetch = wrapped;
 }
 
 export class ModelRunner {
   private wllama: any = null;
-  private currentModelKey: ModelKey | null = null;
   private isLoaded: boolean = false;
+  /** Stays false for a ready runtime that was passed to the constructor. */
+  private loadedByRunner: boolean = false;
   private isGenerating: boolean = false;
   private abortController: AbortController | null = null;
 
   private customWllamaInstance: any = null;
   private loadPromise: Promise<void> | null = null;
-  private loadingModelKey: ModelKey | null = null;
-  private pendingLoadConfig: ModelConfig | null = null;
   private loadAbortController: AbortController | null = null;
   private loadProgressListeners: Set<ProgressCallback> = new Set();
   private activeGenPromise: Promise<void> | null = null;
-  private cpuFallbackModels: Set<string> = new Set();
+  private hasGpuFailed: boolean = false;
   private usingWebGpu: boolean = false;
   private activeThreads: number = 0;
-  private cachedModelStatus: Partial<Record<'2B' | '0.8B', boolean>> = {};
+  private isKnownCached: boolean = false;
   private webGpuUserEnabled: boolean = true;
   private onWebGpuFallback: ((event: WebGpuFallbackEvent) => void) | null = null;
   private lastAdapterInfo: string | undefined = undefined;
@@ -148,14 +137,13 @@ export class ModelRunner {
       this.customWllamaInstance = wllamaInstance;
       this.wllama = wllamaInstance;
       this.isLoaded = true;
-      this.currentModelKey = null;
     }
   }
 
   public setWebGpuEnabled(enabled: boolean): void {
     this.webGpuUserEnabled = enabled;
     if (enabled) {
-      this.cpuFallbackModels.clear();
+      this.hasGpuFailed = false;
     }
   }
 
@@ -209,7 +197,7 @@ export class ModelRunner {
     this.isLoaded = false;
     this.usingWebGpu = false;
     this.activeThreads = 0;
-    this.currentModelKey = null;
+    this.loadedByRunner = false;
     if (!instance) return;
 
     try {
@@ -245,17 +233,12 @@ export class ModelRunner {
     return this.isLoaded && this.wllama !== null;
   }
 
-  public getCurrentModel(): '2B' | '0.8B' | null {
-    return this.currentModelKey;
-  }
-
   public getRuntimeInfo(): RuntimeInfo {
     const rawCores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
     const fallbackThreads = computeOptimalThreads(rawCores, { useWebGpu: this.usingWebGpu });
     return {
       backend: this.usingWebGpu ? 'webgpu' : 'cpu',
       threads: this.activeThreads > 0 ? this.activeThreads : fallbackThreads,
-      modelKey: this.currentModelKey ?? '',
       loaded: this.isLoaded && this.wllama !== null,
     };
   }
@@ -268,69 +251,49 @@ export class ModelRunner {
   }
 
   /**
-   * Checks whether the requested model's shards are already downloaded in OPFS cache.
-   * Prefers targeted shard lookups (O(shards)) over full directory scans when available.
+   * Checks whether the model is already downloaded in OPFS cache.
+   * Prefers a targeted lookup over full directory scans when available.
    */
-  public async isModelCached(modelKey: '2B' | '0.8B'): Promise<boolean> {
-    if (this.isLoaded && this.currentModelKey === modelKey) return true;
+  public async isModelCached(): Promise<boolean> {
+    if (this.isLoaded && this.loadedByRunner) return true;
     // Only memoize positive cache hits; never permanently cache `false` so weights
     // downloaded in another browser window/panel are discovered immediately.
-    if (this.cachedModelStatus[modelKey] === true) {
-      return true;
-    }
-    const config = MODEL_CONFIGS[modelKey];
-    if (!config) return false;
+    if (this.isKnownCached) return true;
+    const isCached = await this.findModelInCache();
+    if (isCached) this.isKnownCached = true;
+    return isCached;
+  }
+
+  private async findModelInCache(): Promise<boolean> {
+    const isComplete = (metadata: any, size: unknown): boolean =>
+      metadata?.originalURL === MODEL.url &&
+      typeof metadata.originalSize === 'number' &&
+      metadata.originalSize > 0 &&
+      size === metadata.originalSize;
     try {
       const tempWllama: any = this.wllama || this.createWllamaInstance(true);
-      const expectedShards = config.shards?.length ? config.shards : [config.url];
       const cm = tempWllama?.cacheManager;
 
-      // Fast targeted shard check: avoids reading & JSON-parsing unrelated OPFS metadata entries
+      // Fast targeted check: avoids reading & JSON-parsing unrelated OPFS metadata entries
       if (
         typeof cm?.getNameFromURL === 'function' &&
         typeof cm?.getMetadata === 'function' &&
         typeof cm?.getSize === 'function'
       ) {
-        const checks = await Promise.all(
-          expectedShards.map(async (shardUrl) => {
-            const key = await cm.getNameFromURL(shardUrl);
-            const [meta, size] = await Promise.all([cm.getMetadata(key), cm.getSize(key)]);
-            return Boolean(
-              meta &&
-                meta.originalURL === shardUrl &&
-                typeof meta.originalSize === 'number' &&
-                meta.originalSize > 0 &&
-                size === meta.originalSize
-            );
-          })
-        );
-        const isCached = checks.every(Boolean);
-        if (isCached) this.cachedModelStatus[modelKey] = true;
-        return isCached;
+        const key = await cm.getNameFromURL(MODEL.url);
+        const [meta, size] = await Promise.all([cm.getMetadata(key), cm.getSize(key)]);
+        return isComplete(meta, size);
       }
 
-      // Fallback: cacheManager.list() safely ignores unrelated incomplete multi-shard downloads
       if (typeof cm?.list === 'function') {
         const entries = await cm.list();
         if (Array.isArray(entries)) {
-          const isCached = expectedShards.every((shardUrl) =>
-            entries.some(
-              (entry: any) =>
-                entry?.metadata?.originalURL === shardUrl &&
-                typeof entry?.metadata?.originalSize === 'number' &&
-                entry.metadata.originalSize > 0 &&
-                entry.size === entry.metadata.originalSize
-            )
-          );
-          if (isCached) this.cachedModelStatus[modelKey] = true;
-          return isCached;
+          return entries.some((entry: any) => isComplete(entry?.metadata, entry?.size));
         }
       }
       if (tempWllama?.modelManager?.getModels) {
         const models = await tempWllama.modelManager.getModels();
-        const isCached = models.some((m: any) => m.url === config.url);
-        if (isCached) this.cachedModelStatus[modelKey] = true;
-        return isCached;
+        return models.some((m: any) => m.url === MODEL.url);
       }
     } catch {
       // ignore OPFS access errors in non-browser test environments
@@ -350,10 +313,8 @@ export class ModelRunner {
   private loadCancelCount = 0;
 
   private abortActiveLoad(): void {
-    if (this.loadingModelKey) {
-      delete this.cachedModelStatus[this.loadingModelKey];
-    }
     if (this.loadAbortController) {
+      this.isKnownCached = false;
       this.loadAbortController.abort();
     }
   }
@@ -361,38 +322,37 @@ export class ModelRunner {
   /**
    * Loads the model weights into wllama.
    *
-   * Concurrent calls for the same model share a single load. This lets the
+   * Concurrent calls share a single load. This lets the
    * side panel warm the model in the background while still making
    * "Explain Move" wait for (rather than duplicate) that work.
    */
   public async loadModel(
-    modelKey: ModelKey,
     onProgress?: ProgressCallback,
     forceReload:
       | boolean
-      | { forceReload?: boolean; signal?: AbortSignal; knownCached?: boolean; saved?: SavedDownload } = false
+      | { forceReload?: boolean; signal?: AbortSignal; knownCached?: boolean; savedBytes?: number } = false
   ): Promise<void> {
     const isForce = typeof forceReload === 'boolean' ? forceReload : Boolean(forceReload?.forceReload);
     const callerSignal = typeof forceReload === 'object' ? forceReload?.signal : undefined;
     const callerKnownCached = typeof forceReload === 'object' ? forceReload?.knownCached : undefined;
-    const saved = typeof forceReload === 'object' ? forceReload?.saved : undefined;
+    const savedBytes = typeof forceReload === 'object' ? forceReload?.savedBytes : undefined;
 
     if (callerSignal?.aborted) {
       throw new Error('Model loading aborted');
     }
 
     if (isForce) {
-      delete this.cachedModelStatus[modelKey];
+      this.isKnownCached = false;
     }
 
     const cancelCount = this.loadCancelCount;
-    // Serialize all concurrent callers cleanly via a loop so 3-way model switches never race
+    // Serialize all concurrent callers cleanly via a loop so that forced reloads never race
     while (this.loadPromise) {
       if (callerSignal?.aborted) {
         throw new Error('Model loading aborted');
       }
       // A cancelled load can take seconds to end. Joining it would only pass on its error.
-      if (!isForce && this.loadingModelKey === modelKey && !this.loadAbortController?.signal.aborted) {
+      if (!isForce && this.loadAbortController && !this.loadAbortController.signal.aborted) {
         const activeLoad = this.loadPromise;
         if (onProgress) {
           this.loadProgressListeners.add(onProgress);
@@ -427,7 +387,7 @@ export class ModelRunner {
         }
         return;
       }
-      // A different model, a forced reload, or a cancelled load is in the way. Abort & wait for it
+      // A forced reload, an unload, or a cancelled load is in the way. Abort & wait for it
       // to settle, then re-check the loop condition before starting our own load.
       const prevLoad = this.loadPromise;
       this.abortActiveLoad();
@@ -443,7 +403,7 @@ export class ModelRunner {
       throw new Error('Model loading aborted');
     }
 
-    if (!isForce && this.isLoaded && this.currentModelKey === modelKey && this.wllama) {
+    if (!isForce && this.isLoaded && this.loadedByRunner && this.wllama) {
       onProgress?.({
         phase: 'ready',
         percent: 100,
@@ -454,22 +414,20 @@ export class ModelRunner {
       return;
     }
 
-    const promise = this.loadModelInternal(modelKey, onProgress, callerSignal, callerKnownCached, saved);
+    const promise = this.loadModelInternal(onProgress, callerSignal, callerKnownCached, savedBytes);
     this.loadPromise = promise;
-    this.loadingModelKey = modelKey;
     try {
       await promise;
     } finally {
       if (this.loadPromise === promise) {
         this.loadPromise = null;
-        this.loadingModelKey = null;
       }
     }
   }
 
-  /** Uses the CPU for this model from now on, and tells the panel why. */
-  private markGpuFailed(modelKey: ModelKey, reason: string): void {
-    this.cpuFallbackModels.add(modelKey);
+  /** Uses the CPU from now on, and tells the panel why. */
+  private markGpuFailed(reason: string): void {
+    this.hasGpuFailed = true;
     try {
       this.onWebGpuFallback?.({ reason, adapterInfo: this.lastAdapterInfo });
     } catch {
@@ -488,12 +446,11 @@ export class ModelRunner {
   }
 
   /**
-   * Intercepts loadModel to report buffer init progress, guard WebGPU init against
-   * D3D12 shader-compile hangs, and (ONLY for models explicitly flagged `needsMtpHeaderPatch: true`)
-   * patch missing Qwen3.5 MTP header metadata before WASM parses it.
+   * Intercepts loadModel to report buffer init progress and to guard WebGPU init against
+   * D3D12 shader-compile hangs.
    */
-  private hookLoadModel(config: ModelConfig): void {
-    if (!this.wllama || typeof this.wllama.loadModel !== 'function' || this.wllama.__ggufPatchHooked) return;
+  private hookLoadModel(): void {
+    if (!this.wllama || typeof this.wllama.loadModel !== 'function' || this.wllama.__loadHooked) return;
     const origLoadModel = this.wllama.loadModel.bind(this.wllama);
     this.wllama.loadModel = async (blobsOrModel: Blob[] | any, loadParams?: any) => {
       this.emitLoadProgress({
@@ -503,131 +460,87 @@ export class ModelRunner {
         totalBytes: 0,
         message: 'Initializing WebAssembly runtime buffers...',
       });
-      const invokeLoad = async (input: Blob[] | any) => {
-        // Use the signal of this very load: a cancelled load can get here after a newer one started.
-        const activeSignal: AbortSignal | undefined =
-          loadParams?.signal ?? this.loadAbortController?.signal;
-        if (activeSignal?.aborted) {
-          throw new Error('Model loading aborted');
-        }
-        // Flip reachedModelInit only after OPFS header patch / blob open succeeds so OPFS
-        // read/lock errors never falsely disable WebGPU.
-        this.reachedModelInit = true;
-        const loadTimeoutMs =
-          this.gpuLoadTimeoutMs ??
-          DEFAULT_GPU_LOAD_TIMEOUT_MS +
-            config.approxSizeMB * GPU_LOAD_TIMEOUT_MS_PER_MB;
-        const shouldGuardGpuLoad = Boolean(
-          loadParams?.n_gpu_layers > 0 && loadTimeoutMs > 0
-        );
-        if (!shouldGuardGpuLoad && !activeSignal) {
-          return origLoadModel(input, loadParams);
-        }
-        let timer: ReturnType<typeof setTimeout> | null = null;
-        let onAbort: (() => void) | null = null;
-        const currentInstance = this.wllama;
-        const loadTask = Promise.resolve().then(() => origLoadModel(input, loadParams));
-        // If abort/timeout fired while prepareBlobs() was still running before wllama created
-        // its worker, immediately terminate any late-spawned worker to avoid leaking ~1 GB+.
-        void loadTask.then(
-          () => {
-            if (
-              !this.customWllamaInstance &&
-              currentInstance &&
-              this.wllama !== currentInstance
-            ) {
-              void currentInstance.exit?.().catch?.(() => {});
+      // Use the signal of this very load: a cancelled load can get here after a newer one started.
+      const activeSignal: AbortSignal | undefined =
+        loadParams?.signal ?? this.loadAbortController?.signal;
+      // wllama opens the files inside its own load. Open them here first, so that a download error or
+      // a file that cannot be read never counts as a GPU failure.
+      if (typeof blobsOrModel?.open === 'function') await blobsOrModel.open();
+      if (activeSignal?.aborted) {
+        throw new Error('Model loading aborted');
+      }
+      this.reachedModelInit = true;
+      const loadTimeoutMs =
+        this.gpuLoadTimeoutMs ??
+        DEFAULT_GPU_LOAD_TIMEOUT_MS +
+          MODEL.approxSizeMB * GPU_LOAD_TIMEOUT_MS_PER_MB;
+      const shouldGuardGpuLoad = Boolean(
+        loadParams?.n_gpu_layers > 0 && loadTimeoutMs > 0
+      );
+      if (!shouldGuardGpuLoad && !activeSignal) {
+        return origLoadModel(blobsOrModel, loadParams);
+      }
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let onAbort: (() => void) | null = null;
+      const currentInstance = this.wllama;
+      const loadTask = Promise.resolve().then(() => origLoadModel(blobsOrModel, loadParams));
+      // If abort/timeout fired while prepareBlobs() was still running before wllama created
+      // its worker, immediately terminate any late-spawned worker to avoid leaking ~1 GB+.
+      void loadTask.then(
+        () => {
+          if (
+            !this.customWllamaInstance &&
+            currentInstance &&
+            this.wllama !== currentInstance
+          ) {
+            void currentInstance.exit?.().catch?.(() => {});
+          }
+        },
+        () => {}
+      );
+      try {
+        return await Promise.race([
+          loadTask,
+          new Promise<never>((_resolve, reject) => {
+            if (activeSignal) {
+              onAbort = () => reject(new Error('Model loading aborted'));
+              if (activeSignal.aborted) {
+                onAbort();
+                return;
+              }
+              activeSignal.addEventListener('abort', onAbort, { once: true });
             }
-          },
-          () => {}
-        );
-        try {
-          return await Promise.race([
-            loadTask,
-            new Promise<never>((_resolve, reject) => {
-              if (activeSignal) {
-                onAbort = () => reject(new Error('Model loading aborted'));
-                if (activeSignal.aborted) {
-                  onAbort();
-                  return;
-                }
-                activeSignal.addEventListener('abort', onAbort, { once: true });
-              }
-              if (shouldGuardGpuLoad) {
-                timer = setTimeout(() => {
-                  timer = null;
-                  const secs = Math.max(1, Math.round(loadTimeoutMs / 1000));
-                  reject(
-                    new Error(
-                      `WebGPU initialization timed out after ${secs}s (the GPU driver may have stalled).`
-                    )
-                  );
-                }, loadTimeoutMs);
-              }
-            }),
-          ]);
-        } finally {
-          if (timer !== null) clearTimeout(timer);
-          if (onAbort && activeSignal) {
-            activeSignal.removeEventListener('abort', onAbort);
-          }
+            if (shouldGuardGpuLoad) {
+              timer = setTimeout(() => {
+                timer = null;
+                const secs = Math.max(1, Math.round(loadTimeoutMs / 1000));
+                reject(
+                  new Error(
+                    `WebGPU initialization timed out after ${secs}s (the GPU driver may have stalled).`
+                  )
+                );
+              }, loadTimeoutMs);
+            }
+          }),
+        ]);
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+        if (onAbort && activeSignal) {
+          activeSignal.removeEventListener('abort', onAbort);
         }
-      };
-      if (!this.pendingLoadConfig?.needsMtpHeaderPatch) {
-        return invokeLoad(blobsOrModel);
       }
-      if (Array.isArray(blobsOrModel)) {
-        const patchedBlobs = [...blobsOrModel];
-        if (patchedBlobs.length > 0) {
-          patchedBlobs[0] = await patchGgufHeaderBlob(patchedBlobs[0]);
-        }
-        return invokeLoad(patchedBlobs);
-      }
-      if (blobsOrModel && typeof blobsOrModel.open === 'function') {
-        const primaryFile =
-          (Array.isArray(blobsOrModel.files) &&
-            blobsOrModel.files.find(
-              (f: any) => f?.metadata?.originalURL === blobsOrModel.url
-            )) ||
-          blobsOrModel.files?.[0];
-        const firstUrl: string | undefined =
-          primaryFile?.metadata?.originalURL || blobsOrModel.url;
-        const firstKey: string | undefined = primaryFile?.name;
-        if (firstUrl) {
-          const status = await patchOpfsHeaderInPlace(
-            firstUrl,
-            firstKey,
-            this.windowsOpfsRetryDelaysMs
-          );
-          if (status === 'clean' || status === 'patched') {
-            return invokeLoad(blobsOrModel);
-          }
-        }
-        // Fallback if OPFS in-place write is unavailable
-        const opened = await blobsOrModel.open();
-        if (Array.isArray(opened) && opened.length > 0) {
-          opened[0] = await patchGgufHeaderBlob(opened[0]);
-        }
-        return invokeLoad(opened);
-      }
-      return invokeLoad(blobsOrModel);
     };
-    this.wllama.__ggufPatchHooked = true;
+    this.wllama.__loadHooked = true;
   }
 
   private async loadModelInternal(
-    modelKey: ModelKey,
     onProgress?: ProgressCallback,
     callerSignal?: AbortSignal,
     callerKnownCached?: boolean,
-    saved?: SavedDownload
+    savedBytes?: number
   ): Promise<void> {
-    const config = MODEL_CONFIGS[modelKey];
-    if (!config) throw new Error(`Unknown model key: ${modelKey}`);
-
     const localLoadController = new AbortController();
     this.loadAbortController = localLoadController;
-    this.pendingLoadConfig = config;
     this.loadProgressListeners.clear();
     if (onProgress) {
       this.loadProgressListeners.add(onProgress);
@@ -644,12 +557,12 @@ export class ModelRunner {
       let knownCached =
         callerKnownCached !== undefined
           ? callerKnownCached
-          : this.cachedModelStatus[modelKey] === true;
+          : this.isKnownCached;
       if (isWindows && !knownCached) {
-        const opfsCached = await probeModelCachedInOpfs(modelKey).catch(() => null);
+        const opfsCached = await probeModelCachedInOpfs().catch(() => null);
         if (opfsCached === true) {
           knownCached = true;
-          this.cachedModelStatus[modelKey] = true;
+          this.isKnownCached = true;
         }
       }
       if (localLoadController.signal.aborted) {
@@ -660,13 +573,13 @@ export class ModelRunner {
         phase: knownCached ? 'loading' : 'downloading',
         percent: 0,
         loadedBytes: 0,
-        totalBytes: config.approxSizeMB * 1024 * 1024,
+        totalBytes: MODEL.approxSizeMB * 1024 * 1024,
         message: knownCached
-          ? `Loading local ${config.name} weights...`
-          : `Connecting to Hugging Face for ${config.name}...`,
+          ? `Loading local ${MODEL.name} weights...`
+          : `Connecting to Hugging Face for ${MODEL.name}...`,
       });
 
-      // Unload existing model if different (on Windows, full worker teardown + NTFS settle;
+      // Unload the model that is still there (on Windows, full worker teardown + NTFS settle;
       // on Linux/Ubuntu, preserve exact unloadModel/exit cleanup semantics and single-microtask hop).
       if (this.wllama) {
         if (isWindows) {
@@ -675,7 +588,7 @@ export class ModelRunner {
           const prevWllama = this.wllama;
           this.isLoaded = false;
           this.usingWebGpu = false;
-          this.currentModelKey = null;
+          this.loadedByRunner = false;
           try {
             if (typeof prevWllama.unloadModel === 'function') {
               await prevWllama.unloadModel();
@@ -698,8 +611,8 @@ export class ModelRunner {
         }
       }
 
-      const progressCallback = createDownloadProgress(config, saved, (p) => this.emitLoadProgress(p));
-      const isModelForcedCpu = !this.webGpuUserEnabled || this.cpuFallbackModels.has(modelKey);
+      const progressCallback = createDownloadProgress(MODEL.approxSizeMB, savedBytes ?? 0, (p) => this.emitLoadProgress(p));
+      const isModelForcedCpu = !this.webGpuUserEnabled || this.hasGpuFailed;
       const hasGpuApi =
         !isModelForcedCpu &&
         typeof navigator !== 'undefined' &&
@@ -718,7 +631,6 @@ export class ModelRunner {
           (hw.maxBufferSize === undefined || hw.maxBufferSize >= 256 * 1024 * 1024) &&
           !isModelForcedCpu
       );
-      const modelUrl = config.url || (Array.isArray(config.shards) ? config.shards[0] : config.shards);
 
       const runLoadAttempt = async (useWebGpu: boolean): Promise<void> => {
         this.reachedModelInit = false;
@@ -729,7 +641,7 @@ export class ModelRunner {
         const settings = chooseLoadSettings(hw, useWebGpu, isWindows);
         this.activeThreads = settings.n_threads;
 
-        this.hookLoadModel(config);
+        this.hookLoadModel();
 
         if (typeof this.wllama?.loadModel !== 'function') {
           // Test mocks without a separate loadModel hook invoke loadModelFromUrl directly
@@ -737,12 +649,12 @@ export class ModelRunner {
         }
 
         const runUrlLoad = () =>
-          this.wllama.loadModelFromUrl(modelUrl, {
+          this.wllama.loadModelFromUrl(MODEL.url, {
             progressCallback,
             signal: localLoadController.signal,
             ...settings,
             retries: 5,
-            n_ctx: config.nCtx ?? 1536,
+            n_ctx: MODEL.nCtx ?? 1536,
             n_parallel: 1,
             cache_idle_slots: true,
             reasoning: false,
@@ -777,7 +689,7 @@ export class ModelRunner {
               phase: knownCached ? 'loading' : 'downloading',
               percent: 0,
               loadedBytes: 0,
-              totalBytes: config.approxSizeMB * 1024 * 1024,
+              totalBytes: MODEL.approxSizeMB * 1024 * 1024,
               message: 'Waiting for another Second window to finish with the model files...',
             });
           },
@@ -803,7 +715,7 @@ export class ModelRunner {
           const nVocab = meta?.hparams?.nVocab ?? 0;
           if (nLayer <= 0 || nVocab <= 0) {
             throw new Error(
-              `Failed to initialize ${config.name} in runtime (nLayer=${nLayer}, nVocab=${nVocab}).`
+              `Failed to initialize ${MODEL.name} in runtime (nLayer=${nLayer}, nVocab=${nVocab}).`
             );
           }
         }
@@ -826,7 +738,7 @@ export class ModelRunner {
             throw webGpuErr;
           }
           console.warn('[ModelRunner] WebGPU load failed. Falling back to CPU runtime:', webGpuErr);
-          this.markGpuFailed(modelKey, String(webGpuErr?.message || webGpuErr || 'WebGPU load failed'));
+          this.markGpuFailed(String(webGpuErr?.message || webGpuErr || 'WebGPU load failed'));
           await this.teardownWllama();
           if (localLoadController.signal.aborted) {
             throw new Error('Model loading aborted');
@@ -846,20 +758,20 @@ export class ModelRunner {
         this.usingWebGpu = false;
       }
 
-      this.currentModelKey = modelKey;
+      this.loadedByRunner = true;
       this.isLoaded = true;
       this.hasProducedToken = false;
-      this.cachedModelStatus[modelKey] = true;
+      this.isKnownCached = true;
 
       this.emitLoadProgress({
         phase: 'ready',
         percent: 100,
         loadedBytes: 0,
         totalBytes: 0,
-        message: `${config.name} loaded and ready.`,
+        message: `${MODEL.name} loaded and ready.`,
       });
     } catch (err) {
-      delete this.cachedModelStatus[modelKey];
+      this.isKnownCached = false;
       await this.teardownWllama();
       throw err;
     } finally {
@@ -889,7 +801,6 @@ export class ModelRunner {
       throw new Error('Model is not loaded. Please download or load the model first.');
     }
 
-    const initialModelKey = this.currentModelKey;
     let prevGenPromise = this.activeGenPromise;
     if (this.isGenerating) {
       this.stop();
@@ -908,10 +819,9 @@ export class ModelRunner {
     const allGensSettled = Promise.all([prevGenPromise, thisGenPromise]).then(() => {});
     this.activeGenPromise = allGensSettled;
 
-    const activeConfig = this.currentModelKey ? MODEL_CONFIGS[this.currentModelKey] : undefined;
-    const preferAutoChatTemplate = activeConfig?.chatFormat === 'auto';
+    const preferAutoChatTemplate = MODEL.chatFormat === 'auto';
     const resolvedStopTokens =
-      activeConfig?.stopTokens ?? (preferAutoChatTemplate ? undefined : DEFAULT_STOP_TOKENS);
+      MODEL.stopTokens ?? (preferAutoChatTemplate ? undefined : DEFAULT_STOP_TOKENS);
     const output = new TokenStream({
       stopTokens: resolvedStopTokens?.filter(Boolean) ?? [],
       backend: () => (this.usingWebGpu ? 'webgpu' : 'cpu'),
@@ -983,13 +893,7 @@ export class ModelRunner {
         waitedPrev = true;
         await waitForPromiseOrAbort(prevToWait);
         if (!this.isLoaded || !this.wllama) {
-          const modelToRecover = this.currentModelKey ?? initialModelKey;
-          if (!modelToRecover) {
-            throw new Error(
-              'The WebGPU worker stopped responding and was reset. Click Explain move to retry.'
-            );
-          }
-          await this.loadModel(modelToRecover, undefined, {
+          await this.loadModel(undefined, {
             knownCached: true,
             signal: localController.signal,
           });
@@ -1060,9 +964,8 @@ export class ModelRunner {
             onChunkActivity = listener;
           },
           onWedged: async () => {
-            const wedgedModel = this.currentModelKey ?? initialModelKey;
-            if (this.usingWebGpu && wedgedModel) {
-              this.markGpuFailed(wedgedModel, 'The WebGPU worker stopped responding after cancel.');
+            if (this.usingWebGpu) {
+              this.markGpuFailed('The WebGPU worker stopped responding after cancel.');
             }
             await this.teardownWllama();
           },
@@ -1092,19 +995,17 @@ export class ModelRunner {
       let handledMidStreamGpu = false;
       if (
         this.usingWebGpu &&
-        this.currentModelKey &&
-        !this.cpuFallbackModels.has(this.currentModelKey) &&
+        !this.hasGpuFailed &&
         !output.hasReceived &&
         !isUserAbort
       ) {
-        const modelToReload = this.currentModelKey;
         console.warn('[ModelRunner] WebGPU inference failed. Falling back to CPU runtime:', err);
-        this.markGpuFailed(modelToReload, String(err?.message || err || 'WebGPU inference failed'));
+        this.markGpuFailed(String(err?.message || err || 'WebGPU inference failed'));
         try {
           await this.teardownWllama();
           // Route through loadModel() so loadPromise serialization protects against concurrent
           // loadModel() / deleteModelCache() calls during the ~1–3s CPU fallback reload.
-          await this.loadModel(modelToReload, undefined, {
+          await this.loadModel(undefined, {
             forceReload: true,
             signal: localController.signal,
           });
@@ -1116,7 +1017,6 @@ export class ModelRunner {
         }
       } else if (
         this.usingWebGpu &&
-        this.currentModelKey &&
         !isUserAbort &&
         isGpuFailureError(err)
       ) {
@@ -1124,7 +1024,7 @@ export class ModelRunner {
         // WebGPU worker immediately so the next click reloads cleanly on CPU WASM.
         handledMidStreamGpu = true;
         const rawReason = String(err?.message || err || 'WebGPU failed during generation');
-        this.markGpuFailed(this.currentModelKey, rawReason);
+        this.markGpuFailed(rawReason);
         await this.teardownWllama();
         activeErr = new Error(
           `WebGPU error during generation (${rawReason}). Switched to CPU mode; click Explain move to retry.`
@@ -1169,7 +1069,7 @@ export class ModelRunner {
 
   /** Frees the memory of the model. Its files stay, so the next load needs no download. */
   public async unloadModel(): Promise<void> {
-    if (!this.currentModelKey || this.loadPromise || this.activeGenPromise) return;
+    if (!this.loadedByRunner || this.loadPromise || this.activeGenPromise) return;
     const unloading = this.teardownWllama();
     // A load that starts now waits until the old one is gone
     this.loadPromise = unloading;
@@ -1183,7 +1083,7 @@ export class ModelRunner {
   public async deleteModelCache(): Promise<void> {
     this.stop();
     this.abortLoad();
-    this.cachedModelStatus = {};
+    this.isKnownCached = false;
     if (this.activeGenPromise) {
       try {
         if (this.wedgedWaitTimeoutMs > 0) {

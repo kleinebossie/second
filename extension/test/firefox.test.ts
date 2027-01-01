@@ -163,7 +163,7 @@ describe('Firefox sidebar', () => {
   it('does not name Chrome or Edge in error messages', () => {
     stubUserAgent(FIREFOX_LINUX_UA);
     for (const raw of ['QuotaExceededError', 'CompileError: relaxed simd']) {
-      expect(formatFriendlyError(raw, 'load').message).not.toMatch(/Chrome|Edge|Incognito/);
+      expect(formatFriendlyError(raw, 'load')).not.toMatch(/Chrome|Edge|Incognito/);
     }
   });
 });

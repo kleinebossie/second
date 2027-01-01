@@ -31,4 +31,4 @@ npm pack stockfish@18.0.8 && tar -xzf stockfish-18.0.8.tgz
 sha256sum package/bin/stockfish-18-lite* extension/public/engine/*
 ```
 
-The add-on for Firefox contains only the single-threaded files. `opfs-header-patch-worker.js` is a small readable worker. It starts the packaged file without `eval` or `blob:` addresses.
+The add-on for Firefox contains only the single-threaded files.

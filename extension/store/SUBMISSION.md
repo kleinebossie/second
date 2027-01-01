@@ -37,13 +37,13 @@ Use this text in the Chrome Web Store **Privacy practices** tab:
 Copy these answers when the store form asks why `manifest.json` requests each permission:
 
 - **`sidePanel`:** Opens the side panel interface next to the chess board.
-- **`storage`:** Saves local user settings (model, Cloud Eval, board arrows, auto-explain), thumbs up/down ratings, game reviews, and the mistakes to practice again.
-- **`unlimitedStorage`:** Caches the ~510 MB `Second-1.2-0.8B` (or ~1.2 GB `Second-1.2-2B`) GGUF model weights in browser storage after explicit user consent.
+- **`storage`:** Saves local user settings (Cloud Eval, board arrows, auto-explain), thumbs up/down ratings, game reviews, and the mistakes to practice again.
+- **`unlimitedStorage`:** Caches the ~510 MB `Second-1.3-0.8B` GGUF model weights in browser storage after explicit user consent.
 - **`activeTab`:** Reads the URL of the active Lichess or Chess.com tab to confirm that the page is an analysis board, study, or finished game before unlocking.
 - **`scripting`:** Injects `content.js` and a page script (`lichessBridge.js` or `chesscomBridge.js`) into the open Lichess or Chess.com tab when the user opens the side panel. The page script reads the position on the board and steps through existing moves. It never plays a move.
 - **Host permission `https://lichess.org/*`:** Reads board moves from Lichess pages, verifies game completion via `/game/export/{id}`, and queries optional Lichess Cloud Eval.
 - **Optional host permission `https://www.chess.com/*`:** Requested only after the user clicks **Use Second on Chess.com**. Reads board moves from Chess.com pages, and asks `/callback/{live|daily}/game/{id}`, the address that the Chess.com board itself loads, if the open game has finished.
-- **Host permissions `https://huggingface.co/*`, `https://*.huggingface.co/*`, `https://*.hf.co/*`:** Downloads the `Second-1.2` GGUF model shards after user consent.
+- **Host permissions `https://huggingface.co/*`, `https://*.huggingface.co/*`, `https://*.hf.co/*`:** Downloads the `Second-1.3-0.8B` GGUF model file after user consent.
 
 ## 5. Privacy Practices (Data Use)
 

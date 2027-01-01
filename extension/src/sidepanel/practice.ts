@@ -344,7 +344,7 @@ const findReason = async (move: ReviewedMove, scores: MoveScores, signal: AbortS
 /** Why a try is bad. "Misses a rook" would give away what the user looks for, so then only what the try itself loses counts. */
 async function findRefutation(tried: ReviewedMove, scores: MoveScores, signal: AbortSignal): Promise<MoveReason | null> {
   const reason = await findReason(tried, scores, signal);
-  if (reason?.kind !== 'misses' && reason?.kind !== 'misses mate') return reason;
+  if (!reason || !['misses', 'misses mate', 'better'].includes(reason.kind)) return reason;
   return findMoveReason(tried, { ...scores.before, pvs: [] }, scores.after);
 }
 
@@ -377,7 +377,7 @@ async function revealAnswer(): Promise<void> {
     return;
   }
   // After "misses", the line starts with the answer again. What it threatens is new.
-  const isRepeat = (reason.kind === 'misses' || reason.kind === 'misses mate') && !reason.line.includes(', then ');
+  const isRepeat = ['misses', 'misses mate', 'better'].includes(reason.kind) && !reason.line.includes(', then ');
   const proof = isRepeat || !reason.line ? '.' : `: ${reason.line}`;
   show('answered', 'Best move:', [answer, `${labelOf(moment)} ${reason.text}${proof}`]);
 }

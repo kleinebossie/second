@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -12,7 +12,6 @@ import {
 
 const {
   mockIsModelLoaded,
-  mockGetCurrentModel,
   mockIsModelCached,
   mockLoadModel,
   mockAbortLoad,
@@ -35,17 +34,13 @@ const {
   }));
   return {
     mockIsModelLoaded: vi.fn(() => false),
-    mockGetCurrentModel: vi.fn(() => '2B'),
     mockIsModelCached: vi.fn(async () => false),
-    mockLoadModel: vi.fn(async (m?: string, _onProgress?: any, _opts?: any) => {
-      if (m) mockGetCurrentModel.mockReturnValue(m);
-    }),
+    mockLoadModel: vi.fn(async (_onProgress?: any, _opts?: any) => {}),
     mockAbortLoad: vi.fn(),
     mockCancelDownload: vi.fn(),
     mockGetRuntimeInfo: vi.fn(() => ({
       backend: 'webgpu' as const,
       threads: 4,
-      modelKey: '2B',
       loaded: false,
     })),
     mockGenerate: vi.fn(
@@ -89,19 +84,19 @@ const {
   };
 });
 
+const usualSearch = mockStockfishEvaluate.getMockImplementation()!;
+
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
   probeModelCachedInOpfs: vi.fn(async () => null),
   hasObsoleteModelFiles: vi.fn(async () => false),
   removeObsoleteModelFiles: vi.fn(async () => {}),
-  removeUnfinishedModelFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => {
   return {
     ModelRunner: class {
       isModelLoaded = mockIsModelLoaded;
-      getCurrentModel = mockGetCurrentModel;
       isModelCached = mockIsModelCached;
       loadModel = mockLoadModel;
       abortLoad = mockAbortLoad;
@@ -196,16 +191,12 @@ vi.mock('../src/storage/ratings.js', () => ({
 
 const mockLoadSettings = vi.fn(async (): Promise<any> => ({
   level: 'club',
-  modelSize: '2B',
-  modelSizeExplicit: true,
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
 }));
 const mockSaveSettings = vi.fn(async (partial: any) => ({
   level: 'club',
-  modelSize: '2B',
-  modelSizeExplicit: true,
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
@@ -217,7 +208,6 @@ vi.mock('../src/storage/settings.js', () => ({
   onSettingsSaved: (listener: any) => mockOnSettingsSaved(listener),
   DEFAULT_SETTINGS: {
     level: 'club',
-    modelSize: '0.8B',
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -226,16 +216,12 @@ vi.mock('../src/storage/settings.js', () => ({
   saveSettings: (p: any) => mockSaveSettings(p),
 }));
 
-// Most positions in this file do not fit their move, and the panel shows no text that it cannot check
-const unreadable = vi.hoisted(() => ({ isShown: true }));
-vi.mock('../src/core/claimGuard.js', async (load) => {
-  const real = await load<typeof import('../src/core/claimGuard.js')>();
-  return {
-    ...real,
-    createClaimGuard: (ctx: Parameters<typeof real.createClaimGuard>[0]) =>
-      real.createClaimGuard(ctx) ?? (unreadable.isShown ? { check: (text: string) => ({ text, dropped: [], reasons: [] }) } : null),
-  };
-});
+// These tests are about the panel, so the texts are fixed
+vi.mock('../src/core/openingSentence.js', async (load) => (await import('./helpers/plainTexts.js')).plainOpening(await load()));
+vi.mock('../src/core/positionText.js', async (load) => (await import('./helpers/plainTexts.js')).plainPosition(await load()));
+vi.mock('../src/core/walkthrough.js', async (load) => (await import('./helpers/plainTexts.js')).plainWalks(await load()));
+vi.mock('../src/core/coachNotes.js', async (load) => (await import('./helpers/plainTexts.js')).plainNotes(await load()));
+vi.mock('../src/core/coachCheck.js', async (load) => (await import('./helpers/plainTexts.js')).plainCheck(await load()));
 
 import { initSidepanel } from '../src/sidepanel/main.js';
 import { clearExplanationCache } from '../src/storage/explanationCache.js';
@@ -246,10 +232,10 @@ import {
   getReviewUrl,
 } from '../src/sidepanel/sharing.js';
 
-import { buildEngineBrief } from '../src/sidepanel/engineBrief.js';
+import { runExplanation } from '../src/sidepanel/explain.js';
 import { panel } from '../src/sidepanel/state.js';
 import { resolveMoveContext } from '../src/core/moveResolution.js';
-import { classifyMoveVerdict } from '../src/core/analysisInsights.js';
+import { CODE_NEXT, CODE_TEXT, plainTexts } from './helpers/plainTexts.js';
 
 const sidepanelHtml = fs.readFileSync(
   path.resolve(__dirname, '../sidepanel.html'),
@@ -261,14 +247,10 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   let onActivatedListeners: Array<(info: any) => void> = [];
   let tabResponse: any = null;
 
-  // The panel loads this module with the first explanation. Load it now, so the short waits below measure only the panel.
-  beforeAll(async () => {
-    await import('../src/core/claimGuard.js');
-  });
-
   beforeEach(async () => {
     await clearExplanationCache();
     vi.clearAllMocks();
+    mockStockfishEvaluate.mockImplementation(usualSearch);
     mockSfCache.clear();
     mockCheckHardware.mockResolvedValue({
       webAssemblySupported: true,
@@ -277,10 +259,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       isWeakDevice: false,
     });
     mockIsModelLoaded.mockReturnValue(false);
-    mockGetCurrentModel.mockReturnValue('2B');
     mockIsModelCached.mockResolvedValue(false);
     messageListeners = [];
     onActivatedListeners = [];
+    Object.assign(panel, { hasOldModel: false });
+    vi.mocked((await import('../src/runtime/modelMetadata.js')).hasObsoleteModelFiles).mockResolvedValue(false);
     tabResponse = {
       url: 'https://lichess.org/analysis',
       pageType: 'analysis',
@@ -347,19 +330,21 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockIsModelLoaded.mockReturnValue(false);
     mockIsModelCached.mockResolvedValue(false);
 
-    const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
-    btnExplain.click();
-    await new Promise((r) => setTimeout(r, 30));
+    const output = document.getElementById('output-text')!;
+    document.getElementById('btn-explain-move')!.click();
+    await vi.waitFor(() => expect(output.textContent).toBe(CODE_TEXT));
+    expect(document.activeElement?.id).not.toBe('btn-download-model');
+
+    // Only a new text needs the model. The one on screen stays.
+    document.getElementById('btn-regenerate')!.click();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('btn-download-model'));
 
     // Must NOT call loadModel without user clicking Download Model
     expect(mockLoadModel).not.toHaveBeenCalled();
-    expect(document.getElementById('status-indicator')!.textContent).toBe('No model');
-    expect(document.getElementById('model-banner-desc')!.textContent).toContain('~1.2 GB download');
-    // The user lands on the next step, and is told what happens after it
-    expect(document.activeElement?.id).toBe('btn-download-model');
-    expect(document.getElementById('sr-announcer')!.textContent).toBe(
-      'Download the model above, and Second will explain this move.'
-    );
+    expect(output.textContent).toBe(CODE_TEXT);
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Ready');
+    expect(document.getElementById('model-banner-desc')!.textContent).toContain('~510 MB download');
+    expect(document.getElementById('sr-announcer')!.textContent).toBe('Download the model above to get a new text.');
   });
 
   it('offers an update instead of a first download when a model of an older version is on disk', async () => {
@@ -369,10 +354,12 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockIsModelCached.mockResolvedValue(false);
     try {
       document.getElementById('btn-explain-move')!.click();
+      await vi.waitFor(() => expect((document.getElementById('btn-regenerate') as HTMLButtonElement).disabled).toBe(false));
+      document.getElementById('btn-regenerate')!.click();
       await vi.waitFor(() =>
         expect(document.getElementById('model-banner-title')!.textContent).toBe('Update the AI model')
       );
-      expect(document.getElementById('model-banner-desc')!.textContent).toContain('~1.2 GB download');
+      expect(document.getElementById('model-banner-desc')!.textContent).toContain('~510 MB download');
       expect(mockLoadModel).not.toHaveBeenCalled();
     } finally {
       vi.mocked(hasObsoleteModelFiles).mockResolvedValue(false);
@@ -401,7 +388,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(document.getElementById('status-indicator')!.textContent).toBe('Locked');
   });
 
-  it('streams highlighted commentary, sets verdict, enables ratings with generating model, and invalidates on move change', async () => {
+  it('shows highlighted commentary, sets verdict, enables ratings with generating model, and invalidates on move change', async () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
 
@@ -423,7 +410,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(btnUp.disabled).toBe(false);
     expect(btnLonger.disabled).toBe(false);
 
-    // Navigating to a new move resets rating state and keeps the 2B model badge
+    // Navigating to a new move resets rating state and the buttons
     for (const listener of messageListeners) {
       listener({
         type: 'PAGE_STATE_UPDATE',
@@ -467,13 +454,13 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(document.activeElement).toBe(btnOpen);
   });
 
-  it('says so when the model gives no text', async () => {
+  it('shows the text from code when the model gives no text', async () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
-    mockGenerate.mockResolvedValueOnce({ text: '' });
+    for (let i = 0; i < 4; i++) mockGenerate.mockResolvedValueOnce({ text: '' });
     document.getElementById('btn-explain-move')!.click();
     const text = () => document.getElementById('output-text')!.textContent;
-    await vi.waitFor(() => expect(text()).toContain('no usable text'));
+    await vi.waitFor(() => expect(text()).toBe(CODE_TEXT));
     expect(document.getElementById('status-indicator')!.textContent).toBe('Ready');
   });
 
@@ -490,7 +477,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     btnExplain.click();
     await new Promise((r) => setTimeout(r, 20));
 
-    expect(document.getElementById('status-indicator')!.textContent).toBe('Streaming...');
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Writing...');
 
     // User navigates away while generation is in flight
     for (const listener of messageListeners) {
@@ -608,7 +595,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     let rejectDownload: (err: Error) => void = () => {};
     mockLoadModel.mockImplementationOnce(
-      (_m: any, onProgress: any) =>
+      (onProgress: any) =>
         new Promise((_resolve, reject) => {
           onProgress({ phase: 'downloading', percent: 43, loadedBytes: 45 * 1048576, totalBytes: 100 * 1048576, message: '45% downloaded' });
           rejectDownload = reject;
@@ -877,24 +864,24 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
 
-    // 1. Short -> 256
+    // 1. Short -> 100
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
     btnExplain.click();
     await new Promise((r) => setTimeout(r, 30));
     expect(mockGenerate).toHaveBeenLastCalledWith(
       expect.any(String),
       expect.any(Function),
-      expect.objectContaining({ maxTokens: 256 })
+      expect.objectContaining({ maxTokens: 100 })
     );
 
-    // 2. Long -> 450
+    // 2. The part after it -> 140
     const btnLonger = document.getElementById('btn-more-detail') as HTMLButtonElement;
     btnLonger.click();
     await new Promise((r) => setTimeout(r, 30));
     expect(mockGenerate).toHaveBeenLastCalledWith(
       expect.any(String),
       expect.any(Function),
-      expect.objectContaining({ maxTokens: 450 })
+      expect.objectContaining({ maxTokens: 140 })
     );
   });
 
@@ -963,7 +950,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(document.getElementById('selected-move-pill')!.textContent).toBe('Position, White to move');
     expect(btnExplain.disabled).toBe(false);
     expect(btnExplain.textContent).toContain('Explain position');
-    expect(document.getElementById('status-indicator')!.textContent).toBe('No model');
+    expect(document.getElementById('status-indicator')!.textContent).toBe('Ready');
     expect(document.getElementById('output-text')!.textContent).toContain('Explain position');
 
     // Selecting a move switches back to Explain Move
@@ -1044,40 +1031,19 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect((document.getElementById('btn-rate-up') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('auto-selects 0.8B on weak devices, offers 0.8B switch when 2B is chosen, and disables download when WebAssembly is unsupported', async () => {
+  it('says nothing about a weak device, and disables the download when WebAssembly is unsupported', async () => {
     mockCheckHardware.mockResolvedValueOnce({
       webAssemblySupported: true,
       webGpuSupported: false,
       adapterInfo: '',
       isWeakDevice: true,
     });
-    mockLoadSettings.mockResolvedValueOnce({
-      level: 'club',
-      modelSize: '2B',
-      cloudEval: true,
-      autoExplain: false,
-      showBoardArrows: true,
-    });
 
     document.documentElement.innerHTML = sidepanelHtml;
     await initSidepanel();
     await new Promise((r) => setTimeout(r, 20));
-
-    const deviceNote = document.getElementById('model-banner-device-note')!;
-    const btnSwitch = document.getElementById('btn-switch-08b') as HTMLButtonElement;
-    const settingModel = document.getElementById('setting-model') as HTMLSelectElement;
-    expect(deviceNote.style.display).toBe('flex');
-    expect(deviceNote.textContent).toContain('0.8B');
-    expect(settingModel.value).toBe('0.8B');
-    expect(btnSwitch.style.display).toBe('none');
-    expect(Array.from(settingModel.options).map((o) => o.value)).toEqual(['0.8B', '2B']);
-
-    // Explicitly switching back to 2B on a weak device surfaces the "Use 0.8B" quick switch
-    settingModel.value = '2B';
-    settingModel.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(btnSwitch.style.display).toBe('inline-flex');
-    expect(deviceNote.textContent).toContain('recommended');
+    expect(document.getElementById('model-banner-device-note')!.style.display).toBe('none');
+    expect((document.getElementById('btn-download-model') as HTMLButtonElement).disabled).toBe(false);
 
     // Unsupported WebAssembly disables download and shows error note
     mockCheckHardware.mockResolvedValueOnce({
@@ -1098,93 +1064,45 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(btnDownload.disabled).toBe(true);
   });
 
-  describe('inherited default model reconciliation (v1.1.2)', () => {
-    const boot = async (settings: Record<string, unknown>, cached: string[], old: string[] = []) => {
-      mockSaveSettings.mockClear();
-      const { hasObsoleteModelFiles } = await import('../src/runtime/modelMetadata.js');
-      vi.mocked(hasObsoleteModelFiles).mockImplementation(async (size) => (size ? old.includes(size) : old.length > 0));
-      mockLoadSettings.mockResolvedValueOnce({
-        level: 'club',
-        cloudEval: true,
-        autoExplain: false,
-        showBoardArrows: true,
-        ...settings,
-      } as any);
-      mockIsModelCached.mockImplementation((async (key: string) => cached.includes(key)) as any);
+  it.each(['2B', '0.8B'])('starts with the settings and the old %s file of version 1.2, and offers the new model', async (modelSize) => {
+    const { hasObsoleteModelFiles } = await import('../src/runtime/modelMetadata.js');
+    vi.mocked(hasObsoleteModelFiles).mockResolvedValue(true);
+    mockIsModelLoaded.mockReturnValue(false);
+    mockIsModelCached.mockResolvedValue(false);
+    mockSaveSettings.mockClear();
+    mockLoadSettings.mockResolvedValueOnce({
+      level: 'beginner',
+      modelSize,
+      modelSizeExplicit: true,
+      cloudEval: true,
+      autoExplain: false,
+      showBoardArrows: true,
+    } as any);
+    try {
       document.documentElement.innerHTML = sidepanelHtml;
       await initSidepanel();
-      await new Promise((r) => setTimeout(r, 20));
-      return (document.getElementById('setting-model') as HTMLSelectElement).value;
-    };
-
-    it.each([
-      ['fresh install stays on 0.8B', { modelSize: '0.8B' }, [], '0.8B', false],
-      ['inherited 2B without weights moves to 0.8B', { modelSize: '2B' }, [], '0.8B', true],
-      ['inherited 2B with only 0.8B weights moves to 0.8B', { modelSize: '2B' }, ['0.8B'], '0.8B', true],
-      ['inherited 2B with weights stays on 2B', { modelSize: '2B' }, ['2B'], '2B', false],
-      ['unsaved settings with only 2B weights keep 2B', { modelSize: '0.8B' }, ['2B'], '2B', true],
-      ['0.8B wins when both are cached', { modelSize: '0.8B' }, ['2B', '0.8B'], '0.8B', false],
-      ['explicit 2B is never changed', { modelSize: '2B', modelSizeExplicit: true }, [], '2B', false],
-      ['explicit 0.8B is never changed', { modelSize: '0.8B', modelSizeExplicit: true }, ['2B'], '0.8B', false],
-    ])('%s', async (_name, settings, cached, expected, saves) => {
-      expect(await boot(settings, cached)).toBe(expected);
-      if (saves) {
-        expect(mockSaveSettings).toHaveBeenCalledWith({ modelSize: expected });
-      } else {
-        expect(mockSaveSettings).not.toHaveBeenCalled();
-      }
-    });
-
-    it.each([
-      ['the old 2B: offers the new 2B', { modelSize: '2B' }, [], ['2B'], '2B'],
-      ['the old 2B, and settings that were never saved', { modelSize: '0.8B' }, [], ['2B'], '2B'],
-      ['both old models, on 2B', { modelSize: '2B' }, [], ['0.8B', '2B'], '2B'],
-      ['both old models, on 0.8B', { modelSize: '0.8B' }, [], ['0.8B', '2B'], '0.8B'],
-      ['the old 0.8B', { modelSize: '0.8B' }, [], ['0.8B'], '0.8B'],
-      ['the new 0.8B already', { modelSize: '0.8B' }, ['0.8B'], ['2B'], '0.8B'],
-    ])('after an update to a new model, with %s', async (_name, settings, cached, old, expected) => {
-      expect(await boot(settings, cached, old)).toBe(expected);
-    });
-
-    it('remembers the size once a download starts, also when it fails', async () => {
-      await boot({ modelSize: '2B' }, [], ['2B']);
-      mockLoadModel.mockRejectedValueOnce(new Error('Failed to fetch https://huggingface.co/x.gguf: HTTP 503'));
-      document.getElementById('btn-download-model')!.click();
-      await vi.waitFor(() => expect(document.getElementById('btn-download-model')!.textContent).toBe('Retry'));
-      expect(mockSaveSettings).toHaveBeenCalledWith({ modelSize: '2B', modelSizeExplicit: true });
-      const shown = document.getElementById('download-progress-text')!.textContent;
-      expect(shown).toContain('HTTP 503');
-      expect(shown).not.toContain('Check your internet connection');
-    });
-
-    it('does not override a model picked while the cache probe is running', async () => {
-      let releaseProbe!: (cached: boolean) => void;
-      mockSaveSettings.mockClear();
-      mockLoadSettings.mockResolvedValueOnce({
-        level: 'club',
-        modelSize: '2B',
-        cloudEval: true,
-        autoExplain: false,
-        showBoardArrows: true,
-      } as any);
-      mockIsModelCached.mockImplementation(
-        () => new Promise<boolean>((resolve) => { releaseProbe = resolve; })
+      await vi.waitFor(() =>
+        expect(document.getElementById('model-banner-title')!.textContent).toBe('Update the AI model')
       );
-      document.documentElement.innerHTML = sidepanelHtml;
-      const booting = initSidepanel();
-      await vi.waitFor(() => expect(releaseProbe).toBeTypeOf('function'));
+      expect(document.getElementById('model-banner')!.style.display).toBe('flex');
+      expect(document.getElementById('setting-model')).toBeNull();
+      expect(mockSaveSettings).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(hasObsoleteModelFiles).mockResolvedValue(false);
+    }
+  });
 
-      const settingModel = document.getElementById('setting-model') as HTMLSelectElement;
-      settingModel.value = '2B';
-      settingModel.dispatchEvent(new Event('change'));
-      await new Promise((r) => setTimeout(r, 10));
-      mockIsModelCached.mockResolvedValue(false);
-      releaseProbe(false);
-      await booting;
-
-      expect(settingModel.value).toBe('2B');
-      expect(mockSaveSettings).not.toHaveBeenCalledWith({ modelSize: '0.8B' });
-    });
+  it('shows the HTTP error of a failed download, not a connection hint', async () => {
+    mockIsModelLoaded.mockReturnValue(false);
+    mockIsModelCached.mockResolvedValue(false);
+    document.documentElement.innerHTML = sidepanelHtml;
+    await initSidepanel();
+    mockLoadModel.mockRejectedValueOnce(new Error('Failed to fetch https://huggingface.co/x.gguf: HTTP 503'));
+    document.getElementById('btn-download-model')!.click();
+    await vi.waitFor(() => expect(document.getElementById('btn-download-model')!.textContent).toBe('Retry'));
+    const shown = document.getElementById('download-progress-text')!.textContent;
+    expect(shown).toContain('HTTP 503');
+    expect(shown).not.toContain('Check your internet connection');
   });
 
   it('sets Retry state on failure, handles empty ratings export, and locks when tab URL is undefined', async () => {
@@ -1261,7 +1179,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(btnDownload.textContent).toBe('Retry');
   });
 
-  it('loads cached model in parallel with Stockfish (multiPv: 1) and preserves finalized <p> nodes while streaming', async () => {
+  it('loads cached model in parallel with Stockfish (multiPv: 1)', async () => {
     mockIsModelLoaded.mockReturnValue(false);
     mockIsModelCached.mockResolvedValue(true);
 
@@ -1293,21 +1211,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         })
     );
 
-    let capturedFirstPara: Element | null = null;
-    mockGenerate.mockImplementationOnce(
-      async (_prompt?: string, onToken?: (t: string, r: boolean) => void) => {
-        onToken?.('First paragraph.', false);
-        onToken?.('\n\nSecond ', false);
-        await new Promise((r) => setTimeout(r, 25));
-        capturedFirstPara = document.querySelector('#output-text p.commentary-para');
-        onToken?.('paragraph.', false);
-        await new Promise((r) => setTimeout(r, 25));
-        const sameFirstPara = document.querySelector('#output-text p.commentary-para');
-        expect(sameFirstPara).toBe(capturedFirstPara);
-        return { text: 'First paragraph.\n\nSecond paragraph.' };
-      }
-    );
-
     const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
     btnExplain.click();
     await new Promise((r) => setTimeout(r, 15));
@@ -1321,7 +1224,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     );
 
     // Stockfish winning the race aborts pending Cloud Eval
-    resolveSf({ depth: 18, multipv: 3, pvs: [{ pv: ['e2e4'], scoreCp: 35 }] });
+    resolveSf({ depth: 18, multipv: 3, pvs: [{ moves: ['f1b5'], score: { type: 'cp', value: 35 } }] });
     await new Promise((r) => setTimeout(r, 10));
     expect(events).toContain('cloud_aborted');
 
@@ -1332,12 +1235,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       expect.any(String),
       expect.objectContaining({ multiPv: 1 })
     );
-    resolveSf({ depth: 18, multipv: 1, pvs: [{ pv: ['e7e5'], scoreCp: 30 }] });
+    resolveSf({ depth: 18, multipv: 1, pvs: [{ moves: ['a7a6'], score: { type: 'cp', value: 30 } }] });
     await new Promise((r) => setTimeout(r, 80));
 
     await vi.waitFor(() => expect(document.getElementById('status-indicator')!.textContent).toBe('Ready'));
-    expect(capturedFirstPara).not.toBeNull();
-    expect(document.querySelectorAll('#output-text p.commentary-para')).toHaveLength(2);
+    expect(document.getElementById('output-text')!.textContent).toContain('exposes f7');
   });
 
   it('prevents slower apiTask fallback from overwriting DOM-selected move in evaluateCurrentUrl', async () => {
@@ -1501,7 +1403,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('never shows the score from before a move as the score of that move', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
-    mockLoadSettings.mockResolvedValueOnce({ level: 'club', modelSize: '0.8B', cloudEval: false });
+    mockLoadSettings.mockResolvedValueOnce({ level: 'club', cloudEval: false });
     const finish: Array<() => void> = [];
     mockStockfishEvaluate.mockImplementation((fen: string) => {
       const value = fen.split(' ')[1] === 'w' ? 40 : 810; // the side to move tells the two positions apart
@@ -1523,7 +1425,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('speculatively pre-evaluates while idle, preserves Cloud Eval within 300ms window, keeps Cloud vs local caches isolated, and aborts warmup on lock', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('2B');
 
     const sfSignals: AbortSignal[] = [];
     mockStockfishEvaluate.mockImplementation((fen: string, opts?: any) => {
@@ -1565,7 +1466,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       if (opts?.signal) sfSignals.push(opts.signal);
       return new Promise(() => {});
     });
-    mockLoadSettings.mockResolvedValueOnce({ level: 'club', modelSize: '2B', cloudEval: false });
+    mockLoadSettings.mockResolvedValueOnce({ level: 'club', cloudEval: false });
     await initSidepanel();
     await new Promise((r) => setTimeout(r, 360));
     expect(sfSignals.length).toBe(1);
@@ -1599,7 +1500,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('survives a fast Stockfish failure in getPositionEvaluation when Cloud Eval succeeds', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('2B');
 
     mockStockfishEvaluate.mockRejectedValueOnce(new Error('Transient worker crash'));
     mockCloudGetEvaluation.mockImplementationOnce(
@@ -1632,8 +1532,9 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
   it('serves revisited move explanations instantaneously from session explanationCache without re-running inference', async () => {
     mockIsModelCached.mockResolvedValue(true);
+    // Cloud Eval is faster than Stockfish here
+    mockStockfishEvaluate.mockImplementation((_fen: string, opts?: any) => (opts?.multiPv === 1 ? Promise.resolve(null) : new Promise(() => {})) as any);
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('2B');
     mockCloudGetEvaluation.mockResolvedValue({
       fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
       pvs: [
@@ -1666,7 +1567,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
   it('launches parallel aux Stockfish on cloud miss and uses warm primary worker (not aux) after cloud hit on a blunder', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('2B');
 
     // Case 1: Cloud Eval hits for fenBefore, played move (b8c6) is NOT in top-3 PVs (blunder)
     // -> evalAfter must run on warm primary worker, NEVER cold-spawning evaluateAux
@@ -1831,31 +1731,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(mockGenerate).toHaveBeenCalledTimes(2);
   });
 
-  it('never shows a sentence that the board proves false, while streaming or after', async () => {
-    mockIsModelLoaded.mockReturnValue(true);
-    mockIsModelCached.mockResolvedValue(true);
-    const shown: string[] = [];
-    const output = document.getElementById('output-text')!;
-    const observer = new MutationObserver(() => shown.push(output.textContent ?? ''));
-    observer.observe(output, { childList: true, subtree: true, characterData: true });
-    const parts = ['The knight defends e5. ', 'White is up a queen. ', 'White continues to develop.'];
-    mockGenerate.mockImplementationOnce(async (_prompt?: string, onToken?: (t: string) => void) => {
-      for (const part of parts) {
-        onToken?.(part);
-        await new Promise((r) => setTimeout(r, 20));
-      }
-      return { text: parts.join('') };
-    });
-
-    document.getElementById('btn-explain-move')!.click();
-    await new Promise((r) => setTimeout(r, 200));
-    observer.disconnect();
-    expect(output.textContent).toContain('The knight defends e5.');
-    expect(output.textContent).toContain('White continues to develop.');
-    expect(shown.length).toBeGreaterThan(1);
-    expect(shown.join('\n')).not.toContain('up a queen');
-  });
-
   it('ignores the last page state of a closing tab, which Firefox sends without a tab', async () => {
     const listener = messageListeners[messageListeners.length - 1];
     const update = (gameId: string, isAllowed: boolean) => ({
@@ -1945,8 +1820,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
 
-    // Tailored welcome copy mentions the currently selected move when idle, and is honest without a model
-    expect(document.getElementById('output-text')!.textContent).toMatch(/Download the model to explain 2\.\.\. \S+\./);
+    // Tailored welcome copy mentions the currently selected move when idle
+    expect(document.getElementById('output-text')!.textContent).toMatch(/Explain 2\.\.\. \S+ with E/);
 
     const sentMessages: any[] = [];
     (globalThis as any).chrome.tabs.sendMessage = vi.fn(
@@ -2062,7 +1937,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(document.getElementById('eval-score-badge')!.textContent).toBe('+0.3');
   });
 
-  it('never leaves an orphaned streaming caret between paragraphs, swaps Copy icon to checkmark without green class, and resolves bare pawn move hover arrows', async () => {
+  it('swaps Copy icon to checkmark without green class, and resolves bare pawn move hover arrows', async () => {
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
 
@@ -2077,14 +1952,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       moveUci: 'd2d4',
     });
 
-    // Stream two paragraphs with a pause right after "\n\n" (reproduces the exact stuck-caret bug)
-    mockGenerate.mockImplementationOnce(async (_prompt?: string, onToken?: (t: string) => void) => {
-      onToken?.('The move d4 challenges the center. Placing a pawn on d4 invites the reply e4.\n\n');
-      await new Promise((r) => setTimeout(r, 20));
-      onToken?.('While Be2 is calm, d4 is a solid alternative.');
-      return {
-        text: 'The move d4 challenges the center. Placing a pawn on d4 invites the reply e4.\n\nWhile Be2 is calm, d4 is a solid alternative.',
-      };
+    mockGenerate.mockResolvedValueOnce({
+      text: 'The move d4 challenges the center. Placing a pawn on d4 invites the reply e4. While Be2 is calm, d4 is a solid alternative.',
     });
 
     const sentMessages: any[] = [];
@@ -2108,9 +1977,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
 
     (document.getElementById('btn-explain-move') as HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 80));
-
-    // Zero orphaned streaming carets anywhere in #output-text
-    expect(document.querySelectorAll('#output-text .streaming-caret').length).toBe(0);
 
     // Bare pawn move tokens resolved accurately: "The move d4" -> arrow d2->d4, "reply e4" -> arrow e5->e4, "on d4" -> square ring only
     const d4Move = document.querySelector<HTMLElement>('#output-text .tok-move[data-move="d4"]')!;
@@ -2181,21 +2047,18 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(cardNoLink).not.toContain('Explained locally with');
 
     const issueUrl = buildBadExplanationIssueUrl({
-      model: '2B',
       level: 'club',
       fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
       move: 'e5',
       text: 'Wrong move claim.',
     });
     expect(issueUrl).toContain('template=bad_explanation.yml');
-    expect(issueUrl).toContain('model=Second-1.2-2B');
+    expect(issueUrl).toContain('model=Second-1.3-0.8B');
 
     mockIsModelLoaded.mockReturnValue(true);
     mockIsModelCached.mockResolvedValue(true);
     mockLoadSettings.mockResolvedValueOnce({
       level: 'club',
-      modelSize: '2B',
-      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -2255,8 +2118,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const boot = async (count: number, shownAt: number[]) => {
       mockLoadSettings.mockResolvedValueOnce({
         level: 'club',
-        modelSize: '2B',
-        modelSizeExplicit: true,
         cloudEval: true,
         autoExplain: false,
         showBoardArrows: true,
@@ -2481,8 +2342,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     };
     const settings = (partial: any = {}) => ({
       level: 'club',
-      modelSize: '2B',
-      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -2550,7 +2409,10 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       mockGenerate.mockImplementationOnce(() => new Promise(() => {}));
       click('btn-more-detail');
       await settle();
-      expect(text('output-text')).toBe('Explaining...');
+      // The short text is on screen while the model writes the rest
+      expect(text('output-text')).toBe('Moving the knight develops a piece.');
+      expect(text('status-indicator')).toBe('Writing...');
+      expect(el('output-text').getAttribute('aria-busy')).toBe('true');
       click('btn-stop-generation');
       await settle();
       expect(text('output-text')).toContain('Moving the knight develops a piece.');
@@ -2594,11 +2456,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           expect(text('settings-feedback')).toBe('Save failed.');
           expect(toggle.checked, id).toBe(saved);
         }
-        const model = el('setting-model') as HTMLSelectElement;
-        model.value = '0.8B';
-        model.dispatchEvent(new Event('change'));
-        await settle();
-        expect(model.value).toBe('2B');
       } finally {
         mockSaveSettings.mockImplementation(async (partial: any) => settings(partial));
       }
@@ -2655,7 +2512,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     it('takes over a setting that another window saved', async () => {
       const saved = mockOnSettingsSaved.mock.lastCall![0];
       expect((el('setting-cloud-eval') as HTMLInputElement).checked).toBe(true);
-      saved({ level: 'club', modelSize: '2B', cloudEval: false, autoExplain: false, showBoardArrows: true });
+      saved({ level: 'club', cloudEval: false, autoExplain: false, showBoardArrows: true });
       expect((el('setting-cloud-eval') as HTMLInputElement).checked).toBe(false);
       mockCloudGetEvaluation.mockClear();
       click('btn-explain-move');
@@ -2667,7 +2524,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     it('uses the first Stockfish worker when the second one fails', async () => {
       await withEngine(async () => {
         const saved = mockOnSettingsSaved.mock.lastCall![0];
-        saved({ level: 'club', modelSize: '2B', cloudEval: false, autoExplain: false, showBoardArrows: true });
+        saved({ level: 'club', cloudEval: false, autoExplain: false, showBoardArrows: true });
         mockStockfishEvaluateAux.mockRejectedValueOnce(new Error('worker failed'));
         click('btn-explain-move');
         await settle(60);
@@ -2709,16 +2566,361 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       }
     });
 
-    it('shows no text that the claim check cannot read', async () => {
-      unreadable.isShown = false;
+    describe('text from code', () => {
+      const say = (words: string) => async (_p?: string, onTok?: (t: string) => void) => {
+        onTok?.(words);
+        return { text: words } as any;
+      };
+
+      beforeEach(async () => {
+        plainTexts.isOff = true;
+        const line = ['f1b5', 'a7a6', 'b5a4', 'g8f6'];
+        mockStockfishEvaluate.mockImplementation((async (fen: string) => ({ fen, depth: 18, pvs: [{ moves: fen === FEN ? line : line.slice(1), score: { type: 'cp', value: 30 } }] })) as any);
+        tabResponse = nextMove();
+        push(tabResponse);
+        await settle();
+        return () => {
+          plainTexts.isOff = false;
+        };
+      });
+
+      it('explains a move without the model, and lets the model write it once it is there', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
+        mockIsModelCached.mockResolvedValue(false);
+        click('btn-explain-move', 1);
+        await settle(60);
+        expect(text('output-text')).toMatch(/^Bb5 .*\.$/);
+        expect(mockGenerate).not.toHaveBeenCalled();
+
+        const words = 'White simply develops the bishop with Bb5.';
+        mockGenerate.mockImplementation(say(words));
+        mockLoadModel.mockResolvedValueOnce(undefined);
+        click('btn-download-model', 1);
+        mockIsModelLoaded.mockReturnValue(true);
+        mockIsModelCached.mockResolvedValue(true);
+        await settle(120);
+        expect(text('output-text')).toBe(words);
+      });
+
+      it('waits for a model that still starts, but not longer than five seconds', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
+        const words = 'White simply develops the bishop with Bb5.';
+        mockGenerate.mockImplementation(say(words));
+        vi.useFakeTimers();
+        try {
+          let start: () => void = () => {};
+          mockLoadModel.mockImplementation(() => new Promise<void>((resolve) => (start = resolve)));
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(4000);
+          expect(text('output-text')).not.toContain('develops');
+          await vi.advanceTimersByTimeAsync(2000);
+          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+          expect(mockGenerate).not.toHaveBeenCalled();
+          start();
+          mockIsModelLoaded.mockReturnValue(true);
+          await vi.advanceTimersByTimeAsync(100);
+          // The text from code was not saved, so the same move now gets the words of the model
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(500);
+          expect(text('output-text')).toBe(words);
+        } finally {
+          mockLoadModel.mockReset();
+          vi.useRealTimers();
+        }
+      });
+
+      it('writes short and longer texts before a model is downloaded, and lets the model write them later', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
+        mockIsModelCached.mockResolvedValue(false);
+        click('btn-explain-move', 1);
+        await settle(60);
+        const short = text('output-text');
+        expect(short).toMatch(/^Bb5 .*\.$/);
+        click('btn-more-detail', 1);
+        await settle(60);
+        expect(text('output-text').startsWith(short)).toBe(true);
+        expect(text('output-text').slice(short.length)).toMatch(/White .* with \S+\./);
+        expect(text('btn-more-detail')).toBe('Shorter');
+        expect(text('status-indicator')).toBe('Ready');
+        expect(mockLoadModel).not.toHaveBeenCalled();
+        expect(mockGenerate).not.toHaveBeenCalled();
+
+        // Neither text was saved
+        mockIsModelLoaded.mockReturnValue(true);
+        mockIsModelCached.mockResolvedValue(true);
+        const words = 'White simply develops the bishop with Bb5.';
+        mockGenerate.mockImplementation(say(words));
+        click('btn-more-detail', 1);
+        await settle(60);
+        expect(text('output-text')).toBe(words);
+      });
+
+      it('writes without the short searches when they take too long', async () => {
+        const usual = mockStockfishEvaluate.getMockImplementation() as any;
+        const isShort = (opts: any) => opts?.timeMs === 150;
+        mockStockfishEvaluate.mockImplementation(((fen: string, opts: any) => (isShort(opts) ? new Promise(() => {}) : usual(fen, opts))) as any);
+        mockIsModelLoaded.mockReturnValue(false);
+        mockIsModelCached.mockResolvedValue(false);
+        vi.useFakeTimers();
+        try {
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(2500);
+          expect(mockStockfishEvaluate.mock.calls.some(([, opts]: any) => isShort(opts))).toBe(true);
+          expect(text('output-text')).toBe('Analyzing...');
+          await vi.advanceTimersByTimeAsync(1000);
+          expect(text('output-text')).toMatch(/^Bb5 .*\.$/);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('does not wait for a model that hangs after eight seconds', async () => {
+        mockGenerate.mockImplementation(() => new Promise(() => {}));
+        vi.useFakeTimers();
+        try {
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(8500);
+          expect(mockStop).toHaveBeenCalled();
+          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('adds the next moves in a longer text, also when the words of the model do not fit', async () => {
+        mockGenerate.mockImplementation(say('White pins the queen with Bb5 and wins a rook.'));
+        click('btn-explain-move', 1);
+        await settle(60);
+        const short = text('output-text');
+        click('btn-more-detail', 1);
+        await settle(60);
+        expect(text('output-text').startsWith(short)).toBe(true);
+        expect(text('output-text').slice(short.length)).toMatch(/White .* with \S+\./);
+        expect(text('btn-more-detail')).toBe('Shorter');
+        expect(mockGenerate).toHaveBeenCalledTimes(8);
+      });
+
+      it('shows the words of the model when they match the notes, and keeps them in the longer text', async () => {
+        const words = 'White simply develops the bishop with Bb5.';
+        mockGenerate.mockImplementationOnce(say(words));
+        click('btn-explain-move', 1);
+        await settle(60);
+        expect(mockGenerate.mock.calls[0][0]).toContain('MAIN POINT: Bb5 develops the bishop.');
+        expect(text('output-text')).toBe(words);
+        const next = 'Black then hits the bishop on b5 with a6, and White moves it out of danger with Ba4.';
+        mockGenerate.mockImplementation(say(next));
+        click('btn-more-detail', 1);
+        await settle(60);
+        const [, prompt] = mockGenerate.mock.calls.map((call: any[]) => call[0]);
+        expect(prompt).toContain(`task: go_on\nWhite played Bb5, the best move.\nALREADY SAID: ${words}\nWHAT COMES NEXT: `);
+        expect(text('output-text')).toBe(`${words}${next}`);
+      });
+
+      it('tries four times after false texts, and then shows the text from code', async () => {
+        mockGenerate.mockImplementation(say('White pins the queen with Bb5 and wins a rook.'));
+        click('btn-explain-move', 1);
+        await settle(60);
+        expect(mockGenerate.mock.calls.map((call: any[]) => call[2].temperature)).toEqual([0, 0.7, 0.7, 0.7]);
+        expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+      });
+
+      it('shows the text from code when the model needs more than eight seconds', async () => {
+        vi.useFakeTimers();
+        try {
+          let end: (err: Error) => void = () => {};
+          mockGenerate.mockImplementationOnce(() => new Promise((_resolve, reject) => (end = reject)));
+          mockStop.mockImplementation(() => end(new Error('Generation aborted')));
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(7000);
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+          expect(text('output-text')).not.toContain('develops');
+          await vi.advanceTimersByTimeAsync(2000);
+          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+        } finally {
+          mockStop.mockReset();
+          vi.useRealTimers();
+        }
+      });
+
+      it('does not try again on a slow computer', async () => {
+        vi.useFakeTimers();
+        try {
+          const slow = say('White pins the queen with Bb5 and wins a rook.');
+          mockGenerate.mockImplementation((...args: any[]) => new Promise((resolve) => setTimeout(() => resolve((slow as any)(...args)), 4500)));
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(6000);
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('finds other words after Regenerate', async () => {
+        mockGenerate.mockImplementationOnce(say('White simply develops the bishop with Bb5.'));
+        click('btn-explain-move', 1);
+        await settle(60);
+        mockGenerate.mockImplementationOnce(say('With Bb5, White develops the bishop.'));
+        click('btn-regenerate', 1);
+        await settle(60);
+        expect(text('output-text')).toBe('With Bb5, White develops the bishop.');
+      });
+
+      it('keeps the text when Regenerate finds no better words', async () => {
+        mockGenerate.mockImplementationOnce(say('White simply develops the bishop with Bb5.'));
+        click('btn-explain-move', 1);
+        await settle(60);
+        mockGenerate.mockImplementation(say('White pins the queen with Bb5 and wins a rook.'));
+        click('btn-regenerate', 1);
+        await settle(60);
+        expect(mockGenerate).toHaveBeenCalledTimes(5);
+        expect(text('output-text')).toBe('White simply develops the bishop with Bb5.');
+        expect((el('btn-regenerate') as HTMLButtonElement).disabled).toBe(false);
+      });
+
+      it('explains a position without the model', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
+        vi.mocked(resolveMoveContext).mockImplementation(() => ({ fenBefore: FEN }) as any);
+        tabResponse = { ...nextMove(), selectedMoveSan: undefined, activePly: 0 };
+        push(tabResponse);
+        await settle(30);
+        click('btn-explain-move', 1);
+        await settle(60);
+        expect(text('output-text')).toMatch(/^The position is about equal\. The best /);
+        expect(mockGenerate).not.toHaveBeenCalled();
+      });
+    });
+
+    it('says so when the move cannot be read', async () => {
+      plainTexts.isOff = true; // White is to move here, and the move is one of Black
       try {
         click('btn-explain-move', 1);
-        await settle();
-        expect(mockGenerate).toHaveBeenCalled();
-        expect(text('output-text')).toContain('no usable text');
+        await vi.waitFor(() => expect(text('output-text')).toBe('There is nothing to explain here. Use the Stockfish result above.'));
+        expect(mockGenerate).not.toHaveBeenCalled();
+        expect(text('status-indicator')).toBe('Ready');
+        expect((el('btn-regenerate') as HTMLButtonElement).disabled).toBe(true);
       } finally {
-        unreadable.isShown = true;
+        plainTexts.isOff = false;
       }
+    });
+
+    describe('when the model fails', () => {
+      const GPU_ADVICE = 'The GPU driver stopped responding. Switched to CPU mode; click Explain move to retry.';
+      const parts = () => Array.from(el('output-text').children, (part) => part.textContent);
+
+      it('says what the reader can do, below the text from code', async () => {
+        mockGenerate.mockRejectedValueOnce(new Error('WebGPU error during generation (device lost). Switched to CPU mode.'));
+        click('btn-explain-move');
+        await settle(40);
+        expect(parts()).toEqual([CODE_TEXT, GPU_ADVICE]);
+        expect(panel.lastExplanation?.text).toBe(CODE_TEXT);
+        click('btn-explain-move');
+        await settle(40);
+        expect(parts()).toEqual(['Moving the knight develops a piece.']);
+      });
+
+      it('stays quiet about a problem that the reader cannot solve, except after Regenerate', async () => {
+        mockGenerate.mockRejectedValue(new Error('llama_decode failed'));
+        click('btn-explain-move');
+        await settle(40);
+        expect(parts()).toEqual([CODE_TEXT]);
+        click('btn-regenerate');
+        await settle(40);
+        expect(text('output-text')).toBe('Could not finish explanation: llama_decode failed');
+        expect(text('status-indicator')).toBe('Error');
+      });
+
+      it('finishes a longer text with code, and does not ask a broken model again', async () => {
+        click('btn-explain-move');
+        await settle(40);
+        mockGenerate.mockRejectedValueOnce(new Error('device lost'));
+        click('btn-more-detail');
+        await settle(40);
+        expect(parts()).toEqual(['Moving the knight develops a piece.', CODE_NEXT, GPU_ADVICE]);
+
+        push(nextMove());
+        tabResponse = nextMove();
+        await settle();
+        mockGenerate.mockClear();
+        mockGenerate.mockRejectedValueOnce(new Error('llama_decode failed'));
+        await runExplanation('long');
+        expect(mockGenerate).toHaveBeenCalledTimes(1);
+        expect(parts()).toEqual([CODE_TEXT, CODE_NEXT]);
+      });
+
+      it('tells about a model load that fails after the text is there', async () => {
+        mockIsModelLoaded.mockReturnValue(false);
+        vi.useFakeTimers();
+        try {
+          let fail: (err: Error) => void = () => {};
+          mockLoadModel.mockImplementationOnce((onProgress: any) => {
+            onProgress({ phase: 'loading', percent: 40 });
+            return new Promise((_resolve, reject) => (fail = reject));
+          });
+          click('btn-explain-move');
+          await vi.advanceTimersByTimeAsync(5500);
+          expect(parts()).toEqual([CODE_TEXT]);
+          fail(new Error('Aborted(OOM): Out of memory'));
+          await vi.advanceTimersByTimeAsync(10);
+          expect(parts()[1]).toContain('ran out of memory for the model');
+          expect(text('status-indicator')).toBe('Ready');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
+    describe('Stop and a new move', () => {
+      const never = () => new Promise<any>(() => {});
+      const hangSearches = (isHanging: (opts: any) => boolean) => {
+        mockStockfishEvaluate.mockImplementation(((fen: string, opts: any) => (isHanging(opts) ? never() : usualSearch(fen))) as any);
+      };
+      const stages: [string, string, () => void][] = [
+        ['the evaluation', 'btn-explain-move', () => hangSearches(() => true)],
+        ['the short searches', 'btn-explain-move', () => {
+          plainTexts.isOff = true;
+          hangSearches((opts) => opts?.timeMs === 150);
+        }],
+        ['the model load', 'btn-regenerate', () => {
+          mockIsModelLoaded.mockReturnValue(false);
+          mockLoadModel.mockImplementationOnce(never);
+        }],
+        ['the model', 'btn-regenerate', () => mockGenerate.mockImplementationOnce(never)],
+      ];
+
+      beforeEach(async () => {
+        mockCloudGetEvaluation.mockResolvedValue(null);
+        tabResponse = nextMove();
+        push(tabResponse);
+        // Regenerate needs a text on screen
+        click('btn-explain-move');
+        await settle(40);
+        return () => {
+          plainTexts.isOff = false;
+        };
+      });
+
+      it.each(stages)('end a run during %s', async (_stage, button, hang) => {
+        for (const end of [() => click('btn-stop-generation'), () => push({ ...nextMove(), selectedMoveSan: 'd4' })]) {
+          await clearExplanationCache();
+          hang();
+          click(button);
+          await settle(40);
+          expect(el('output-text').querySelector('.commentary-loading')).not.toBeNull();
+          expect(el('btn-stop-generation').style.display).toBe('inline-flex');
+          end();
+          expect(el('output-text').querySelector('.commentary-loading')).toBeNull();
+          expect((el('btn-explain-move') as HTMLButtonElement).disabled).toBe(false);
+
+          plainTexts.isOff = false;
+          mockStockfishEvaluate.mockImplementation(usualSearch);
+          mockIsModelLoaded.mockReturnValue(true);
+          push(tabResponse);
+          click('btn-explain-move');
+          await settle(40);
+          expect(text('output-text')).toBe('Moving the knight develops a piece.');
+        }
+      });
     });
 
     it('locks while the user plays in another tab, and opens again after that game', async () => {
@@ -2906,23 +3108,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       expect(text('status-indicator')).not.toBe('Loading model');
     });
 
-    it('keeps "Loading model" when the load of the previous model size ends', async () => {
-      mockIsModelLoaded.mockReturnValue(false);
-      const load = holdModelLoad();
-      await reopen();
-      const next = holdModelLoad();
-      const model = el('setting-model') as HTMLSelectElement;
-      model.value = '0.8B';
-      model.dispatchEvent(new Event('change'));
-      await settle();
-      load.reject(new Error('Model loading aborted'));
-      await settle();
-      expect(text('status-indicator')).toBe('Loading model');
-      next.resolve();
-      await settle();
-      expect(text('status-indicator')).toBe('Ready');
-    });
-
     it('tries a model that cannot load once, not on every move', async () => {
       mockIsModelLoaded.mockReturnValue(false);
       mockLoadModel.mockClear();
@@ -2983,19 +3168,21 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         expect(text('eval-score-badge')).toBe('+1.5');
       }));
 
-    it('still shows the evaluation, and the error, when the model fails to load', () =>
-      withEngine(async (hold) => {
+    it('still shows the evaluation and a text when the model fails to load, and the error after Regenerate', () =>
+      withEngine(async () => {
         mockIsModelLoaded.mockReturnValue(false);
-        mockLoadModel.mockImplementationOnce(async () => {
+        const failToLoad = async () => {
           await settle(60);
           throw new Error('out of memory');
-        });
-        const release = hold();
+        };
+        mockLoadModel.mockImplementationOnce(failToLoad).mockImplementationOnce(failToLoad);
         click('btn-explain-move');
-        await vi.waitFor(() => expect(text('eval-score-badge')).toBe('\u2026'));
-        release();
-        await settle(760);
-        expect(text('output-text')).toContain('ran out of memory');
+        await vi.waitFor(() => expect(text('output-text')).toContain('ran out of memory'), { timeout: 4000 });
+        expect(text('output-text')).toContain(CODE_TEXT);
+        expect(text('status-indicator')).toBe('Ready');
+        expect(text('eval-score-badge')).toBe('+1.5');
+        click('btn-regenerate');
+        await vi.waitFor(() => expect(text('output-text')).toContain('Could not finish explanation: The browser ran out of memory'));
         expect(text('status-indicator')).toBe('Error');
         expect(text('eval-score-badge')).toBe('+1.5');
       }));
@@ -3048,31 +3235,6 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       const drawn = send.mock.calls.filter((c: any) => c[1].type === 'HIGHLIGHT_BOARD').map((c: any) => JSON.stringify(c[1].payload.arrows));
       expect(drawn.length).toBeGreaterThan(0);
       for (const arrows of drawn) expect(arrows).not.toContain('b8');
-    });
-
-    it('redraws the streaming text only when it changes', async () => {
-      const full = 'The bishop leaves its first square and looks at the queenside right away. Black has several solid replies here.';
-      mockGenerate.mockImplementationOnce((async (_p: string, onToken: any) => {
-        for (const word of full.split(/(?= )/)) {
-          onToken(word);
-          await settle(20);
-        }
-        return { text: full };
-      }) as any);
-      tabResponse = nextMove();
-      push(tabResponse);
-      await settle();
-      const drawn: string[] = [];
-      const observer = new MutationObserver((records) => {
-        if (records.some((r) => (r.target as Element).classList?.contains('commentary-para'))) drawn.push(el('output-text').innerHTML);
-      });
-      observer.observe(el('output-text'), { childList: true, subtree: true });
-      click('btn-explain-move');
-      await settle(700);
-      observer.disconnect();
-      expect(text('output-text')).toContain('several solid replies');
-      expect(drawn.length).toBeGreaterThan(0);
-      expect(drawn.length).toBe(new Set(drawn).size);
     });
 
     it('lets the panel of the other window answer an update from its page', () => {
@@ -3247,7 +3409,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     const startDownload = () => {
       const ctl: { progress: (p: any) => void; resolve: () => void } = { progress: () => {}, resolve: () => {} };
       mockLoadModel.mockImplementationOnce(
-        (_m: any, onProgress: any) =>
+        (onProgress: any) =>
           new Promise<void>((resolve) => {
             ctl.progress = onProgress;
             ctl.resolve = resolve;
@@ -3257,30 +3419,32 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       return ctl;
     };
 
-    it('shows the engine result before and during the download, without calling the model', async () => {
+    it('offers the model at once, and keeps the text from code while it downloads', async () => {
       await settle(600);
-      expect(text('output-text')).toContain('From Stockfish');
-      expect(text('output-text')).toContain('Download the model to explain why.');
+      const banner = document.getElementById('model-banner')!;
+      expect(banner.style.display).toBe('flex');
+      expect(text('model-banner')).toContain('Lichess Cloud Eval');
+      expect(text('output-text')).toMatch(/Explain .* with E/);
       const verdict = text('selected-move-verdict');
       expect(verdict).not.toBe('');
 
       click('btn-explain-move');
       await settle(30);
+      expect(banner.style.display).toBe('flex');
       expect(text('selected-move-verdict')).toBe(verdict);
-      expect(text('output-text')).toContain('From Stockfish');
+      expect(text('output-text')).toBe(CODE_TEXT);
 
       startDownload();
       await settle(10);
-      expect(text('output-text')).toContain('From Stockfish');
-      expect(text('output-text')).toContain('Second will explain this move when the download finishes.');
+      expect(text('output-text')).toBe(CODE_TEXT);
+      expect(text('status-indicator')).toBe('Downloading');
 
       // A newly selected move is evaluated while the download is running
       mockStockfishEvaluate.mockClear();
       push({ ...tabResponse, moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'], selectedMoveSan: 'Bb5', activePly: 5 });
       await settle(600);
       expect(mockStockfishEvaluate).toHaveBeenCalled();
-      expect(text('output-text')).toContain('3. Bb5');
-      expect(text('output-text')).toContain('You can explain this move when the download finishes.');
+      expect(text('output-text')).toContain('Explain 3. Bb5 with E');
       expect(mockGenerate).not.toHaveBeenCalled();
     });
 
@@ -3371,47 +3535,5 @@ describe('Sidepanel UI Controller & State Integrity', () => {
       expect(document.getElementById('output-text')!.closest('[aria-live], [role="status"]')).toBeNull();
       expect(document.getElementById('sr-announcer')!.getAttribute('aria-live')).toBe('polite');
     });
-  });
-});
-
-describe('buildEngineBrief', () => {
-  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-  const AFTER_F3 = 'rnbqkbnr/pppppppp/8/8/8/5P2/PPPPP1PP/RNBQKBNR b KQkq - 0 1';
-  const ev = (fen: string, move: string, type: 'cp' | 'mate', value: number) => ({
-    fen,
-    pvs: [{ moves: [move], score: { type, value } }],
-  });
-
-  it('states the verdict, the change, the preferred move, and the reply', () => {
-    const before = ev(START, 'e2e4', 'cp', 30);
-    const after = ev(AFTER_F3, 'e7e5', 'cp', -80);
-    const brief = buildEngineBrief({
-      moveCtx: { fenBefore: START, fenAfter: AFTER_F3, moveUci: 'f2f3', moveSan: 'f3' },
-      moveLabel: '1. f3',
-      evalBefore: before,
-      evalAfter: after,
-      verdict: classifyMoveVerdict(before, after, 'white', 'f2f3', AFTER_F3),
-    });
-    expect(brief).toEqual({
-      summary: '1. f3 is a mistake. The evaluation goes from +0.3 to -0.8.',
-      detail: 'Stockfish prefers e4. The strongest reply is e5.',
-    });
-  });
-
-  it('describes a position and returns nothing without an evaluation', () => {
-    const position = (value: number, type: 'cp' | 'mate' = 'cp') =>
-      buildEngineBrief({
-        moveCtx: { fenBefore: START },
-        moveLabel: 'Position, White to move',
-        evalBefore: ev(START, 'e2e4', type, value),
-        evalAfter: null,
-        verdict: null,
-      });
-    expect(position(20)).toEqual({ summary: 'The position is about equal (+0.2).', detail: 'The best move is e4.' });
-    expect(position(-150)!.summary).toBe('Black is better (-1.5).');
-    expect(position(3, 'mate')!.summary).toBe('White can force mate in 3.');
-    expect(
-      buildEngineBrief({ moveCtx: { fenBefore: START }, moveLabel: '', evalBefore: null, evalAfter: null, verdict: null })
-    ).toBeNull();
   });
 });

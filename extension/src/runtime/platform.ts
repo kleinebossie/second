@@ -7,7 +7,7 @@
  * Linux/Ubuntu behavior unchanged.
  */
 
-import { MODEL_SHARDS, SMALL_MODEL_TEXT, type CanonicalModelKey } from './modelShards.js';
+import { MODEL_URL } from './modelShards.js';
 
 export interface NavigatorLike {
   userAgent?: string;
@@ -68,22 +68,12 @@ export interface PendingExplainCommand {
 }
 
 export interface PartialDownloadInfo {
-  /** True when at least one shard is complete or has contiguous resumable progress (< all shards). */
+  /** True when an unfinished download can go on where it stopped. */
   hasPartial: boolean;
-  /** Bytes wllama will actually keep on resume (completed shards + partial `contiguous` prefix). */
+  /** Bytes that need no new download: the whole file, or the `contiguous` prefix that wllama keeps on resume. */
   resumableBytes: number;
-  /** The part of `resumableBytes` in finished shards. wllama leaves these out of its progress. */
-  completeBytes: number;
   /** Physical bytes currently occupied in OPFS for this model (including non-contiguous partial bytes). */
   physicalBytes: number;
-  /** Backwards-compatible alias for `resumableBytes`. */
-  cachedBytes: number;
-}
-
-export interface FriendlyErrorResult {
-  message: string;
-  suggest08B?: boolean;
-  suggestCpuFallback?: boolean;
 }
 
 const WINDOWS_IGPU_DESC_RE =
@@ -219,27 +209,21 @@ export function isWindowsIntegratedGpu(adapter?: GpuAdapterMetadata | string): b
 }
 
 /**
- * Probes OPFS for partial or already-completed shards of a model using the canonical shard URLs.
+ * Probes OPFS for a partial or finished download of the model.
  * Respects `@wllama/wllama` v4's `__metadata____partial__<key>` `contiguous` prefix: wllama
- * truncates partial shards to `Math.min(partial.contiguous ?? file.size, file.size)` on resume,
+ * truncates a partial file to `Math.min(partial.contiguous ?? file.size, file.size)` on resume,
  * so `resumableBytes` reports only truly resumable bytes while `physicalBytes` tracks total
  * on-disk OPFS bytes (the difference is immediately reclaimed on truncate).
  */
 export async function probePartialDownloadBytes(
-  modelKey: CanonicalModelKey,
   nav: NavigatorLike | undefined = getDefaultNavigator()
 ): Promise<PartialDownloadInfo> {
   const empty: PartialDownloadInfo = {
     hasPartial: false,
     resumableBytes: 0,
-    completeBytes: 0,
     physicalBytes: 0,
-    cachedBytes: 0,
   };
-  const shards: readonly string[] | undefined = MODEL_SHARDS[modelKey];
   if (
-    !shards ||
-    shards.length === 0 ||
     typeof nav?.storage?.getDirectory !== 'function' ||
     typeof (nav as any)?.crossOriginStorage !== 'undefined' ||
     typeof crypto === 'undefined' ||
@@ -257,97 +241,47 @@ export async function probePartialDownloadBytes(
       return empty;
     }
 
-    let resumableBytes = 0;
-    let completeBytes = 0;
-    let physicalBytes = 0;
-    let completeShards = 0;
+    const hashBuf = await crypto.subtle.digest('SHA-1', textEncoder.encode(MODEL_URL));
+    const hashHex = Array.from(new Uint8Array(hashBuf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    const key = `${hashHex}_${MODEL_URL.split('/').pop()}`;
 
-    for (const shardUrl of shards) {
-      const hashBuf = await crypto.subtle.digest('SHA-1', textEncoder.encode(shardUrl));
-      const hashHex = Array.from(new Uint8Array(hashBuf))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-      const key = `${hashHex}_${shardUrl.split('/').pop()}`;
+    const file = await (await cacheDir.getFileHandle(key)).getFile();
+    const fileSize = typeof file?.size === 'number' && file.size > 0 ? file.size : 0;
+    if (fileSize === 0) return empty;
 
-      let fileSize = 0;
+    const readMetadata = async (name: string): Promise<any> => {
       try {
-        const fh = await cacheDir.getFileHandle(key);
-        const file = await fh.getFile();
-        if (typeof file?.size === 'number' && file.size > 0) {
-          fileSize = file.size;
-          physicalBytes += fileSize;
-        }
+        return JSON.parse(await (await (await cacheDir.getFileHandle(name)).getFile()).text());
       } catch {
-        // shard file not present yet
+        return null;
       }
+    };
 
-      let shardComplete = false;
-      if (fileSize > 0) {
-        try {
-          const metaHandle = await cacheDir.getFileHandle(`__metadata__${key}`);
-          const metaFile = await metaHandle.getFile();
-          const meta = JSON.parse(await metaFile.text());
-          // wllama strictly requires fileSize === meta.originalSize; missing/truncated shards restart from 0
-          if (
-            meta?.originalURL === shardUrl &&
-            typeof meta?.originalSize === 'number' &&
-            meta.originalSize > 0 &&
-            fileSize === meta.originalSize
-          ) {
-            shardComplete = true;
-            completeShards++;
-            resumableBytes += fileSize;
-            completeBytes += fileSize;
-          }
-        } catch {
-          // shard not complete
-        }
-      }
-
-      if (!shardComplete && fileSize > 0) {
-        try {
-          const partialHandle = await cacheDir.getFileHandle(`__metadata____partial__${key}`);
-          const partialFile = await partialHandle.getFile();
-          const partial = JSON.parse(await partialFile.text());
-          const etag = typeof partial?.etag === 'string' ? partial.etag.trim() : '';
-          const isStrongEtag = etag.length > 0 && !etag.startsWith('W/') && !etag.startsWith('w/');
-          const origSize =
-            typeof partial?.originalSize === 'number' && Number.isFinite(partial.originalSize)
-              ? partial.originalSize
-              : 0;
-          // Match wllama cache-manager.ts: single-stream fallback omits `contiguous` and resumes from fileSize
-          const contiguous =
-            partial?.contiguous === undefined
-              ? fileSize
-              : typeof partial.contiguous === 'number' &&
-                  Number.isFinite(partial.contiguous) &&
-                  partial.contiguous >= 0
-                ? Math.min(partial.contiguous, fileSize)
-                : 0;
-          // wllama only resumes when originalURL matches, ETag is strong, and contiguous < originalSize
-          if (
-            partial?.originalURL === shardUrl &&
-            isStrongEtag &&
-            origSize > 0 &&
-            contiguous > 0 &&
-            contiguous < origSize
-          ) {
-            resumableBytes += contiguous;
-          }
-        } catch {
-          // No valid partial metadata: wllama will restart this shard from byte 0
-        }
-      }
+    const meta = await readMetadata(`__metadata__${key}`);
+    // wllama strictly requires fileSize === meta.originalSize
+    if (meta?.originalURL === MODEL_URL && fileSize === meta.originalSize) {
+      return { hasPartial: false, resumableBytes: fileSize, physicalBytes: fileSize };
     }
 
-    const hasPartial = completeShards < shards.length && resumableBytes > 0;
-    return {
-      hasPartial,
-      resumableBytes,
-      completeBytes,
-      physicalBytes,
-      cachedBytes: resumableBytes,
-    };
+    // Without valid partial metadata, wllama restarts the file from byte 0
+    const partial = await readMetadata(`__metadata____partial__${key}`);
+    const etag = typeof partial?.etag === 'string' ? partial.etag.trim() : '';
+    const isStrongEtag = etag.length > 0 && !etag.startsWith('W/') && !etag.startsWith('w/');
+    const origSize =
+      typeof partial?.originalSize === 'number' && Number.isFinite(partial.originalSize) ? partial.originalSize : 0;
+    // Match wllama cache-manager.ts: single-stream fallback omits `contiguous` and resumes from fileSize
+    const contiguous =
+      partial?.contiguous === undefined
+        ? fileSize
+        : typeof partial.contiguous === 'number' && Number.isFinite(partial.contiguous) && partial.contiguous >= 0
+          ? Math.min(partial.contiguous, fileSize)
+          : 0;
+    // wllama only resumes when originalURL matches, ETag is strong, and contiguous < originalSize
+    const canResume =
+      partial?.originalURL === MODEL_URL && isStrongEtag && contiguous > 0 && contiguous < origSize;
+    return { hasPartial: canResume, resumableBytes: canResume ? contiguous : 0, physicalBytes: fileSize };
   } catch {
     return empty;
   }
@@ -355,7 +289,7 @@ export async function probePartialDownloadBytes(
 
 /**
  * Checks whether browser storage quota can accommodate a model download plus ~15% overhead
- * for shard staging and metadata, accounting for resumable bytes already saved in OPFS and
+ * for metadata and temporary files, accounting for resumable bytes already saved in OPFS and
  * any non-contiguous partial bytes that wllama will immediately reclaim via `truncate(offset)`.
  */
 export async function checkStorageQuotaForModel(
@@ -580,36 +514,27 @@ function describeServerError(rawMessage: string): string | null {
 export function formatFriendlyError(
   rawMessage: string,
   context: 'download' | 'load' | 'generate' | 'delete'
-): FriendlyErrorResult {
+): string {
   const msg = String(rawMessage || '').trim();
   const isWindows = isWindowsPlatform();
 
   if (/QuotaExceededError|storage is full|Cannot write past|not enough space|no space|disk is full/i.test(msg)) {
-    return {
-      message: `Not enough browser storage space on disk (or ${
-        privateModeName()
-      } limit reached). Free space on your drive or switch to ${SMALL_MODEL_TEXT}.`,
-      suggest08B: true,
-    };
+    return `Not enough browser storage for the model (the disk is full, or ${privateModeName()} limits it). Free up disk space and try again. Explanations also work without the model.`;
   }
 
   if (/Another Second window is currently downloading or deleting/i.test(msg)) {
-    return { message: msg };
+    return msg;
   }
 
   if (/NoModificationAllowedError|file.*locked|being used by another process/i.test(msg)) {
     if (context === 'delete') {
-      return {
-        message: isWindows
-          ? 'Model files are temporarily locked by another tab or Windows Defender. Close other chess tabs and try again.'
-          : 'The model files are in use by another tab. Close other chess tabs and try again.',
-      };
+      return isWindows
+        ? 'Model files are temporarily locked by another tab or Windows Defender. Close other chess tabs and try again.'
+        : 'The model files are in use by another tab. Close other chess tabs and try again.';
     }
-    return {
-      message: isWindows
-        ? 'Model cache file is temporarily locked by another window or Windows Defender scan. Wait a moment or close other Second panels and retry.'
-        : 'The model file is in use by another window. Close other Second panels and retry.',
-    };
+    return isWindows
+      ? 'Model cache file is temporarily locked by another window or Windows Defender scan. Wait a moment or close other Second panels and retry.'
+      : 'The model file is in use by another window. Close other Second panels and retry.';
   }
 
   if (
@@ -617,35 +542,24 @@ export function formatFriendlyError(
       msg
     )
   ) {
-    return {
-      message:
-        'Download was interrupted (network change or PC sleep). Click Retry to resume where it left off.',
-    };
+    return 'Download was interrupted (network change or PC sleep). Click Retry to resume where it left off.';
   }
 
   const serverError = describeServerError(msg);
-  if (serverError) return { message: serverError };
+  if (serverError) return serverError;
 
   if (/Failed to fetch|NetworkError|ERR_CONNECTION|ERR_CERT|ERR_BLOCKED|HTTP 403|HTTP 407/i.test(msg)) {
-    return {
-      message: isWindows
-        ? 'Could not reach Hugging Face. Check your internet connection, VPN, or Windows firewall/antivirus HTTPS scanning, then retry.'
-        : 'Could not reach Hugging Face. Check your internet connection or VPN, then retry.',
-    };
+    return isWindows
+      ? 'Could not reach Hugging Face. Check your internet connection, VPN, or Windows firewall/antivirus HTTPS scanning, then retry.'
+      : 'Could not reach Hugging Face. Check your internet connection or VPN, then retry.';
   }
 
   if (/CompileError|relaxed.?simd|WebAssembly.*compile/i.test(msg)) {
-    return {
-      message: relaxedSimdMessage(),
-    };
+    return relaxedSimdMessage();
   }
 
   if (/WebGPU|D3D12|DXGI|device lost|GPUOutOfMemory|timed out.*GPU|TDR/i.test(msg)) {
-    return {
-      message:
-        'The GPU driver stopped responding. Switched to CPU mode; click Explain move to retry.',
-      suggestCpuFallback: true,
-    };
+    return 'The GPU driver stopped responding. Switched to CPU mode; click Explain move to retry.';
   }
 
   if (
@@ -653,12 +567,8 @@ export function formatFriendlyError(
       msg
     )
   ) {
-    return {
-      message:
-        `Browser ran out of memory for this model. Try closing extra tabs or switching to Second ${SMALL_MODEL_TEXT} in Settings.`,
-      suggest08B: true,
-    };
+    return 'The browser ran out of memory for the model. Close other tabs and try again. Explanations also work without the model.';
   }
 
-  return { message: msg || 'An unexpected error occurred.' };
+  return msg || 'An unexpected error occurred.';
 }

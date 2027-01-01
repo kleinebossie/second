@@ -1,7 +1,7 @@
 /**
  * Semantic Chess Token Highlighter for Second Coach Commentary.
  *
- * Highlights strictly three token categories in the coach commentary stream:
+ * Highlights strictly three token categories in the coach commentary:
  * 1. Moves (`tok-move`): Warm ochre (#e5c07b) monospace with fine dashed underline.
  *    Handles numbered SAN moves (e.g., `24... Nd4`, `24… Nd4`, `25. Bxd5!`, `1. e4`),
  *    castling (`O-O`, `O-O-O`, `0-0`, `0-0-0` with optional `+#!?`),
@@ -431,7 +431,7 @@ function renderTokensToHtml(tokens: CommentaryToken[], interactive = false): str
 }
 
 /**
- * Formats a single commentary paragraph into highlighted inner HTML for incremental streaming.
+ * Formats a single commentary paragraph into highlighted inner HTML.
  */
 export function formatParagraphInnerHtml(
   rawParagraph: string,

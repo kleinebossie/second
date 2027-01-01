@@ -9,7 +9,6 @@ export type { ExtensionSettings };
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   level: 'club',
-  modelSize: '0.8B',
   cloudEval: true,
   autoExplain: false,
   showBoardArrows: true,
@@ -69,10 +68,6 @@ function sanitizeSettings(raw: unknown): ExtensionSettings {
     : {};
   const result: ExtensionSettings = {
     level: obj.level === 'beginner' || obj.level === 'club' ? obj.level : DEFAULT_SETTINGS.level,
-    modelSize:
-      obj.modelSize === '2B' || obj.modelSize === '0.8B'
-        ? obj.modelSize
-        : DEFAULT_SETTINGS.modelSize,
     cloudEval: typeof obj.cloudEval === 'boolean' ? obj.cloudEval : DEFAULT_SETTINGS.cloudEval,
     autoExplain:
       typeof obj.autoExplain === 'boolean' ? obj.autoExplain : DEFAULT_SETTINGS.autoExplain,
@@ -83,9 +78,6 @@ function sanitizeSettings(raw: unknown): ExtensionSettings {
   };
   if (typeof obj.singleKeyShortcuts === 'boolean') {
     result.singleKeyShortcuts = obj.singleKeyShortcuts;
-  }
-  if (typeof obj.modelSizeExplicit === 'boolean') {
-    result.modelSizeExplicit = obj.modelSizeExplicit;
   }
   if (
     typeof obj.completedExplanationsCount === 'number' &&

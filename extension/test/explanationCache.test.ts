@@ -9,6 +9,7 @@ import {
   MAX_EXPLANATION_CACHE_ENTRIES,
   type CachedExplanationEntry,
 } from '../src/storage/explanationCache.js';
+import { MODEL_NAME } from '../src/runtime/modelShards.js';
 
 function createMockChromeStorage() {
   const store: Record<string, any> = {};
@@ -51,8 +52,8 @@ function makeEntry(overrides: Partial<CachedExplanationEntry> = {}): CachedExpla
   const moveUci = overrides.moveUci ?? 'e2e4';
   const level = overrides.level ?? 'club';
   const detail = overrides.detail ?? 'short';
-  const modelKey = overrides.modelKey ?? '2B';
-  const key = overrides.key ?? makeExplanationCacheKey(fenBefore, moveUci, level, detail, modelKey, true);
+  const modelKey = overrides.modelKey ?? MODEL_NAME;
+  const key = overrides.key ?? makeExplanationCacheKey(fenBefore, moveUci, level, detail, true);
   return {
     key,
     fenBefore,
@@ -89,13 +90,13 @@ describe('Persistent Bounded LRU Explanation Cache', () => {
     (globalThis as any).chrome = originalChrome;
   });
 
-  it('builds deterministic cache keys differentiating move, level, detail, model, and cloudEval', () => {
+  it('builds deterministic cache keys differentiating move, level, detail, and cloudEval', () => {
     const fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-    const k1 = makeExplanationCacheKey(fen, 'e2e4', 'club', 'short', '2B', true);
-    const k2 = makeExplanationCacheKey(fen, 'E2E4', 'club', 'short', '2B', true);
-    const k3 = makeExplanationCacheKey(fen, 'e2e4', 'beginner', 'short', '2B', true);
-    const k4 = makeExplanationCacheKey(fen, 'e2e4', 'club', 'long', '2B', true);
-    const k5 = makeExplanationCacheKey(fen, 'e2e4', 'club', 'short', '2B', false);
+    const k1 = makeExplanationCacheKey(fen, 'e2e4', 'club', 'short', true);
+    const k2 = makeExplanationCacheKey(fen, 'E2E4', 'club', 'short', true);
+    const k3 = makeExplanationCacheKey(fen, 'e2e4', 'beginner', 'short', true);
+    const k4 = makeExplanationCacheKey(fen, 'e2e4', 'club', 'long', true);
+    const k5 = makeExplanationCacheKey(fen, 'e2e4', 'club', 'short', false);
 
     expect(k1).toBe(k2);
     expect(k1).not.toBe(k3);
@@ -104,7 +105,7 @@ describe('Persistent Bounded LRU Explanation Cache', () => {
   });
 
   it('does not reuse explanations from before the last change to the claim check', () => {
-    const revision = Number(/\0r(\d+)$/.exec(makeExplanationCacheKey('fen', 'e2e4', 'club', 'short', '2B', true))?.[1]);
+    const revision = Number(/\0r(\d+)$/.exec(makeExplanationCacheKey('fen', 'e2e4', 'club', 'short', true))?.[1]);
     expect(revision).toBeGreaterThanOrEqual(4);
   });
 
@@ -134,6 +135,18 @@ describe('Persistent Bounded LRU Explanation Cache', () => {
     expect(restored?.vote).toBe('up');
     expect(restored?.evalBefore?.depth).toBe(20);
     expect(restored?.metrics?.tokensPerSec).toBe(28.5);
+  });
+
+  it.each(['2B', '0.8B'])('still opens an explanation that version 1.2 saved with the %s model', async (modelKey) => {
+    const now = makeEntry();
+    const old = makeEntry({ modelKey, key: now.key.replace(`\0${MODEL_NAME}\0`, `\0${modelKey}\0`), explanationId: 'exp_old' });
+    expect(old.key).not.toBe(now.key);
+    await putCachedExplanation(old);
+
+    expect(await listRecentExplanations()).toMatchObject([{ explanationId: 'exp_old', modelKey, text: old.text }]);
+    expect(await getCachedExplanation(old.key)).toMatchObject({ explanationId: 'exp_old' });
+    // A text of an older model is not shown as one of this model
+    expect(await getCachedExplanation(now.key)).toBeNull();
   });
 
   it('lists recent explanations newest-first with optional gameId filtering and limit', async () => {

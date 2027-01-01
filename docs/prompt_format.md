@@ -32,6 +32,34 @@ Facts:
 - Opening: Italian Game, Two Knights Defense.
 ```
 
+## The 1.3 Tasks
+
+Version 1.3 sends notes instead of facts. [`coachNotes.ts`](../extension/src/core/coachNotes.ts) writes them, and [`coachCheck.ts`](../extension/src/core/coachCheck.ts) checks the answer. The system message is `You are Second, a chess assistant. You explain chess positions and moves clearly using the provided facts.` The answer starts after an empty `<think>` block.
+
+```text
+task: say_it
+Black played Nec5, a blunder.
+MAIN POINT: The move Nec5 is a blunder because it loses a knight. White takes the knight on c5 with Bxc5.
+BETTER MOVE: The best move is Ndc5, which keeps the position about equal.
+EVALUATION: White is now winning.
+```
+
+```text
+task: say_position
+Black is to move.
+WHO IS BETTER: White is winning.
+BEST MOVE: The best move is h6, which prepares g5.
+REPLY (optional): White's best reply is f3, which attacks the knight on e4.
+```
+
+```text
+task: go_on
+Black played Bxc3+, a fine move.
+ALREADY SAID: Black takes the knight on c3 with Bxc3+, and White takes back with bxc3.
+WHAT COMES NEXT: After Rd8, White gives check and attacks the pawn on h6 with Qh7+, and Black steps out of the check with Kf8.
+WITH THE BETTER MOVE: With Rd8 instead, White moves the bishop out of danger with Bg3.
+```
+
 ## Irreducible Style Guidelines (Model Output)
 
 - **`beginner`**: Short sentences (prefer ≤ 15 words), no advanced chess jargon, focus on immediate threats and piece safety.

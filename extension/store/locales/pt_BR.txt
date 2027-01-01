@@ -1,16 +1,16 @@
 O Second é um painel lateral gratuito e de código aberto para revisar lances depois que a partida acaba. Funciona em partidas finalizadas e tabuleiros de análise no Lichess e no Chess.com, além de estudos do Lichess. Em partidas finalizadas, você também pode revisar a partida inteira e praticar os seus próprios erros. Aviso logo de início: a interface e as explicações são apenas em inglês.
 
 Como funciona
-Você escolhe um lance e pede uma explicação; as explicações analisam um lance por vez. O Stockfish dá a avaliação, o veredito e o melhor lance. Em seguida, um pequeno modelo de IA no seu próprio computador escreve algumas frases explicando o porquê. O botão Longer mostra mais detalhes quando você quiser. Também dá para copiar a explicação como texto simples, comentário de estudo do Lichess ou card para o Discord.
+Você escolhe um lance e pede uma explicação; as explicações analisam um lance por vez. O Stockfish dá a avaliação, o veredito e o melhor lance. Em seguida, o próprio Second encontra o motivo usando regras de xadrez e cálculos curtos do Stockfish, e explica isso em poucas frases. Também há um pequeno modelo de IA opcional no seu computador: ele só deixa essas frases mais naturais, e o Second confere cada lance, casa e peça que aparecem nelas. O botão Longer percorre os lances seguintes. Também dá para copiar a explicação como texto simples, comentário de estudo do Lichess ou card para o Discord.
 
 Revise suas partidas
 Em partidas finalizadas no Lichess e no Chess.com, clique em Review game para o Stockfish no seu próprio computador percorrer a partida inteira. Você recebe um gráfico de chances de vitória, a precisão dos dois jogadores e uma lista curta dos lances que valem outro olhar, cada um com uma linha sobre o que o erro custou. Clique em Practice para jogar de novo as posições dos seus próprios erros e buscar um lance melhor, com dica e resposta; os erros não resolvidos de primeira voltam depois de 1, 4 e 14 dias. As revisões são gratuitas, sem limite e não enviam nada para lugar nenhum. O Practice às vezes abre uma posição no tabuleiro de análise do Lichess (do Chess.com, de um estudo ou para um erro mais antigo), e então o Lichess recebe essa posição. O navegador guarda até 30 revisões e 200 erros, que você pode apagar em Settings.
 
-Os limites da IA
-O modelo de IA é pequeno e comete erros. Embora o Second descarte frases que consegue provar estarem incorretas, em um teste cego com critério rigoroso, mais de uma em cada três explicações do modelo 0.8B e mais de uma em cada quatro do 2B ainda tinham algum detalhe errado. Confie no Stockfish para a avaliação, o veredito e o melhor lance.
+Limites
+No nosso teste cego da versão 1.3, 7% das explicações curtas tinham um detalhe errado, contra 38% na versão 1.2. O Second também pode apontar um motivo secundário e deixar passar o verdadeiro. Confie no Stockfish para a avaliação, o veredito e o melhor lance.
 
 Download, modo offline e privacidade
-O Second é gratuito e open source, sem conta, chave de API, assinatura ou telemetria. Na primeira vez, você baixa um modelo uma única vez: o Second 0.8B por padrão (cerca de 510 MB) ou o Second 2B (cerca de 1,2 GB). Depois disso, motor e modelo rodam offline. Dá para apagar o modelo quando quiser em Settings. O Second só consulta o Lichess ou o Chess.com para confirmar se a partida terminou, e o Lichess para o Cloud Eval (que pode ser desativado). No Chess.com, a extensão pede permissão uma só vez.
+O Second é gratuito e open source, sem conta, chave de API, assinatura ou telemetria. Você já pode começar sem baixar nada. O modelo de IA é um único download opcional (cerca de 510 MB), e dá para apagá-lo quando quiser em Settings. Motor e modelo rodam offline. O Second só consulta o Lichess ou o Chess.com para confirmar se a partida terminou, e o Lichess para o Cloud Eval (que pode ser desativado). No Chess.com, a extensão pede permissão uma só vez.
 
 Atalhos: no Windows, Ctrl+Shift+2 abre o painel e Ctrl+Shift+9 explica o lance selecionado. No Linux e no macOS, use Alt+Shift+S e Alt+Shift+E.
 

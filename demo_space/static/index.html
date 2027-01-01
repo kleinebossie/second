@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Second - Local Chess Move Explainer Demo</title>
-  <meta name="description" content="Try Second in your browser: saved Second-1.2-2B chess move explanations plus local Stockfish and wllama WebAssembly analysis for any PGN or FEN." />
+  <meta name="description" content="Try Second in your browser: saved Second-1.3-0.8B chess move explanations plus local Stockfish and wllama WebAssembly analysis for any PGN or FEN." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://huggingface.co/spaces/joebos/second-chess-demo" />
   <meta property="og:title" content="Second: Local Chess Move Explainer Demo" />
-  <meta property="og:description" content="Saved Second-1.2-2B chess move explanations, plus local Stockfish and Second-1.2-0.8B / 2B browser inference for any PGN or FEN. No telemetry." />
+  <meta property="og:description" content="Saved Second-1.3-0.8B chess move explanations, plus local Stockfish and browser inference for any PGN or FEN. No telemetry." />
   <meta property="og:image" content="https://kleinebossie.github.io/second/assets/social-preview-1280x640.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Second: Local Chess Move Explainer Demo" />
@@ -422,6 +422,7 @@
       line-height: 1.62;
       color: var(--text-body);
     }
+    .output p { margin: 0 0 10px; }
     .output-callout {
       display: flex;
       flex-direction: column;
@@ -485,7 +486,7 @@
         <img src="./icons/icon128.png" alt="Second logo" width="38" height="38" />
         <div>
           <h1>Second</h1>
-          <p>Browse saved examples below, or download Second 0.8B (~510 MB) / 2B (~1.2 GB) to analyze your own PGN or FEN locally.</p>
+          <p>Browse saved examples below, or download the model (~510 MB) to analyze your own PGN or FEN locally.</p>
         </div>
       </div>
       <div class="top-actions">
@@ -506,21 +507,15 @@
         <p class="input-hint">Paste a finished game or a position. The browser extension does this next to the board, and also reviews whole games.</p>
         <textarea id="chess-input" rows="4" placeholder="Paste PGN or FEN..."></textarea>
 
-        <label for="model-select">Local browser model (custom PGN / FEN)</label>
-        <select id="model-select">
-          <option value="0.8B" selected>Second-1.2-0.8B (~510 MB, default)</option>
-          <option value="2B">Second-1.2-2B (~1.2 GB, larger)</option>
-        </select>
-
         <div class="row">
           <button id="btn-parse" type="button">Load moves</button>
-          <button id="btn-download" type="button">Download Second-1.2-0.8B (~510 MB)</button>
+          <button id="btn-download" type="button">Download Second-1.3-0.8B (~510 MB)</button>
         </div>
 
         <div id="download-progress" class="progress-bar">
           <div id="download-fill" class="progress-fill"></div>
         </div>
-        <div id="status" class="status">Saved example. Download a model once for custom games.</div>
+        <div id="status" class="status">Saved example.</div>
 
         <label for="move-select">Move</label>
         <select id="move-select"></select>

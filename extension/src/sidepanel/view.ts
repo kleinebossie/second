@@ -18,15 +18,13 @@ import {
   escapeHtml,
   formatCommentaryHtml,
   formatMoveWithNumber,
-  formatParagraphInnerHtml,
   type HighlightOptions,
   plyFromFen,
 } from './highlighter.js';
 import { ui } from './elements.js';
 import { formatLineHtml } from './linePreview.js';
 import { panel } from './state.js';
-import { buildEngineBrief, sideToMoveLabel } from './engineBrief.js';
-import { formatVariantLabel, isFairPlayLock, isUnsupportedVariant, makePreEvalKey } from './helpers.js';
+import { formatVariantLabel, isFairPlayLock, isUnsupportedVariant, sideToMoveLabel } from './helpers.js';
 
 let settingsFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -106,6 +104,7 @@ export const withShortcut = (title: string, key: string): string =>
   panel.currentSettings.singleKeyShortcuts === false ? title : `${title} (${key})`;
 
 export function setLongerButtonState(mode: 'idle' | 'ready' | 'longer-complete'): void {
+  ui.btnMoreDetail.style.display = mode === 'ready' && !panel.hasLongerText ? 'none' : '';
   if (mode === 'idle') {
     ui.btnMoreDetail.disabled = true;
     ui.btnMoreDetail.textContent = 'Longer';
@@ -222,8 +221,6 @@ export function setRestingStatus(): void {
     setStatusIndicator('Unsupported', 'idle');
   } else if (!panel.hasMoveSelected && !panel.canExplainPosition) {
     setStatusIndicator('Select a move', 'idle');
-  } else if (panel.modelMissing) {
-    setStatusIndicator('No model', 'idle');
   } else {
     setStatusIndicator('Ready', 'ready');
   }
@@ -252,50 +249,10 @@ export function renderPlaceholder(
   </div>`;
 }
 
-/**
- * Fills the reading area when there is no explanation. Without the model it shows the
- * Stockfish result, so the panel is useful before and during the download.
- */
+/** Fills the reading area when there is no explanation. */
 export function renderIdleContent(): void {
   if (panel.lastExplanation || panel.isGenerating) return;
-  if (!panel.currentPageState?.isAllowed) {
-    renderPlaceholder(getDefaultPlaceholderText(), panel.currentPageState ? 'notice' : 'welcome');
-    return;
-  }
-  const needsModel = panel.modelMissing || panel.isDownloadingModel;
-  if (!needsModel || !panel.currentEngineBrief) {
-    renderPlaceholder(getDefaultPlaceholderText(), 'welcome');
-    return;
-  }
-  const options = getHighlightOptionsForMove(panel.currentMoveCtx);
-  const next = `<p class="engine-brief-next">${escapeHtml(getModelNextStepText())}</p>`;
-  const { summary, detail } = panel.currentEngineBrief;
-  ui.outputText.setAttribute('aria-busy', 'false');
-  // The reason of a mistake stands above the text, and the badge, score and best move above that
-  if (!ui.moveReason.hidden) {
-    ui.outputText.innerHTML = `<div class="engine-brief">${next}</div>`;
-    return;
-  }
-  ui.outputText.innerHTML = `<div class="engine-brief">
-    <p class="engine-brief-source">From Stockfish</p>
-    <p class="commentary-para">${formatParagraphInnerHtml(summary, options)}</p>
-    ${detail ? `<p class="commentary-para">${formatParagraphInnerHtml(detail, options)}</p>` : ''}
-    ${next}
-  </div>`;
-}
-
-export function getModelNextStepText(): string {
-  const subject = panel.hasMoveSelected ? 'move' : 'position';
-  const requested =
-    panel.explainAfterDownloadKey !== null && panel.explainAfterDownloadKey === makePreEvalKey(panel.currentMoveCtx);
-  if (panel.isDownloadingModel) {
-    return requested
-      ? `Second will explain this ${subject} when the download finishes.`
-      : `You can explain this ${subject} when the download finishes.`;
-  }
-  return requested
-    ? `Download the model above, and Second will explain this ${subject}.`
-    : 'Download the model to explain why.';
+  renderPlaceholder(getDefaultPlaceholderText(), panel.currentPageState?.isAllowed === false ? 'notice' : 'welcome');
 }
 
 export function renderLoadingState(stageText: string): void {
@@ -308,7 +265,7 @@ export function renderErrorState(message: string): void {
   ui.outputText.innerHTML = `<div class="commentary-error" role="alert">${escapeHtml(message)}</div>`;
 }
 
-export function getHighlightOptionsForMove(moveCtx?: MoveContext | null): HighlightOptions {
+function getHighlightOptionsForMove(moveCtx?: MoveContext | null): HighlightOptions {
   const ctx = moveCtx ?? panel.currentMoveCtx;
   if (!ctx?.fenBefore) return { interactive: true };
   const pushes = collectLegalPawnPushes(ctx.fenBefore, ctx.fenAfter, ctx.moveSan);
@@ -329,11 +286,19 @@ export function renderCommentary(rawText: string, moveCtx?: MoveContext | null):
   ui.outputText.innerHTML = formatCommentaryHtml(rawText, getHighlightOptionsForMove(moveCtx));
 }
 
+/** Puts what the reader can do about the model under the text. */
+export function showModelAdvice(advice: string): void {
+  if (!advice) return;
+  const note = document.createElement('p');
+  note.className = 'commentary-note';
+  note.textContent = advice;
+  ui.outputText.append(note);
+}
+
 export function clearEngineIntelligence(): void {
   panel.currentEvalBefore = null;
   panel.currentVerdictResult = null;
   panel.currentFormattedPvs = [];
-  panel.currentEngineBrief = null;
   panel.lastHoveredTokenEl = null;
   ui.engineIntelStrip.style.display = 'none';
   ui.readingRoom.classList.remove('has-engine-intel');
@@ -482,17 +447,6 @@ export function renderEngineIntelligence(
       ui.bestMoveChip.style.display = 'none';
     }
 
-    // 4. Plain-language engine summary, shown while the model is not available
-    if (!options.isPartial) {
-      panel.currentEngineBrief = buildEngineBrief({
-        moveCtx,
-        moveLabel: ui.selectedMovePill.textContent || '',
-        evalBefore,
-        evalAfter,
-        verdict: panel.currentVerdictResult,
-      });
-      if (panel.modelMissing || panel.isDownloadingModel) renderIdleContent();
-    }
   } catch (err) {
     console.debug('Failed to render engine intelligence:', err);
   }
@@ -532,7 +486,6 @@ export function syncActionControls(): void {
   ) {
     ui.btnMoreDetail.disabled = false;
   }
-  ui.settingModel.disabled = lockModelSettings;
   if (ui.settingWebGpu) ui.settingWebGpu.disabled = lockModelSettings;
   ui.btnDeleteModel.disabled = lockModelSettings || ui.deleteConfirmRow.style.display !== 'none';
   syncShellBannerClasses();
@@ -562,8 +515,6 @@ export function getDefaultPlaceholderText(): string {
   }
   if (panel.currentPageState?.isAllowed && panel.hasMoveSelected && panel.lastResolvedSan) {
     const move = labelMove(panel.lastResolvedSan, panel.lastResolvedPly, panel.currentMoveCtx);
-    if (panel.isDownloadingModel) return `You can explain ${move} when the download finishes.`;
-    if (panel.modelMissing) return `Download the model to explain ${move}.`;
     return `Explain ${move} (E).`;
   }
   return FIRST_STEP;

@@ -423,7 +423,6 @@ body {
 .copy-menu-item:focus-visible,
 .inline-link-btn:focus-visible,
 .inline-dismiss-btn:focus-visible,
-.modal-content select:focus-visible,
 .checkbox-row input[type="checkbox"]:focus-visible,
 .copy-menu-toggle input[type="checkbox"]:focus-visible {
   outline: 2px solid var(--focus-ring);
@@ -695,19 +694,6 @@ body {
   flex: 1;
   min-width: 140px;
   text-wrap: balance;
-}
-
-.model-banner-device-note .btn-secondary {
-  background: rgba(229, 192, 123, 0.12);
-  border-color: rgba(229, 192, 123, 0.28);
-  color: var(--text-warm-ghost);
-  box-shadow: none;
-}
-
-.model-banner-device-note .btn-secondary:hover:not(:disabled) {
-  background: rgba(229, 192, 123, 0.2);
-  border-color: rgba(229, 192, 123, 0.45);
-  color: var(--text-primary);
 }
 
 .progress-track {
@@ -1562,20 +1548,8 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
-/* Stockfish result shown while the model is not on this device */
-.engine-brief-source {
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--text-muted);
-}
-
-.engine-brief .commentary-para {
-  margin-bottom: 8px;
-}
-
-.engine-brief-next {
+/* What the reader can do about a problem with the model, under the text */
+.commentary-note {
   margin-top: 14px;
   font-size: 12.5px;
   line-height: 1.5;
@@ -1629,11 +1603,6 @@ body {
   }
 }
 
-@keyframes caretBlink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.15; }
-}
-
 .loading-dot {
   width: 6px;
   height: 6px;
@@ -1643,18 +1612,6 @@ body {
   display: inline-block;
   flex-shrink: 0;
   animation: pulseLoadingDot 1.25s ease-in-out infinite;
-}
-
-.streaming-caret {
-  display: inline-block;
-  width: 2px;
-  height: 1.06em;
-  margin-left: 2px;
-  vertical-align: -0.14em;
-  background: var(--tok-move-color);
-  border-radius: 1px;
-  box-shadow: 0 0 6px rgba(229, 192, 123, 0.5);
-  animation: caretBlink 0.9s ease-in-out infinite;
 }
 
 .commentary-error {
@@ -2482,9 +2439,6 @@ body {
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
@@ -2523,40 +2477,6 @@ body {
   color: var(--text-muted);
   background: transparent;
   border-color: var(--border-subtle);
-}
-
-.modal-content select {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  appearance: none;
-  -webkit-appearance: none;
-  background-color: var(--bg-elevated);
-  border: 1px solid var(--border-dock);
-  color: var(--text-primary);
-  border-radius: 8px;
-  padding: 8px 32px 8px 11px;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  cursor: pointer;
-  box-shadow: var(--specular-top);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a2a3ab' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 12px 12px;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.modal-content select:hover:not(:disabled) {
-  background-color: var(--bg-btn-top);
-  border-color: var(--border-hover);
-}
-
-.modal-content select option {
-  background-color: var(--bg-chrome);
-  color: var(--text-primary);
 }
 
 /* Native-Grade Grouped Preference Toggles (Matches monotonic modal surface plane) */
@@ -2762,8 +2682,7 @@ body {
   line-height: 1.3;
 }
 
-.checkbox-row input[type="checkbox"]:disabled,
-.modal-content select:disabled {
+.checkbox-row input[type="checkbox"]:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -2833,12 +2752,6 @@ html[data-platform="windows"] .checkbox-row {
   .loading-dot {
     border: 2px solid CanvasText;
     background: CanvasText;
-    box-shadow: none;
-  }
-
-  .streaming-caret {
-    background: CanvasText;
-    border-left: 2px solid CanvasText;
     box-shadow: none;
   }
 
@@ -2915,12 +2828,5 @@ html[data-platform="windows"] .checkbox-row {
     background-image: none;
     text-decoration: underline;
     text-underline-offset: 2px;
-  }
-
-  .modal-content select {
-    appearance: auto;
-    -webkit-appearance: auto;
-    background-image: none;
-    padding-right: 11px;
   }
 }

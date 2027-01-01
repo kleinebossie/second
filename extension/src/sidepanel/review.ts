@@ -330,10 +330,10 @@ function foldList(): void {
   show(shown);
 }
 
-/** The board shows the move now. Without a model the panel already tells what Stockfish thinks. */
+/** The board shows the move now. */
 function explainMoment(): void {
   foldList();
-  if (!panel.modelMissing && !ui.btnExplainMove.disabled) void runExplanation('short');
+  if (!ui.btnExplainMove.disabled) void runExplanation('short');
 }
 
 function jumpTo(ply: number, explain: boolean): void {

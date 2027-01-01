@@ -1,10 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import {
-  ModelRunner,
-  MODEL_CONFIGS,
-} from '../src/runtime/modelRunner.js';
+import { MODEL } from '../src/runtime/modelMetadata.js';
+import { ModelRunner } from '../src/runtime/modelRunner.js';
 import { computeOptimalThreads } from '../src/runtime/loadSettings.js';
-import { patchGgufHeaderBlob, patchGgufHeaderBytes, patchOpfsHeaderInPlace } from '../src/runtime/ggufHeader.js';
 
 describe('ModelRunner Inference Controller', () => {
   it('detects hardware support structure', async () => {
@@ -198,12 +195,6 @@ describe('ModelRunner Inference Controller', () => {
   });
 
   describe('Model Loading and Configuration', () => {
-    it('MODEL_CONFIGS contains valid .gguf URLs', () => {
-      expect(MODEL_CONFIGS['2B'].url).toMatch(/\.gguf$/);
-      expect(MODEL_CONFIGS['2B'].url).toMatch(/-00001-of-00003\.gguf$/);
-      expect(MODEL_CONFIGS['0.8B'].url).toMatch(/\.gguf$/);
-    });
-
     it('loadModel passes a single .gguf URL string to wllama.loadModelFromUrl with optimized CPU runtime params', async () => {
       const mockWllama = {
         unloadModel: vi.fn().mockResolvedValue(undefined),
@@ -229,31 +220,16 @@ describe('ModelRunner Inference Controller', () => {
       const runner = new ModelRunner(mockWllama);
       const progressMessages: string[] = [];
 
-      await runner.loadModel('2B', (p) => {
+      await runner.loadModel((p) => {
         progressMessages.push(p.message);
       });
 
       expect(mockWllama.loadModelFromUrl).toHaveBeenCalledTimes(1);
       const calledUrl = mockWllama.loadModelFromUrl.mock.calls[0][0];
-      expect(calledUrl).toBe(MODEL_CONFIGS['2B'].url);
+      expect(calledUrl).toBe(MODEL.url);
       expect(calledUrl.endsWith('.gguf')).toBe(true);
       expect(progressMessages.some((msg) => msg.includes('Downloading model weights'))).toBe(true);
       expect(progressMessages.some((msg) => msg.includes('loaded and ready'))).toBe(true);
-    });
-
-    it('loadModel works for 0.8B model with .gguf URL string', async () => {
-      const mockWllama = {
-        unloadModel: vi.fn().mockResolvedValue(undefined),
-        loadModelFromUrl: vi.fn().mockResolvedValue(undefined),
-      };
-
-      const runner = new ModelRunner(mockWllama);
-      await runner.loadModel('0.8B');
-
-      expect(mockWllama.loadModelFromUrl).toHaveBeenCalledTimes(1);
-      const calledUrl = mockWllama.loadModelFromUrl.mock.calls[0][0];
-      expect(calledUrl).toBe(MODEL_CONFIGS['0.8B'].url);
-      expect(calledUrl.endsWith('.gguf')).toBe(true);
     });
 
     it('shares a single in-flight load between concurrent loadModel calls', async () => {
@@ -269,8 +245,8 @@ describe('ModelRunner Inference Controller', () => {
       };
 
       const runner = new ModelRunner(mockWllama);
-      const warmup = runner.loadModel('2B');
-      const click = runner.loadModel('2B');
+      const warmup = runner.loadModel();
+      const click = runner.loadModel();
 
       await new Promise((r) => setTimeout(r, 0));
       expect(mockWllama.loadModelFromUrl).toHaveBeenCalledTimes(1);
@@ -289,50 +265,8 @@ describe('ModelRunner Inference Controller', () => {
       };
 
       const runner = new ModelRunner(mockWllama);
-      await expect(runner.loadModel('2B')).rejects.toThrow('Failed to initialize');
+      await expect(runner.loadModel()).rejects.toThrow('Failed to initialize');
       expect(runner.isModelLoaded()).toBe(false);
-    });
-
-    it('patchGgufHeaderBlob patches qwen35.block_count (25->24), nextn_predict_layers (1->0), and recurrent_layers key in-place', async () => {
-      // Construct a synthetic GGUF v3 header buffer
-      const buf = new Uint8Array(512);
-      const dv = new DataView(buf.buffer);
-      const enc = new TextEncoder();
-
-      // Magic 'GGUF'
-      buf.set(enc.encode('GGUF'), 0);
-
-      // Place qwen35.block_count = 25 at offset 64
-      const blockKey = enc.encode('qwen35.block_count');
-      buf.set(blockKey, 64);
-      dv.setUint32(64 + blockKey.length, 4, true); // type = UINT32
-      dv.setUint32(64 + blockKey.length + 4, 25, true); // value = 25
-
-      // Place qwen35.nextn_predict_layers = 1 at offset 128
-      const nextnKey = enc.encode('qwen35.nextn_predict_layers');
-      buf.set(nextnKey, 128);
-      dv.setUint32(128 + nextnKey.length, 4, true); // type = UINT32
-      dv.setUint32(128 + nextnKey.length + 4, 1, true); // value = 1
-
-      // Place qwen35.attention.recurrent_layers at offset 200
-      const recKey = enc.encode('qwen35.attention.recurrent_layers');
-      buf.set(recKey, 200);
-
-      const originalBlob = new Blob([buf]);
-      Object.defineProperty(originalBlob, 'name', { value: 'shard-00001-of-00003.gguf' });
-
-      const patched = await patchGgufHeaderBlob(originalBlob);
-      expect(patched.size).toBe(originalBlob.size);
-      expect((patched as any).name).toBe('shard-00001-of-00003.gguf');
-
-      const patchedBuf = new Uint8Array(await patched.arrayBuffer());
-      const patchedDv = new DataView(patchedBuf.buffer);
-
-      expect(patchedDv.getUint32(64 + blockKey.length + 4, true)).toBe(24);
-      expect(patchedDv.getUint32(128 + nextnKey.length + 4, true)).toBe(0);
-
-      const patchedRecKey = new TextDecoder().decode(patchedBuf.slice(200, 200 + recKey.length));
-      expect(patchedRecKey).toBe('qwen35.attention.recurrent_unused');
     });
 
     it('never emits a premature 95% loading spike before shard downloading progresses', async () => {
@@ -349,7 +283,7 @@ describe('ModelRunner Inference Controller', () => {
       const percents: number[] = [];
       const phases: string[] = [];
 
-      await runner.loadModel('2B', (p) => {
+      await runner.loadModel((p) => {
         percents.push(p.percent);
         phases.push(p.phase);
       });
@@ -466,36 +400,11 @@ describe('ModelRunner Inference Controller', () => {
       expect(runner.isModelLoaded()).toBe(false);
     });
 
-    it('isModelCached checks cacheManager.list() safely even if another model has missing shards', async () => {
-      const mockWllama = {
-        cacheManager: {
-          list: vi.fn().mockResolvedValue([
-            {
-              name: '0.8b.gguf',
-              size: 500,
-              metadata: {
-                originalURL: MODEL_CONFIGS['0.8B'].url,
-                originalSize: 500,
-              },
-            },
-            {
-              name: '2b-shard1.gguf',
-              size: 400,
-              metadata: {
-                originalURL: MODEL_CONFIGS['2B'].shards[0],
-                originalSize: 400,
-              },
-            },
-          ]),
-        },
-        modelManager: {
-          getModels: vi.fn().mockRejectedValue(new Error('Model file not found: shard 2')),
-        },
-      };
-
-      const runner = new ModelRunner(mockWllama);
-      await expect(runner.isModelCached('0.8B')).resolves.toBe(true);
-      await expect(runner.isModelCached('2B')).resolves.toBe(false);
+    it('isModelCached reads cacheManager.list(), and does not count a file of an older version', async () => {
+      const file = (originalURL: string) => ({ name: 'model.gguf', size: 500, metadata: { originalURL, originalSize: 500 } });
+      const runnerWith = (url: string) => new ModelRunner({ cacheManager: { list: vi.fn().mockResolvedValue([file(url)]) } });
+      await expect(runnerWith(MODEL.url).isModelCached()).resolves.toBe(true);
+      await expect(runnerWith('https://huggingface.co/joebos/old/resolve/v1.2.0/old.gguf').isModelCached()).resolves.toBe(false);
     });
 
     it('updates loading progress callback across subsequent loads and supports abortLoad()', async () => {
@@ -515,8 +424,8 @@ describe('ModelRunner Inference Controller', () => {
       const firstPhases: string[] = [];
       const secondPhases: string[] = [];
 
-      await runner.loadModel('0.8B', (p) => firstPhases.push(p.phase));
-      await runner.loadModel('2B', (p) => secondPhases.push(p.phase), { forceReload: true });
+      await runner.loadModel((p) => firstPhases.push(p.phase));
+      await runner.loadModel((p) => secondPhases.push(p.phase), { forceReload: true });
 
       expect(firstPhases).toContain('loading');
       expect(secondPhases).toContain('loading');
@@ -527,7 +436,7 @@ describe('ModelRunner Inference Controller', () => {
         });
       });
 
-      const abortedLoad = runner.loadModel('0.8B', undefined, { forceReload: true });
+      const abortedLoad = runner.loadModel(undefined, { forceReload: true });
       await Promise.resolve();
       runner.abortLoad();
       await expect(abortedLoad).rejects.toThrow('Model loading aborted');
@@ -563,7 +472,7 @@ describe('ModelRunner Inference Controller', () => {
         };
 
         const runner = new ModelRunner(mockWllama);
-        await runner.loadModel('0.8B');
+        await runner.loadModel();
 
         expect(calls).toEqual([
           { n_gpu_layers: 99999, n_ubatch: 512, n_threads: 4 },
@@ -571,12 +480,10 @@ describe('ModelRunner Inference Controller', () => {
         ]);
         expect(runner.isModelLoaded()).toBe(true);
 
-        // Subsequent loads for the SAME model remember CPU fallback; a different model still gets WebGPU
-        await runner.loadModel('0.8B', undefined, { forceReload: true });
+        // Later loads remember the CPU fallback
+        await runner.loadModel(undefined, { forceReload: true });
         expect(calls[2]).toEqual({ n_gpu_layers: 0, n_ubatch: 32, n_threads: 4 });
 
-        await runner.loadModel('2B', undefined, { forceReload: true });
-        expect(calls[3]).toEqual({ n_gpu_layers: 99999, n_ubatch: 512, n_threads: 4 });
       } finally {
         vi.unstubAllGlobals();
       }
@@ -614,7 +521,7 @@ describe('ModelRunner Inference Controller', () => {
         };
 
         const runner = new ModelRunner(mockWllama);
-        await runner.loadModel('0.8B');
+        await runner.loadModel();
         expect(loadCalls[0]).toEqual({ n_gpu_layers: 99999, n_ubatch: 512, n_threads: 2 });
 
         const streamed: string[] = [];
@@ -659,7 +566,7 @@ describe('ModelRunner Inference Controller', () => {
           name: '0.8b.gguf',
           size: 500,
           metadata: {
-            originalURL: MODEL_CONFIGS['0.8B'].url,
+            originalURL: MODEL.url,
             originalSize: 500,
           },
         },
@@ -673,12 +580,12 @@ describe('ModelRunner Inference Controller', () => {
       };
 
       const runner = new ModelRunner(mockWllama);
-      await expect(runner.isModelCached('0.8B')).resolves.toBe(true);
-      await expect(runner.isModelCached('0.8B')).resolves.toBe(true);
+      await expect(runner.isModelCached()).resolves.toBe(true);
+      await expect(runner.isModelCached()).resolves.toBe(true);
       expect(listMock).toHaveBeenCalledTimes(1);
 
       await runner.deleteModelCache();
-      await expect(runner.isModelCached('0.8B')).resolves.toBe(true);
+      await expect(runner.isModelCached()).resolves.toBe(true);
       expect(listMock).toHaveBeenCalledTimes(2);
     });
 
@@ -737,21 +644,18 @@ describe('ModelRunner Inference Controller', () => {
       }
     });
 
-    it('isModelCached uses fast targeted per-shard getMetadata/getSize before falling back to list()', async () => {
+    it('isModelCached asks for the one file before it falls back to list()', async () => {
       const listMock = vi.fn();
       const getNameFromURL = vi.fn(async (url: string) => `key_${url.split('/').pop()}`);
-      const getMetadata = vi.fn(async (key: string) => {
-        const url = MODEL_CONFIGS['2B'].shards.find((s) => key.endsWith(s.split('/').pop()!));
-        return { originalURL: url, originalSize: 1000 };
-      });
+      const getMetadata = vi.fn(async () => ({ originalURL: MODEL.url, originalSize: 1000 }));
       const getSize = vi.fn(async () => 1000);
 
       const runner = new ModelRunner({
         cacheManager: { getNameFromURL, getMetadata, getSize, list: listMock },
       });
 
-      await expect(runner.isModelCached('2B')).resolves.toBe(true);
-      expect(getNameFromURL).toHaveBeenCalledTimes(3);
+      await expect(runner.isModelCached()).resolves.toBe(true);
+      expect(getNameFromURL).toHaveBeenCalledTimes(1);
       expect(listMock).not.toHaveBeenCalled();
     });
 
@@ -775,125 +679,17 @@ describe('ModelRunner Inference Controller', () => {
       expect(calls[1].top_k).toBeUndefined();
     });
 
-    it('patches Qwen3.5 MTP GGUF header in-place via OPFS so wllama 4.x Model keeps OPFS sync handle binding', async () => {
-      // Build a minimal synthetic GGUF v3 header containing Qwen3.5 MTP keys
-      const enc = new TextEncoder();
-      const buf = new Uint8Array(256);
-      buf.set(enc.encode('GGUF'), 0);
-      const dv = new DataView(buf.buffer);
-      let off = 16;
-      const k1 = 'qwen35.block_count';
-      buf.set(enc.encode(k1), off);
-      off += k1.length;
-      dv.setUint32(off, 4, true);
-      dv.setUint32(off + 4, 25, true);
-      off += 8;
-      const k2 = 'qwen35.nextn_predict_layers';
-      buf.set(enc.encode(k2), off);
-      off += k2.length;
-      dv.setUint32(off, 4, true);
-      dv.setUint32(off + 4, 1, true);
-      off += 8;
-      const k3 = 'qwen35.attention.recurrent_layers';
-      buf.set(enc.encode(k3), off);
-
-      const writes: Array<{ position: number; data: Uint8Array }> = [];
-      const backing = new Uint8Array(buf);
-      const mockFileHandle = {
-        getFile: vi.fn(async () => new Blob([backing])),
-        createWritable: vi.fn(async () => ({
-          write: vi.fn(async (chunk: any) => {
-            writes.push({ position: chunk.position, data: new Uint8Array(chunk.data) });
-            backing.set(chunk.data, chunk.position);
-          }),
-          close: vi.fn(async () => {}),
-        })),
-      };
-      const mockCacheDir = { getFileHandle: vi.fn(async () => mockFileHandle) };
-      const mockOpfsRoot = { getDirectoryHandle: vi.fn(async () => mockCacheDir) };
-
-      vi.stubGlobal('navigator', {
-        ...globalThis.navigator,
-        storage: { getDirectory: vi.fn(async () => mockOpfsRoot) },
-      });
-
-      try {
-        const shardUrl = MODEL_CONFIGS['2B'].url;
-        const status1 = await patchOpfsHeaderInPlace(shardUrl, 'mock_shard_key');
-        expect(status1).toBe('patched');
-        expect(writes).toHaveLength(1);
-        expect(writes[0].position).toBe(0);
-        // Second call sees already-patched header and does zero writes
-        const status2 = await patchOpfsHeaderInPlace(shardUrl, 'mock_shard_key');
-        expect(status2).toBe('clean');
-        expect(writes).toHaveLength(1);
-        // Verify pure byte-level patch helper also reports no further change needed
-        expect(patchGgufHeaderBytes(backing)).toBe(false);
-      } finally {
-        vi.unstubAllGlobals();
-      }
-    });
-
-    it('never mutates GGUF headers for models with needsMtpHeaderPatch !== true and falls back to patchGgufHeaderBlob when OPFS write is unsupported', async () => {
-      const enc = new TextEncoder();
-      const buf = new Uint8Array(256);
-      buf.set(enc.encode('GGUF'), 0);
-      const dv = new DataView(buf.buffer);
-      let off = 16;
-      buf.set(enc.encode('qwen35.block_count'), off);
-      off += 'qwen35.block_count'.length;
-      dv.setUint32(off, 4, true);
-      dv.setUint32(off + 4, 25, true);
-      off += 8;
-      buf.set(enc.encode('qwen35.nextn_predict_layers'), off);
-      off += 'qwen35.nextn_predict_layers'.length;
-      dv.setUint32(off, 4, true);
-      dv.setUint32(off + 4, 1, true);
-
-      // 1. Model with needsMtpHeaderPatch: false passes Model object untouched without opening or patching
-      const prevNeedsPatch = MODEL_CONFIGS['0.8B'].needsMtpHeaderPatch;
-      MODEL_CONFIGS['0.8B'].needsMtpHeaderPatch = false;
-      try {
-        const open08b = vi.fn();
-        const received08b: any[] = [];
-        const mockWllama08b: any = {
-          unloadModel: vi.fn().mockResolvedValue(undefined),
-          loadModel: vi.fn(async (arg: any) => {
-            received08b.push(arg);
-          }),
-          loadModelFromUrl: vi.fn(async function (this: any) {
-            await this.loadModel({ url: MODEL_CONFIGS['0.8B'].url, open: open08b, files: [] });
-          }),
-        };
-        const runner08b = new ModelRunner(mockWllama08b);
-        await runner08b.loadModel('0.8B');
-        expect(open08b).not.toHaveBeenCalled();
-        expect(received08b[0].url).toBe(MODEL_CONFIGS['0.8B'].url);
-      } finally {
-        MODEL_CONFIGS['0.8B'].needsMtpHeaderPatch = prevNeedsPatch;
-      }
-
-      // 2. 2B (needsMtpHeaderPatch: true) falls back to model.open() + patchGgufHeaderBlob when OPFS is unavailable
-      const rawBlob = new Blob([buf]);
-      const received2b: any[] = [];
-      const mockWllama2b: any = {
+    it('hands the model to wllama as it is, so wllama keeps its link to the file on disk', async () => {
+      const model = { url: MODEL.url, files: [], open: vi.fn(async () => []) };
+      const received: unknown[] = [];
+      const mockWllama: any = {
         unloadModel: vi.fn().mockResolvedValue(undefined),
-        loadModel: vi.fn(async (arg: any) => {
-          received2b.push(arg);
-        }),
-        loadModelFromUrl: vi.fn(async function (this: any) {
-          await this.loadModel({
-            url: MODEL_CONFIGS['2B'].url,
-            files: [{ name: 'missing', metadata: { originalURL: MODEL_CONFIGS['2B'].url } }],
-            open: async () => [rawBlob],
-          });
-        }),
+        loadModel: vi.fn(async (arg: unknown) => void received.push(arg)),
+        loadModelFromUrl: vi.fn(async () => mockWllama.loadModel(model)),
       };
-      const runner2b = new ModelRunner(mockWllama2b);
-      await runner2b.loadModel('2B');
-      expect(Array.isArray(received2b[0])).toBe(true);
-      const patchedBytes = new Uint8Array(await received2b[0][0].arrayBuffer());
-      expect(patchGgufHeaderBytes(patchedBytes)).toBe(false); // already patched!
+      await new ModelRunner(mockWllama).loadModel();
+      expect(received).toEqual([model]);
+      expect(received[0]).toBe(model);
     });
 
     it('checkHardware disables WebGPU on browsers lacking JSPI or sufficient storage binding size and does not poison cache on transient errors', async () => {
@@ -964,8 +760,8 @@ describe('ModelRunner Inference Controller', () => {
       const p2Updates: number[] = [];
       const waiterCtrl = new AbortController();
 
-      const load1 = runner.loadModel('2B', (p) => p1Updates.push(p.percent));
-      const load2 = runner.loadModel('2B', (p) => p2Updates.push(p.percent), {
+      const load1 = runner.loadModel((p) => p1Updates.push(p.percent));
+      const load2 = runner.loadModel((p) => p2Updates.push(p.percent), {
         signal: waiterCtrl.signal,
       });
       await new Promise((r) => setTimeout(r, 10));
@@ -1028,11 +824,11 @@ describe('ModelRunner Inference Controller', () => {
         }),
       };
 
-      const origChatFormat = MODEL_CONFIGS['0.8B'].chatFormat;
-      MODEL_CONFIGS['0.8B'].chatFormat = 'auto';
+      const origChatFormat = MODEL.chatFormat;
+      MODEL.chatFormat = 'auto';
       try {
         const runner = new ModelRunner(mockWllama);
-        await runner.loadModel('0.8B');
+        await runner.loadModel();
         expect(loadOpts.reasoning).toBe(false);
         expect(loadOpts.reasoning_budget_tokens).toBe(0);
 
@@ -1045,7 +841,7 @@ describe('ModelRunner Inference Controller', () => {
         expect(chatOpts.chat_template_kwargs).toEqual({ enable_thinking: false });
         expect(chatOpts.reasoning).toBeUndefined();
       } finally {
-        MODEL_CONFIGS['0.8B'].chatFormat = origChatFormat;
+        MODEL.chatFormat = origChatFormat;
       }
     });
 
@@ -1067,66 +863,18 @@ describe('ModelRunner Inference Controller', () => {
       let downloaded = false;
       const listMock = vi.fn(async () =>
         downloaded
-          ? [{ name: '0.8b.gguf', size: 500, metadata: { originalURL: MODEL_CONFIGS['0.8B'].url, originalSize: 500 } }]
+          ? [{ name: '0.8b.gguf', size: 500, metadata: { originalURL: MODEL.url, originalSize: 500 } }]
           : []
       );
       const runner = new ModelRunner({ cacheManager: { list: listMock } });
-      await expect(runner.isModelCached('0.8B')).resolves.toBe(false);
+      await expect(runner.isModelCached()).resolves.toBe(false);
       // Weights downloaded in another window -> next check discovers them immediately
       downloaded = true;
-      await expect(runner.isModelCached('0.8B')).resolves.toBe(true);
+      await expect(runner.isModelCached()).resolves.toBe(true);
       expect(listMock).toHaveBeenCalledTimes(2);
     });
 
-    it('patchOpfsHeaderInPlace aborts writable swap file (never closes/commits) if write() throws', async () => {
-      const enc = new TextEncoder();
-      const buf = new Uint8Array(256);
-      buf.set(enc.encode('GGUF'), 0);
-      const dv = new DataView(buf.buffer);
-      let off = 16;
-      buf.set(enc.encode('qwen35.block_count'), off);
-      off += 'qwen35.block_count'.length;
-      dv.setUint32(off, 4, true);
-      dv.setUint32(off + 4, 25, true);
-      off += 8;
-      buf.set(enc.encode('qwen35.nextn_predict_layers'), off);
-      off += 'qwen35.nextn_predict_layers'.length;
-      dv.setUint32(off, 4, true);
-      dv.setUint32(off + 4, 1, true);
-
-      const closeFn = vi.fn(async () => {});
-      const abortFn = vi.fn(async () => {});
-      const mockFileHandle = {
-        getFile: vi.fn(async () => new Blob([buf])),
-        createWritable: vi.fn(async () => ({
-          write: vi.fn(async () => {
-            throw new Error('QuotaExceededError');
-          }),
-          close: closeFn,
-          abort: abortFn,
-        })),
-      };
-      vi.stubGlobal('navigator', {
-        ...globalThis.navigator,
-        storage: {
-          getDirectory: vi.fn(async () => ({
-            getDirectoryHandle: vi.fn(async () => ({
-              getFileHandle: vi.fn(async () => mockFileHandle),
-            })),
-          })),
-        },
-      });
-      try {
-        const res = await patchOpfsHeaderInPlace(MODEL_CONFIGS['2B'].url, 'shard1');
-        expect(res).toBe('unsupported');
-        expect(abortFn).toHaveBeenCalledTimes(1);
-        expect(closeFn).not.toHaveBeenCalled();
-      } finally {
-        vi.unstubAllGlobals();
-      }
-    });
-
-    it('serializes 3-way concurrent loadModel() switching and strips custom ModelConfig.stopTokens across split chunks', async () => {
+    it('serializes 3 concurrent loadModel() calls and strips custom ModelConfig.stopTokens across split chunks', async () => {
       let inFlight = 0;
       let maxConcurrent = 0;
       const mockWllama = {
@@ -1145,14 +893,14 @@ describe('ModelRunner Inference Controller', () => {
       };
 
       const runner = new ModelRunner(mockWllama);
-      const p1 = runner.loadModel('2B').catch(() => {});
-      const p2 = runner.loadModel('0.8B').catch(() => {});
-      const p3 = runner.loadModel('2B', undefined, { forceReload: true });
+      const p1 = runner.loadModel().catch(() => {});
+      const p2 = runner.loadModel(undefined, { forceReload: true }).catch(() => {});
+      const p3 = runner.loadModel(undefined, { forceReload: true });
       await Promise.all([p1, p2, p3]);
       expect(maxConcurrent).toBe(1);
 
-      const origStops = MODEL_CONFIGS['2B'].stopTokens;
-      MODEL_CONFIGS['2B'].stopTokens = ['END_STOP'];
+      const origStops = MODEL.stopTokens;
+      MODEL.stopTokens = ['END_STOP'];
       try {
         const tokens: string[] = [];
         const res = await runner.generate(
@@ -1162,20 +910,20 @@ describe('ModelRunner Inference Controller', () => {
         expect(res.text).toBe('Good move.  trailing');
         expect(tokens.join('')).not.toContain('END_STOP');
       } finally {
-        MODEL_CONFIGS['2B'].stopTokens = origStops;
+        MODEL.stopTokens = origStops;
       }
     });
 
-    it('probeModelCachedInOpfs verifies shard sizes directly in OPFS and delegates when crossOriginStorage is present', async () => {
+    it('probeModelCachedInOpfs verifies the file size directly in OPFS and delegates when crossOriginStorage is present', async () => {
       const { probeModelCachedInOpfs, computeWllamaOpfsKey } = await import(
         '../src/runtime/modelMetadata.js'
       );
-      const url08b = MODEL_CONFIGS['0.8B'].url;
-      const key08b = await computeWllamaOpfsKey(url08b);
+      const url = MODEL.url;
+      const key = await computeWllamaOpfsKey(url);
       const files: Record<string, Blob> = {
-        [key08b]: new Blob([new Uint8Array(123)]),
-        [`__metadata__${key08b}`]: new Blob([
-          JSON.stringify({ originalURL: url08b, originalSize: 123 }),
+        [key]: new Blob([new Uint8Array(123)]),
+        [`__metadata__${key}`]: new Blob([
+          JSON.stringify({ originalURL: url, originalSize: 123 }),
         ]),
       };
 
@@ -1193,8 +941,9 @@ describe('ModelRunner Inference Controller', () => {
         },
       });
       try {
-        await expect(probeModelCachedInOpfs('0.8B')).resolves.toBe(true);
-        await expect(probeModelCachedInOpfs('2B')).resolves.toBe(false);
+        await expect(probeModelCachedInOpfs()).resolves.toBe(true);
+        files[key] = new Blob([new Uint8Array(100)]);
+        await expect(probeModelCachedInOpfs()).resolves.toBe(false);
       } finally {
         vi.unstubAllGlobals();
       }
@@ -1204,7 +953,7 @@ describe('ModelRunner Inference Controller', () => {
         crossOriginStorage: {},
       });
       try {
-        await expect(probeModelCachedInOpfs('0.8B')).resolves.toBeNull();
+        await expect(probeModelCachedInOpfs()).resolves.toBeNull();
       } finally {
         vi.unstubAllGlobals();
       }
@@ -1248,7 +997,7 @@ describe('ModelRunner Inference Controller', () => {
 
       const runner = new ModelRunner(mockWllama);
       const downloadUpdates: Array<{ bytesPerSec?: number; etaSeconds?: number }> = [];
-      await runner.loadModel('0.8B', (p) => {
+      await runner.loadModel((p) => {
         if (p.phase === 'downloading') {
           downloadUpdates.push({ bytesPerSec: p.bytesPerSec, etaSeconds: p.etaSeconds });
         }
@@ -1256,7 +1005,6 @@ describe('ModelRunner Inference Controller', () => {
 
       const info = runner.getRuntimeInfo();
       expect(info.loaded).toBe(true);
-      expect(info.modelKey).toBe('0.8B');
       expect(info.backend).toBe('cpu');
       expect(info.threads).toBeGreaterThanOrEqual(1);
       expect(downloadUpdates.some((u) => (u.bytesPerSec ?? 0) > 0)).toBe(true);
@@ -1292,13 +1040,13 @@ describe('ModelRunner Inference Controller', () => {
           opts.signal?.addEventListener('abort', () => resolve(), { once: true });
         });
       });
-      const cancelledLoad = runner.loadModel('0.8B', undefined, { forceReload: true });
+      const cancelledLoad = runner.loadModel(undefined, { forceReload: true });
       await Promise.resolve();
       runner.cancelDownload();
       await expect(cancelledLoad).rejects.toThrow('Model loading aborted');
     });
 
-    it('downloads model shards with cache: no-store and leaves every other request alone', async () => {
+    it('downloads the model with cache: no-store and leaves every other request alone', async () => {
       const calls: Array<[unknown, RequestInit | undefined]> = [];
       const original = globalThis.fetch;
       const desc = Object.getOwnPropertyDescriptor(navigator, 'storage');
@@ -1314,11 +1062,11 @@ describe('ModelRunner Inference Controller', () => {
         const runner = new ModelRunner();
         (runner as any).createWllamaInstance(true);
         (runner as any).createWllamaInstance(true);
-        const shard = MODEL_CONFIGS['0.8B'].url;
-        await fetch(shard, { headers: { Range: 'bytes=0-' } });
+        const file = MODEL.url;
+        await fetch(file, { headers: { Range: 'bytes=0-' } });
         await fetch('https://lichess.org/api/cloud-eval?fen=x', { method: 'GET' });
         expect(calls).toEqual([
-          [shard, { headers: { Range: 'bytes=0-' }, cache: 'no-store' }],
+          [file, { headers: { Range: 'bytes=0-' }, cache: 'no-store' }],
           ['https://lichess.org/api/cloud-eval?fen=x', { method: 'GET' }],
         ]);
       } finally {
@@ -1335,7 +1083,7 @@ describe('ModelRunner Inference Controller', () => {
 
     it('removes cached files of models that are no longer offered and keeps current ones', async () => {
       const meta = await import('../src/runtime/modelMetadata.js');
-      const current = await meta.computeWllamaOpfsKey(MODEL_CONFIGS['2B'].shards[1]);
+      const current = await meta.computeWllamaOpfsKey(MODEL.url);
       const old = await meta.computeWllamaOpfsKey(
         'https://huggingface.co/joebos/Second-1.0-2B-GGUF/resolve/main/Second-1.0-2B-Q4_K_M-00001-of-00003.gguf'
       );
@@ -1363,7 +1111,6 @@ describe('ModelRunner Inference Controller', () => {
       });
       try {
         expect(await meta.hasObsoleteModelFiles()).toBe(true);
-        expect([await meta.hasObsoleteModelFiles('2B'), await meta.hasObsoleteModelFiles('0.8B')]).toEqual([true, false]);
         // A file that is locked by another window is skipped, not fatal.
         await meta.removeObsoleteModelFiles();
         expect([...names]).toEqual([
@@ -1384,11 +1131,11 @@ describe('ModelRunner Inference Controller', () => {
   it('starts a new load after a cancelled one instead of inheriting its error', async () => {
     const loadModelFromUrl = vi.fn(() => new Promise((r) => setTimeout(r, 50)));
     const runner = new ModelRunner({ loadModelFromUrl } as any);
-    const first = runner.loadModel('0.8B');
+    const first = runner.loadModel();
     const firstResult = expect(first).rejects.toThrow('Model loading aborted');
     await new Promise((r) => setTimeout(r, 10));
     runner.abortLoad();
-    await runner.loadModel('0.8B');
+    await runner.loadModel();
     await firstResult;
     expect(loadModelFromUrl).toHaveBeenCalledTimes(2);
     expect(runner.isModelLoaded()).toBe(true);
@@ -1413,10 +1160,10 @@ describe('ModelRunner Inference Controller', () => {
         },
       },
     } as any);
-    const first = expect(runner.loadModel('2B')).rejects.toThrow('Model loading aborted');
+    const first = expect(runner.loadModel()).rejects.toThrow('Model loading aborted');
     await wait(10);
     runner.abortLoad();
-    const second = expect(runner.loadModel('2B')).rejects.toThrow('Model loading aborted');
+    const second = expect(runner.loadModel()).rejects.toThrow('Model loading aborted');
     await wait(10);
     runner.abortLoad();
     await runner.deleteModelCache();
@@ -1428,35 +1175,26 @@ describe('ModelRunner Inference Controller', () => {
 
   it('continues the progress and the speed of a resumed download where it stopped', async () => {
     const MB = 1024 * 1024;
-    const run = async (saved: { completeBytes: number; resumableBytes: number }, reports: number[], total: number) => {
-      const seen: { mb: number; percent: number; bytesPerSec?: number }[] = [];
-      const runner = new ModelRunner({
-        // wllama counts the saved start of an unfinished shard at once, and finished shards not at all
-        loadModelFromUrl: async (_url: string, params: any) => {
-          for (const loaded of reports) {
-            await new Promise((r) => setTimeout(r, 110));
-            params.progressCallback({ loaded: loaded * MB, total: total * MB });
-          }
-        },
-      } as any);
-      await runner.loadModel(
-        '2B',
-        (p) => {
-          if (p.phase === 'downloading' && p.loadedBytes > 0) {
-            seen.push({ mb: Math.round(p.loadedBytes / MB), percent: p.percent, bytesPerSec: p.bytesPerSec });
-          }
-        },
-        { forceReload: true, saved }
-      );
-      return seen;
-    };
-
-    const finishedShard = await run({ completeBytes: 500 * MB, resumableBytes: 500 * MB }, [5, 100, 200], 700);
-    expect(finishedShard.map((p) => p.mb)).toEqual([505, 600, 700]);
-    expect(finishedShard.at(-1)!.percent).toBe(95);
-
-    const unfinishedShard = await run({ completeBytes: 0, resumableBytes: 400 * MB }, [405, 410], 508);
-    expect(unfinishedShard.map((p) => p.mb)).toEqual([405, 410]);
-    for (const p of unfinishedShard) expect(p.bytesPerSec).toBeLessThan(100 * MB);
+    const seen: { mb: number; percent: number; bytesPerSec?: number }[] = [];
+    const runner = new ModelRunner({
+      // wllama counts the saved start of the file at once
+      loadModelFromUrl: async (_url: string, params: any) => {
+        for (const loaded of [405, 410, 508]) {
+          await new Promise((r) => setTimeout(r, 110));
+          params.progressCallback({ loaded: loaded * MB, total: 508 * MB });
+        }
+      },
+    } as any);
+    await runner.loadModel(
+      (p) => {
+        if (p.phase === 'downloading' && p.loadedBytes > 0) {
+          seen.push({ mb: Math.round(p.loadedBytes / MB), percent: p.percent, bytesPerSec: p.bytesPerSec });
+        }
+      },
+      { forceReload: true, savedBytes: 400 * MB }
+    );
+    expect(seen.map((p) => p.mb)).toEqual([405, 410, 508]);
+    expect(seen.at(-1)!.percent).toBe(95);
+    for (const p of seen.slice(0, 2)) expect(p.bytesPerSec).toBeLessThan(100 * MB);
   });
 });

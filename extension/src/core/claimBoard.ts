@@ -5,7 +5,7 @@ import type { Chess } from 'chessops/chess';
 import { parseSan } from 'chessops/san';
 import type { SquareSet } from 'chessops/squareSet';
 import { type Color, isNormal, type NormalMove, type Role, type Square } from 'chessops/types';
-import { opposite, parseSquare, parseUci } from 'chessops/util';
+import { opposite, parseSquare, parseUci, squareFile, squareFromCoords, squareRank } from 'chessops/util';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 
 /** A move of an engine line, with the position around it. */
@@ -28,7 +28,7 @@ export interface Line {
 }
 
 /** Points that the side to move wins by taking on a square, when both sides take back with their cheapest piece. */
-function takingGain(pos: Chess, square: Square): number {
+export function takingGain(pos: Chess, square: Square): number {
   const target = pos.board.get(square);
   if (!target) return 0;
   const cost = (sq: Square) => PIECE_VALUES[pos.board.getRole(sq)!] || Infinity;
@@ -106,6 +106,9 @@ export function capturedRole(pos: Chess, move: NormalMove): Role | undefined {
   const isPawnCapture = pos.board.get(move.from)?.role === 'pawn' && (move.from & 7) !== (move.to & 7);
   return pos.board.get(move.to)?.role ?? (isPawnCapture ? 'pawn' : undefined);
 }
+
+/** En passant, the pawn does not stand on the square where the move ends. */
+export const takenAt = (pos: Chess, { from, to }: NormalMove): Square => (pos.board.pawn.has(from) && !pos.board.has(to) ? squareFromCoords(squareFile(to), squareRank(from))! : to);
 
 /** Return true when `side` has not castled: it still can, or its king is on its square in standard chess. */
 export function isUncastled(pos: Chess, side: Color): boolean {
@@ -200,3 +203,12 @@ export function movesInto(from: Chess, to: Chess, san: string): boolean {
   next.play(m);
   return next.board.occupied.equals(to.board.occupied) && next.board.white.equals(to.board.white);
 }
+
+/** Return true when a text has named the reply. Both sides can play Bxf3, and then one mention is about the first move. */
+export function isNamed(text: string, reply: string, first: string): boolean {
+  const name = reply.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return (text.match(new RegExp(`(?<![\\w=])${name}(?![\\w=])`, 'g'))?.length ?? 0) > (reply === first ? 1 : 0);
+}
+
+/** The number of legal moves. */
+export const countMoves = (pos: Chess): number => [...pos.allDests().values()].reduce((total, dests) => total + dests.size(), 0);

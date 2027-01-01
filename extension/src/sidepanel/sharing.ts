@@ -1,6 +1,6 @@
 /** Copy, ratings, reports and the review prompt. */
 
-import { MODEL_VERSION } from '../runtime/modelShards.js';
+import { MODEL_NAME } from '../runtime/modelShards.js';
 import { isFirefox, isWindowsPlatform } from '../runtime/platform.js';
 import { saveSettings } from '../storage/settings.js';
 import { clearRatings, deleteRating, exportRatingsAsJsonBlob, saveRating, type UserRating } from '../storage/ratings.js';
@@ -103,15 +103,11 @@ export function formatDiscordShareCard(params: {
 }
 
 export function buildBadExplanationIssueUrl(
-  exp: Pick<ExplanationRecord, 'model' | 'level' | 'fen' | 'move' | 'text'>
+  exp: Pick<ExplanationRecord, 'level' | 'fen' | 'move' | 'text'>
 ): string {
-  const modelMap: Record<string, string> = {
-    '2B': `Second-${MODEL_VERSION}-2B`,
-    '0.8B': `Second-${MODEL_VERSION}-0.8B`,
-  };
   const params = new URLSearchParams();
   params.set('template', 'bad_explanation.yml');
-  params.set('model', modelMap[exp.model] || 'Other');
+  params.set('model', MODEL_NAME);
   params.set('level', exp.level || 'club');
   params.set('fen', (exp.fen || '').slice(0, 120));
   params.set('move', (exp.move || '').slice(0, 32));
@@ -403,7 +399,7 @@ async function recordRating(type: 'up' | 'down'): Promise<void> {
       output: targetExplanation.text,
       level: targetExplanation.level,
       detail: targetExplanation.detail,
-      model: targetExplanation.model,
+      model: MODEL_NAME,
     };
 
     await saveRating(ratingObj);

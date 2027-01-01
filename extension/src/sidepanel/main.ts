@@ -71,7 +71,6 @@ import {
   listenToModelDelete,
   listenToSettingsForm,
   openSettingsModal,
-  reconcileInheritedModelSize,
 } from './settingsDialog.js';
 import {
   copyCurrentCommentary,
@@ -344,7 +343,6 @@ async function init(): Promise<void> {
     });
 
   const bannerPromise = Promise.all([settingsPromise, hardwarePromise]).then(async () => {
-    await reconcileInheritedModelSize();
     const cached = await checkModelBanner();
     updateSettingsModelCard(cached);
     if (cached && panel.currentPageState?.isAllowed) {

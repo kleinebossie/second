@@ -1,25 +1,23 @@
 /** Downloads the model after the user asks for it. */
 
-import { hasObsoleteModelFiles, removeObsoleteModelFiles, removeUnfinishedModelFiles } from '../runtime/modelMetadata.js';
-import { MODEL_SIZE_MB, SMALL_MODEL_TEXT } from '../runtime/modelShards.js';
+import { hasObsoleteModelFiles, removeObsoleteModelFiles } from '../runtime/modelMetadata.js';
+import { MODEL_SIZE_MB } from '../runtime/modelShards.js';
 import {
   acquireWakeLockBestEffort,
   checkStorageQuotaForModel,
   describeError,
   formatFriendlyError,
   isLoadStopped,
-  isWindowsPlatform,
   privateModeName,
   probePartialDownloadBytes,
   requestPersistentStorageBestEffort,
   isModelBlocked,
 } from '../runtime/platform.js';
-import { saveSettings } from '../storage/settings.js';
 import { ui } from './elements.js';
-import { type ModelSize, panel } from './state.js';
+import { panel } from './state.js';
 import { resolveStateMoveContext, scheduleLocalPreEval } from './evaluation.js';
 import { runExplanation } from './explain.js';
-import { formatBytesMb, makePreEvalKey } from './helpers.js';
+import { formatBytesMb } from './helpers.js';
 import { checkModelCachedDedup, getModelRunner, updateSettingsModelCard } from './modelAccess.js';
 import {
   checkModelBanner,
@@ -29,7 +27,6 @@ import {
   updateDownloadProgressUi,
   updateModelBannerDeviceNote,
 } from './modelBanner.js';
-import { switchModelSizeSetting } from './settingsDialog.js';
 import {
   announce,
   renderIdleContent,
@@ -40,27 +37,26 @@ import {
 } from './view.js';
 
 /**
- * Verifies the browser storage quota before spending minutes downloading 510 MB - 1.2 GB, subtracting
+ * Verifies the browser storage quota before spending minutes downloading 510 MB, subtracting
  * resumable OPFS bytes and accounting for non-contiguous partial bytes reclaimed on truncate.
  * Shows a note and returns false when the model does not fit.
  */
-async function hasRoomForModel(targetModel: ModelSize, approxSizeMB: number): Promise<boolean> {
+async function hasRoomForModel(): Promise<boolean> {
   panel.isProbingDownload = true;
   ui.btnDownloadModel.disabled = true;
   syncActionControls();
   let quotaCheck: Awaited<ReturnType<typeof checkStorageQuotaForModel>> = {
     ok: true,
-    requiredMB: Math.ceil(approxSizeMB * 1.15),
+    requiredMB: Math.ceil(MODEL_SIZE_MB * 1.15),
     isLikelyPrivateMode: false,
   };
   try {
     // Files from older versions must not count against the free space for this download
     await removeObsoleteModelFiles();
-    await removeUnfinishedModelFiles(targetModel);
-    const partialInfo = await probePartialDownloadBytes(targetModel);
+    const partialInfo = await probePartialDownloadBytes();
     const reclaimableBytes = Math.max(0, partialInfo.physicalBytes - partialInfo.resumableBytes);
     quotaCheck = await checkStorageQuotaForModel(
-      approxSizeMB,
+      MODEL_SIZE_MB,
       undefined,
       partialInfo.resumableBytes,
       reclaimableBytes
@@ -71,10 +67,6 @@ async function hasRoomForModel(targetModel: ModelSize, approxSizeMB: number): Pr
     panel.isProbingDownload = false;
     syncActionControls();
   }
-  if (targetModel !== panel.currentSettings.modelSize) {
-    ui.btnDownloadModel.disabled = false;
-    return false;
-  }
   if (!quotaCheck.ok) {
     ui.btnDownloadModel.disabled = false;
     const availText =
@@ -84,17 +76,7 @@ async function hasRoomForModel(targetModel: ModelSize, approxSizeMB: number): Pr
       : '';
     ui.modelBannerDeviceNote.style.display = 'flex';
     ui.modelBannerDeviceNote.classList.add('is-error');
-    if (
-      targetModel === '2B' &&
-      quotaCheck.availableMB !== undefined &&
-      quotaCheck.availableMB >= Math.ceil(MODEL_SIZE_MB['0.8B'] * 1.15)
-    ) {
-      ui.modelBannerDeviceText.textContent = `Low storage (${availText}, need ~${quotaCheck.requiredMB} MB for 2B)${privateHint}. Switch to ${SMALL_MODEL_TEXT} instead.`;
-      ui.btnSwitch08b.style.display = 'inline-flex';
-    } else {
-      ui.modelBannerDeviceText.textContent = `Not enough browser storage (${availText}, need ~${quotaCheck.requiredMB} MB)${privateHint}. Free disk space and retry.`;
-      ui.btnSwitch08b.style.display = targetModel === '2B' ? 'inline-flex' : 'none';
-    }
+    ui.modelBannerDeviceText.textContent = `Not enough browser storage (${availText}, need ~${quotaCheck.requiredMB} MB)${privateHint}. Free disk space and retry. Explanations also work without the model.`;
     setStatusIndicator('Low storage', 'error');
     return false;
   }
@@ -106,27 +88,19 @@ async function hasRoomForModel(targetModel: ModelSize, approxSizeMB: number): Pr
 async function downloadModel(): Promise<void> {
   if (panel.isDownloadingModel || panel.isProbingDownload || panel.isReloadingRuntime) return;
   if (isModelBlocked(panel.lastHardwareSupport)) return;
-  const targetModel = panel.currentSettings.modelSize;
-  const approxSizeMB = MODEL_SIZE_MB[targetModel];
   // Read before the storage check, which disables the button and drops its focus.
   const hadFocus = document.activeElement === ui.btnDownloadModel;
 
-  if (!(await hasRoomForModel(targetModel, approxSizeMB))) return;
+  if (!(await hasRoomForModel())) return;
 
   panel.isStartingModel = false;
   panel.isDownloadingModel = true;
-  // This is a choice for this size, so a failed download must not change it at the next start
-  if (!panel.currentSettings.modelSizeExplicit) {
-    panel.currentSettings = { ...panel.currentSettings, modelSizeExplicit: true };
-    void saveSettings({ modelSize: targetModel, modelSizeExplicit: true }).catch(() => {});
-  }
   let downloadSucceeded = false;
   let downloadFailed = false;
   ui.btnDownloadModel.disabled = true;
   setDownloadButtonText('Downloading...');
   ui.btnCancelDownload.style.display = 'inline-flex';
   ui.btnCancelDownload.disabled = false;
-  ui.btnSwitch08b.disabled = true;
   ui.downloadProgressTrack.classList.remove('is-error');
   ui.downloadProgressRow.removeAttribute('role');
   syncActionControls();
@@ -144,27 +118,18 @@ async function downloadModel(): Promise<void> {
   panel.releaseDownloadWakeLock = await acquireWakeLockBestEffort();
 
   try {
-    if (!isWindowsPlatform()) await removeUnfinishedModelFiles(targetModel);
-    const [runner, saved] = await Promise.all([getModelRunner(), probePartialDownloadBytes(targetModel)]);
+    const [runner, saved] = await Promise.all([getModelRunner(), probePartialDownloadBytes()]);
     // Cancel was pressed before there was a load to stop
     if (ui.btnCancelDownload.disabled) throw new Error('Download cancelled');
-    await runner.loadModel(
-      targetModel,
-      (p) => {
-        updateDownloadProgressUi(p);
-      },
-      { forceReload: true, saved }
-    );
+    await runner.loadModel(updateDownloadProgressUi, { forceReload: true, savedBytes: saved.resumableBytes });
     void requestPersistentStorageBestEffort();
     downloadSucceeded = true;
     panel.warmupUnavailable = false;
     panel.lastKnownModelCached = true;
     panel.modelMissing = false;
     updateSettingsModelCard(true);
-    if (targetModel === panel.currentSettings.modelSize) {
-      ui.modelBanner.style.display = 'none';
-      syncShellBannerClasses();
-    }
+    ui.modelBanner.style.display = 'none';
+    syncShellBannerClasses();
     ui.btnDownloadModel.disabled = false;
     setDownloadButtonText('Download');
     ui.btnCancelDownload.style.display = 'none';
@@ -177,18 +142,10 @@ async function downloadModel(): Promise<void> {
     ui.downloadProgressText.style.display = 'block';
     if (!wasCancelled) ui.downloadProgressRow.setAttribute('role', 'alert');
     if (wasCancelled) {
-      panel.explainAfterDownloadKey = null;
       ui.downloadProgressTrack.style.display = 'none';
       ui.downloadProgressText.textContent = 'Download cancelled.';
     } else {
-      const friendly = formatFriendlyError(msg, 'download');
-      ui.downloadProgressText.textContent = friendly.message;
-      if (friendly.suggest08B && targetModel === '2B') {
-        ui.modelBannerDeviceNote.style.display = 'flex';
-        ui.modelBannerDeviceNote.classList.add('is-error');
-        ui.modelBannerDeviceText.textContent = `Try the lighter model ${SMALL_MODEL_TEXT} for this device.`;
-        ui.btnSwitch08b.style.display = 'inline-flex';
-      }
+      ui.downloadProgressText.textContent = formatFriendlyError(msg, 'download');
     }
     ui.downloadProgressMeta.textContent = '';
     downloadFailed = !wasCancelled;
@@ -203,7 +160,6 @@ async function downloadModel(): Promise<void> {
     const cardHadFocus = ui.modelBanner.contains(document.activeElement);
     setModelBannerCopy();
     ui.btnCancelDownload.style.display = 'none';
-    ui.btnSwitch08b.disabled = panel.isGenerating;
     syncActionControls();
     setRestingStatus();
     if (downloadFailed) {
@@ -219,20 +175,11 @@ async function downloadModel(): Promise<void> {
     }
     if (downloadSucceeded) {
       announce('The model is ready.');
-      const requestedKey = panel.explainAfterDownloadKey;
-      panel.explainAfterDownloadKey = null;
-      if (
-        requestedKey !== null &&
-        requestedKey === makePreEvalKey(panel.currentMoveCtx) &&
-        !ui.btnExplainMove.disabled &&
-        !panel.lastExplanation
-      ) {
-        void runExplanation('short');
+      if (panel.lastExplanation?.isStandIn && !ui.btnExplainMove.disabled) {
+        void runExplanation(panel.lastExplanation.detail);
       }
     }
-    if (targetModel !== panel.currentSettings.modelSize) {
-      void checkModelBanner();
-    } else if (!downloadSucceeded && (await checkModelCachedDedup(targetModel))) {
+    if (!downloadSucceeded && (await checkModelCachedDedup())) {
       // All files are there: only the start of the model was stopped, or failed
       updateSettingsModelCard(true);
       if (downloadFailed) {
@@ -242,13 +189,8 @@ async function downloadModel(): Promise<void> {
         await checkModelBanner();
       }
     } else if (!downloadSucceeded) {
-      void probePartialDownloadBytes(targetModel).then((partial) => {
-        if (
-          partial.hasPartial &&
-          partial.resumableBytes > 0 &&
-          targetModel === panel.currentSettings.modelSize &&
-          !panel.isDownloadingModel
-        ) {
+      void probePartialDownloadBytes().then((partial) => {
+        if (partial.hasPartial && !panel.isDownloadingModel) {
           setDownloadButtonText(downloadFailed ? 'Retry' : 'Resume download');
           const descEl = document.getElementById('model-banner-desc');
           if (descEl) {
@@ -263,15 +205,6 @@ async function downloadModel(): Promise<void> {
 }
 
 export function listenToDownload(): void {
-  ui.btnSwitch08b.addEventListener('click', async () => {
-    if (panel.isDownloadingModel || panel.isGenerating || panel.isReloadingRuntime) return;
-    try {
-      await switchModelSizeSetting('0.8B', true);
-    } catch {
-      // ignore
-    }
-  });
-
   // Explicit Consent Model Download + Cancel
   ui.btnDownloadModel.addEventListener('click', () => void downloadModel());
 

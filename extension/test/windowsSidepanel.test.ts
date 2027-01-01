@@ -3,9 +3,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { PENDING_EXPLAIN_COMMAND_KEY } from '../src/runtime/platform.js';
-import { MODEL_SHARDS } from '../src/runtime/modelShards.js';
+import { MODEL_URL } from '../src/runtime/modelShards.js';
 
-async function opfsKeyForShard(url: string): Promise<string> {
+async function opfsKeyForUrl(url: string): Promise<string> {
   const hashBuf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(url));
   const hashHex = Array.from(new Uint8Array(hashBuf))
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -15,7 +15,6 @@ async function opfsKeyForShard(url: string): Promise<string> {
 
 const {
   mockIsModelLoaded,
-  mockGetCurrentModel,
   mockIsModelCached,
   mockLoadModel,
   mockSetWebGpuEnabled,
@@ -29,15 +28,13 @@ const {
   mockSetConstrainedMemory,
 } = vi.hoisted(() => ({
   mockIsModelLoaded: vi.fn(() => false),
-  mockGetCurrentModel: vi.fn(() => '2B'),
   mockIsModelCached: vi.fn(async () => false),
   mockLoadModel: vi.fn(async () => {}),
   mockSetWebGpuEnabled: vi.fn(),
   mockSetWebGpuFallbackCallback: vi.fn(),
-  mockGetRuntimeInfo: vi.fn((): { backend: 'webgpu' | 'cpu'; threads: number; modelKey: string; loaded: boolean } => ({
+  mockGetRuntimeInfo: vi.fn((): { backend: 'webgpu' | 'cpu'; threads: number; loaded: boolean } => ({
     backend: 'webgpu',
     threads: 4,
-    modelKey: '2B',
     loaded: false,
   })),
   mockGenerate: vi.fn(async () => ({
@@ -56,16 +53,12 @@ const {
   })),
   mockLoadSettings: vi.fn(async (): Promise<any> => ({
     level: 'club',
-    modelSize: '2B',
-    modelSizeExplicit: true,
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
   })),
   mockSaveSettings: vi.fn(async (partial: any) => ({
     level: 'club',
-    modelSize: '2B',
-    modelSizeExplicit: true,
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -74,18 +67,23 @@ const {
   mockSetConstrainedMemory: vi.fn(),
 }));
 
+// These tests are about the panel, so the texts are fixed
+vi.mock('../src/core/openingSentence.js', async (load) => (await import('./helpers/plainTexts.js')).plainOpening(await load()));
+vi.mock('../src/core/positionText.js', async (load) => (await import('./helpers/plainTexts.js')).plainPosition(await load()));
+vi.mock('../src/core/walkthrough.js', async (load) => (await import('./helpers/plainTexts.js')).plainWalks(await load()));
+vi.mock('../src/core/coachNotes.js', async (load) => (await import('./helpers/plainTexts.js')).plainNotes(await load()));
+vi.mock('../src/core/coachCheck.js', async (load) => (await import('./helpers/plainTexts.js')).plainCheck(await load()));
+
 vi.mock('../src/runtime/modelMetadata.js', () => ({
   checkHardwareCapabilities: mockCheckHardware,
   probeModelCachedInOpfs: vi.fn(async () => null),
   hasObsoleteModelFiles: vi.fn(async () => false),
   removeObsoleteModelFiles: vi.fn(async () => {}),
-  removeUnfinishedModelFiles: vi.fn(async () => {}),
 }));
 
 vi.mock('../src/runtime/modelRunner.js', () => ({
   ModelRunner: class {
     isModelLoaded = mockIsModelLoaded;
-    getCurrentModel = mockGetCurrentModel;
     isModelCached = mockIsModelCached;
     loadModel = mockLoadModel;
     abortLoad = vi.fn();
@@ -135,7 +133,6 @@ vi.mock('../src/storage/settings.js', () => ({
   onSettingsSaved: vi.fn(),
   DEFAULT_SETTINGS: {
     level: 'club',
-    modelSize: '0.8B',
     cloudEval: true,
     autoExplain: false,
     showBoardArrows: true,
@@ -171,10 +168,20 @@ vi.mock('../src/core/moveResolution.js', () => ({
 
 import { clearExplanationCache } from '../src/storage/explanationCache.js';
 import { initSidepanel } from '../src/sidepanel/main.js';
+import { CODE_TEXT } from './helpers/plainTexts.js';
 
 const sidepanelHtml = fs.readFileSync(path.resolve(__dirname, '../sidepanel.html'), 'utf-8');
 const WIN64_CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+/** Regenerate works again when the whole run is over, also the saving. */
+async function explainAndWait(): Promise<void> {
+  document.getElementById('btn-explain-move')!.click();
+  await vi.waitFor(() => expect((document.getElementById('btn-regenerate') as HTMLButtonElement).disabled).toBe(false));
+}
+
+/** Long enough for the panel on a busy computer. */
+const SETTLE_MS = 200;
 
 describe('Windows Sidepanel Usability Integration', () => {
   let onActivatedListeners: Array<(info: any) => void> = [];
@@ -197,7 +204,6 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockGetRuntimeInfo.mockReturnValue({
       backend: 'webgpu',
       threads: 4,
-      modelKey: '2B',
       loaded: false,
     });
     mockCheckHardware.mockResolvedValue({
@@ -211,8 +217,6 @@ describe('Windows Sidepanel Usability Integration', () => {
     });
     mockLoadSettings.mockResolvedValue({
       level: 'club',
-      modelSize: '2B',
-      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -345,7 +349,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     expect(matchResp).toHaveBeenCalledWith({ ack: true });
   });
 
-  it('blocks download, warmup, and runExplanation on Relaxed-SIMD disabled (Edge Enhanced Security)', async () => {
+  it('never starts the model on Relaxed-SIMD disabled (Edge Enhanced Security), but still shows the text from code', async () => {
     mockCheckHardware.mockResolvedValue({
       webAssemblySupported: true,
       webGpuSupported: false,
@@ -364,38 +368,34 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Warmup must NOT attempt to load WASM when Relaxed SIMD is blocked
     expect(mockLoadModel).not.toHaveBeenCalled();
 
-    // Clicking Explain move directly must also be blocked cleanly without loading WASM
-    const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
-    btnExplain.click();
-    await new Promise((r) => setTimeout(r, 30));
+    const output = document.getElementById('output-text')!;
+    await explainAndWait();
+    expect(output.textContent).toBe(CODE_TEXT);
+
+    // A new text needs the model, so Regenerate says why there is none
+    document.getElementById('btn-regenerate')!.click();
+    await vi.waitFor(() => expect(output.textContent).toMatch(/Relaxed SIMD/i));
+    expect(mockLoadModel).not.toHaveBeenCalled();
     expect(mockGenerate).not.toHaveBeenCalled();
-    expect(document.getElementById('output-text')!.textContent).toMatch(/Relaxed SIMD/i);
   });
 
   it('shows Resume download only for contiguous resumable OPFS bytes and subtracts them from quota check', async () => {
-    const [shard1Url, shard2Url] = MODEL_SHARDS['2B'];
-    const key1 = await opfsKeyForShard(shard1Url);
-    const key2 = await opfsKeyForShard(shard2Url);
+    const key = await opfsKeyForUrl(MODEL_URL);
     const files: Record<string, { size: number; text?: string }> = {
-      [key1]: { size: 420 * 1024 * 1024 },
-      [`__metadata__${key1}`]: {
-        size: 128,
-        text: JSON.stringify({ originalURL: shard1Url, originalSize: 420 * 1024 * 1024 }),
-      },
-      [key2]: { size: 220 * 1024 * 1024 },
-      [`__metadata____partial__${key2}`]: {
+      [key]: { size: 440 * 1024 * 1024 },
+      [`__metadata____partial__${key}`]: {
         size: 128,
         text: JSON.stringify({
-          originalURL: shard2Url,
-          originalSize: 420 * 1024 * 1024,
-          etag: '"strong-etag-shard-2"',
-          contiguous: 180 * 1024 * 1024,
+          originalURL: MODEL_URL,
+          originalSize: 510 * 1024 * 1024,
+          etag: '"strong-etag"',
+          contiguous: 400 * 1024 * 1024,
         }),
       },
     };
     Object.defineProperty(navigator, 'storage', {
       value: {
-        estimate: vi.fn(async () => ({ quota: 900 * 1024 * 1024, usage: 0 })),
+        estimate: vi.fn(async () => ({ quota: 200 * 1024 * 1024, usage: 0 })),
         getDirectory: async () => ({
           getDirectoryHandle: async () => ({
             getFileHandle: async (name: string) => {
@@ -418,17 +418,17 @@ describe('Windows Sidepanel Usability Integration', () => {
 
     const btnDownload = document.getElementById('btn-download-model') as HTMLButtonElement;
     expect(btnDownload.textContent).toMatch(/Resume download/i);
-    // 900 MB free + 600 MB resumable + 40 MB reclaimable is enough for 2B -> download proceeds!
+    // 200 MB free is too little for the whole model, but enough for the part that is missing
     btnDownload.click();
-    await new Promise((r) => setTimeout(r, 30));
-    expect(mockLoadModel).toHaveBeenCalledWith('2B', expect.any(Function), {
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
+    expect(mockLoadModel).toHaveBeenCalledWith(expect.any(Function), {
       forceReload: true,
-      saved: expect.objectContaining({ completeBytes: 420 * 1024 * 1024, resumableBytes: 600 * 1024 * 1024 }),
+      savedBytes: 400 * 1024 * 1024,
     });
   });
 
-  it('clears Low storage error state when retrying after freeing space or switching to 0.8B', async () => {
-    let availableQuota = 700 * 1024 * 1024;
+  it('clears Low storage error state when retrying after freeing space', async () => {
+    let availableQuota = 300 * 1024 * 1024;
     Object.defineProperty(navigator, 'storage', {
       value: {
         estimate: vi.fn(async () => ({ quota: availableQuota, usage: 0 })),
@@ -440,27 +440,22 @@ describe('Windows Sidepanel Usability Integration', () => {
 
     const btnDownload = document.getElementById('btn-download-model') as HTMLButtonElement;
     btnDownload.click();
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
 
     const deviceNote = document.getElementById('model-banner-device-note') as HTMLElement;
     const statusText = document.getElementById('status-indicator') as HTMLElement;
     expect(deviceNote.classList.contains('is-error')).toBe(true);
     expect(statusText.textContent).toBe('Low storage');
 
-    // Clicking "Use 0.8B" clears the stuck "Low storage" status pill
-    const btnSwitch08b = document.getElementById('btn-switch-08b') as HTMLButtonElement;
-    btnSwitch08b.click();
-    await new Promise((r) => setTimeout(r, 30));
-    expect(statusText.textContent).not.toBe('Low storage');
-    expect(deviceNote.classList.contains('is-error')).toBe(false);
+    expect(deviceNote.textContent).toMatch(/Free disk space and retry\. Explanations also work without the model/);
+    expect(mockLoadModel).not.toHaveBeenCalled();
 
     // Freeing disk space and retrying download clears any error note before download starts
     availableQuota = 5 * 1024 * 1024 * 1024;
     btnDownload.click();
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(deviceNote.classList.contains('is-error')).toBe(false);
     expect(mockLoadModel).toHaveBeenCalledWith(
-      '0.8B',
       expect.any(Function),
       expect.objectContaining({ forceReload: true })
     );
@@ -487,8 +482,6 @@ describe('Windows Sidepanel Usability Integration', () => {
     });
     mockLoadSettings.mockResolvedValue({
       level: 'club',
-      modelSize: '2B',
-      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -507,7 +500,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     // Toggling ON must NOT make the row disappear under the user's cursor
     toggle.checked = true;
     toggle.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(row.style.display).toBe('flex');
     expect(document.getElementById('setting-webgpu-sub')!.textContent).toMatch(/No compatible WebGPU adapter/i);
   });
@@ -517,13 +510,10 @@ describe('Windows Sidepanel Usability Integration', () => {
     mockGetRuntimeInfo.mockReturnValue({
       backend: 'cpu',
       threads: 6,
-      modelKey: '2B',
       loaded: true,
     });
     mockLoadSettings.mockResolvedValue({
       level: 'club',
-      modelSize: '2B',
-      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -539,10 +529,10 @@ describe('Windows Sidepanel Usability Integration', () => {
     expect(toggle.checked).toBe(false);
     toggle.checked = true;
     toggle.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
 
     expect(mockSaveSettings).toHaveBeenCalledWith(expect.objectContaining({ webGpuEnabled: true }));
-    expect(mockLoadModel).toHaveBeenCalledWith('2B', undefined, {
+    expect(mockLoadModel).toHaveBeenCalledWith(undefined, {
       forceReload: true,
       knownCached: true,
     });
@@ -554,8 +544,6 @@ describe('Windows Sidepanel Usability Integration', () => {
   it('re-enables WebGPU automatically when Windows GPU adapter changes after prior auto-disable', async () => {
     mockLoadSettings.mockResolvedValue({
       level: 'club',
-      modelSize: '2B',
-      modelSizeExplicit: true,
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
@@ -580,7 +568,6 @@ describe('Windows Sidepanel Usability Integration', () => {
 
   it('waits for slow loadSettings() before executing cold-open pending explain-move command on Windows', async () => {
     mockIsModelLoaded.mockReturnValue(true);
-    mockGetCurrentModel.mockReturnValue('0.8B');
     let resolveSettings!: (s: any) => void;
     mockLoadSettings.mockImplementation(
       () =>
@@ -596,20 +583,19 @@ describe('Windows Sidepanel Usability Integration', () => {
 
     const bootPromise = initSidepanel();
     // Give queryActiveTab() time to resolve while loadSettings() is still pending
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockGenerate).not.toHaveBeenCalled();
 
-    // Now persisted 0.8B + webGpuEnabled: false settings resolve -> pending command runs with 0.8B!
+    // Now the saved settings are there, and the waiting command runs
     resolveSettings({
       level: 'club',
-      modelSize: '0.8B',
       cloudEval: true,
       autoExplain: false,
       showBoardArrows: true,
       webGpuEnabled: false,
     });
     await bootPromise;
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
 
     expect(mockGenerate).toHaveBeenCalledTimes(1);
     expect(PENDING_EXPLAIN_COMMAND_KEY in sessionStore).toBe(false);
@@ -627,25 +613,24 @@ describe('Windows Sidepanel Usability Integration', () => {
     for (const fn of storageChangedListeners) {
       fn({ [PENDING_EXPLAIN_COMMAND_KEY]: { newValue: lateCmd } }, 'session');
     }
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockGenerate).toHaveBeenCalledTimes(1);
 
     // Duplicate delivery of the exact same commandId must be deduplicated (never double-triggers)
     for (const fn of storageChangedListeners) {
       fn({ [PENDING_EXPLAIN_COMMAND_KEY]: { newValue: lateCmd } }, 'session');
     }
-    await new Promise((r) => setTimeout(r, 30));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockGenerate).toHaveBeenCalledTimes(1);
   });
 
   it('prevents double-click Download during slow Windows quota probe and preserves Resume UI after cancel', async () => {
-    const [shard1Url] = MODEL_SHARDS['2B'];
-    const key1 = await opfsKeyForShard(shard1Url);
+    const key = await opfsKeyForUrl(MODEL_URL);
     const files: Record<string, { size: number; text?: string }> = {
-      [key1]: { size: 420 * 1024 * 1024 },
-      [`__metadata__${key1}`]: {
+      [key]: { size: 420 * 1024 * 1024 },
+      [`__metadata____partial__${key}`]: {
         size: 128,
-        text: JSON.stringify({ originalURL: shard1Url, originalSize: 420 * 1024 * 1024 }),
+        text: JSON.stringify({ originalURL: MODEL_URL, originalSize: 510 * 1024 * 1024, etag: '"strong-etag"' }),
       },
     };
     let resolveEstimate!: (v: any) => void;
@@ -697,24 +682,32 @@ describe('Windows Sidepanel Usability Integration', () => {
     expect(document.getElementById('model-banner-desc')!.textContent).toMatch(/already downloaded/i);
   });
 
-  it('surfaces 1-click Switch to 0.8B banner on Windows generation OOM error', async () => {
+  it('keeps the text from code when the browser runs out of memory, and says once what to do', async () => {
     mockIsModelLoaded.mockReturnValue(true);
-    mockGenerate.mockRejectedValueOnce(new RangeError('Invalid typed array length: 1163217991'));
+    mockGenerate.mockRejectedValue(new RangeError('Invalid typed array length: 1163217991'));
     await initSidepanel();
+    const output = document.getElementById('output-text')!;
+    const status = document.getElementById('status-indicator')!;
+    const advice = 'The browser ran out of memory for the model. Close other tabs and try again. Explanations also work without the model.';
 
-    const btnExplain = document.getElementById('btn-explain-move') as HTMLButtonElement;
-    btnExplain.click();
-    await vi.waitFor(() =>
-      expect(document.getElementById('model-banner-title')!.textContent).toMatch(/0\.8B recommended/i)
-    );
+    await explainAndWait();
+    expect(status.textContent).toBe('Ready');
+    expect(Array.from(output.children, (part) => part.textContent)).toEqual([CODE_TEXT, advice]);
+    expect(document.getElementById('sr-announcer')!.textContent).toContain(advice);
+    expect(document.getElementById('model-banner')!.style.display).toBe('none');
 
-    const banner = document.getElementById('model-banner') as HTMLElement;
-    const btnSwitch08b = document.getElementById('btn-switch-08b') as HTMLElement;
-    const btnDownload = document.getElementById('btn-download-model') as HTMLElement;
-    expect(banner.style.display).toBe('flex');
-    expect(btnSwitch08b.style.display).toBe('inline-flex');
-    expect(btnDownload.style.display).toBe('none');
-    expect(document.getElementById('model-banner-title')!.textContent).toMatch(/0\.8B recommended/i);
+    // The text was not saved, so the model gets another chance. The same problem is not told again.
+    await explainAndWait();
+    expect(mockGenerate).toHaveBeenCalledTimes(2);
+    expect(output.textContent).toBe(CODE_TEXT);
+
+    document.getElementById('btn-regenerate')!.click();
+    await vi.waitFor(() => expect(output.textContent).toBe(`Could not finish explanation: ${advice}`));
+    expect(status.textContent).toBe('Error');
+
+    mockGenerate.mockResolvedValue({ text: 'Control the center with e4.', metrics: {} as any });
+    await explainAndWait();
+    expect(output.textContent).toBe('Control the center with e4.');
   });
 
   it('ignores IME composing keystrokes and keeps Export ratings Blob URL alive 60s on Windows', async () => {
@@ -725,7 +718,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     const imeEvent = new KeyboardEvent('keydown', { key: 'e', bubbles: true });
     Object.defineProperty(imeEvent, 'isComposing', { value: true });
     document.dispatchEvent(imeEvent);
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
     expect(mockGenerate).not.toHaveBeenCalled();
 
     // Export ratings uses 60_000ms revoke timer on Windows (stub anchor click to avoid jsdom navigation noise)
@@ -738,7 +731,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     try {
       const btnExport = document.getElementById('btn-export-ratings') as HTMLButtonElement;
       btnExport.click();
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, SETTLE_MS));
 
       expect(anchorClickSpy).toHaveBeenCalled();
       expect(setTimeoutSpy.mock.calls.some(([, delay]) => delay === 60_000)).toBe(true);
@@ -771,7 +764,7 @@ describe('Windows Sidepanel Usability Integration', () => {
     const btnCopy = document.getElementById('btn-copy-commentary') as HTMLButtonElement;
     expect(btnCopy.disabled).toBe(false);
     btnCopy.click();
-    await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
 
     expect(execCmd).toHaveBeenCalledWith('copy');
     expect(btnCopy.getAttribute('aria-label')).toBe('Copied');
