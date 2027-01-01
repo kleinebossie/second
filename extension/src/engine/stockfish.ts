@@ -68,6 +68,9 @@ export interface StockfishEvaluateOptions {
   onProgress?: (partial: EngineEval) => void;
 }
 
+/** Each helper needs about 60 MB. */
+const MAX_HELPERS = 6;
+
 /**
  * Computes optimal Stockfish pthread count for multi-threaded WASM.
  * Scales up to 4 threads (empirically optimal for depth-18 interactive eval: ~8–12M NPS)
@@ -730,6 +733,27 @@ export class StockfishEngine {
 
     this.inFlightByFen.set(normFen, entry);
     return this.awaitInFlight(entry, fen, multiPv, options.signal, options.onProgress);
+  }
+
+  /**
+   * More engines for work that can be split into positions, such as a review. Each has one thread: together they search more than
+   * one engine with as many threads. They share the cache of this engine. The caller terminates them.
+   */
+  public createHelpers(): StockfishEngine[] {
+    const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1;
+    if (typeof Worker === 'undefined' || cores < 4 || this.isConstrainedMemoryActive()) return [];
+    return Array.from({ length: Math.min(MAX_HELPERS, Math.floor(cores / 2)) }, () => {
+      const helper = new StockfishEngine({
+        workerScriptUrl: this.singleThreadWasmUrl,
+        defaultDepth: this.defaultDepth,
+        defaultTimeMs: this.defaultTimeMs,
+        multiPv: this.multiPv,
+        maxCacheSize: this.maxCacheSize,
+        multiThread: false,
+      });
+      helper.evalCache = this.evalCache;
+      return helper;
+    });
   }
 
   /**

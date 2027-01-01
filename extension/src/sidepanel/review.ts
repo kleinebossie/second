@@ -9,7 +9,8 @@ import type { BoardPageState, EngineEval } from '../types.js';
 import { navigateBoardMove } from './board.js';
 import { ui } from './elements.js';
 import { onPageStateChange, refreshAccess, runExplanation, showMistake } from './explain.js';
-import { useReviewedScores } from './evaluation.js';
+import type { StockfishEngine } from '../engine/stockfish.js';
+import { stockfish, useReviewedScores } from './evaluation.js';
 import { isUnsupportedVariant } from './helpers.js';
 import { countOldMistakes, isOnPage, oldMistakesBoard, refreshOldMistakes, separateBoard, takeOldMistakes } from './oldMistakes.js';
 import { endPractice, followPracticeBoard, gameBoard, isPracticeFinished, isPracticeOpen, listenToPractice, oldQuestion, practiceScoresOf, refreshPractice, startPractice } from './practice.js';
@@ -203,46 +204,77 @@ function followPage(): void {
   }
 }
 
+/** Each engine takes the next item as soon as it is free. */
+async function share<T>(items: T[], engines: StockfishEngine[], work: (item: T, index: number, engine: StockfishEngine) => Promise<boolean>): Promise<boolean> {
+  let next = 0;
+  let isFine = true;
+  await Promise.all(
+    engines.map(async (engine) => {
+      while (isFine && next < items.length) {
+        const index = next++;
+        if (!(await work(items[index], index, engine))) isFine = false;
+      }
+    })
+  );
+  return isFine;
+}
+
 async function reviewGame(review: Review, signal: AbortSignal): Promise<boolean> {
+  const helpers = stockfish.createHelpers();
+  try {
+    return await searchGame(review, signal, helpers.length > 0 ? helpers : [stockfish]);
+  } finally {
+    for (const helper of helpers) helper.terminate();
+  }
+}
+
+async function searchGame(review: Review, signal: AbortSignal, engines: StockfishEngine[]): Promise<boolean> {
   const { plies } = review;
   const step = (progress: number) => {
     review.progress = progress;
     show(review);
   };
 
-  let before = await searchPosition(plies[0].fenBefore, QUICK, signal);
-  for (const [i, ply] of plies.entries()) {
-    const after = await searchPosition(ply.fenAfter, QUICK, signal);
-    if (signal.aborted || !before || !after) return false;
-    review.moves[i] = judgeMove(ply, before, after);
-    before = after;
-    step(((i + 1) / plies.length) * QUICK_SHARE);
-  }
-  review.final = before;
+  const quick: EngineEval[] = [];
+  let judged = 0;
+  const isSearched = await share([plies[0].fenBefore, ...plies.map((ply) => ply.fenAfter)], engines, async (fen, i, engine) => {
+    const scores = await searchPosition(fen, QUICK, signal, engine);
+    if (signal.aborted || !scores) return false;
+    quick[i] = scores;
+    // The graph grows from the left
+    for (; quick[judged] && quick[judged + 1]; judged++) review.moves[judged] = judgeMove(plies[judged], quick[judged], quick[judged + 1]);
+    step((judged / plies.length) * QUICK_SHARE);
+    return true;
+  });
+  if (!isSearched) return false;
+  review.final = quick[plies.length];
 
   const suspicious = review.moves
     .filter((m): m is ReviewedMove => m !== undefined && momentCost(m) >= SUSPICIOUS_LOSS)
     .sort((a, b) => momentCost(b) - momentCost(a));
   // Two searches for each move: the position before it and after it
-  const searchMs = Math.round(Math.max(MIN_SEARCH_MS, Math.min(MAX_SEARCH_MS, FULL_BUDGET_MS / (2 * suspicious.length))));
+  const searchMs = Math.round(Math.max(MIN_SEARCH_MS, Math.min(MAX_SEARCH_MS, (FULL_BUDGET_MS * engines.length) / (2 * suspicious.length))));
   let longerLeft = MAX_LONGER;
-  for (const [i, move] of suspicious.entries()) {
-    step(QUICK_SHARE + (i / suspicious.length) * (1 - QUICK_SHARE));
-    const searched = review.scores.get(move.ply) ?? (await searchMove(move, signal, searchMs));
+  let done = 0;
+  const isJudged = await share(suspicious, engines, async (move, _, engine) => {
+    const searched = review.scores.get(move.ply) ?? (await searchMove(move, signal, searchMs, engine));
     if (signal.aborted || !searched) return false;
     // Explain can have judged this move already, and the user has seen that
     let scores = review.scores.get(move.ply) ?? searched;
     if (longerLeft > 0 && !review.scores.has(move.ply) && isBorderline(judgeMove(move, scores.before, scores.after))) {
       longerLeft--;
-      const longer = await searchLonger(move, scores, signal);
+      const longer = await searchLonger(move, scores, signal, engine);
       if (signal.aborted) return false;
       scores = review.scores.get(move.ply) ?? longer ?? scores;
     }
-    const threat = scores.threat ?? (await searchThreat(judgeMove(move, scores.before, scores.after), scores, signal));
+    const threat = scores.threat ?? (await searchThreat(judgeMove(move, scores.before, scores.after), scores, signal, engine));
     if (signal.aborted) return false;
     const latest = review.scores.get(move.ply) ?? scores;
     review.scores.set(move.ply, threat && latest === scores ? { ...scores, threat } : latest);
-  }
+    step(QUICK_SHARE + (++done / suspicious.length) * (1 - QUICK_SHARE));
+    return true;
+  });
+  if (!isJudged) return false;
   for (const [ply, { before: b, after: a }] of review.scores) review.moves[ply - 1] = judgeMove(plies[ply - 1], b, a);
   return true;
 }

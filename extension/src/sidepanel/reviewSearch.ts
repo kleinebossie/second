@@ -6,6 +6,7 @@ import { findMoveReason, type MoveReason } from '../core/moveReason.js';
 import { findReason } from '../core/openingSentence.js';
 import type { EngineEval } from '../types.js';
 import { isWritingAhead } from './coachText.js';
+import type { StockfishEngine } from '../engine/stockfish.js';
 import { deriveEvalAfterFromPv, type MoveScores, stockfish } from './evaluation.js';
 import { panel } from './state.js';
 
@@ -24,14 +25,15 @@ type PlayedMove = Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The engine keeps finished searches, so a search that is not there was pushed aside and has to run again. */
-export async function searchPosition(fen: string, options: SearchOptions, signal: AbortSignal): Promise<EngineEval | null> {
+export async function searchPosition(fen: string, options: SearchOptions, signal: AbortSignal, engine: StockfishEngine = stockfish): Promise<EngineEval | null> {
   const finished = finishedEval(fen);
   if (finished) return finished;
   for (let tries = 0; tries < MAX_TRIES && !signal.aborted; tries++) {
     // The language model needs the processor for itself
     while ((panel.isGenerating || panel.isWarmingModel || isWritingAhead()) && !signal.aborted) await pause(150);
     if (signal.aborted) break;
-    await stockfish.evaluate(fen, { ...options, priority: 'low', signal }).catch(() => null);
+    // A helper that does not start, for example without enough memory, leaves its work to the main engine
+    await (tries < 2 ? engine : stockfish).evaluate(fen, { ...options, priority: 'low', signal }).catch(() => null);
     const result = stockfish.getCached(fen, options);
     if (result) return result;
     await pause(60);
@@ -39,17 +41,17 @@ export async function searchPosition(fen: string, options: SearchOptions, signal
   return null;
 }
 
-const finishLine = (fen: string, scores: EngineEval, signal: AbortSignal): Promise<EngineEval> =>
-  completeLine(fen, scores, (end) => searchPosition(end, QUICK, signal));
+const finishLine = (fen: string, scores: EngineEval, signal: AbortSignal, engine?: StockfishEngine): Promise<EngineEval> =>
+  completeLine(fen, scores, (end) => searchPosition(end, QUICK, signal, engine));
 
 /** Without a time, each search gets as long as one for Explain. */
-export async function searchMove(move: PlayedMove, signal: AbortSignal, timeMs?: number): Promise<MoveScores | null> {
-  const before = await searchPosition(move.fenBefore, { ...FULL_BEFORE, timeMs }, signal);
+export async function searchMove(move: PlayedMove, signal: AbortSignal, timeMs?: number, engine?: StockfishEngine): Promise<MoveScores | null> {
+  const before = await searchPosition(move.fenBefore, { ...FULL_BEFORE, timeMs }, signal, engine);
   if (!before) return null;
   const after =
-    deriveEvalAfterFromPv(before, move.uci, move.fenAfter) ?? (await searchPosition(move.fenAfter, { ...FULL_AFTER, timeMs }, signal));
+    deriveEvalAfterFromPv(before, move.uci, move.fenAfter) ?? (await searchPosition(move.fenAfter, { ...FULL_AFTER, timeMs }, signal, engine));
   if (!after) return null;
-  return { before: await finishLine(move.fenBefore, before, signal), after: await finishLine(move.fenAfter, after, signal) };
+  return { before: await finishLine(move.fenBefore, before, signal, engine), after: await finishLine(move.fenAfter, after, signal, engine) };
 }
 
 /** A mistake from the review keeps the scores that the review showed. */
@@ -61,28 +63,28 @@ export async function searchReviewed(move: PlayedMove, signal: AbortSignal): Pro
 }
 
 /** Judges a move again with two equally long searches, before the panel calls it bad. The engine keeps the first scores. */
-export async function searchAgain(move: PlayedMove, first: MoveScores, signal: AbortSignal): Promise<MoveScores | null> {
-  const before = await searchPosition(move.fenBefore, { ...FULL_BEFORE, ...LONG }, signal);
+export async function searchAgain(move: PlayedMove, first: MoveScores, signal: AbortSignal, engine?: StockfishEngine): Promise<MoveScores | null> {
+  const before = await searchPosition(move.fenBefore, { ...FULL_BEFORE, ...LONG }, signal, engine);
   // Right away: Hint and Show answer can ask for them during the next search
   rememberScores(move, first);
-  const after = before && (await searchPosition(move.fenAfter, { ...FULL_AFTER, ...LONG }, signal));
+  const after = before && (await searchPosition(move.fenAfter, { ...FULL_AFTER, ...LONG }, signal, engine));
   if (after) stockfish.seedCache(move.fenAfter, first.after, FULL_AFTER);
   return after && { before, after };
 }
 
 /** A verdict on the border between two of them would change from one review to the next, so it gets more time. */
-export async function searchLonger(move: PlayedMove, first: MoveScores, signal: AbortSignal): Promise<MoveScores | null> {
-  const again = await searchAgain(move, first, signal);
+export async function searchLonger(move: PlayedMove, first: MoveScores, signal: AbortSignal, engine?: StockfishEngine): Promise<MoveScores | null> {
+  const again = await searchAgain(move, first, signal, engine);
   if (!again) return null;
-  const scores = { before: await finishLine(move.fenBefore, again.before, signal), after: await finishLine(move.fenAfter, again.after, signal) };
+  const scores = { before: await finishLine(move.fenBefore, again.before, signal, engine), after: await finishLine(move.fenAfter, again.after, signal, engine) };
   rememberScores(move, scores);
   return scores;
 }
 
 /** Looks for the reason of a mistake that shows no mate or lost material. An inaccuracy is too small to tell. */
-export async function searchThreat(move: ReviewedMove, { before, after }: MoveScores, signal: AbortSignal): Promise<MoveReason | null> {
+export async function searchThreat(move: ReviewedMove, { before, after }: MoveScores, signal: AbortSignal, engine?: StockfishEngine): Promise<MoveReason | null> {
   if (!['mistake', 'blunder'].includes(move.tone) || findMoveReason(move, before, after)) return null;
-  return findReason(move, before, after, (fen) => searchPosition(fen, THREAT, signal));
+  return findReason(move, before, after, (fen) => searchPosition(fen, THREAT, signal, engine));
 }
 
 const remembered = new Map<string, MoveScores>();

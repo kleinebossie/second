@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   navigateBoardMove: vi.fn(),
   evaluate: vi.fn(),
   cache: new Map<string, unknown>(),
+  helpers: [] as { evaluate: unknown; terminate: unknown }[],
   reviewedScores: (_ctx: unknown): unknown => null,
 }));
 
@@ -34,6 +35,7 @@ vi.mock('../src/sidepanel/board.js', async (importOriginal) => ({
 vi.mock('../src/sidepanel/evaluation.js', () => ({
   deriveEvalAfterFromPv: () => null,
   stockfish: {
+    createHelpers: () => mocks.helpers,
     evaluate: mocks.evaluate,
     getCached: (fen: string, o: { multiPv: number }) => mocks.cache.get(`${fen}|${o.multiPv}`) ?? null,
     seedCache: (fen: string, scores: unknown, o: { multiPv: number }) => mocks.cache.set(`${fen}|${o.multiPv}`, scores),
@@ -86,6 +88,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.refreshAccess.mockImplementation(async () => true);
   mocks.cache.clear();
+  mocks.helpers = [];
   mocks.evaluate.mockImplementation(async (fen: string, o: { multiPv: number }) => {
     mocks.cache.set(`${fen}|${o.multiPv}`, scoreOf(fen));
     return scoreOf(fen);
@@ -207,6 +210,40 @@ describe('a review', () => {
     $('btn-review-start').click();
     await vi.waitFor(() => expect($('review-start-note').textContent).toContain('Try again'), 3000);
     expect(isShown('btn-review-start')).toBe(true);
+  });
+
+  const makeHelpers = (evaluate: (fen: string, o: { multiPv: number }) => Promise<unknown>) =>
+    Array.from({ length: 3 }, () => ({ evaluate: vi.fn(evaluate), terminate: vi.fn() }));
+
+  it('shares the positions between more engines, and ends them afterwards', async () => {
+    visit(page());
+    await review();
+    const alone = [$('review-moments').innerHTML, $('btn-review-white').innerHTML];
+    visit(null);
+    mocks.cache.clear();
+    mocks.evaluate.mockClear();
+    const helpers = makeHelpers(async (fen, o) => {
+      await new Promise((resolve) => setTimeout(resolve, fen.length % 7));
+      mocks.cache.set(`${fen}|${o.multiPv}`, scoreOf(fen));
+    });
+    mocks.helpers = helpers;
+    visit(page({ gameId: 'other001' }));
+    $('btn-review-start').click();
+    await vi.waitFor(() => expect(helpers[0].terminate).toHaveBeenCalled(), 3000);
+    await vi.waitFor(() => expect(isShown('review-progress')).toBe(false), 3000);
+    expect([$('review-moments').innerHTML, $('btn-review-white').innerHTML]).toEqual(alone);
+    expect(mocks.evaluate).not.toHaveBeenCalled();
+    for (const { evaluate, terminate } of helpers) {
+      expect(evaluate).toHaveBeenCalled();
+      expect(terminate).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('finishes with the main engine when the others do not start', async () => {
+    mocks.helpers = makeHelpers(async () => Promise.reject(new Error('out of memory')));
+    visit(page({ gameId: 'other002' }));
+    await review();
+    expect(moments().length).toBeGreaterThan(0);
   });
 
   it('keeps the result for the next visit', async () => {
