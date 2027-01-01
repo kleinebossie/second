@@ -764,7 +764,7 @@ function recordObservedState(state: BoardPageState): void {
  * E explains while the board has the focus too. A key that the page uses itself never gets here: Lichess opens its explorer
  * with E on the analysis board, and stops the event. Without an open panel, nobody answers.
  */
-export function explainOnKey(e: KeyboardEvent): void {
+function explainOnKey(e: KeyboardEvent): void {
   if (e.key.toLowerCase() !== 'e' || e.repeat || e.defaultPrevented || e.isComposing) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
   // The page can keep its text box inside a component, and then only the path of the event shows it
