@@ -118,4 +118,4 @@ export type ExtensionMessage =
   | { type: 'CLEAR_BOARD_HIGHLIGHT' }
   | { type: 'NAVIGATE_MOVE'; direction: NavigateMoveDirection; ply?: number }
   | { type: 'UPDATE_TAB_BADGE'; tabId?: number; state: TabBadgeState }
-  | { type: 'COMMAND_EXPLAIN_MOVE'; tabId?: number; windowId?: number; commandId?: string };
+  | { type: 'COMMAND_EXPLAIN_MOVE'; tabId?: number; windowId?: number; commandId?: string; /** E on the page, which the settings can turn off. */ isSingleKey?: boolean };

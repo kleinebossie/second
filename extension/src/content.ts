@@ -41,6 +41,7 @@ import {
   clearBoardHighlight,
   destroyBoardOverlay,
   hasActiveBoardHighlight,
+  refitBoardHighlight,
 } from './boardOverlay.js';
 import { readOrientation, reportFlip } from './boardFrame.js';
 import {
@@ -131,8 +132,11 @@ export function handleBridgeMessage(event: MessageEvent): void {
       clearBoardHighlight();
     }
     onBridgeStateUpdated?.();
-    // The pieces slide to their new squares first
-    if (hasTurned) setTimeout(() => onBridgeStateUpdated?.(), TURN_MS);
+    if (hasTurned) {
+      refitBoardHighlight();
+      // The pieces slide to their new squares first
+      setTimeout(() => onBridgeStateUpdated?.(), TURN_MS);
+    }
     return;
   }
 
@@ -756,6 +760,24 @@ function recordObservedState(state: BoardPageState): void {
 }
 
 /** True only while the page on screen is the exact page that was last verified as allowed. */
+/**
+ * E explains while the board has the focus too. A key that the page uses itself never gets here: Lichess opens its explorer
+ * with E on the analysis board, and stops the event. Without an open panel, nobody answers.
+ */
+export function explainOnKey(e: KeyboardEvent): void {
+  if (e.key.toLowerCase() !== 'e' || e.repeat || e.defaultPrevented || e.isComposing) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  // The page can keep its text box inside a component, and then only the path of the event shows it
+  const target = (e.composedPath()[0] ?? e.target) as HTMLElement | null;
+  if (target?.isContentEditable || target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+  if (!isCurrentPageUnlocked() || typeof chrome === 'undefined') return;
+  try {
+    void Promise.resolve(chrome.runtime?.sendMessage({ type: 'COMMAND_EXPLAIN_MOVE', isSingleKey: true })).catch(() => {});
+  } catch {
+    // The extension was updated, and this copy of the script is old
+  }
+}
+
 function isCurrentPageUnlocked(): boolean {
   if (!lastObservedAllowed || typeof window === 'undefined') return false;
   const url = window.location.href;
@@ -1002,6 +1024,11 @@ export function initContentScript(): void {
     window.removeEventListener('message', handleBridgeMessage);
     window.addEventListener('message', handleBridgeMessage);
     pingBridge();
+  }
+
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', explainOnKey);
+    window.addEventListener('keydown', explainOnKey);
   }
 
   // Listen for queries & commands from side panel.

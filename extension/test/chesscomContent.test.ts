@@ -288,4 +288,28 @@ describe('chess.com content script', () => {
     expect(posted).toHaveBeenCalledWith({ type: BRIDGE_NAV_TYPE, direction: 'ply', ply: 1 }, 'https://www.chess.com');
     posted.mockRestore();
   });
+
+  it('explains with E from the board, but not while someone types or when the page uses the key', async () => {
+    await boot('/analysis');
+    await report(board({ mode: 'analysis' }));
+    const count = () => sendMessage.mock.calls.filter(([m]) => m.type === 'COMMAND_EXPLAIN_MOVE').length;
+    const press = (target: EventTarget, init: KeyboardEventInit = {}) => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true, composed: true, cancelable: true, ...init }));
+    press(document.body);
+    expect(count()).toBe(1);
+    document.body.insertAdjacentHTML('beforeend', '<input id="chat"><div id="note" contenteditable="true"><b>x</b></div>');
+    press(document.querySelector('#chat')!);
+    press(document.querySelector('#note b')!);
+    press(document.body, { ctrlKey: true });
+    press(document.body, { repeat: true });
+    document.body.addEventListener('keydown', (e) => e.preventDefault(), { once: true });
+    press(document.body);
+    expect(count()).toBe(1);
+  });
+
+  it('does not explain with E during a live game', async () => {
+    await boot('/game/live/1001');
+    await report(board({ mode: 'playing', isGameOver: false }), 'https://www.chess.com/game/live/1001');
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true }));
+    expect(sendMessage.mock.calls.some(([m]) => m.type === 'COMMAND_EXPLAIN_MOVE')).toBe(false);
+  });
 });
