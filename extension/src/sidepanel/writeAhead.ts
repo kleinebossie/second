@@ -4,8 +4,8 @@
  * Code does its part for every move, because that is little work. The model is a lot of work, so it only starts after a
  * sign that this reader wants a text, and every sign pays for one text. So at most one of them is written for nothing.
  *
- * After a text, most readers go on to the next move, or to the next one of the same side. That one is prepared while they
- * read, which costs at most one more text.
+ * A reader who goes through the moves, or through those of one side, will ask about the next one. That one is prepared
+ * while they read. Someone who jumps to other moves pays nothing for this.
  */
 
 import type { MoveContext } from '../core/moveResolution.js';
@@ -99,21 +99,22 @@ async function prepare(moveCtx: MoveContext, scores?: ScorePair): Promise<void> 
       panel.expectsClick = false;
     }
     own.startModel = undefined;
-    void writeCoachText(run, runner, basis, evals.evalBefore.pvs[0]?.moves[0], code);
+    writeCoachText(run, runner, basis, evals.evalBefore.pvs[0]?.moves[0], code).catch(logFailure);
   };
   own.startModel();
 }
 
 const logFailure = (err: unknown) => console.debug('Nothing was prepared:', err);
 
-/** Prepares the move that the reader will probably ask about next, unless there is a text about it already. */
+/** After two texts in a row that are one or two half moves apart, prepares the move that comes next in that way. */
 export function prepareNext(): void {
   const state = panel.currentPageState;
   const moves = state?.moves ?? [];
   const ply = state?.activeLine?.length || state?.activePly || 0;
-  // Some readers only look at the moves of one side
-  const next = ply + (ply - lastPly === 2 ? 2 : 1);
+  const step = ply - lastPly;
+  const next = ply + step;
   lastPly = ply;
+  if (step !== 1 && step !== 2) return;
   const isInGame = ply > 0 && next <= moves.length && (state?.activeLine ?? []).every((san, i) => san === moves[i]);
   if (!state?.isAllowed || !isInGame || panel.isPracticing) return;
   prepare(resolveStateMoveContext({ ...state, activeLine: undefined, activePly: next, selectedMoveSan: moves[next - 1], fen: undefined })).catch(logFailure);

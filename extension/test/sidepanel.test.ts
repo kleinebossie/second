@@ -2812,13 +2812,26 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         });
 
         describe('the next move, while the reader reads', () => {
+          // No saved text may stand in for another move
+          const UCI: Record<string, string> = { e4: 'd2d3', e5: 'a7a6', Nf3: 'a2a3', Nc6: 'b8c6', Bb5: 'f1b5' };
+          beforeEach(() => {
+            vi.mocked(resolveMoveContext).mockImplementation((_moves, _ply, san) => ({ fenBefore: FEN, fenAfter: FEN_AFTER, moveSan: san, moveUci: UCI[san!] }));
+          });
           const move4 = () => ({ ...nextMove(), selectedMoveSan: 'Nc6', activePly: 4, activeLine: ['e4', 'e5', 'Nf3', 'Nc6'] });
-          /** Explains the move before Bb5 and reads the text for a while. */
-          const read = async (ms = 1200, page = {}) => {
-            push((tabResponse = { ...move4(), ...page }));
+          const go = (page: any) => {
+            tabResponse = page;
+            push(page);
+          };
+          const explain = async (page: any) => {
+            go(page);
             await settle(60);
             click('btn-explain-move', 1);
             await settle(60);
+          };
+          /** Explains the two moves before Bb5 and reads the last text for a while. */
+          const read = async (ms = 1200, page = {}, first: any = { selectedMoveSan: 'Nf3', activePly: 3 }) => {
+            await explain({ ...nextMove(), ...first });
+            await explain({ ...move4(), ...page });
             mockGenerate.mockClear();
             const answer = holdModel();
             await settle(ms);
@@ -2829,7 +2842,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           it('has its text ready after the step', async () => {
             const answer = await read();
             expect(mockGenerate).toHaveBeenCalledTimes(1);
-            push((tabResponse = nextMove()));
+            go(nextMove());
             answer(words);
             await settle(60);
             expect(text('output-text')).not.toBe(words);
@@ -2840,19 +2853,14 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           });
 
           it('follows a reader who only looks at the moves of one side', async () => {
-            vi.mocked(resolveMoveContext).mockImplementation((_moves, _ply, san) => ({
-              fenBefore: FEN,
-              fenAfter: FEN_AFTER,
-              moveSan: san,
-              moveUci: san === 'Bb5' ? 'f1b5' : san === 'e4' ? 'd2d3' : 'b8c6',
-            }));
-            push((tabResponse = { ...nextMove(), selectedMoveSan: 'e4', activePly: 1 }));
-            await settle(60);
-            click('btn-explain-move', 1);
-            await settle(60);
-            await read(1200, { selectedMoveSan: 'Nf3', activePly: 3, activeLine: undefined });
+            await read(1200, { selectedMoveSan: 'Nf3', activePly: 3, activeLine: undefined }, { selectedMoveSan: 'e4', activePly: 1 });
             expect(mockGenerate).toHaveBeenCalledTimes(1);
             expect(mockGenerate.mock.calls[0][0]).toContain('Bb5');
+          });
+
+          it('leaves the next move alone for a reader who jumps to other moves', async () => {
+            await read(1200, {}, { selectedMoveSan: 'e4', activePly: 1 });
+            expect(mockGenerate).not.toHaveBeenCalled();
           });
 
           it('leaves a line that is not in the game alone', async () => {
@@ -2871,7 +2879,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           });
 
           it.each([
-            ['another move', () => push((tabResponse = { ...nextMove(), selectedMoveSan: 'e5', activePly: 2 }))],
+            ['another move', () => go({ ...nextMove(), selectedMoveSan: 'e5', activePly: 2 })],
             ['a longer text', () => click('btn-more-detail')],
             ['a locked page', () => push({ url: 'https://lichess.org/LiveGam2', pageType: 'game', gameId: 'LiveGam2', isAllowed: false, lockReason: 'Live game.', timestamp: Date.now() })],
           ])('stops the model for %s', async (_name, leave) => {
