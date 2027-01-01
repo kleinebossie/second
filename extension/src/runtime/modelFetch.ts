@@ -38,17 +38,42 @@ function guardBody(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array>
   );
 }
 
-async function fetchModel(original: typeof fetch, input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+function waitUntilOnline(signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const finish = () => {
+      window.removeEventListener('online', finish);
+      signal?.removeEventListener('abort', finish);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve();
+    };
+    window.addEventListener('online', finish);
+    signal?.addEventListener('abort', finish);
+  });
+}
+
+async function fetchOnce(original: typeof fetch, input: RequestInfo | URL, init: RequestInit): Promise<Response> {
   const stop = new AbortController();
   const { signal } = init;
   const onAbort = () => stop.abort(signal?.reason);
   if (signal?.aborted) onAbort();
   signal?.addEventListener('abort', onAbort, { once: true });
   // With the default cache mode, Chrome keeps a second full copy (510 MB) in its HTTP cache
-  const response = await inTime(original(input, { ...init, signal: stop.signal, cache: 'no-store' }), () => stop.abort());
-  if (!response.body) return response;
-  const { status, statusText, headers } = response;
-  return new Response(guardBody(response.body), { status, statusText, headers });
+  return inTime(original(input, { ...init, signal: stop.signal, cache: 'no-store' }), () => stop.abort());
+}
+
+/** wllama gives up after five tries in a row, about 30 seconds. Without a network each of them fails at once. */
+async function fetchModel(original: typeof fetch, input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  for (;;) {
+    try {
+      const response = await fetchOnce(original, input, init);
+      if (!response.body) return response;
+      const { status, statusText, headers } = response;
+      return new Response(guardBody(response.body), { status, statusText, headers });
+    } catch (err) {
+      if (init.signal?.aborted || navigator.onLine !== false) throw err;
+      await waitUntilOnline(init.signal);
+    }
+  }
 }
 
 export function guardModelDownload(): void {

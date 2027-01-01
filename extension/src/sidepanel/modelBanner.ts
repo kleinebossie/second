@@ -10,6 +10,8 @@ import { formatBytesMb, formatEta } from './helpers.js';
 import { checkModelCachedDedup, updateSettingsModelCard } from './modelAccess.js';
 import { renderIdleContent, setRestingStatus, syncShellBannerClasses } from './view.js';
 
+const OFFLINE_TEXT = 'Waiting for the internet connection';
+
 export function setDownloadButtonText(label: string): void {
   const span = ui.btnDownloadModel.querySelector('span');
   if (span) {
@@ -51,8 +53,16 @@ export function updateDownloadProgressUi(
   ui.downloadProgressText.style.display = 'block';
   ui.downloadProgressText.textContent = text;
   ui.downloadProgressMeta.textContent = details.join(' · ');
+  showConnection();
   setModelBannerCopy();
   setRestingStatus();
+}
+
+/** The download waits by itself until the internet is back. */
+export function showConnection(): void {
+  if (!panel.isDownloadingModel || panel.isStartingModel) return;
+  if (navigator.onLine === false) ui.downloadProgressMeta.textContent = OFFLINE_TEXT;
+  else if (ui.downloadProgressMeta.textContent === OFFLINE_TEXT) ui.downloadProgressMeta.textContent = '';
 }
 
 export function hideDownloadProgress(): void {

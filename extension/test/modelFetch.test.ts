@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { guardModelDownload } from '../src/runtime/modelFetch.js';
 import { MODEL_URL } from '../src/runtime/modelShards.js';
@@ -74,5 +75,36 @@ describe('model download', () => {
     const stopped = fetch(MODEL_URL, { signal: stop.signal }).catch((err) => err);
     stop.abort();
     expect((await stopped).name).toBe('AbortError');
+  });
+
+  it('waits for the internet, and stops when the user cancels meanwhile', async () => {
+    const isOnline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const answer = server.getMockImplementation()!;
+    const offline = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    server.mockImplementation(offline);
+    let isDone = false;
+    const waiting = fetch(MODEL_URL).finally(() => (isDone = true));
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(isDone).toBe(false);
+    expect(server).toHaveBeenCalledTimes(1);
+    isOnline.mockReturnValue(true);
+    server.mockImplementation(answer);
+    window.dispatchEvent(new Event('online'));
+    expect((await waiting).status).toBe(206);
+
+    isOnline.mockReturnValue(false);
+    server.mockImplementation(offline);
+    const stop = new AbortController();
+    const stopped = fetch(MODEL_URL, { signal: stop.signal }).catch((err) => err);
+    await vi.advanceTimersByTimeAsync(10);
+    stop.abort();
+    expect((await stopped).name).toBe('AbortError');
+
+    // A server that refuses is another problem
+    isOnline.mockReturnValue(true);
+    await expect(fetch(MODEL_URL)).rejects.toThrow('Failed to fetch');
+    isOnline.mockRestore();
   });
 });

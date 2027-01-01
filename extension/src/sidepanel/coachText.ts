@@ -85,7 +85,8 @@ async function ask(run: ExplanationRun, runner: ModelRunner, task: CoachTask, no
 export async function writeCoachText(run: ExplanationRun, runner: ModelRunner, basis: TextBasis, bestUci: string | undefined, code: CodeText): Promise<CoachText | null> {
   const input = readInput(run, basis, bestUci, joinCodeText(code));
   const notes = input && formatNotes(input);
-  if (!notes) return null;
+  // "Qb8+ forces checkmate: after Nxb8, Rd8# is mate." The model only makes that worse, and needs all its tries.
+  if (!notes || / forces checkmate: after /.test(input.source)) return null;
   const coach = await ask(run, runner, input.isPosition ? 'say_position' : 'say_it', notes, MAX_TOKENS, (text) => checkCoachText(input, text));
   if (!coach || input.isPosition) return coach;
   const tidy = tidyCoachText(coach.text);

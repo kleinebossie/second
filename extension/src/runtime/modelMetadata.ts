@@ -205,6 +205,9 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
                 (deviceMemoryGB !== undefined && deviceMemoryGB <= 4))
           );
 
+          // An Intel Arc 140T wrote 30 tokens per second, and 8 threads of its CPU 69. Firefox has only one thread.
+          const isCpuFaster = windowsIntegratedGpu && threads >= 4 && typeof SharedArrayBuffer !== 'undefined';
+
           if (is32BitWindows) {
             webGpuSupported = false;
             webGpuProbeFailedReason =
@@ -223,6 +226,9 @@ export async function checkHardwareCapabilities(): Promise<HardwareSupport> {
             webGpuSupported = false;
             webGpuProbeFailedReason =
               'Integrated GPU with tight shared memory; preferring stable CPU WASM.';
+          } else if (isCpuFaster) {
+            webGpuSupported = false;
+            webGpuProbeFailedReason = 'Integrated GPU; the CPU is faster for this model.';
           } else {
             let deviceVerified = true;
             if (isWindows && typeof adapter.requestDevice === 'function') {
