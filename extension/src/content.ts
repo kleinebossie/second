@@ -36,13 +36,7 @@ import {
   clearApiGameCache,
   type ApiGameData,
 } from './api/lichessApi.js';
-import {
-  renderBoardHighlight,
-  clearBoardHighlight,
-  destroyBoardOverlay,
-  hasActiveBoardHighlight,
-  refitBoardHighlight,
-} from './boardOverlay.js';
+import { clearBoardHighlight, destroyBoardArrows, hasActiveBoardHighlight, renderBoardHighlight, updateBoard } from './boardArrows.js';
 import { readOrientation, reportFlip } from './boardFrame.js';
 import {
   customStartFen,
@@ -132,11 +126,9 @@ export function handleBridgeMessage(event: MessageEvent): void {
       clearBoardHighlight();
     }
     onBridgeStateUpdated?.();
-    if (hasTurned) {
-      refitBoardHighlight();
-      // The pieces slide to their new squares first
-      setTimeout(() => onBridgeStateUpdated?.(), TURN_MS);
-    }
+    updateBoard({ canMark: isReadable ? board?.canMark : undefined, hasTurned });
+    // The pieces slide to their new squares first
+    if (hasTurned) setTimeout(() => onBridgeStateUpdated?.(), TURN_MS);
     return;
   }
 
@@ -1159,7 +1151,7 @@ export function initContentScript(): void {
   window.addEventListener('pagehide', () => {
     lastObservedAllowed = false;
     clearGameEndRecheckState();
-    destroyBoardOverlay();
+    destroyBoardArrows();
   });
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;

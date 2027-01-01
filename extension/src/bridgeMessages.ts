@@ -12,6 +12,14 @@ export const CHESSCOM_EVENT_TYPE = 'SECOND_CHESSCOM_BRIDGE_EVENT' as const;
 export const BRIDGE_NAV_TYPE = 'SECOND_LICHESS_BRIDGE_NAV' as const;
 export const BRIDGE_PING_TYPE = 'SECOND_LICHESS_BRIDGE_PING' as const;
 
+/** Asks the chess.com board to draw these arrows and squares itself, instead of the ones from the last request. */
+export const BRIDGE_MARK_TYPE = 'SECOND_CHESSCOM_BRIDGE_MARK' as const;
+
+export interface BoardMarks {
+  arrows: { from: string; to: string; color: string }[];
+  squares: { square: string; color: string; opacity: number }[];
+}
+
 export function targetOrigin(win: Window): string {
   const origin = win.location?.origin;
   return origin && origin !== 'null' ? origin : '*';

@@ -7,7 +7,7 @@
  * on the squares that `boardFrame.ts` measures, and follows them when the board turns or changes size.
  */
 
-import { type BoardFrame, findBoardCanvas, findBoardHost, measureBoard } from './boardFrame.js';
+import { type BoardFrame, findBoardHost, measureBoard } from './boardFrame.js';
 import type {
   BoardArrow,
   BoardArrowColor,
@@ -316,7 +316,6 @@ class BoardOverlayController {
   private currentPayload: BoardHighlightPayload | null = null;
   private boardObserver: MutationObserver | null = null;
   private sizeObserver: ResizeObserver | null = null;
-  private canvasEl: HTMLCanvasElement | null = null;
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private lastFlipped: boolean | null = null;
 
@@ -395,20 +394,9 @@ class BoardOverlayController {
     if (typeof ResizeObserver === 'undefined') return;
     this.sizeObserver = new ResizeObserver(() => this.follow());
     this.sizeObserver.observe(host);
-    this.followCanvas(host);
-  }
-
-  /** Chess.com gives its canvas a new size a moment after the board around it, and can put another one in its place. */
-  private followCanvas(host: HTMLElement): void {
-    const canvas = host.tagName === 'WC-CHESS-BOARD' ? findBoardCanvas(host) : null;
-    if (canvas === this.canvasEl || !this.sizeObserver) return;
-    if (this.canvasEl) this.sizeObserver.unobserve(this.canvasEl);
-    this.canvasEl = canvas;
-    if (canvas) this.sizeObserver.observe(canvas);
   }
 
   private detachObservers(): void {
-    this.canvasEl = null;
     this.boardObserver?.disconnect();
     this.boardObserver = null;
     this.sizeObserver?.disconnect();
@@ -425,7 +413,6 @@ class BoardOverlayController {
 
   private fit(): void {
     if (!this.currentPayload || !this.svgEl || !this.hostEl?.isConnected) return;
-    this.followCanvas(this.hostEl);
     const frame = measureBoard(this.hostEl);
     placeOverlay(this.svgEl, frame);
     if (frame.isFlipped !== this.lastFlipped) this.render(this.currentPayload);

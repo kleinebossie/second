@@ -84,24 +84,10 @@ function readFlip(host: HTMLElement): boolean {
   return Boolean((host.closest('.cg-wrap') ?? document.querySelector('.cg-wrap'))?.classList.contains('orientation-black'));
 }
 
-/**
- * Chess.com can also draw the whole board in one canvas, without an element for a piece. The canvas then holds the squares and
- * nothing else. The element of the board around it can be larger, or start further to the left to leave room for the coordinates.
- */
-export function findBoardCanvas(host: HTMLElement): HTMLCanvasElement | null {
-  const canvases = [...(host.shadowRoot ?? host).querySelectorAll('canvas')];
-  const areaOf = (canvas: HTMLCanvasElement) => {
-    const { width, height } = canvas.getBoundingClientRect();
-    return Math.abs(width - height) < TOLERANCE * width ? width * height : 0;
-  };
-  return canvases.sort((a, b) => areaOf(b) - areaOf(a)).find((canvas) => areaOf(canvas) > 0) ?? null;
-}
-
 export function measureBoard(host: HTMLElement): BoardFrame {
-  const isChesscom = host.tagName === 'WC-CHESS-BOARD';
-  const measured = isChesscom ? measureMarks(readMarks(host)) : null;
+  const measured = host.tagName === 'WC-CHESS-BOARD' ? measureMarks(readMarks(host)) : null;
   if (measured) return measured;
-  const { left, top, width, height } = ((isChesscom && findBoardCanvas(host)) || host).getBoundingClientRect();
+  const { left, top, width, height } = host.getBoundingClientRect();
   return { left, top, width, height, isFlipped: readFlip(host) };
 }
 
