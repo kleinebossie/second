@@ -198,7 +198,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           gh release download v1.2.0 --repo "$GITHUB_REPOSITORY" --pattern second-extension-v1.2.0.zip
-          unzip -q second-extension-v1.2.0.zip -d second-old
+          python -m zipfile -e second-extension-v1.2.0.zip second-old
           cd "$GITHUB_WORKSPACE/media/tools"
           node check-update.mjs "$RUNNER_TEMP/second-old" ../../extension/dist
 
