@@ -115,3 +115,5 @@ export function formatNotes(input: CoachInput): string | null {
 export type CoachTask = 'say_it' | 'say_position' | 'go_on';
 export const coachMessage = (notes: string, task: CoachTask = 'say_it'): string => `task: ${task}\n${notes}`;
 export const formatCoachPrompt = (notes: string, task: CoachTask = 'say_it'): string => formatQwenChatPrompt(coachMessage(notes, task), SYSTEM_MESSAGE);
+/** Every prompt starts with these words. Only the name of the task at the end can differ. */
+export const PROMPT_START = formatCoachPrompt('').split('<|im_end|>\n<|im_start|>assistant')[0];

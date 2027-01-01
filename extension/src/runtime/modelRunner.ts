@@ -38,6 +38,8 @@ import {
 import { DEFAULT_STOP_TOKENS, type GenerationMetrics, type TokenCallback, TokenStream } from './tokenStream.js';
 
 export interface ModelRunnerOptions {
+  /** The start that all prompts share. */
+  promptStart?: string;
   gpuLoadTimeoutMs?: number;
   gpuFirstTokenTimeoutMs?: number;
   gpuStallTimeoutMs?: number;
@@ -97,6 +99,8 @@ export class ModelRunner {
   private hasProducedToken: boolean = false;
   /** Settles when every Windows model download/load so far has let go of its files and lock. */
   private modelIoTask: Promise<unknown> | null = null;
+  private readonly promptStart: string | undefined;
+  private isReadingStart: boolean = false;
   private readonly gpuLoadTimeoutMs: number | undefined;
   private readonly gpuFirstTokenTimeoutMs: number | undefined;
   private readonly gpuStallTimeoutMs: number;
@@ -107,6 +111,7 @@ export class ModelRunner {
   private readonly windowsOpfsRetryDelaysMs: number[];
 
   constructor(wllamaInstance?: any, options: ModelRunnerOptions = {}) {
+    this.promptStart = options.promptStart;
     this.gpuLoadTimeoutMs = options.gpuLoadTimeoutMs;
     this.gpuFirstTokenTimeoutMs = options.gpuFirstTokenTimeoutMs;
     this.gpuStallTimeoutMs =
@@ -410,6 +415,19 @@ export class ModelRunner {
         this.loadPromise = null;
       }
     }
+    void this.readPromptStart();
+  }
+
+  /**
+   * Reads the start of every prompt once. This model can only go back to a place where llama.cpp kept its state, and it
+   * keeps one near the end of each prompt. So without this, every explanation reads the start again.
+   */
+  private async readPromptStart(): Promise<void> {
+    if (!this.promptStart || !this.isModelLoaded() || this.isGenerating) return;
+    const reading = this.generate(this.promptStart, () => {}, { maxTokens: 1 });
+    this.isReadingStart = true;
+    await reading.catch((err) => console.debug('The start of the prompt was not read:', err));
+    this.isReadingStart = false;
   }
 
   /** Uses the CPU from now on, and tells the panel why. */
@@ -789,9 +807,11 @@ export class ModelRunner {
     }
 
     let prevGenPromise = this.activeGenPromise;
-    if (this.isGenerating) {
+    // The start of the prompt is a part of this work too, so that one may finish
+    if (this.isGenerating && !this.isReadingStart) {
       this.stop();
     }
+    this.isReadingStart = false;
 
     const localController = new AbortController();
     this.isGenerating = true;

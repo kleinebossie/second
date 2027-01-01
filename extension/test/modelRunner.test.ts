@@ -1128,6 +1128,38 @@ describe('ModelRunner Inference Controller', () => {
     });
   });
 
+  it('reads the start of the prompt once after a load, and an explanation waits for it instead of stopping it', async () => {
+    const calls: { prompt: string; maxTokens: number; signal: AbortSignal; finish: () => void }[] = [];
+    const wllama = {
+      loadModelFromUrl: vi.fn(async () => {}),
+      createCompletion: vi.fn(
+        ({ prompt, n_predict, abortSignal, onData }: any) =>
+          new Promise<void>((resolve, reject) => {
+            abortSignal.addEventListener('abort', () => reject(new Error('Generation aborted')));
+            const finish = () => {
+              onData({ choices: [{ text: 'Good.' }] });
+              resolve();
+            };
+            calls.push({ prompt, maxTokens: n_predict, signal: abortSignal, finish });
+          })
+      ),
+    };
+    const runner = new ModelRunner(wllama, { promptStart: '<|im_start|>START' });
+    await runner.loadModel(undefined, true);
+    expect(calls.map(({ prompt, maxTokens }) => [prompt, maxTokens])).toEqual([['<|im_start|>START', 1]]);
+
+    const text = runner.generate('<|im_start|>START notes', () => {});
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[0].signal.aborted).toBe(false);
+    // The next one does stop the text before it
+    const stopped = expect(text).rejects.toThrow('aborted');
+    const next = runner.generate('<|im_start|>START other notes', () => {});
+    await stopped;
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
+    calls[2].finish();
+    expect((await next).text).toBe('Good.');
+  });
+
   it('starts a new load after a cancelled one instead of inheriting its error', async () => {
     const loadModelFromUrl = vi.fn(() => new Promise((r) => setTimeout(r, 50)));
     const runner = new ModelRunner({ loadModelFromUrl } as any);

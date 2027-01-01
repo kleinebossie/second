@@ -1,5 +1,6 @@
 /** Loads the language model code, and shows how the model runs on this device. */
 
+import { PROMPT_START } from '../core/coachNotes.js';
 import type { ModelRunner } from '../runtime/modelRunner.js';
 import { probeModelCachedInOpfs } from '../runtime/modelMetadata.js';
 import { MODEL_VERSION } from '../runtime/modelShards.js';
@@ -19,7 +20,7 @@ export async function getModelRunner(): Promise<ModelRunner> {
   if (panel.modelRunnerInstance) return panel.modelRunnerInstance;
   const mod = await getModelRunnerModule();
   if (!panel.modelRunnerInstance) {
-    panel.modelRunnerInstance = new mod.ModelRunner();
+    panel.modelRunnerInstance = new mod.ModelRunner(undefined, { promptStart: PROMPT_START });
     if (hasWebGpuSwitch()) {
       applyWebGpuSetting(panel.modelRunnerInstance);
     }

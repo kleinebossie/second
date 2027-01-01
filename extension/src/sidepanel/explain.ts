@@ -516,6 +516,7 @@ function applyPageState(state: BoardPageState, options: PageStateOptions): void 
     if (!panel.isDownloadingModel) {
       abortModelLoad();
     }
+    panel.modelRunnerInstance?.stop();
     panel.hasMoveSelected = false;
     panel.canExplainPosition = false;
     panel.currentMoveCtx = null;

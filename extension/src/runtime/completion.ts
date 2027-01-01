@@ -30,9 +30,9 @@ export async function startCompletion(wllama: any, request: CompletionRequest): 
     onData: request.onData,
     abortSignal: request.signal,
   };
-  const isPrefilled = !request.usesChatTemplate && prompt.includes('<|im_start|>assistant');
+  const isChatMl = !request.usesChatTemplate && prompt.includes('<|im_start|>');
   const canComplete = typeof wllama.createCompletion === 'function';
-  if ((isPrefilled && canComplete) || typeof wllama.createChatCompletion !== 'function') {
+  if ((isChatMl && canComplete) || typeof wllama.createChatCompletion !== 'function') {
     // createCompletion calls llama-server directly, which reads n_predict and temp.
     return wllama.createCompletion({ ...shared, prompt, temp: temperature, n_predict: maxTokens });
   }
