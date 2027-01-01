@@ -105,6 +105,13 @@ async function init(): Promise<void> {
     if (chrome.runtime?.onMessage) {
       chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (message?.type === 'COMMAND_EXPLAIN_MOVE') {
+          if (message.isSingleKey) {
+            const { tab } = sender ?? {};
+            const isHere = tab?.id === panel.activeTabId && (panel.currentWindowId === null || tab?.windowId === panel.currentWindowId);
+            const isOn = panel.settingsReady && panel.currentSettings.singleKeyShortcuts !== false;
+            if (isHere && isOn && !panel.isPracticing && panel.currentPageState?.isAllowed && !panel.isGenerating && !ui.btnExplainMove.disabled) void runExplanation('short');
+            return false;
+          }
           const msgCommandId =
             typeof message.commandId === 'string' && message.commandId.length > 0
               ? message.commandId

@@ -42,6 +42,15 @@ describe('boardFrame', () => {
     expect(measureBoard(host)).toMatchObject({ left: 213, top: 227, width: 820, isFlipped: true });
   });
 
+  it('measures the canvas of a board that is drawn in one picture', () => {
+    const host = mount([]);
+    host.innerHTML = '<canvas></canvas><canvas></canvas>';
+    (host.children[0] as HTMLElement).getBoundingClientRect = () => rect(0, 0, 300, 20);
+    (host.children[1] as HTMLElement).getBoundingClientRect = () => rect(213, 227, 820);
+    reportFlip(true);
+    expect(measureBoard(host)).toEqual({ left: 213, top: 227, width: 820, height: 820, isFlipped: true });
+  });
+
   it('believes the page while the pieces do not agree', () => {
     const host = mount([]);
     expect(measureBoard(host)).toMatchObject({ left: 183, width: 830, isFlipped: false });
