@@ -192,6 +192,16 @@ jobs:
           node prep.mjs ../../extension/dist "$RUNNER_TEMP/second-build"
           EXT="$RUNNER_TEMP/second-build" node check.mjs
 
+      - name: Update from the released 1.2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download v1.2.0 --repo "$GITHUB_REPOSITORY" --pattern second-extension-v1.2.0.zip
+          python -m zipfile -e second-extension-v1.2.0.zip second-old
+          cd "$GITHUB_WORKSPACE/media/tools"
+          node check-update.mjs "$RUNNER_TEMP/second-old" ../../extension/dist
+
   firefox-check:
     name: Built Add-on in Firefox (sidebar, lock & engine)
     runs-on: ubuntu-latest

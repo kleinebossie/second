@@ -106,6 +106,12 @@ function sanitizeSettings(raw: unknown): ExtensionSettings {
   if (typeof obj.webGpuAutoDisabledAdapter === 'string') {
     result.webGpuAutoDisabledAdapter = obj.webGpuAutoDisabledAdapter.slice(0, 200);
   }
+  // Before 1.3 there was a 2B model, which was too large for some graphics cards. That says nothing about the small one.
+  if (obj.modelSize === '2B' && result.webGpuAutoDisabledReason) {
+    delete result.webGpuEnabled;
+    delete result.webGpuAutoDisabledReason;
+    delete result.webGpuAutoDisabledAdapter;
+  }
   return result;
 }
 

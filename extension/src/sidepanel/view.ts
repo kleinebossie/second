@@ -464,7 +464,7 @@ export function syncActionControls(): void {
   } else {
     ui.btnStopGeneration.style.display = 'none';
     ui.btnExplainMove.style.display = '';
-    const canRun = allowedAndSupported && !panel.isPracticing && !panel.isDownloadingModel && (panel.hasMoveSelected || panel.canExplainPosition);
+    const canRun = allowedAndSupported && !panel.isPracticing && (panel.hasMoveSelected || panel.canExplainPosition);
     ui.btnExplainMove.disabled = !canRun;
     const explainsPosition = !panel.hasMoveSelected && panel.canExplainPosition;
     setExplainButtonLabel(explainsPosition ? 'Explain position' : 'Explain move');
@@ -478,12 +478,7 @@ export function syncActionControls(): void {
   if (panel.isReloadingRuntime) {
     ui.btnExplainMove.disabled = true;
     ui.btnMoreDetail.disabled = true;
-  } else if (
-    panel.lastExplanation &&
-    allowedAndSupported &&
-    !panel.isGenerating &&
-    !panel.isDownloadingModel
-  ) {
+  } else if (panel.lastExplanation && allowedAndSupported && !panel.isGenerating) {
     ui.btnMoreDetail.disabled = false;
   }
   if (ui.settingWebGpu) ui.settingWebGpu.disabled = lockModelSettings;

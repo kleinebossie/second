@@ -16,7 +16,7 @@ import {
   probeModelCachedInOpfs,
   removeObsoleteModelFiles,
 } from './modelMetadata.js';
-import { MODEL_URL } from './modelShards.js';
+import { guardModelDownload } from './modelFetch.js';
 import { isWindowsPlatform, withModelFileLock } from './platform.js';
 import { startCompletion } from './completion.js';
 import {
@@ -71,19 +71,6 @@ export interface RuntimeInfo {
 // wllama saves the resume position every 256 MB, so closing the panel or cancelling at 250 MB of
 // 510 MB lost everything. Save it after each 32 MB part instead (one tiny metadata file).
 DOWNLOAD_CONFIG.savePrefixEvery = DOWNLOAD_CONFIG.partSize;
-
-/**
- * wllama stores the model in OPFS itself, but fetches it with the default cache mode and has no
- * option to change that. Chrome then keeps a second full copy (510 MB) in its HTTP cache.
- */
-function keepModelOutOfHttpCache(): void {
-  const original = globalThis.fetch as typeof fetch & { bypassesModelCache?: boolean };
-  if (typeof original !== 'function' || original.bypassesModelCache) return;
-  const wrapped: typeof original = (input, init) =>
-    original(input, input === MODEL_URL ? { ...init, cache: 'no-store' } : init);
-  wrapped.bypassesModelCache = true;
-  globalThis.fetch = wrapped;
-}
 
 export class ModelRunner {
   private wllama: any = null;
@@ -156,7 +143,7 @@ export class ModelRunner {
   }
 
   private createWllamaInstance(suppressNativeLog: boolean): Wllama {
-    keepModelOutOfHttpCache();
+    guardModelDownload();
     const wasmUrl =
       typeof chrome !== 'undefined' && chrome.runtime?.getURL
         ? chrome.runtime.getURL('wasm/wllama.wasm')

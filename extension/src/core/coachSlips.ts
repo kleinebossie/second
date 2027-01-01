@@ -63,6 +63,8 @@ function findCommonSlips(text: string, notes: string, shown = ''): string[] {
   for (const [, role] of notes.matchAll(/gives up (?:the|a) (queen|rook|bishop|knight)/g)) if (new RegExp(`\\b(?:takes?|taking|grabs?|grabbing) (?:the|that|a) ${role}\\b`).test(text) && !new RegExp(`takes the (?:unprotected )?${role}`).test(notes)) problems.push('takes its own');
   // "stop the mate with Qc8+", when the notes have Qc8#
   for (const [, san] of text.matchAll(new RegExp(`\\b(?:mate|checkmate) with (${SAN}\\+)`, 'g'))) if (notes.includes(`${bare(san)}#`)) problems.push('mate as check');
+  // "Bxf7+ is mate", when it only starts the mate: a move that mates has a #
+  if (new RegExp(`${SAN}\\+ (?:is|leads to immediate) (?:check)?mate\\b(?! in\\b)`).test(text)) problems.push('check is no mate');
   // "Black can uncovers an attack"
   if (MODAL_RE.test(text) || /\bthreaten(?:s|ing)? (?:win|take|trap|play|grab)\b/.test(text)) problems.push('grammar');
   // "Kh1 to tuck it away" after a sentence about the knight
@@ -106,8 +108,11 @@ function findCommonSlips(text: string, notes: string, shown = ''): string[] {
   if (has(text, '\\b(?:get away the|for clear advantage|bes?t they can (?:answer|do) with|to only be|only good option to take|main issue|keep fighting|lets in a (?:check)?mate)\\b', '\\bthe away\\b', '\\ba (?:active|open|extra|attack|even|equal|advantage|exchange|empty|outpost|attacked|immediate|undefended|unprotected|easy|early)\\b(?! (?:file|diagonal|line|trade|position|pawn|rook|bishop|queen|king|game|move))', '\\b(?:hits|attacks) them\\b', '\\bgame over\\b')) problems.push('odd words');
   // "Bxd5. black takes", "Black plays Nxe5 and Black takes"
   if (/[.!?] (?![a-h]x)[a-z]{3,}/.test(text) || new RegExp(`\\b(White|Black) (?:plays|takes with) ${SAN}[+#]? and \\1 (?:takes|plays)\\b`).test(text)) problems.push('grammar');
-  // "White plays Rd8# is the end of it"
-  if (new RegExp(`\\b(?<!if |once |when |after |what )(?:White|Black) (?:plays|takes with) ${SAN}[+#]? is\\b`, 'i').test(text)) problems.push('grammar');
+  // "White plays Rd8# is the end of it", "White follows up with Rd8# is the end"
+  if (new RegExp(`\\b(?<!if |once |when |after |what )(?:White|Black) (?:plays|(?:takes|follows(?: up)?) with) ${SAN}[+#]? is\\b`, 'i').test(text)) problems.push('grammar');
+  // "kept White only clearly better", and "Developing those two minor pieces while playing b5 is a mistake"
+  if (/\bonly (?:clearly|much) better\b/.test(text)) problems.push('odd words');
+  if (/help development/.test(notes) && /\bDeveloping [^.]*\bis an? (?:\w+ )?(?:mistake|inaccuracy|blunder)\b/.test(text)) problems.push('blames the development');
   // "White takes with Qxg6+ using Qf7"
   if (new RegExp(`${SAN}[+#]? using ${SAN}`).test(text)) problems.push('two moves');
   // An attack does not "allow" the queen to leave

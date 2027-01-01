@@ -1066,7 +1066,7 @@ describe('ModelRunner Inference Controller', () => {
         await fetch(file, { headers: { Range: 'bytes=0-' } });
         await fetch('https://lichess.org/api/cloud-eval?fen=x', { method: 'GET' });
         expect(calls).toEqual([
-          [file, { headers: { Range: 'bytes=0-' }, cache: 'no-store' }],
+          [file, { headers: { Range: 'bytes=0-' }, cache: 'no-store', signal: expect.any(AbortSignal) }],
           ['https://lichess.org/api/cloud-eval?fen=x', { method: 'GET' }],
         ]);
       } finally {

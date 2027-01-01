@@ -24,6 +24,7 @@ import {
   hideDownloadProgress,
   setDownloadButtonText,
   setModelBannerCopy,
+  showConnection,
   updateDownloadProgressUi,
   updateModelBannerDeviceNote,
 } from './modelBanner.js';
@@ -205,6 +206,9 @@ async function downloadModel(): Promise<void> {
 }
 
 export function listenToDownload(): void {
+  window.addEventListener('offline', showConnection);
+  window.addEventListener('online', showConnection);
+
   // Explicit Consent Model Download + Cancel
   ui.btnDownloadModel.addEventListener('click', () => void downloadModel());
 

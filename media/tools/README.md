@@ -13,7 +13,7 @@ node prep.mjs ../../extension/dist /tmp/second-build
 
 `prep.mjs` pins a test-only extension ID, so all builds share one cached model.
 
-The scripts use the installed Google Chrome. Set `CHROME_PATH` to use another one.
+The scripts use the installed Google Chrome. Set `CHROME_PATH` to use another one, such as Microsoft Edge.
 
 ## Check the build
 
@@ -40,13 +40,13 @@ EXT=/tmp/second-build node check-model.mjs
 
 GitHub runs this every week and after a release ([`model-check.yml`](../../.github/workflows/model-check.yml)).
 
-To check an update while a Lichess page is open, build the old version in another folder and run:
+To check an update, unpack or build the old version in another folder and run:
 
 ```bash
-node check-update.mjs <old build>/dist ../../extension/dist
+node check-update.mjs <old build> ../../extension/dist
 ```
 
-It opens a board with the old version, updates without a reload, and steps through moves.
+The old version saves settings, a game review, a mistake and model files. Then the new version is installed while the panel and a board are open, and the script checks that everything still works. It takes about a minute.
 
 ## Run
 

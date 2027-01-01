@@ -121,6 +121,22 @@ describe('Settings Storage Controller', () => {
     expect(sanitized.webGpuAutoDisabledAdapter).toBeUndefined();
   });
 
+  it('tries the graphics card again after an update from the 2B model of 1.2', async () => {
+    const failed = { webGpuEnabled: false, webGpuAutoDisabledReason: 'timed out', webGpuAutoDisabledAdapter: 'intel' };
+    const load = (stored: object) => {
+      localStorage.setItem('second_settings', JSON.stringify(stored));
+      return loadSettings();
+    };
+    expect(await load({ modelSize: '2B', autoExplain: true, ...failed })).toEqual({ ...DEFAULT_SETTINGS, autoExplain: true });
+    // The small model failed too, or the user turned it off
+    expect(await load({ modelSize: '0.8B', ...failed })).toMatchObject(failed);
+    expect(await load({ modelSize: '2B', webGpuEnabled: false, webGpuAutoDisabledReason: '' })).toMatchObject({ webGpuEnabled: false });
+    // A new failure stays
+    await load({ modelSize: '2B', ...failed });
+    await saveSettings(failed);
+    expect(await loadSettings()).toMatchObject(failed);
+  });
+
   it('sanitizes corrupted stored settings values back to defaults', async () => {
     localStorage.setItem(
       'second_settings',

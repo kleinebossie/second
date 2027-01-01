@@ -346,7 +346,7 @@ export async function saveAndShowExplanation(
   }).catch(() => {});
   if (!isCurrentRun(run)) return;
 
-  setStatusIndicator('Ready', 'ready');
+  setRestingStatus();
   panel.lastExplanation = {
     id,
     cacheKey,

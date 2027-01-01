@@ -550,7 +550,8 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
     vi.restoreAllMocks();
   });
 
-  it('passes TDR-safe WebGPU params on Windows Intel iGPU with empty description', async () => {
+  it('passes TDR-safe WebGPU params on Windows Intel iGPU with empty description, where the CPU has one thread', async () => {
+    vi.stubGlobal('SharedArrayBuffer', undefined); // as in Firefox
     const origSuspending = (WebAssembly as any).Suspending;
     (WebAssembly as any).Suspending = function () {};
     // Real unmocked WebAssembly.validate() must validate WINDOWS_WASM_RELAXED_SIMD_PROBE on V8!
@@ -591,7 +592,14 @@ describe('Windows ModelRunner TDR, Watchdogs, Recovery, and OPFS Locking', () =>
       expect(opts.n_ubatch).toBe(128);
       expect(opts.token_embd_on_gpu).toBe(false);
       expect(opts.flash_attn).toBe(false);
+
+      // Chrome and Edge use more threads, and are faster without this graphics chip
+      vi.unstubAllGlobals();
+      (navigator as any).hardwareConcurrency = 16;
+      const hw = await checkHardwareCapabilities();
+      expect([hw.webGpuSupported, hw.isWindowsIntegratedGpu]).toEqual([false, true]);
     } finally {
+      vi.unstubAllGlobals();
       restore();
       if (origSuspending === undefined) delete (WebAssembly as any).Suspending;
       else (WebAssembly as any).Suspending = origSuspending;
