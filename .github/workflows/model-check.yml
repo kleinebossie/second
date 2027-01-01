@@ -46,4 +46,4 @@ jobs:
           (cd extension && npm run build)
           cd media/tools
           node prep.mjs ../../extension/dist "$RUNNER_TEMP/second-build"
-          EXT="$RUNNER_TEMP/second-build" node m.mjs
+          EXT="$RUNNER_TEMP/second-build" node check-model.mjs

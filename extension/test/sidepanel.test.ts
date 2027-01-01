@@ -2758,6 +2758,63 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         }
       });
 
+      it('lets a text that has begun finish after eight seconds', async () => {
+        vi.useFakeTimers();
+        try {
+          const words = 'White simply develops the bishop with Bb5.';
+          mockGenerate.mockImplementationOnce(async (_p?: string, onTok?: (t: string) => void) => {
+            await new Promise((resolve) => setTimeout(resolve, 6000));
+            onTok?.('White');
+            await new Promise((resolve) => setTimeout(resolve, 4000));
+            return { text: words } as any;
+          });
+          click('btn-explain-move', 1);
+          await vi.advanceTimersByTimeAsync(9000);
+          expect(text('status-indicator')).toBe('Writing...');
+          await vi.advanceTimersByTimeAsync(2000);
+          expect(text('output-text')).toBe(words);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('shows the text from code at once after the model was too late twice, until Regenerate works', async () => {
+        vi.useFakeTimers();
+        try {
+          const late = () => new Promise<any>(() => {});
+          const words = 'White simply develops the bishop with Bb5.';
+          const explainAgain = async (ms: number) => {
+            await clearExplanationCache();
+            push({ ...nextMove(), moves: ['e4', 'e5', 'Nf3', 'Nc6'], selectedMoveSan: 'Nc6', activePly: 4 });
+            push(nextMove());
+            await vi.advanceTimersByTimeAsync(50);
+            mockGenerate.mockClear();
+            click('btn-explain-move', 1);
+            await vi.advanceTimersByTimeAsync(ms);
+          };
+          mockGenerate.mockImplementationOnce(say(words)); // starts the count at zero
+          await explainAgain(200);
+          for (let i = 0; i < 2; i++) {
+            mockGenerate.mockImplementationOnce(late);
+            await explainAgain(9000);
+            expect(mockGenerate).toHaveBeenCalledTimes(1);
+          }
+          await explainAgain(200);
+          expect(mockGenerate).not.toHaveBeenCalled();
+          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+
+          mockGenerate.mockImplementationOnce(say(words));
+          click('btn-regenerate', 1);
+          await vi.advanceTimersByTimeAsync(200);
+          expect(text('output-text')).toBe(words);
+          mockGenerate.mockImplementationOnce(say(words));
+          await explainAgain(200);
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it('does not try again on a slow computer', async () => {
         vi.useFakeTimers();
         try {
