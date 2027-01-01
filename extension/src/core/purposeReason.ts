@@ -331,7 +331,7 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
   const spoiled = damageOf(start, played).filter((purpose) => isKingHit || purpose.kind !== 'own king' || roleAt(start, played.from) === 'king').filter(({ kind, square, ...rest }) => !(kind === 'own pawns' && replyLine[0].slice(2, 4) === makeSquare(played.to)) && !(kind === 'slow' && namedGain(next, replyLine)) && !sameDamage.has(damageKey({ kind, square, ...rest })) && (kind !== 'leaves' || taken.includes(makeSquare(square!))) && (kind !== 'own king' || played.from !== start.board.kingOf(mover) || bestLine.some((uci) => /^e([18])[acgh]\1$/.test(uci) && uci.startsWith(makeSquare(played.from)))));
   const faults = await findFaults({ start, played, best, bestLine, next, replyLine }, async (pos) => {
     const pv = (await searchFrom(pos))?.pvs[0];
-    return pv !== undefined && chanceOf(pv.score, mover) >= bestChance - MAX_COST;
+    return pv ? { moves: pv.moves, isGood: chanceOf(pv.score, mover) >= bestChance - MAX_COST } : null;
   });
   const [damage] = [...faults, ...spoiled].sort((a, b) => b.weight - a.weight);
 

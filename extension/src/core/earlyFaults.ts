@@ -6,7 +6,7 @@ import { makeSan } from 'chessops/san';
 import type { Color, NormalMove, Square } from 'chessops/types';
 import { makeSquare, opposite, squareFile } from 'chessops/util';
 import { capturedRole, followLine, isEnPrise } from './claimBoard.js';
-import { type Purpose, roleAt, seenFrom } from './movePurpose.js';
+import { nameAt, type Purpose, roleAt, seenFrom } from './movePurpose.js';
 import { rowFor, squareInFront } from './pawnFeatures.js';
 
 const LAST_MOVE = 14;
@@ -28,6 +28,9 @@ export interface Lines {
   replyLine: string[];
 }
 
+/** The best line from a position, and if it is about as good for the player as the better move. */
+export type Look = (pos: Chess) => Promise<{ moves: string[]; isGood: boolean } | null>;
+
 /** The pieces that still stand between the king and the nearest rook. None for a king that has castled, null when it never can. */
 function stepsToCastle(pos: Chess, side: Color): number | null {
   const king = pos.board.kingOf(side)!;
@@ -42,7 +45,7 @@ const castlesAt = (pos: Chess, uciMoves: string[], side: Color): number => {
 };
 
 /** Nb5 blocks the pawn on b4: after a5, it cannot go on to b5 any more, and it falls. */
-async function blocksPush({ start, played, best, next, replyLine }: Lines, isGood: (pos: Chess) => Promise<boolean>): Promise<Purpose | null> {
+async function blocksPush({ start, played, best, next, replyLine }: Lines, look: Look): Promise<Purpose | null> {
   const me = start.turn;
   const pawn = [...next.board.pieces(me, 'pawn')].find((square) => squareInFront(square, me) === played.to);
   if (pawn === undefined || roleAt(start, played.from) === 'pawn' || capturedRole(start, played)) return null;
@@ -60,10 +63,30 @@ async function blocksPush({ start, played, best, next, replyLine }: Lines, isGoo
     const push = { from: pawn, to: played.to };
     if (!answered.isLegal(push)) continue;
     const pushed = play(answered, push);
-    if (isEnPrise(pushed, played.to) || !(await isGood(pushed))) continue;
+    if (isEnPrise(pushed, played.to) || !(await look(pushed))?.isGood) continue;
     return { kind: 'blocks own', weight: 2.6, text: `blocks the pawn on ${makeSquare(pawn)}, so ${nameOf(me)} cannot answer ${makeSan(all[i], hit)} with ${makeSquare(played.to)}`, square: pawn };
   }
   return null;
+}
+
+/** Be2 stands between the queen and h5: after d4 Bxh3, Qh5+ wins the bishop back, and after Be2 Bxh3 White cannot play it. */
+async function blocksAnswer({ start, played, best, next, replyLine }: Lines, look: Look): Promise<Purpose | null> {
+  const me = start.turn;
+  const [reply] = followLine(next, replyLine.slice(0, 1)).moves;
+  const usual = play(start, best);
+  if (!reply || !usual.isLegal(reply) || capturedRole(next, reply) !== capturedRole(usual, reply) || roleAt(usual, reply.from) !== roleAt(next, reply.from)) return null;
+  const better = play(usual, reply);
+  const found = better.isEnd() ? null : await look(better);
+  const { all, moves } = followLine(better, found?.moves.slice(0, 3) ?? []);
+  const [answer] = moves;
+  // An answer with the piece that made the better move is another story
+  if (!found?.isGood || !answer || answer.from === best.to || answer.from === played.from || !start.board[me].has(answer.from)) return null;
+  const isInTheWay = between(answer.from, answer.to).has(played.to) || answer.to === played.to;
+  // Only an answer that wins the piece back is worth telling: a check or another capture first, and then the piece
+  const isSharp = all[1]?.isCheck() || capturedRole(better, answer) !== undefined;
+  const isBack = capturedRole(next, reply) !== undefined && answer.to !== reply.to && moves[2]?.to === reply.to;
+  if (!isInTheWay || !isSharp || !isBack || play(next, reply).isLegal(answer)) return null;
+  return { kind: 'blocks own', weight: 2.7, text: `blocks the ${nameAt(start, answer.from)}, so ${nameOf(me)} cannot answer ${makeSan(next, reply)} with ${makeSan(better, answer)}, which would win the ${roleAt(next, reply.from)} back`, square: answer.from };
 }
 
 const isCentral = (square: Square): boolean => [3, 4].includes(squareFile(square));
@@ -102,10 +125,31 @@ function stormsTooEarly({ start, played, bestLine, next, replyLine }: Lines): Pu
   return usual < 0 || now >= 0 ? null : { kind: 'slow', weight: 2, text: `pushes a pawn towards the ${next.turn} king before its own king has castled` };
 }
 
-/** `isGood` tells if a position is about as good as the one after the better move. */
-export async function findFaults(lines: Lines, isGood: (pos: Chess) => Promise<boolean>): Promise<Purpose[]> {
-  const early = lines.start.fullmoves <= LAST_MOVE ? [opensTooEarly(lines), stormsTooEarly(lines)] : [];
-  return [await blocksPush(lines, isGood), ...early].filter((fault): fault is Purpose => fault !== null);
+/** dxc5 Nxc5: the pawn leaves the centre, and a piece of the other side comes to a good square. */
+function givesCentre({ start, played, best, next, replyLine }: Lines): Purpose | null {
+  const [reply] = followLine(next, replyLine.slice(0, 1)).moves;
+  if (!reply || reply.to !== played.to || roleAt(start, played.from) !== 'pawn' || !isCentral(played.from) || isCentral(played.to) || capturedRole(start, played) !== 'pawn') return null;
+  const role = roleAt(next, reply.from);
+  if ((role !== 'knight' && role !== 'bishop') || best.to === played.to || rowFor(played.from, start.turn) < 3) return null;
+  return { kind: 'own pawns', weight: 2.2, text: `trades the centre pawn on ${makeSquare(played.from)} and helps the ${next.turn === 'white' ? 'white' : 'black'} ${role} to a good square with ${makeSan(next, reply)}` };
+}
+
+/** d5, and after c6 and cxd5 no pawn protects it any more. */
+function pushesTooFar({ start, played, best, next, replyLine }: Lines): Purpose | null {
+  const me = start.turn;
+  if (roleAt(start, played.from) !== 'pawn' || capturedRole(start, played) || !isCentral(played.to) || rowFor(played.to, me) !== 4 || (roleAt(start, best.from) === 'pawn' && isCentral(best.to))) return null;
+  const { all, moves } = followLine(next, replyLine.slice(0, 9));
+  const hit = moves.findIndex((move, i) => i % 2 === 0 && i < 5 && roleAt(all[i], move.from) === 'pawn' && pawnAttacks(next.turn, move.to).has(played.to) && !capturedRole(all[i], move));
+  const take = moves.findIndex((move, i) => i > hit && i % 2 === 0 && move.to === played.to && roleAt(all[i], move.from) === 'pawn');
+  if (hit < 0 || take < 0) return null;
+  const end = all.at(-1)!;
+  const isAlone = end.board.pieces(me, 'pawn').has(played.to) ? pawnAttacks(opposite(me), played.to).intersect(end.board.pieces(me, 'pawn')).isEmpty() : true;
+  return isAlone ? { kind: 'own pawns', weight: 2.1, text: `moves the centre pawn too early, and ${nameOf(next.turn)} can attack it with ${makeSan(all[hit], moves[hit])}` } : null;
+}
+
+export async function findFaults(lines: Lines, look: Look): Promise<Purpose[]> {
+  const early = lines.start.fullmoves <= LAST_MOVE ? [opensTooEarly(lines), stormsTooEarly(lines), givesCentre(lines), pushesTooFar(lines)] : [];
+  return [await blocksPush(lines, look), await blocksAnswer(lines, look), ...early].filter((fault): fault is Purpose => fault !== null);
 }
 
 /** "g5 attacks the bishop on h4 and takes space on the kingside": the piece has to go, and the own king lives somewhere else. */
