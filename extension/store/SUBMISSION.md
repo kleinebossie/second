@@ -90,6 +90,20 @@ Edge Add-ons policy 1.1.2 says a listing or extension [must not reference other 
    - **Search terms** (at most 7 terms and 21 words): `lichess`, `chess analysis`, `stockfish`, `chess coach`, `chess game review`, `ai chess`, `learn chess`.
 7. **Publish**, then paste the notes from Section 6 in **Notes for certification**, without "(Firefox asks for both sites at install)". Review takes up to seven business days.
 
+### Update from the command line
+
+`extension/store/edge.mjs` does steps 2 and 7 through the [update API](https://learn.microsoft.com/en-us/microsoft-edge/extensions/update/api/using-addons-api). The store texts, images and privacy answers have no API: change those by hand in Partner Center, before `publish`.
+
+```sh
+node extension/store/edge.mjs check            # do the credentials work? changes nothing
+node extension/store/edge.mjs upload extension/release/second-extension-v<version>.zip
+node extension/store/edge.mjs publish <file with the notes for certification>
+```
+
+- **Agents: ask the owner before `upload` and before `publish`.** `publish` sends the version to all users once the review passes.
+- It fails with `InProgressSubmission` while another version is in review. The API cannot show the review status; Partner Center does.
+- The credentials are in `~/.local/share/second/edge-api.json` on the owner's laptop, never in the repository. The script warns 21 days before the API key expires. For a new key: Partner Center > **Publish API** > **Create API credentials**, then `edge.mjs save` with four files (client ID, API key, product ID, expiry date as `YYYY-MM-DD`), so no value ends up in a command or a chat.
+
 ## 9. Submit to Firefox Add-ons
 
 Listed since v1.1.3 at [addons.mozilla.org](https://addons.mozilla.org/firefox/addon/second-ai-chess-coach/). For an update, open the add-on in the [Developer Hub](https://addons.mozilla.org/developers/addons), choose **Upload New Version**, follow steps 1, 3 and 4, and paste the release notes and the notes to reviewer again. Change the description, screenshots and privacy policy on the product page. Steps 2 and 5 are for a first submission.
