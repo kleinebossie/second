@@ -29,6 +29,7 @@ import {
   syncActionControls,
   withShortcut,
 } from './view.js';
+import { stopAhead } from './writeAhead.js';
 
 let previouslyFocusedElement: HTMLElement | null = null;
 
@@ -153,6 +154,8 @@ async function changeWebGpu(): Promise<void> {
   }
 
   panel.isReloadingRuntime = true;
+  stopAhead();
+  panel.modelRunnerInstance?.stop();
   syncActionControls();
   showSettingsToast('Reloading runtime...');
   try {
@@ -270,6 +273,7 @@ export function listenToModelDelete(): void {
     ui.btnConfirmDeleteNo.disabled = true;
     // Nothing may load or use the model while its files go away
     panel.isReloadingRuntime = true;
+    stopAhead();
     syncActionControls();
     try {
       const runner = await getModelRunner();

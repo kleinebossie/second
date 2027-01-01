@@ -81,6 +81,7 @@ import {
 } from './sharing.js';
 import { listenToReview } from './review.js';
 import { closeCopyFormatMenu, syncShellBannerClasses } from './view.js';
+import { expectClick, stopAhead } from './writeAhead.js';
 
 /** Only the newest page check may change the panel. Never set back to zero, so a late one cannot pass for new. */
 let stateEvalSequenceId = 0;
@@ -354,6 +355,7 @@ async function init(): Promise<void> {
 
 function handleSidepanelTeardown(): void {
   cancelLocalPreEval();
+  stopAhead();
   cancelAutoExplainTimer();
   resetCopyButtonIcon();
   clearBoardHighlight();
@@ -480,6 +482,7 @@ function handleDocumentKeydown(e: KeyboardEvent): void {
 
 /** The evaluation stops while the window is hidden, so start it again when the user returns. */
 function resumePreEval(): void {
+  if (document.visibilityState === 'hidden') stopAhead();
   if (document.visibilityState === 'visible' && panel.currentMoveCtx) scheduleLocalPreEval(panel.currentMoveCtx);
 }
 
@@ -494,6 +497,7 @@ function setupEventListeners(): void {
   document.addEventListener('keydown', handleDocumentKeydown);
   document.removeEventListener('visibilitychange', resumePreEval);
   document.addEventListener('visibilitychange', resumePreEval);
+  document.documentElement.addEventListener('pointerenter', expectClick);
 
   ui.btnAllowSites.addEventListener('click', () => {
     // The permission listeners below refresh the panel when the user accepts.
@@ -702,6 +706,7 @@ export async function initSidepanel(): Promise<void> {
   refreshElements();
   resetSession();
   cancelLocalPreEval();
+  stopAhead();
   cancelAutoExplainTimer();
   resetCopyButtonIcon();
   await init();

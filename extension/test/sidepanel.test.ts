@@ -1497,6 +1497,32 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     expect(mockAbortLoad).toHaveBeenCalled();
   });
 
+  it('goes on with the search after the move that already runs at the click', async () => {
+    const before = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    const signals: AbortSignal[] = [];
+    mockStockfishEvaluate.mockImplementation((fen: string, opts?: any) => {
+      // The best move is another one than the move that was played, so the position after it needs its own search
+      const scores = { fen, depth: 18, pvs: [{ moves: ['f1b5'], score: { type: 'cp', value: 18 } }] };
+      if (fen === before) {
+        mockSfCache.set(fen, scores);
+        return Promise.resolve(scores);
+      }
+      signals.push(opts.signal);
+      return new Promise(() => {});
+    });
+    mockLoadSettings.mockResolvedValueOnce({ level: 'club', cloudEval: false });
+    await initSidepanel();
+    await new Promise((r) => setTimeout(r, 360));
+    expect(signals).toHaveLength(1);
+
+    document.getElementById('btn-explain-move')!.click();
+    await new Promise((r) => setTimeout(r, 40));
+    expect(signals).toHaveLength(2);
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, false]);
+    document.getElementById('btn-stop-generation')!.click();
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+  });
+
   it('survives a fast Stockfish failure in getPositionEvaluation when Cloud Eval succeeds', async () => {
     mockIsModelCached.mockResolvedValue(true);
     mockIsModelLoaded.mockReturnValue(true);
@@ -2669,6 +2695,230 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         click('btn-more-detail', 1);
         await settle(60);
         expect(text('output-text')).toBe(words);
+      });
+
+      it('does the short searches before the click, and stops them when the page locks', async () => {
+        const usual = mockStockfishEvaluate.getMockImplementation() as any;
+        const short: any[] = [];
+        mockStockfishEvaluate.mockImplementation(((fen: string, opts: any) => {
+          if (opts?.timeMs !== 150) return usual(fen, opts);
+          short.push(opts);
+          return new Promise(() => {});
+        }) as any);
+        await settle(700);
+        expect(short.length).toBeGreaterThan(0);
+        expect(short.every(({ priority, signal }) => priority === 'low' && !signal.aborted)).toBe(true);
+        expect(text('output-text')).not.toContain('develops');
+        expect(mockGenerate).not.toHaveBeenCalled();
+
+        push({ url: 'https://lichess.org/LiveGam2', pageType: 'game', gameId: 'LiveGam2', isAllowed: false, lockReason: 'Live game.', timestamp: Date.now() });
+        expect(short.every(({ signal }) => signal.aborted)).toBe(true);
+      });
+
+      describe('a text that is written before the click', () => {
+        const words = 'White simply develops the bishop with Bb5.';
+        const isWriting = () => mockGenerate.mock.calls.length > 0;
+        /** The pointer comes into the panel: a click is near. */
+        const enter = () => document.documentElement.dispatchEvent(new Event('pointerenter'));
+        /** The model does not answer until the returned function is called. */
+        const holdModel = () => {
+          let answer: (text: string) => void = () => {};
+          mockGenerate.mockImplementationOnce(() => new Promise((resolve) => (answer = (text) => resolve({ text } as any))));
+          return (text: string) => answer(text);
+        };
+        /** A reader who stays on the move long enough for the scores and the notes. */
+        const look = () => settle(700);
+
+        it('waits for a sign that the reader wants one, and is then there at the click', async () => {
+          await look();
+          expect(isWriting()).toBe(false);
+          const answer = holdModel();
+          enter();
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+          answer(words);
+          await settle();
+          expect(text('output-text')).not.toBe(words);
+
+          click('btn-explain-move', 1);
+          await settle(60);
+          expect(text('output-text')).toBe(words);
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+        });
+
+        it('goes on after the click when it was not finished, also after a false text', async () => {
+          await look();
+          const answer = holdModel();
+          enter();
+          click('btn-explain-move', 1);
+          await settle(60);
+          expect(text('status-indicator')).toBe('Writing...');
+          mockGenerate.mockImplementationOnce(say(words));
+          answer('White pins the queen with Bb5 and wins a rook.');
+          await settle();
+          expect(text('output-text')).toBe(words);
+          expect(mockGenerate).toHaveBeenCalledTimes(2);
+        });
+
+        it('keeps a text that is ready between the click and the notes', async () => {
+          await look();
+          const answer = holdModel();
+          enter();
+          click('btn-explain-move', 1);
+          answer(words);
+          await settle(60);
+          expect(text('output-text')).toBe(words);
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+        });
+
+        it('stops when the reader goes on or the page locks, and writes only one text for each sign', async () => {
+          holdModel();
+          enter();
+          await look();
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+          mockStop.mockClear();
+          push({ ...nextMove(), moves: ['e4', 'e5', 'Nf3', 'Nc6'], selectedMoveSan: 'Nc6', activePly: 4 });
+          expect(mockStop).toHaveBeenCalled();
+          await look();
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+
+          holdModel();
+          enter();
+          expect(mockGenerate).toHaveBeenCalledTimes(2);
+          mockStop.mockClear();
+          push({ url: 'https://lichess.org/LiveGam2', pageType: 'game', gameId: 'LiveGam2', isAllowed: false, lockReason: 'Live game.', timestamp: Date.now() });
+          expect(mockStop).toHaveBeenCalled();
+          enter();
+          await look();
+          expect(mockGenerate).toHaveBeenCalledTimes(2);
+        });
+
+        it('starts after an explanation of another move, and not after Stop', async () => {
+          mockGenerate.mockImplementation(say(words));
+          click('btn-explain-move', 1);
+          await settle(60);
+          mockGenerate.mockClear();
+          holdModel();
+          push({ ...nextMove(), moves: ['e4', 'e5', 'Nf3', 'Nc6'], selectedMoveSan: 'Nc6', activePly: 4 });
+          await look();
+          expect(mockGenerate).toHaveBeenCalledTimes(1);
+
+          mockGenerate.mockReset();
+          holdModel();
+          click('btn-explain-move', 1);
+          click('btn-stop-generation', 1);
+          mockGenerate.mockClear();
+          await look();
+          expect(isWriting()).toBe(false);
+        });
+
+        describe('the next move, while the reader reads', () => {
+          // No saved text may stand in for another move
+          const UCI: Record<string, string> = { e4: 'd2d3', e5: 'a7a6', Nf3: 'a2a3', Nc6: 'b8c6', Bb5: 'f1b5' };
+          beforeEach(() => {
+            vi.mocked(resolveMoveContext).mockImplementation((_moves, _ply, san) => ({ fenBefore: FEN, fenAfter: FEN_AFTER, moveSan: san, moveUci: UCI[san!] }));
+          });
+          const move4 = () => ({ ...nextMove(), selectedMoveSan: 'Nc6', activePly: 4, activeLine: ['e4', 'e5', 'Nf3', 'Nc6'] });
+          const go = (page: any) => {
+            tabResponse = page;
+            push(page);
+          };
+          const explain = async (page: any) => {
+            go(page);
+            await settle(60);
+            click('btn-explain-move', 1);
+            await settle(60);
+          };
+          /** Explains the two moves before Bb5 and reads the last text for a while. */
+          const read = async (ms = 1200, page = {}, first: any = { selectedMoveSan: 'Nf3', activePly: 3 }) => {
+            await explain({ ...nextMove(), ...first });
+            await explain({ ...move4(), ...page });
+            mockGenerate.mockClear();
+            const answer = holdModel();
+            await settle(ms);
+            return answer;
+          };
+          const searches = () => mockStockfishEvaluate.mock.calls.length;
+
+          it('has its text ready after the step', async () => {
+            const answer = await read();
+            expect(mockGenerate).toHaveBeenCalledTimes(1);
+            go(nextMove());
+            answer(words);
+            await settle(60);
+            expect(text('output-text')).not.toBe(words);
+            click('btn-explain-move', 1);
+            await settle(60);
+            expect(text('output-text')).toBe(words);
+            expect(mockGenerate).toHaveBeenCalledTimes(1);
+          });
+
+          it('follows a reader who only looks at the moves of one side', async () => {
+            await read(1200, { selectedMoveSan: 'Nf3', activePly: 3, activeLine: undefined }, { selectedMoveSan: 'e4', activePly: 1 });
+            expect(mockGenerate).toHaveBeenCalledTimes(1);
+            expect(mockGenerate.mock.calls[0][0]).toContain('Bb5');
+          });
+
+          it('leaves the next move alone for a reader who jumps to other moves', async () => {
+            await read(1200, {}, { selectedMoveSan: 'e4', activePly: 1 });
+            expect(mockGenerate).not.toHaveBeenCalled();
+          });
+
+          it('leaves a line that is not in the game alone', async () => {
+            const isOwnLine = { activeLine: ['e4', 'e5', 'Bc4', 'Nc6'] };
+            await read(1200, isOwnLine);
+            expect(mockGenerate).not.toHaveBeenCalled();
+          });
+
+          it('waits until the reader reads, and never starts when the page locks', async () => {
+            await read(300);
+            const before = searches();
+            push({ url: 'https://lichess.org/LiveGam2', pageType: 'game', gameId: 'LiveGam2', isAllowed: false, lockReason: 'Live game.', timestamp: Date.now() });
+            await settle(1000);
+            expect(searches()).toBe(before);
+            expect(mockGenerate).not.toHaveBeenCalled();
+          });
+
+          it.each([
+            ['another move', () => go({ ...nextMove(), selectedMoveSan: 'e5', activePly: 2 })],
+            ['a longer text', () => click('btn-more-detail')],
+            ['a locked page', () => push({ url: 'https://lichess.org/LiveGam2', pageType: 'game', gameId: 'LiveGam2', isAllowed: false, lockReason: 'Live game.', timestamp: Date.now() })],
+          ])('stops the model for %s', async (_name, leave) => {
+            await read();
+            expect(mockGenerate).toHaveBeenCalledTimes(1);
+            mockStop.mockClear();
+            leave();
+            await settle(60);
+            expect(mockStop).toHaveBeenCalled();
+          });
+        });
+
+        it('asks the model again at the click when it failed before', async () => {
+          await look();
+          mockGenerate.mockRejectedValueOnce(new Error('WebGPU device lost'));
+          enter();
+          await settle();
+          mockGenerate.mockImplementationOnce(say(words));
+          click('btn-explain-move', 1);
+          await settle(60);
+          expect(text('output-text')).toBe(words);
+        });
+      });
+
+      it('stops a text at the end of a false sentence, and not at one that can still come right', async () => {
+        mockGenerate.mockImplementationOnce((async (_prompt: string, onToken: (token: string) => void) => {
+          onToken('White develops');
+          onToken('.');
+          expect(mockStop).not.toHaveBeenCalled();
+          onToken(' White pins the queen with Bb5+.');
+          expect(mockStop).toHaveBeenCalledTimes(1);
+          throw new Error('Generation aborted');
+        }) as any);
+        mockGenerate.mockImplementationOnce(say('White simply develops the bishop with Bb5.'));
+        mockStop.mockClear();
+        click('btn-explain-move', 1);
+        await settle();
+        expect(text('output-text')).toBe('White simply develops the bishop with Bb5.');
+        expect(mockGenerate).toHaveBeenCalledTimes(2);
       });
 
       it('writes without the short searches when they take too long', async () => {

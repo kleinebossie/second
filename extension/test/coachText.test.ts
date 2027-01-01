@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkCoachText, checkNextText } from '../src/core/coachCheck.js';
-import { type CoachInput, formatCoachPrompt, formatNextNotes, formatNotes } from '../src/core/coachNotes.js';
+import { type CoachInput, formatCoachPrompt, formatNextNotes, formatNotes, PROMPT_START } from '../src/core/coachNotes.js';
 import { mendCoachText, tidyCoachText } from '../src/core/coachTidy.js';
 import type { Walk } from '../src/core/walkthrough.js';
 import texts from './helpers/coachTexts.json' with { type: 'json' };
@@ -94,6 +94,11 @@ describe('notes for the model', () => {
   it('has no notes for a verdict that the model did not learn', () => {
     expect(formatNotes({ ...MOVE, verdict: 'Checkmate' })).toBeNull();
     expect(checkCoachText({ ...MOVE, verdict: 'Checkmate' }, 'White mates.')).toEqual(['no notes']);
+  });
+
+  it('starts every prompt with the same words', () => {
+    for (const task of ['say_it', 'say_position', 'go_on'] as const) expect(formatCoachPrompt('NOTES', task).startsWith(PROMPT_START.replace('say_it\n', ''))).toBe(true);
+    expect(formatCoachPrompt('NOTES').startsWith(PROMPT_START)).toBe(true);
   });
 
   it('writes the prompt of the training data', () => {

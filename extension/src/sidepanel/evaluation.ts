@@ -13,6 +13,8 @@ import { applyDefaultBoardArrows } from './board.js';
 import { createProgressCoalescer, isUnsupportedVariant, makePreEvalKey, samePosition } from './helpers.js';
 import { clearEngineIntelligence, renderEngineIntelligence, setStatusIndicator } from './view.js';
 
+const SETTLE_MS = 300;
+
 let preEvalTimer: ReturnType<typeof setTimeout> | null = null;
 let preEvalAbortController: AbortController | null = null;
 let preEvalKey: string | null = null;
@@ -46,6 +48,21 @@ let reviewedScores: ReviewedScores = () => null;
 /** The review searched these moves already. Every other part of the panel takes its scores, so that the best move never changes. */
 export function useReviewedScores(source: ReviewedScores): void {
   reviewedScores = source;
+}
+
+let scoresListener: (moveCtx: MoveContext, scores: ScorePair) => void = () => {};
+
+/** Calls the listener when the reader stays on a move and its scores are there, before any click. */
+export function onScores(listener: typeof scoresListener): void {
+  scoresListener = listener;
+}
+
+/** The same for scores that were there at once. A reader who steps through the moves must not start anything. */
+function tellWhenSettled(moveCtx: MoveContext, scores: ScorePair): void {
+  preEvalTimer = setTimeout(() => {
+    preEvalTimer = null;
+    if (document.visibilityState !== 'hidden' && !panel.isGenerating) scoresListener(moveCtx, scores);
+  }, SETTLE_MS);
 }
 
 export const reviewedScoresOf = (moveCtx: MoveContext): MoveScores | null => reviewedScores(moveCtx);
@@ -106,6 +123,7 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
     cancelLocalPreEval();
     renderEngineIntelligence(moveCtx, reviewed.before, reviewed.after);
     applyDefaultBoardArrows();
+    tellWhenSettled(moveCtx, { evalBefore: reviewed.before, evalAfter: reviewed.after });
     return;
   }
 
@@ -128,6 +146,8 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
     renderEngineIntelligence(moveCtx, existingBefore, existingAfter);
     if (existingAfter || !moveCtx.moveUci) {
       applyDefaultBoardArrows();
+      cancelLocalPreEval();
+      tellWhenSettled(moveCtx, { evalBefore: existingBefore, evalAfter: existingAfter });
       return;
     }
   }
@@ -145,7 +165,7 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
   const targetFen = moveCtx.fenBefore;
   const targetFenAfter = moveCtx.fenAfter;
   const targetMoveUci = moveCtx.moveUci;
-  const settleMs = panel.currentSettings.cloudEval ? 450 : 300;
+  const settleMs = panel.currentSettings.cloudEval ? 450 : SETTLE_MS;
   preEvalTimer = setTimeout(() => {
     preEvalTimer = null;
     if (
@@ -229,6 +249,7 @@ export function scheduleLocalPreEval(moveCtx: MoveContext): void {
         const late = reviewedPair(latestCtx);
         renderEngineIntelligence(latestCtx, late?.evalBefore ?? evalBefore, late?.evalAfter ?? evalAfter);
         applyDefaultBoardArrows();
+        scoresListener(latestCtx, late ?? { evalBefore, evalAfter });
       } catch {
         // The row waits for a score that will not come
         const isCurrent = makePreEvalKey(panel.currentMoveCtx) === targetKey;
@@ -268,7 +289,6 @@ async function getPositionEvaluation(
     skipCloudEval?: boolean;
     priority?: 'high' | 'low';
     onCloudMiss?: () => void;
-    onSfAttached?: () => void;
     onProgress?: (partial: EngineEval) => void;
   } = {}
 ): Promise<EngineEval> {
@@ -279,23 +299,19 @@ async function getPositionEvaluation(
   const priority = options.priority ?? 'high';
   const useCloud = panel.currentSettings.cloudEval && !options.skipCloudEval;
   const runLocalSf = (sfSignal?: AbortSignal) => {
-    const p =
-      options.useAuxWorker && typeof stockfish.evaluateAux === 'function'
-        ? stockfish.evaluateAux(fen, { signal: sfSignal, multiPv, priority })
-        : stockfish.evaluate(fen, {
-            signal: sfSignal,
-            multiPv,
-            priority,
-            onProgress: options.onProgress,
-          });
-    options.onSfAttached?.();
-    return p;
+    return options.useAuxWorker && typeof stockfish.evaluateAux === 'function'
+      ? stockfish.evaluateAux(fen, { signal: sfSignal, multiPv, priority })
+      : stockfish.evaluate(fen, {
+          signal: sfSignal,
+          multiPv,
+          priority,
+          onProgress: options.onProgress,
+        });
   };
 
   if (useCloud) {
     const cachedCloud = cloudEval.getCached?.(fen);
     if (cachedCloud) {
-      options.onSfAttached?.();
       return { ...cachedCloud, fen };
     }
   }
@@ -308,7 +324,6 @@ async function getPositionEvaluation(
 
   if (cloudUnavailable) {
     if (cachedSf) {
-      options.onSfAttached?.();
       return cachedSf;
     }
     setStatusIndicator('Stockfish...', 'busy');
@@ -317,7 +332,6 @@ async function getPositionEvaluation(
   }
 
   if (cachedSf) {
-    options.onSfAttached?.();
     setStatusIndicator('Evaluating...', 'busy');
     const cloudController = new AbortController();
     const onParentAbort = () => cloudController.abort();
@@ -418,7 +432,7 @@ async function getPositionEvaluation(
   }
 }
 
-interface ScorePair {
+export interface ScorePair {
   evalBefore: EngineEval;
   evalAfter: EngineEval | null;
 }
@@ -426,6 +440,17 @@ interface ScorePair {
 function reviewedPair(moveCtx: MoveContext): ScorePair | null {
   const reviewed = reviewedScores(moveCtx);
   return reviewed && { evalBefore: reviewed.before, evalAfter: reviewed.after };
+}
+
+/** The same scores as the early evaluation finds, for a move that is not on the board yet. */
+export async function searchAhead(moveCtx: MoveContext, signal: AbortSignal): Promise<ScorePair> {
+  const known = reviewedPair(moveCtx);
+  if (known) return known;
+  const search = (fen: string, multiPv: number) =>
+    (panel.currentSettings.cloudEval && cloudEval.getCached(fen)) || stockfish.evaluate(fen, { multiPv, priority: 'low', signal });
+  const evalBefore = await search(moveCtx.fenBefore, 3);
+  const evalAfter = deriveEvalAfterFromPv(evalBefore, moveCtx.moveUci, moveCtx.fenAfter) ?? (moveCtx.fenAfter ? await search(moveCtx.fenAfter, 1) : null);
+  return { evalBefore, evalAfter };
 }
 
 /** The scores before and after a move: those of the review, or else new ones. */
@@ -436,7 +461,12 @@ export async function evaluateMovePair(moveCtx: MoveContext, signal: AbortSignal
     return known;
   }
   const pair = await searchMovePair(moveCtx, signal, thisEpoch);
-  const full = pair.evalAfter ? await completeMistake(moveCtx, pair.evalBefore, pair.evalAfter, 'high', signal) : pair;
+  return completeScores(moveCtx, pair, 'high', signal);
+}
+
+/** The scores with lines that are long enough for the reason of a mistake. */
+export async function completeScores(moveCtx: MoveContext, pair: ScorePair, priority: 'high' | 'low', signal: AbortSignal): Promise<ScorePair> {
+  const full = pair.evalAfter ? await completeMistake(moveCtx, pair.evalBefore, pair.evalAfter, priority, signal) : pair;
   // The review can have finished during the search
   return reviewedPair(moveCtx) ?? full;
 }
@@ -451,6 +481,7 @@ async function completeMistake(moveCtx: MoveContext, evalBefore: EngineEval, eva
   return { evalBefore: await completeLine(fenBefore, evalBefore, search), evalAfter: await completeLine(fenAfter, evalAfter, search) };
 }
 
+/** A search that already runs for the same move goes on. Only the end of this one stops the early evaluation. */
 async function searchMovePair(moveCtx: MoveContext, signal: AbortSignal, thisEpoch: number): Promise<ScorePair> {
   const afterController = new AbortController();
   const onParentAbort = () => afterController.abort();
@@ -510,7 +541,6 @@ async function searchMovePair(moveCtx: MoveContext, signal: AbortSignal, thisEpo
         beforeMissedCloud = true;
         startParallelAfter();
       },
-      onSfAttached: () => cancelLocalPreEval(),
       onProgress: progressCoalescer.push,
     });
     progressCoalescer.cancel();
