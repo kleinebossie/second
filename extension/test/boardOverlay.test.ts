@@ -69,21 +69,15 @@ describe('Live SVG Board Overlay', () => {
     expect(arrows?.[0].getAttribute('data-to')).toBe('e4');
     expect(arrows?.[0].getAttribute('data-color')).toBe('emerald');
 
-    // Unified single-<path> polygon with paint-order="stroke fill" (no separate halo line or SVG markers)
-    expect(svg?.querySelector('marker')).toBeNull();
-    expect(arrows?.[0].querySelector('line')).toBeNull();
+    // One shape, so that the line does not show through the head
+    expect(arrows?.[0].children).toHaveLength(1);
     const arrowPath = arrows?.[0].querySelector('path.second-overlay-arrow-path');
-    expect(arrowPath).not.toBeNull();
     expect(arrowPath?.getAttribute('fill')).toBe(BOARD_OVERLAY_COLORS.emerald);
-    expect(arrowPath?.getAttribute('paint-order')).toBe('stroke fill');
-    expect(arrowPath?.getAttribute('stroke-linejoin')).toBe('round');
-    expect(arrowPath?.getAttribute('d')).toContain('A ');
-    expect(arrowPath?.getAttribute('d')?.endsWith('Z')).toBe(true);
-    // Tail starts clear of e2 center (4.5, 6.5) and tip lands cleanly near e4 center (4.5, 4.5)
+    // As on Lichess: from the center of e2 (4.5, 6.5) to just before the center of e4 (4.5, 4.5)
     expect(Number(arrowPath?.getAttribute('data-tail-x'))).toBeCloseTo(4.5, 2);
-    expect(Number(arrowPath?.getAttribute('data-tail-y'))).toBeLessThan(6.5);
+    expect(Number(arrowPath?.getAttribute('data-tail-y'))).toBeCloseTo(6.5, 2);
     expect(Number(arrowPath?.getAttribute('data-tip-x'))).toBeCloseTo(4.5, 2);
-    expect(Number(arrowPath?.getAttribute('data-tip-y'))).toBeCloseTo(4.54, 2);
+    expect(Number(arrowPath?.getAttribute('data-tip-y'))).toBeCloseTo(4.51, 2);
 
     const squares = svg?.querySelectorAll('g.second-overlay-square');
     expect(squares?.length).toBe(1);
@@ -108,9 +102,9 @@ describe('Live SVG Board Overlay', () => {
     const arrowPath = svg.querySelector('g.second-overlay-arrow path.second-overlay-arrow-path')!;
     // Flipped e2 (cx=3.5, cy=1.5) -> e4 (cx=3.5, cy=3.5): y increases downwards
     expect(Number(arrowPath.getAttribute('data-tail-x'))).toBeCloseTo(3.5, 2);
-    expect(Number(arrowPath.getAttribute('data-tail-y'))).toBeGreaterThan(1.5);
+    expect(Number(arrowPath.getAttribute('data-tail-y'))).toBeCloseTo(1.5, 2);
     expect(Number(arrowPath.getAttribute('data-tip-x'))).toBeCloseTo(3.5, 2);
-    expect(Number(arrowPath.getAttribute('data-tip-y'))).toBeCloseTo(3.46, 2);
+    expect(Number(arrowPath.getAttribute('data-tip-y'))).toBeCloseTo(3.49, 2);
 
     // Same-square arrow falls back to a square highlight ring
     const sqEl = svg.querySelector('g.second-overlay-square[data-square="c5"]');
@@ -143,7 +137,7 @@ describe('Live SVG Board Overlay', () => {
     expect(document.getElementById(OVERLAY_ELEMENT_ID)).toBeNull();
   });
 
-  it('staggers converging arrowheads, offsets opposing pairs, and restores host position on board remount', () => {
+  it('leaves room between the heads of arrows to one square, and restores host position on board remount', () => {
     document.body.innerHTML = `
       <div class="cg-wrap orientation-white">
         <cg-container><cg-board id="board-1"></cg-board></cg-container>
@@ -156,25 +150,18 @@ describe('Live SVG Board Overlay', () => {
         { from: 'e2', to: 'e4', color: 'emerald' },
         { from: 'd3', to: 'e4', color: 'gold' },
         { from: 'c2', to: 'c4', color: 'gold' },
-        { from: 'c4', to: 'c2', color: 'coral' },
       ],
     });
 
     const svg = document.getElementById(OVERLAY_ELEMENT_ID)!;
     const paths = svg.querySelectorAll('path.second-overlay-arrow-path');
-    expect(paths.length).toBe(4);
-    expect(paths[0].getAttribute('stroke')).toBe('#0e0f13');
-    expect(paths[0].getAttribute('stroke-opacity')).toBe('0.62');
+    expect(paths.length).toBe(3);
 
-    // Second arrow converging on e4 pulls its tip back cleanly compared to first arrow
-    const tip1Y = Number(paths[0].getAttribute('data-tip-y'));
-    const tip2Y = Number(paths[1].getAttribute('data-tip-y'));
-    expect(tip2Y).toBeGreaterThan(tip1Y);
-
-    // Opposing arrows c2->c4 and c4->c2 separate laterally on opposite sides of the c-file center (2.5)
-    const opp1X = Number(paths[2].getAttribute('data-tip-x'));
-    const opp2X = Number(paths[3].getAttribute('data-tip-x'));
-    expect(opp1X).not.toBeCloseTo(opp2X, 2);
+    // The heads stop further from the center of e4 than the one of an arrow that is alone on its square
+    const gaps = [[4.5, 4.5], [4.5, 4.5], [2.5, 4.5]].map(([x, y], i) => Math.hypot(Number(paths[i].getAttribute('data-tip-x')) - x, Number(paths[i].getAttribute('data-tip-y')) - y));
+    expect(gaps[0]).toBeCloseTo(0.164, 2);
+    expect(gaps[1]).toBeCloseTo(0.164, 2);
+    expect(gaps[2]).toBeCloseTo(0.008, 2);
 
     // Mounting onto a new board container restores static host position cleanly
     document.body.innerHTML = `
@@ -208,8 +195,8 @@ describe('Live SVG Board Overlay', () => {
   });
 
   it.each([
-    ['same orientation', 'orientation-white', '6.260'],
-    ['flipped', 'orientation-black', '1.740'],
+    ['same orientation', 'orientation-white', '6.500'],
+    ['flipped', 'orientation-black', '1.500'],
   ])('redraws after Chessground rebuilds the board (%s)', async (_n, cls, tailY) => {
     document.body.innerHTML = `<div class="main-board"><div class="cg-wrap orientation-white"><cg-container></cg-container></div></div>`;
     renderBoardHighlight({ arrows: [{ from: 'e2', to: 'e4' }] });

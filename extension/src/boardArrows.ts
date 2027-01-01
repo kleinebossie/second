@@ -1,10 +1,12 @@
 /** Shows arrows and squares on the board of the page: with the board's own marks where it has them, or else with an overlay. */
 
 import { findBoardHost } from './boardFrame.js';
-import { BOARD_OVERLAY_COLORS, clearBoardHighlight as clearOverlay, destroyBoardOverlay, normalizeSquare, refitBoardHighlight, renderBoardHighlight as renderOverlay } from './boardOverlay.js';
+import { clearBoardHighlight as clearOverlay, destroyBoardOverlay, normalizeSquare, refitBoardHighlight, renderBoardHighlight as renderOverlay } from './boardOverlay.js';
 import { type BoardMarks, BRIDGE_MARK_TYPE, targetOrigin } from './bridgeMessages.js';
 import type { BoardArrowColor, BoardHighlightPayload } from './types.js';
 
+/** On chess.com, as in the panel. */
+const MARK_COLORS: Record<BoardArrowColor, string> = { gold: '#e5c07b', emerald: '#34d399', coral: '#f87171', slate: '#a2a3ab' };
 const SQUARE_OPACITY = 0.55;
 const ARROW_OPACITY = 0.82;
 
@@ -13,7 +15,7 @@ let payload: BoardHighlightPayload | null = null;
 let canMark: boolean | undefined;
 let hasMarks = false;
 
-const colorOf = (color: BoardArrowColor | undefined): string => BOARD_OVERLAY_COLORS[color ?? 'gold'] ?? BOARD_OVERLAY_COLORS.gold;
+const colorOf = (color: BoardArrowColor | undefined): string => MARK_COLORS[color ?? 'gold'] ?? MARK_COLORS.gold;
 const withOpacity = (hex: string, opacity: number): string => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',')},${opacity})`;
 
 function toMarks({ arrows = [], squares = [] }: BoardHighlightPayload): BoardMarks {
