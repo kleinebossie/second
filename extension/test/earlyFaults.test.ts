@@ -1,17 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Chess } from 'chessops/chess';
-import { findFaults, takesWing } from '../src/core/earlyFaults.js';
+import { findFaults, type Look, takesWing } from '../src/core/earlyFaults.js';
 import { readFen } from '../src/core/moveReason.js';
 import { readMove } from '../src/core/purposeReason.js';
 
 const always = async (): Promise<boolean> => true;
+const lookWith = (isGood: (pos: Chess) => Promise<boolean>, answers: string): Look => async (pos) => ({ moves: answers ? answers.split(' ') : [], isGood: await isGood(pos) });
 
-async function faultsOf(fen: string, played: string, bestLine: string, replyLine: string, isGood: (pos: Chess) => Promise<boolean> = always): Promise<string[]> {
+async function faultsOf(fen: string, played: string, bestLine: string, replyLine: string, isGood: (pos: Chess) => Promise<boolean> = always, answers = ''): Promise<string[]> {
   const start = readFen(fen)!;
   const next = start.clone();
   next.play(readMove(start, played)!);
   const lines = { start, played: readMove(start, played)!, best: readMove(start, bestLine.split(' ')[0])!, bestLine: bestLine.split(' '), next, replyLine: replyLine.split(' ') };
-  return (await findFaults(lines, isGood)).map(({ text }) => text);
+  return (await findFaults(lines, lookWith(isGood, answers))).map(({ text }) => text);
 }
 
 describe('a piece in front of its own pawn', () => {
@@ -31,6 +32,38 @@ describe('a piece in front of its own pawn', () => {
     expect(await faultsOf(fen, 'c3b5', best, 'a7a5 f1d3 a5b4 g1f3', async () => false)).toEqual([]);
     expect(await faultsOf(fen, 'c3b5', best, 'a7a5 f1d3 e8g8 g1f3')).toEqual([]);
     expect(await faultsOf('r1k1r3/2p2p2/p7/1qBRPb2/5P1p/1P2Q1pP/P5P1/3R2K1 b - - 0 29', 'b5c6', 'f5e6 d5d6', 'c5d6 a8b8 d6c7')).toEqual([]);
+  });
+});
+
+describe('a piece in front of the queen', () => {
+  const fen = 'rnbqkbnr/ppp3pp/3p4/4p3/4Pp2/2NP3N/PPP2PPP/R1BQKB1R w KQkq - 0 5';
+  const reply = 'c8h3 g2h3 b8c6 c3d5';
+
+  it('tells which answer the better move keeps', async () => {
+    expect(await faultsOf(fen, 'f1e2', 'd3d4 g8f6', reply, always, 'd1h5 g7g6 h5h3')).toEqual(['blocks the queen on d1, so White cannot answer Bxh3 with Qh5+, which would win the bishop back']);
+  });
+
+  it('says nothing when the answer wins nothing back, or when it still works', async () => {
+    expect(await faultsOf(fen, 'f1e2', 'd3d4 g8f6', reply, always, 'd1h5 g7g6 h5e2')).toEqual([]);
+    expect(await faultsOf(fen, 'f1e2', 'd3d4 g8f6', reply, async () => false, 'd1h5 g7g6 h5h3')).toEqual([]);
+    expect(await faultsOf(fen, 'a2a3', 'd3d4 g8f6', reply, always, 'd1h5 g7g6 h5h3')).toEqual([]);
+  });
+});
+
+describe('pawns in the centre', () => {
+  const pirc = 'rnbqk2r/ppp1ppbp/3p1np1/8/3PP3/2N2P2/PPP3PP/R1BQKBNR w KQkq - 2 5';
+  const benoni = 'r1bq1rk1/pp1nppbp/3p1np1/2p5/3P4/2P2NP1/PP2PPBP/RNBQR1K1 w - - 0 8';
+
+  it('a pawn that goes too early can be attacked', async () => {
+    const line = 'e8g8 c1e3 c7c6 d1d2 b7b5 a2a3 c6d5 e4d5 a7a6';
+    expect(await faultsOf(pirc, 'd4d5', 'c1e3 c7c6 a2a4', line)).toEqual(['moves the centre pawn too early, and Black can attack it with c6']);
+    // Nothing attacks it here
+    expect(await faultsOf(pirc, 'd4d5', 'c1e3 c7c6 a2a4', 'e8g8 c1e3 b8d7 d1d2')).toEqual([]);
+  });
+
+  it('a trade can help the knight that takes back', async () => {
+    expect(await faultsOf(benoni, 'd4c5', 'e2e4 e7e5', 'd7c5 c1e3 d8c7')).toEqual(['trades the centre pawn on d4 and helps the black knight to a good square with Nxc5']);
+    expect(await faultsOf(benoni, 'd4c5', 'e2e4 e7e5', 'd6c5 c1e3 d8c7')).toEqual([]);
   });
 });
 

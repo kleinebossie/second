@@ -89,6 +89,8 @@ function closeMistake({ facts, instead, opening }: ClosingInput, bestSan: string
     const result = keeps ? `It ${keeps}.` : better ? `${opponent} is then ${lessThan(better)}.` : null;
     return join([now, `${theBest} ${bestSan}, to follow with ${idea.slice('prepares '.length)}.`, result]);
   }
+  // "challenges the pawn on e5 and opens the centre" has an "and" already
+  if (idea && keeps && / and (?:opens the centre|takes space) /.test(idea)) return join([now, `${theBest} ${bestSan}, which ${idea}.`, `It ${keeps}.`]);
   // "attacks the pawn on h4, stops the threat of Rxd5 and keeps the position about equal"
   const deeds = [keeps ? idea : idea?.replace(/, (stops the threat of \S+)$/, ' and $1'), keeps].filter(Boolean).join(idea?.includes(', ') && !idea.includes(', stops the threat') ? ', and ' : ' and ');
   if (deeds) return join([now, `${theBest} ${bestSan}, which ${deeds}${better?.who === opponent ? `, although ${opponent} is still ${better.word}` : ''}.`]);

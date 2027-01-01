@@ -123,7 +123,7 @@ function findOwners(input: CoachInput, wanted: Set<string>): Owners {
     put(punish, otherSide(side as Side));
   }
   // "so White cannot answer a5 with b5"
-  for (const [, side, hit, push] of input.source.matchAll(/(White|Black) cannot answer (\S+) with (\S+?)\.(?= |$)/g)) {
+  for (const [, side, hit, push] of input.source.matchAll(/(White|Black) cannot answer (\S+) with (\S+?)[,.](?= |$)/g)) {
     put(hit, otherSide(side as Side));
     put(push, side as Side);
   }
