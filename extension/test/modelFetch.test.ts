@@ -14,7 +14,12 @@ describe('model download', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     cancelled.mockClear();
-    const body = new ReadableStream<Uint8Array>({ start: (c) => void (send = c), cancel: cancelled });
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        send = controller;
+      },
+      cancel: cancelled,
+    });
     server = vi.fn(async () => new Response(body, { status: 206, headers: { etag: '"x"' } }));
     globalThis.fetch = server as any;
     guardModelDownload();
