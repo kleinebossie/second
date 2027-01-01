@@ -72,6 +72,7 @@ interface SessionState {
   /** The mistake that Practice explains while its board shows the position before it. */
   shownMistake: MoveContext | null;
   currentEvalBefore: EngineEval | null;
+  currentEvalAfter: EngineEval | null;
   currentVerdictResult: MoveVerdictResult | null;
   currentFormattedPvs: FormattedPvLine[];
   lastHoveredTokenEl: HTMLElement | null;
@@ -134,6 +135,7 @@ const freshSession = (): SessionState => ({
   currentMoveCtx: null,
   shownMistake: null,
   currentEvalBefore: null,
+  currentEvalAfter: null,
   currentVerdictResult: null,
   currentFormattedPvs: [],
   lastHoveredTokenEl: null,

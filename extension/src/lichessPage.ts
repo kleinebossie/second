@@ -1,5 +1,6 @@
 /** Reads the Lichess page: moves, position, players, opening and game end. Also decides which page changes matter. */
 
+import { readOrientation } from './boardFrame.js';
 import { OVERLAY_ELEMENT_ID } from './boardOverlay.js';
 
 /**
@@ -49,7 +50,6 @@ export function detectVariantFromPage(url: string): string | undefined {
 
 let cachedFenInput: HTMLInputElement | null = null;
 let cachedPgnNode: (HTMLInputElement | HTMLTextAreaElement | HTMLElement) | null = null;
-let cachedBoardWrap: Element | null = null;
 let cachedWhitePlayerEl: Element | null = null;
 let cachedBlackPlayerEl: Element | null = null;
 let cachedOpeningEl: Element | null = null;
@@ -647,10 +647,7 @@ interface PlayersAndOpening {
 export function readPlayersAndOpening(known: PlayersAndOpening): PlayersAndOpening {
   if (typeof document === 'undefined') return known;
   let { whitePlayer, blackPlayer, opening } = known;
-  if (!cachedBoardWrap || !cachedBoardWrap.isConnected) {
-    cachedBoardWrap = document.querySelector('.cg-wrap');
-  }
-  const isFlipped = Boolean(cachedBoardWrap?.classList.contains('orientation-black'));
+  const isFlipped = readOrientation() === 'black';
   if (cachedPlayerOrientation !== isFlipped) {
     cachedWhitePlayerEl = null;
     cachedBlackPlayerEl = null;
@@ -734,7 +731,6 @@ export function invalidateMoveCaches(): void {
   lastParsedMoveCache = null;
   cachedFenInput = null;
   cachedPgnNode = null;
-  cachedBoardWrap = null;
   cachedWhitePlayerEl = null;
   cachedBlackPlayerEl = null;
   cachedOpeningEl = null;

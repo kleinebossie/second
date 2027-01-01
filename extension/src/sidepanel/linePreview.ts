@@ -1,4 +1,4 @@
-/** Shows a small board with the position after a move, when the pointer is on that move in a line of Stockfish. */
+/** Shows a small board with the position after a move, when the pointer is on that move in a line of Stockfish or in a text. */
 
 import { parseBoardFen } from 'chessops/fen';
 import { parseSquare, squareFile, squareRank } from 'chessops/util';
@@ -33,15 +33,16 @@ function drawBoard(fen: string, squares: string[]): string {
   return [...marks, ...images].join('');
 }
 
-function hide(): void {
+export function hidePreview(): void {
   current?.classList.remove('is-shown');
   current = null;
   if (board) board.hidden = true;
 }
 
-function show(move: HTMLElement): void {
+/** Shows the position in `data-fen`, with the squares in `data-squares` marked. */
+export function showPreview(move: HTMLElement): void {
   if (move === current) return;
-  hide();
+  hidePreview();
   if (!board?.isConnected) {
     board = document.createElement('div');
     board.className = 'line-board';
@@ -60,20 +61,27 @@ function show(move: HTMLElement): void {
   board.style.top = `${hasRoomAbove ? at.top - GAP - height : at.bottom + GAP}px`;
 }
 
+/** A new text takes the move away from under the pointer. */
+export function hidePreviewWithText(text: HTMLElement): void {
+  new MutationObserver(() => {
+    if (current && !current.isConnected) hidePreview();
+  }).observe(text, { childList: true, subtree: true });
+}
+
 const moveAt = (event: Event): HTMLElement | null => (event.target as HTMLElement).closest('.line-move');
 
 /** The pointer shows a move, and so do the arrow keys when the line has the focus. */
 export function listenToLine(line: HTMLElement): void {
   line.addEventListener('mouseover', (e) => {
     const move = moveAt(e);
-    if (move) show(move);
-    else hide();
+    if (move) showPreview(move);
+    else hidePreview();
   });
-  line.addEventListener('mouseleave', hide);
-  line.addEventListener('blur', hide);
+  line.addEventListener('mouseleave', hidePreview);
+  line.addEventListener('blur', hidePreview);
   line.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && current) {
-      hide();
+      hidePreview();
       e.stopPropagation();
       return;
     }
@@ -83,13 +91,10 @@ export function listenToLine(line: HTMLElement): void {
     if (!step) return;
     const moves = [...line.querySelectorAll<HTMLElement>('.line-move')];
     const next = moves[(current ? moves.indexOf(current) : step > 0 ? -1 : moves.length) + step];
-    if (next) show(next);
+    if (next) showPreview(next);
     e.preventDefault();
     // The panel uses the arrow keys for the board of the page
     e.stopPropagation();
   });
-  // A new text takes the move away from under the pointer
-  new MutationObserver(() => {
-    if (current && !current.isConnected) hide();
-  }).observe(line, { childList: true, subtree: true });
+  hidePreviewWithText(line);
 }

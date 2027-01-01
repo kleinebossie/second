@@ -6,6 +6,11 @@ const petrov='e4 e5 Nf3 Nf6 Nxe5 Nxe4 Qe2 Nf6 Nc6+'.split(' ');
 const slip=[...OPERA.slice(0,19),...'Qe6 Bxe6 fxe6 Nc7+ Kd7'.split(' ')];
 export const ROUTES={'/analysis':{ply:8,moves:petrov},'/live0001':{live:true,ply:4},'/play0001':{live:true,playing:true,ply:4},'/done0001':{ply:31},'/slip0001':{ply:24,moves:slip},'/mate0001':{ply:33},'/ended001':{ply:33,round:true},'/training':{ply:4},'/analysis/atomic':{ply:4,variant:'atomic'},'/analysis/ending':{ply:1,start:'4k3/8/8/8/8/8/4P3/4K2R w K - 0 1',moves:['Rh8+','Kd7']},'/analysis/stalemate':{ply:1,start:'7k/8/6K1/8/8/8/8/5Q2 w - - 0 1',moves:['Qf7']},'/analysis/chess960':{ply:1,variant:'chess960',moves:['O-O-O#'],positions:[{fen:'3k4/8/8/8/8/8/2R1R3/RK6 w A - 0 1'},{fen:'3k4/8/8/8/8/8/2R1R3/2KR4 b - - 1 1',last:['b1','c1'],check:'black'}]},'/analysis/chess960-king':{ply:1,variant:'chess960',moves:['Kc1'],positions:[{fen:'3k4/8/8/8/8/8/2R1R3/RK6 w A - 0 1'},{fen:'3k4/8/8/8/8/8/2R1R3/R1K5 b - - 1 1',last:['b1','c1']}]},'/':{ply:0},
   'https://www.chess.com/analysis':{ply:8,moves:petrov},'https://www.chess.com/game/live/1001':{live:true,ply:4},'https://www.chess.com/game/live/1002':{ply:31,mode:'observing'},'https://www.chess.com/fr/play/online':{live:true,ply:4,mode:'playing'},'https://www.chess.com/puzzles/rated':{ply:4}};
+// Runs in the page. What is wrong with the arrows on the board: an end on another square, or an overlay that is not exactly on the squares.
+const arrowErrors=()=>{const arrows=[...document.querySelectorAll('.second-overlay-arrow')],errors=arrows.length?[]:['no arrows'];
+  for(const {dataset:{from,to},firstChild:path} of arrows){const {tailX,tailY,tipX,tipY}=path.dataset;for(const [square,x,y] of [[from,tailX,tailY],[to,tipX,tipY]]){const p=new DOMPoint(+x,+y).matrixTransform(path.getScreenCTM()),hit=window.squareAt(p.x,p.y);if(hit!==square)errors.push(square+' is drawn on '+hit);}}
+  const a=document.querySelector('#second-board-overlay')?.getBoundingClientRect(),b=document.querySelector('.squares,cg-board').getBoundingClientRect();
+  if(a)for(const side of ['left','top','right','bottom'])if(Math.abs(a[side]-b[side])>1)errors.push(side+' is '+(a[side]-b[side]).toFixed(1)+' px off');return errors;};
 let failed=0;
 export const step=async(name,run)=>{const t=Date.now();try{await run();console.log(`ok    ${name} (${Date.now()-t} ms)`);}catch(e){failed++;console.log(`FAIL  ${name}: ${e.message}`);}};
 export const report=()=>{process.exitCode=failed?1:0;console.log(failed?`${failed} failed`:'All checks passed');};
@@ -16,6 +21,8 @@ export async function lockAndEngineChecks({goto,tab,panel,errors}){
   const until=(f,ms)=>waitFor(()=>panel(f),ms);
   const blunder=()=>/Blunder/.test(document.body.innerText),off=()=>/Off/.test(document.querySelector('#status-indicator').textContent),isLocked=()=>/Locked/.test(document.querySelector('#status-indicator').textContent);
   const locked=async()=>{if(!await panel(()=>document.querySelector('#btn-explain-move').disabled)) throw new Error('Explain is still enabled');if(await panel(()=>document.querySelector('#engine-intel-strip').style.display!=='none')) throw new Error('an engine result is visible');};
+  const arrowsFit=async layouts=>{for(const layout of layouts){await tab(new Function(`window.setLayout(${JSON.stringify(layout)})`));
+    await waitFor(async()=>!(await tab(arrowErrors)).length,2500).catch(async()=>{throw new Error(`${JSON.stringify(layout)}: ${(await tab(arrowErrors)).join(', ')}`);});}};
   await step('analysis board: Stockfish grades 4... Nf6 as a blunder',()=>until(()=>/Nf6/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText)));
   await step('live game: locks',async()=>{await go('/live0001');await until(isLocked,5000);await sleep(1500);await locked();});
   await step('finished game: unlocks and grades 16. Qb8+',async()=>{await go('/done0001');await until(()=>/Qb8/.test(document.body.innerText)&&/Only move|Best/.test(document.body.innerText));});
@@ -28,7 +35,19 @@ export async function lockAndEngineChecks({goto,tab,panel,errors}){
   await step('Chess960 castling: explains 1. O-O-O#',async()=>{await go('/analysis/chess960');await until(()=>/1\. ?O-O-O#/.test(document.body.innerText)&&/Checkmate/.test(document.querySelector('#engine-intel-strip').parentElement.innerText));});
   await step('Chess960 king move 1. Kc1: Stockfish prefers O-O-O#',async()=>{await go('/analysis/chess960-king');await until(()=>/1\. ?Kc1/.test(document.body.innerText)&&/O-O-O#/.test(document.querySelector('#best-move-chip').innerText));});
   await step('atomic chess: off',async()=>{await go('/analysis/atomic');await until(()=>/atomic/i.test(document.body.innerText));await sleep(800);await locked();});
+  await step('Lichess: arrows lie exactly on the squares of a turned or resized board',async()=>{await go('/analysis');await until(blunder);await waitFor(()=>tab(()=>!!document.querySelector('.second-overlay-arrow')),5000);await arrowsFit([{},{orientation:'black'},{orientation:'black',size:431},{size:777}]);});
   await step('chess.com analysis board: grades 4... Nf6 and draws arrows on it',async()=>{await chesscom('/analysis');await until(()=>/Nf6/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText));await waitFor(()=>tab(()=>!!document.querySelector('wc-chess-board #second-board-overlay path')),5000);});
+  await step('chess.com: arrows lie exactly on the squares of a turned, moved or resized board',()=>arrowsFit([{},{flipped:true},{flipped:true,hasClass:false},{flipped:true,hasClass:false,outside:true},{outside:true},{flipped:true,outside:true,size:431},{size:777}]));
+  await step('chess.com, turned board: each move in a text points at its own piece',async()=>{
+    await chesscom('/analysis');await tab(()=>window.setLayout({flipped:true,hasClass:false,outside:true}));await until(()=>/Nf6/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText));await waitFor(async()=>!(await tab(arrowErrors)).length,2500);
+    // Both sides can play Nc6. Nxd8 comes a move later, so it gets a small board of its own
+    await panel(()=>{const m=san=>`<span class="tok-move" data-move="${san}">${san}</span>`;document.querySelector('#output-text').innerHTML=`<p>After ${m('Nf6')}, White plays ${m('Nc6+')} and then ${m('Nxd8')}. Black could also play ${m('Nc6')}, and ${m('Qe7')} was best.</p>`;});
+    for(const [i,want] of ['e4f6','e5c6','small c6d8','b8c6','d8e7'].entries()){
+      await panel(new Function(`document.querySelectorAll('#output-text .tok-move')[${i}].dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))`));
+      const small=await panel(()=>{const b=document.querySelector('.line-board'),m=document.querySelector('#output-text .is-shown');return b&&!b.hidden&&m?'small '+m.dataset.squares.replace(' ',''):'';});
+      let got=small;if(!small)await waitFor(async()=>(got=await tab(()=>[...document.querySelectorAll('.second-overlay-arrow')].map(({dataset:{from,to}})=>from+to).join()))===want,1500).catch(()=>{});
+      const errors=small?[]:await tab(arrowErrors);if(got!==want||errors.length) throw new Error(`move ${i+1}: ${got} instead of ${want} ${errors.join(', ')}`);
+      await panel(new Function(`document.querySelectorAll('#output-text .tok-move')[${i}].dispatchEvent(new MouseEvent('mouseout',{bubbles:true}))`));}});
   await step('chess.com live game: locks',async()=>{await chesscom('/game/live/1001');await until(isLocked,5000);await sleep(1500);await locked();});
   await step('chess.com finished game: unlocks and grades 16. Qb8+',async()=>{await chesscom('/game/live/1002');await until(()=>/Qb8/.test(document.body.innerText)&&/Only move|Best/.test(document.body.innerText));});
   await step('chess.com, move to a live game without a page load: locks',async()=>{await tab(()=>history.pushState({},'','/game/live/1001'));await until(isLocked,5000);await sleep(1500);await locked();});
