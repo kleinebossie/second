@@ -37,17 +37,23 @@ export async function lockAndEngineChecks({goto,tab,panel,errors}){
   await step('atomic chess: off',async()=>{await go('/analysis/atomic');await until(()=>/atomic/i.test(document.body.innerText));await sleep(800);await locked();});
   await step('Lichess: arrows lie exactly on the squares of a turned or resized board',async()=>{await go('/analysis');await until(blunder);await waitFor(()=>tab(()=>!!document.querySelector('.second-overlay-arrow')),5000);await arrowsFit([{},{orientation:'black'},{orientation:'black',size:431},{size:777}]);});
   await step('chess.com analysis board: grades 4... Nf6 and draws arrows on it',async()=>{await chesscom('/analysis');await until(()=>/Nf6/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText));await waitFor(()=>tab(()=>!!document.querySelector('wc-chess-board #second-board-overlay path')),5000);});
-  await step('chess.com: arrows lie exactly on the squares of a turned, moved or resized board',()=>arrowsFit([{},{flipped:true},{flipped:true,hasClass:false},{flipped:true,hasClass:false,outside:true},{outside:true},{flipped:true,outside:true,size:431},{size:777},{hasCanvas:true},{hasCanvas:true,flipped:true,hasClass:false},{hasCanvas:true,flipped:true,hasClass:false,size:376}]));
-  await step('chess.com, turned board: each move in a text points at its own piece',async()=>{
-    await chesscom('/analysis');await tab(()=>window.setLayout({flipped:true,hasClass:false,hasCanvas:true}));await until(()=>/Nf6/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText));await waitFor(async()=>!(await tab(arrowErrors)).length,2500);
+  await step('chess.com: arrows lie exactly on the squares of a turned, moved or resized board',()=>arrowsFit([{},{flipped:true},{flipped:true,hasClass:false},{flipped:true,hasClass:false,outside:true},{outside:true},{flipped:true,outside:true,size:431},{size:777}]));
+  // The board of chess.com can also be one picture, and then it draws the arrows itself. `own` is an arrow of the user
+  const textMoves=(name,layout,readArrows,check)=>step(name,async()=>{
+    await chesscom('/analysis');await tab(new Function(`window.setLayout(${JSON.stringify(layout)})`));await until(()=>/Nf6/.test(document.body.innerText)&&/Blunder/.test(document.body.innerText));await check();
     // Both sides can play Nc6. Nxd8 comes a move later, so it gets a small board of its own
     await panel(()=>{const m=san=>`<span class="tok-move" data-move="${san}">${san}</span>`;document.querySelector('#output-text').innerHTML=`<p>After ${m('Nf6')}, White plays ${m('Nc6+')} and then ${m('Nxd8')}. Black could also play ${m('Nc6')}, and ${m('Qe7')} was best.</p>`;});
     for(const [i,want] of ['e4f6','e5c6','small c6d8','b8c6','d8e7'].entries()){
       await panel(new Function(`document.querySelectorAll('#output-text .tok-move')[${i}].dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))`));
       const small=await panel(()=>{const b=document.querySelector('.line-board'),m=document.querySelector('#output-text .is-shown');return b&&!b.hidden&&m?'small '+m.dataset.squares.replace(' ',''):'';});
-      let got=small;if(!small)await waitFor(async()=>(got=await tab(()=>[...document.querySelectorAll('.second-overlay-arrow')].map(({dataset:{from,to}})=>from+to).join()))===want,1500).catch(()=>{});
-      const errors=small?[]:await tab(arrowErrors);if(got!==want||errors.length) throw new Error(`move ${i+1}: ${got} instead of ${want} ${errors.join(', ')}`);
+      let got=small;if(!small)await waitFor(async()=>(got=await tab(readArrows))===want,1500).catch(()=>{});
+      if(got!==want) throw new Error(`move ${i+1}: ${got} instead of ${want}`);if(!small)await check();
       await panel(new Function(`document.querySelectorAll('#output-text .tok-move')[${i}].dispatchEvent(new MouseEvent('mouseout',{bubbles:true}))`));}});
+  await textMoves('chess.com, turned board: each move in a text points at its own piece',{flipped:true,hasClass:false,outside:true},()=>[...document.querySelectorAll('.second-overlay-arrow')].map(({dataset:{from,to}})=>from+to).join(),
+    ()=>waitFor(async()=>!(await tab(arrowErrors)).length,2500));
+  await textMoves('chess.com, board in one picture: draws the arrows with the board itself, and leaves those of the user',{flipped:true,hasClass:false,hasCanvas:true},()=>Object.keys(document.querySelector('wc-chess-board').game.getMarkings().arrow).filter(k=>k!=='a2a4').join(),
+    async()=>{await tab(()=>{const {game}=document.querySelector('wc-chess-board');if(!game.getMarkings().arrow.a2a4)game.markings.addOne({type:'arrow',data:{from:'a2',to:'a4',color:'orange'}});});
+      await waitFor(()=>tab(()=>Object.keys(document.querySelector('wc-chess-board').game.getMarkings().arrow).length>1&&!document.querySelector('.second-overlay-arrow')),2500);});
   await step('chess.com live game: locks',async()=>{await chesscom('/game/live/1001');await until(isLocked,5000);await sleep(1500);await locked();});
   await step('chess.com finished game: unlocks and grades 16. Qb8+',async()=>{await chesscom('/game/live/1002');await until(()=>/Qb8/.test(document.body.innerText)&&/Only move|Best/.test(document.body.innerText));});
   await step('chess.com, move to a live game without a page load: locks',async()=>{await tab(()=>history.pushState({},'','/game/live/1001'));await until(isLocked,5000);await sleep(1500);await locked();});

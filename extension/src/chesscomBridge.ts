@@ -2,17 +2,20 @@
  * MAIN-world bridge for the chess.com board (`<wc-chess-board>.game`).
  *
  * chess.com keeps the position, the move tree and the selected move on this object, which content
- * scripts cannot reach. The bridge only reads it and steps through moves that are already there.
- * It never calls `move`, `resign` or anything else that changes a game.
+ * scripts cannot reach. The bridge only reads it, steps through moves that are already there, and draws arrows with the board's
+ * own marks. It never calls `move`, `resign` or anything else that changes a game.
  */
 
 import {
+  type BoardMarks,
+  BRIDGE_MARK_TYPE,
   BRIDGE_NAV_TYPE,
   BRIDGE_PING_TYPE,
   CHESSCOM_EVENT_TYPE,
   isSameOriginMessage,
   targetOrigin,
 } from './bridgeMessages.js';
+import { BoardMarker, canMark, type MarkableGame } from './chesscomMarker.js';
 
 export interface ChesscomBoardState {
   /** `playing`, `observing` or `analysis`. Missing when the board could not be read. */
@@ -28,6 +31,8 @@ export interface ChesscomBoardState {
   isVariation: boolean;
   /** Black is at the bottom. Missing when the board does not say it. */
   isFlipped?: boolean;
+  /** The board can draw arrows itself. Those fit in every layout. */
+  canMark?: boolean;
   whitePlayer?: string;
   blackPlayer?: string;
 }
@@ -45,7 +50,7 @@ interface MoveNode {
   ids?: { line?: number; move?: number };
 }
 
-interface ChesscomGameApi {
+interface ChesscomGameApi extends MarkableGame {
   getMode?: () => { name?: string } | undefined;
   getVariant?: () => string;
   getFEN?: () => string;
@@ -54,7 +59,6 @@ interface ChesscomGameApi {
   getCurrentFullLine?: () => MoveNode[];
   getSelectedNode?: () => MoveNode | null;
   isGameOver?: () => boolean;
-  getOptions?: () => { flipped?: unknown } | undefined;
   moveBackward?: () => void;
   moveForward?: () => void;
   selectNode?: (line: number, move: number) => void;
@@ -123,6 +127,7 @@ export function initChesscomBridge(win: Window = window): () => void {
   if (typeof running === 'function') return running;
 
   let attached: ChesscomGameApi | null = null;
+  let marker: BoardMarker | null = null;
   let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
   let lastMoveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSent = '';
@@ -131,10 +136,11 @@ export function initChesscomBridge(win: Window = window): () => void {
     (win.document.querySelector('wc-chess-board') as any)?.game ?? null;
 
   const postSnapshot = (force = false) => {
+    marker?.clearOld();
     const payload: ChesscomBridgePayload = {
       type: CHESSCOM_EVENT_TYPE,
       url: win.location.href,
-      board: attached ? readBoard(attached) : null,
+      board: attached ? { ...readBoard(attached), canMark: marker !== null && !marker.hasFailed } : null,
     };
     // Clocks and hover effects also raise board events; only a changed position is news.
     const signature = JSON.stringify(payload);
@@ -160,9 +166,13 @@ export function initChesscomBridge(win: Window = window): () => void {
     const game = currentGame();
     if (game !== attached) {
       attached?.off?.('all', scheduleSnapshot);
+      marker?.clear();
       attached = game;
+      marker = null;
       attached?.on?.('all', scheduleSnapshot);
     }
+    // The board can load its marks a moment later
+    if (attached && !marker && canMark(attached)) marker = new BoardMarker(attached);
     scheduleSnapshot();
   };
 
@@ -171,6 +181,11 @@ export function initChesscomBridge(win: Window = window): () => void {
     if (event.data?.type === BRIDGE_PING_TYPE) {
       checkBoard();
       postSnapshot(true);
+    } else if (event.data?.type === BRIDGE_MARK_TYPE && attached) {
+      const { mode, isGameOver } = readBoard(attached);
+      if (!mode || (mode === 'playing' && !isGameOver)) marker?.clear();
+      else marker?.draw(event.data.marks as BoardMarks);
+      if (marker?.hasFailed) postSnapshot();
     } else if (event.data?.type === BRIDGE_NAV_TYPE && attached) {
       try {
         const game = attached;
@@ -196,6 +211,7 @@ export function initChesscomBridge(win: Window = window): () => void {
     clearInterval(boardTimer);
     if (snapshotTimer !== null) clearTimeout(snapshotTimer);
     clearTimeout(lastMoveTimer);
+    marker?.clear();
     attached?.off?.('all', scheduleSnapshot);
     win.removeEventListener('message', onMessage);
     delete (win as any)[cleanupKey];

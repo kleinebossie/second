@@ -3,7 +3,7 @@
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { destroyBoardOverlay, OVERLAY_ELEMENT_ID } from '../src/boardOverlay.js';
-import { BRIDGE_NAV_TYPE, CHESSCOM_EVENT_TYPE } from '../src/bridgeMessages.js';
+import { BRIDGE_MARK_TYPE, BRIDGE_NAV_TYPE, CHESSCOM_EVENT_TYPE } from '../src/bridgeMessages.js';
 import type { ChesscomBoardState } from '../src/chesscomBridge.js';
 import { handleBridgeMessage, initContentScript, resetBridgeState } from '../src/content.js';
 import {
@@ -304,6 +304,27 @@ describe('chess.com content script', () => {
     document.body.addEventListener('keydown', (e) => e.preventDefault(), { once: true });
     press(document.body);
     expect(count()).toBe(1);
+  });
+
+  it('lets the board draw the arrows when it can, and else draws them over it', async () => {
+    await boot('/analysis');
+    const post = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+    const marks = () => post.mock.calls.map(([m]) => m).filter((m) => m.type === BRIDGE_MARK_TYPE).at(-1)?.marks;
+    await report(board({ mode: 'analysis', canMark: true }));
+    await ask(ARROW);
+    expect(marks().arrows).toEqual([{ from: 'e2', to: 'e4', color: 'rgba(229,192,123,0.82)' }]);
+    expect(document.querySelector('.second-overlay-arrow')).toBeNull();
+    await ask({ type: 'CLEAR_BOARD_HIGHLIGHT' });
+    expect(marks()).toEqual({ arrows: [], squares: [] });
+    await ask(ARROW);
+    await report(board({ mode: 'analysis', canMark: false }));
+    expect(document.querySelector('.second-overlay-arrow')).not.toBeNull();
+    // One picture without marks: nobody knows where its squares are
+    await ask({ type: 'CLEAR_BOARD_HIGHLIGHT' });
+    document.querySelector('wc-chess-board')!.prepend(document.createElement('canvas'));
+    expect(await ask(ARROW)).toEqual({ ok: false });
+    expect(document.querySelector('.second-overlay-arrow')).toBeNull();
+    post.mockRestore();
   });
 
   it('does not explain with E during a live game', async () => {
