@@ -44,8 +44,8 @@ export function chesscomHtml({moves=OPERA,ply=18,live=false,mode='analysis'}={})
     squares.querySelectorAll('.cell').forEach(e=>e.style.transform=place(e.dataset.square));};
   for(const f of 'abcdefgh')for(let r=1;r<9;r++){const e=squares.appendChild(document.createElement('div'));e.className='cell';e.dataset.square=f+r;}
   /** Changes the board like the settings of chess.com do. hasClass: the board says with a class that it is turned. */
-  // The marks of chess.com: addOne returns the key, and each position keeps its own
-  const marks={},markings=()=>marks[ply]??={arrow:{},customItem:{},effect:{},square:{}};
+  // The marks of chess.com: addOne returns the key. A mark stays on the board at every position, or with window.keepsMarks each position has its own
+  const marks={},markings=()=>marks[window.keepsMarks?ply:0]??={arrow:{},customItem:{},effect:{},square:{}};
   const giveMarks=()=>{host.game.getMarkings=()=>structuredClone(markings());host.game.markings={addOne:({type,data})=>{const group=type==='highlight'?'square':type,key=data.square??data.from+data.to;markings()[group][key]={markingType:group,key,...data};on.forEach(f=>f());return type+'|'+key;},removeOne:id=>{const [type,key]=id.split('|');delete markings()[type==='highlight'?'square':type][key];on.forEach(f=>f());}};};
   /** hasCanvas: the board is one picture, without elements for the pieces, and it gets its size a moment late. */
   window.setLayout=({flipped=false,hasClass=true,outside=false,size=640,hasCanvas=false})=>{host.classList.toggle('board-webgl-2d',hasCanvas);if(hasCanvas&&!host.querySelector('canvas'))host.prepend(document.createElement('canvas'));if(!hasCanvas)host.querySelector('canvas')?.remove();if(hasCanvas)giveMarks();setTimeout(()=>{const c=host.querySelector('canvas');if(c)c.style.width=c.style.height=size+'px';},120);isFlipped=flipped;host.classList.toggle('flipped',flipped&&hasClass);host.classList.toggle('outside',outside);host.style.width=host.style.height=size+'px';draw();on.forEach(f=>f());};

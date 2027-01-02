@@ -7,7 +7,7 @@ type Shown = Record<string, Record<string, { color?: unknown } | undefined> | un
 
 export interface MarkableGame {
   getFEN?: () => string;
-  /** The marks at the position on the board: `{ arrow: { e2e4: {...} }, square: { e4: {...} } }`. */
+  /** The marks on the board: `{ arrow: { e2e4: {...} }, square: { e4: {...} } }`. */
   getMarkings?: () => Shown | undefined;
   getOptions?: () => { allowMarkings?: unknown; flipped?: unknown } | undefined;
   /** `addOne` returns the key for `removeOne`, such as `arrow|e2e4`. */
@@ -19,10 +19,22 @@ export const canMark = (game: MarkableGame): boolean =>
 
 const NOTHING: BoardMarks = { arrows: [], squares: [] };
 
-/** Takes away only the marks that it drew itself: the user can have some too. */
+interface OwnMark {
+  /** Such as `arrow e2e4`. */
+  id: string;
+  key: string;
+  color: string;
+  fen: string;
+  /** Tried to remove it from another position, where the board did not list it. */
+  isLeft?: boolean;
+}
+
+/**
+ * Takes away only the marks that it drew itself: the user can have some too. Chess.com can keep a mark with its
+ * position or show it at every position, so a mark counts as gone only after it was seen and removed.
+ */
 export class BoardMarker {
-  /** Chess.com keeps marks with their position, so each position has its own. */
-  private readonly ownAt = new Map<string, Map<string, { key: string; color: string }>>();
+  private own: OwnMark[] = [];
   private drawnAt = '';
   /** Chess.com changed its marks, and this code does not fit any more. */
   public hasFailed = false;
@@ -42,44 +54,51 @@ export class BoardMarker {
   private change({ arrows, squares }: BoardMarks): void {
     const { markings } = this.game;
     const fen = this.game.getFEN?.() ?? '';
-    const own = this.ownAt.get(fen) ?? new Map<string, { key: string; color: string }>();
+    // Set first: the calls below raise board events
+    this.drawnAt = fen;
     const shown = this.game.getMarkings?.() ?? {};
-    const colorOf = (id: string): unknown => {
-      const [group, name] = id.split(' ');
-      return shown[group]?.[name]?.color;
-    };
+    const colors = new Map<string, unknown>();
+    for (const group of ['arrow', 'square']) for (const [name, mark] of Object.entries(shown[group] ?? {})) colors.set(`${group} ${name}`, mark?.color);
     const wanted = new Map<string, Marking>();
     for (const data of squares) wanted.set(`square ${data.square}`, { type: 'highlight', data });
     for (const data of arrows) wanted.set(`arrow ${data.from}${data.to}`, { type: 'arrow', data });
 
-    const isFree = new Set([...wanted.keys()].filter((id) => colorOf(id) === undefined));
-    for (const [id, { key, color }] of own) {
-      // A mark of another color is one that the user drew over it
-      const isThere = colorOf(id) === color;
-      if (isThere && wanted.get(id)?.data.color === color) continue;
-      own.delete(id);
-      if (!isThere) continue;
-      markings?.removeOne?.(key);
-      isFree.add(id);
+    const kept: OwnMark[] = [];
+    // The mark of this position first: the same one of another position can still be there
+    for (const mark of [...this.own].sort((a, b) => Number(b.fen === fen) - Number(a.fen === fen))) {
+      const { id, key, color } = mark;
+      if (colors.get(id) === color) {
+        if (wanted.get(id)?.data.color === color) kept.push(mark);
+        else {
+          markings?.removeOne?.(key);
+          colors.delete(id);
+        }
+      } else if (mark.fen !== fen) {
+        if (!mark.isLeft && !colors.has(id)) {
+          mark.isLeft = true;
+          // The board can still show it. Where it keeps marks with their position, this does nothing or throws
+          try {
+            markings?.removeOne?.(key);
+          } catch {}
+        }
+        kept.push(mark);
+      }
+      // Else a click took it away, or the user drew another one over it
     }
+    this.own = kept;
     for (const [id, marking] of wanted) {
-      if (!isFree.has(id)) continue;
+      if (colors.has(id)) continue;
       const key = markings?.addOne?.(marking);
-      if (typeof key === 'string') own.set(id, { key, color: marking.data.color });
+      if (typeof key === 'string') this.own.push({ id, key, color: marking.data.color, fen });
     }
-    if (own.size > 0) this.ownAt.set(fen, own);
-    else this.ownAt.delete(fen);
-    this.drawnAt = fen;
   }
 
   public clear(): void {
     this.draw(NOTHING);
   }
 
-  /** Back at a position with marks from an earlier visit. */
+  /** Another position on the board: the marks of the last one go, and those from an earlier visit. */
   public clearOld(): void {
-    const fen = this.game.getFEN?.() ?? '';
-    if (fen !== this.drawnAt && this.ownAt.has(fen)) this.clear();
-    this.drawnAt = fen;
+    if (this.own.length > 0 && (this.game.getFEN?.() ?? '') !== this.drawnAt) this.clear();
   }
 }
