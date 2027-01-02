@@ -34,6 +34,11 @@ describe('the names of ideas', () => {
     expect(named('6k1/2qb1p2/p3pnp1/1p1pP3/3N2P1/1P2Q1K1/P1B5/8 w - - 0 41', 'e3g5 f6h7', back)).toBe(back);
   });
 
+  it('sees a queen that faces a queen as a trade', () => {
+    const text = 'Qf3 attacks the queen on f6.';
+    expect(named('4k3/pp6/5q2/8/8/8/PP4P1/3QK3 w - - 0 30', 'd1f3 f6e7', text)).toBe(text);
+  });
+
   it('kicks a piece with a pawn', () => {
     const fen = 'rnbqk2r/pppp1ppp/5n2/4p3/1b2P3/2N2N2/PPPP1PPP/R1BQKB1R w KQkq - 4 4';
     expect(named(fen, 'a2a3 b4a5', 'a3 attacks the bishop on b4.')).toBe('a3 kicks the bishop on b4.');
@@ -66,6 +71,8 @@ describe('the names of ideas', () => {
     expect(mendCoachText('Black can play c5 to break down that d4 pawn.', notes)).toBe('Black can play c5 to hit that d4 pawn with a pawn break.');
     expect(mendCoachText('Black can play c5, breaking away from d4.', notes)).toBe('Black can play c5, hitting d4 with a pawn break.');
     expect(mendCoachText('Black can play c5 to break down that e5 pawn.', notes)).toBe('Black can play c5 to break down that e5 pawn.');
+    expect(mendCoachText('c5 would have broken down on d4.', notes)).toBe('c5 would have hit d4 with a pawn break.');
+    expect(mendCoachText('The best reply is c5 to break away with a pawn.', notes)).toBe('The best reply is c5 to hit d4 with a pawn break.');
     expect(mendCoachText('Black can play c5 to break down that d4 pawn.')).toBe('Black can play c5 to break down that d4 pawn.');
   });
 });
@@ -114,6 +121,21 @@ describe('the sentences around an explanation', () => {
     ['6k1/5ppp/4p3/3b4/8/4P3/3B1PPP/6K1 w - - 0 40', 'h2h3', 'oppositeBishopsEnd'],
   ])('finds the plan in %s', (fen, uci, topic) => {
     expect(frame(fen, uci, uci, calm).topic).toBe(topic);
+  });
+
+  it('sees a zwischenzug before White takes back, and not when White is in check', () => {
+    const fen = 'rnbqk2r/ppp1ppbp/3p1np1/8/2B1P1P1/2N4P/PPPP1P2/R1BQK1NR b KQkq - 0 5';
+    const line = 'f6e4 c4f7 e8f7 c3e4 d6d5';
+    const ask = (moves: string, reply = 'Bxf7+') => frame(fen, 'f6e4', moves, { isPosition: true, before: scores(fen, moves), source: `The best move is Nxe4. White's best reply is ${reply}.` });
+    expect(ask(line).end).toBe('Bxf7+ is a zwischenzug: White takes back on e4 a move later.');
+    expect(ask('f6e4 c3e4 d6d5', 'Nxe4').end).toBeUndefined();
+    expect(ask(line, 'Nxe4').end).toBeUndefined();
+  });
+
+  it('calls a centre locked only when no pawn can take in it', () => {
+    const fen = (black: string) => `r1bq1rk1/pp2${black}/2n1p3/2ppP3/3P4/2P2N2/PP1Q1PPP/R3KB1R w KQ - 0 12`;
+    expect(frame(fen('bppp'), 'h2h3', 'h2h3', calm).topic).not.toBe('chain');
+    expect(frame(fen('bppp').replace('2ppP3', '3pP3'), 'h2h3', 'h2h3', calm).topic).toBe('chain');
   });
 
   it('leaves no holes in a sentence', () => {

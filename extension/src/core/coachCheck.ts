@@ -24,7 +24,7 @@ const THEMES: Record<string, RegExp> = {
   fork: /\bfork|at once|at the same time|\bboth\b|double attack/i,
   skewer: /\bskewer/i,
   threat: /\bthreat|\bwants? to\b|\bis (about|ready) to\b|was going to|\bwant(s|ed)\b|\bprevent|\bstops?\b|\baims? to\b|\bdefend\w* against\b/i,
-  attack: /\battack|\bhit(s|ting)?\b|\bchas|\bharass|\bpressur|\btarget|\bgo(es|ing)? after|\bkick|under fire|\bdriv(e|es|ing)\b|\bnibbl|\beyeing|\baims? at|\bchalleng|\btempo (?:on|by|with)\b|\bgain\w* (?:a )?(?:tempo|time)\b/i,
+  attack: /\battack|\bhit(s|ting)?\b|\bchas|\bharass|\bpressur|\btarget|\bgo(es|ing)? after|\bkick|under fire|\bdriv(e|es|ing)\b|\bnibbl|\beyeing|\baims? at|\bchalleng|\bstorm|\btempo (?:on|by|with)\b|\bgain\w* (?:a )?(?:tempo|time)\b/i,
   defend: /\bdefen[ds](?!\w* against)|\bprotect|\bguard|\bcover|\bsupport/i,
   check: /\bcheck(s|ed|ing)?\b/i,
   mate: /\b(check)?mat(e|es|ed|ing)\b|#/i,

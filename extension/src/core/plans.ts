@@ -10,7 +10,7 @@ import type { Color, NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, opposite, squareFile, squareRank } from 'chessops/util';
 import { knightAttacks, pawnAttacks } from 'chessops/attacks';
 import type { EngineEval } from '../types.js';
-import { balance, capturedRole, isUncastled } from './claimBoard.js';
+import { balance, capturedRole, followLine, isEnPrise, isUncastled } from './claimBoard.js';
 import { readFen } from './moveReason.js';
 import { attackersOf, withTurn } from './movePurpose.js';
 import { openingAt } from './openingNames.js';
@@ -89,6 +89,9 @@ function findLockedCenter(pos: Chess): Plan[] {
   const [white, black] = SIDES.map((side) => pos.board.pieces(side, 'pawn'));
   const fronts = [3, 4].map((file) => [...white.intersect(fileSquares(file))].find((pawn) => black.has(pawn + 8)));
   if (fronts.some((pawn) => pawn === undefined)) return [];
+  // A pawn that can still take one of them opens the centre, also en passant
+  const isTense = fronts.some((pawn) => pawnAttacks('white', pawn!).intersects(black) || pawnAttacks('black', pawn! + 8).intersects(white));
+  if (isTense || pos.epSquare !== undefined) return [];
   const [d, e] = fronts.map((pawn) => squareRank(pawn!));
   if (Math.abs(d - e) !== 1 || !hasQueens(pos) || pos.fullmoves > 30) return [];
   const white_ = e > d ? 'kingside' : 'queenside';
@@ -257,6 +260,18 @@ function frameOpening({ isPosition, move, before, told }: FrameInput, start: Che
   return isChoice ? { ...frame, end: `${makeSan(start, best)} would be ${wanted.name}.` } : frame;
 }
 
+/** A check or a capture that comes before the side takes back: "Bxf7+ is a zwischenzug: White takes back on d4 a move later." */
+function findZwischenzug(start: Chess, line: string[], source: string): string | null {
+  const { all, moves } = followLine(start, line.slice(0, 4));
+  const [first, between, , back] = moves;
+  if (!back || capturedRole(start, first) === undefined || between.to === first.to || back.to !== first.to) return null;
+  const isForcing = all[2].isCheck() || capturedRole(all[1], between) !== undefined;
+  // In check there is no time to take back, and then the move is no choice
+  if (!isForcing || all[1].isCheck() || !isEnPrise(all[1], first.to)) return null;
+  const san = makeSan(all[1], between);
+  return source.includes(` ${san}`) ? `${san} is a zwischenzug: ${capitalize(all[1].turn)} takes back on ${makeSquare(first.to)} a move later.` : null;
+}
+
 /** What belongs around an explanation. Empty when there is nothing to add. */
 export function frameOf(input: FrameInput): Frame {
   const { isPosition, move, before, after, source, told, verdict } = input;
@@ -265,6 +280,8 @@ export function frameOf(input: FrameInput): Frame {
   if (!start || !next || !played || next.isEnd()) return {};
   const best = readMove(start, before.pvs[0]?.moves[0]) ?? undefined;
   const frame = frameOpening(input, start, next, best);
+  const trick = findZwischenzug(start, [move.uci, ...((isPosition ? before.pvs[0]?.moves.slice(1) : after?.pvs[0]?.moves) ?? [])], source) ?? findZwischenzug(start, before.pvs[0]?.moves ?? [], source);
+  if (trick && !frame.end) return { ...frame, end: trick };
   const isShort = source.split(/\s+/).length <= MAX_WORDS && !/^(?:Mistake|Blunder|Miss)/.test(verdict);
   const scores = isPosition ? before : after;
   const isCalm = best && isQuiet(start, played) && isQuiet(start, best) && !start.isCheck() && before.pvs[0].score.type === 'cp' && scores?.pvs[0]?.score.type === 'cp';

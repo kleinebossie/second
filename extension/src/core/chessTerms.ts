@@ -55,6 +55,8 @@ function hitsBack(after: Chess, answer: NormalMove, square: Square): boolean {
 /** The piece that the move hits, and that has to run away right after it. */
 function findChased({ before, after, move, answer }: Deed): Square | undefined {
   if (!answer || after.isCheck() || isEnPrise(after, move.to)) return undefined;
+  // A queen that faces a queen offers a trade
+  if (roleAt(after, answer.from) === roleAt(after, move.to)) return undefined;
   const isFresh = !seenFrom(before, move.from).has(answer.from);
   const isGone = isPiece(roleAt(after, answer.from)) && seenFrom(after, move.to).has(answer.from) && answer.to !== move.to;
   if (!isGone) return undefined;
