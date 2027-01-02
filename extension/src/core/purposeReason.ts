@@ -6,6 +6,7 @@ import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import { type Color, isNormal, type NormalMove, type Role } from 'chessops/types';
 import { makeSquare, opposite, parseSquare, parseUci, squareFile } from 'chessops/util';
+import { findChase } from './chase.js';
 import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { chasesToEdge, findKingAttack, findTrap, isTrapAfter, opensCentre } from './boardReason.js';
@@ -210,9 +211,9 @@ export function namedGain(start: Chess, uciMoves: string[]): string | null {
 }
 
 const LINE_PLIES = 3;
-const formatStart = (fen: string, pos: Chess, uciMoves: string[]): string => {
+const formatStart = (fen: string, pos: Chess, uciMoves: string[], plies = LINE_PLIES): string => {
   const line = followLine(pos, uciMoves);
-  return formatLine(fen, line.moves.slice(0, LINE_PLIES).map((move, i) => makeSan(line.all[i], move)));
+  return formatLine(fen, line.moves.slice(0, plies).map((move, i) => makeSan(line.all[i], move)));
 };
 
 /** In a won or lost position, even a piece hardly changes the win chance. */
@@ -354,13 +355,15 @@ export async function findPurposeReason(move: Pick<GamePly, 'fenBefore' | 'fenAf
     if (kind === 'wins' && role && answer && answer.to !== reply.to && capturedRole(after(next, reply), answer) === role) {
       return { kind: 'lets', instead, text: `lets ${opponent} trade ${role}s with ${replySan}`, line: replyMoves };
     }
-    const deed = text.startsWith('traps ') ? (findTrap(next, replyLine, played.to)?.text ?? text) : sharpenAttack(text, after(next, reply));
+    // Be3 attacks the rook on d4, and the pawn on a7 behind it falls
+    const chase = kind === 'attacks' && square !== undefined ? findChase(followLine(next, replyLine), { from: reply.to, to: square }, `a ${roleAt(next, square)}`) : null;
+    const deed = chase?.loot ? chase.deed : text.startsWith('traps ') ? (findTrap(next, replyLine, played.to)?.text ?? text) : sharpenAttack(text, after(next, reply));
     const now = kind === 'plan' || kind === 'break' || deed !== text ? null : departed(start, played, reply, square);
     // Bxh1 also takes a rook, and a reader wants to know that first
     const taken = kind === 'plan' && role && !takesBack && !text.includes(', which') ? purposesOf(next, reply).find((purpose) => ['wins', 'trade'].includes(purpose.kind))?.text.replace(/ that (?:attacks|gives) .*$/, '') : null;
     const follow = kind === 'plan' ? `${taken ? `, which ${taken}` : ''}, to follow with ${text}` : `, which ${now ? deed.replace(/ that (?:attacks|gives) .*$/, '') : deed}${now ? ` ${now}` : ''}`;
     const guard = pinnedGuard(after(next, reply), reply.to)?.replace('take back.', role ? 'take back' : 'take it');
-    return { kind: 'lets', instead, isMinor: weight < 2 || takesBack, text: `lets ${opponent} play ${replySan}${follow}${guard ? `. ${guard}` : ''}`, line: replyMoves };
+    return { kind: 'lets', instead, isMinor: weight < 2 || takesBack, text: `lets ${opponent} play ${replySan}${follow}${guard ? `. ${guard}` : ''}`, line: chase?.loot ? formatStart(move.fenAfter, next, replyLine, chase.loot.plies) : replyMoves };
   };
   // 6. Qxd8+ Kxd8: an even trade, but the king has to take back
   const back = readMove(after(next, reply), replyLine[1]);

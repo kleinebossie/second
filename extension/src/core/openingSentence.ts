@@ -126,6 +126,16 @@ function describeHit(next: Chess, reply: NormalMove): string | null {
   return purposesOf(next, reply).filter(({ kind }) => HITS.includes(kind)).sort((a, b) => b.weight - a.weight)[0]?.text ?? null;
 }
 
+/** "the bishops on c4 and f4": the piece that falls and another one that the other side could take too. */
+function hangingWith(pos: Chess, square: Square): string | null {
+  if (pos.isCheck() || pos.board.get(square)?.color !== pos.turn) return null;
+  const free = withTurn(pos, opposite(pos.turn));
+  const hanging = [...pos.board[pos.turn]].filter((at) => takingGain(free, at) >= 2);
+  if (hanging.length !== 2 || !hanging.includes(square)) return null;
+  const [a, b] = hanging.map((at) => pos.board.getRole(at));
+  return a === b ? `the ${a}s on ${makeSquare(hanging[0])} and ${makeSquare(hanging[1])}` : `the ${nameAt(pos, hanging[0])} and the ${nameAt(pos, hanging[1])}`;
+}
+
 function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[], text: string): string {
   const takenOn = capturedRole(start, played) ? played.to : undefined;
   const winner = next.turn;
@@ -164,6 +174,8 @@ function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[
     const now = departed(start, played, reply);
     return `${text}. ${nameOf(winner)} takes ${main.target} with ${main.san}${now ? `, ${now}` : ''}`;
   }
+  const both = reply && captures[0].index === 0 ? hangingWith(playOn(next, reply), main.origin) : null;
+  if (both) return `${text}. After ${sans[0]}, ${nameOf(winner)} attacks ${both} at the same time, and ${nameOf(start.turn)} can only save one`;
   if (captures[0].index === 0) {
     const isGuard = reply !== undefined && isDefenderGone(next, reply, main);
     return `${text}. ${nameOf(winner)} plays ${sans[0]} first${isGuard ? `, which removes the defender of ${main.target}, and then takes it` : ` and then takes ${main.target}`} with ${main.san}`;
@@ -207,12 +219,13 @@ function describeReason(reason: MoveReason, move: PlayedMove): string | null {
   const played = start && readMove(start, move.uci);
   if (!start || !next || !played) return null;
   const { kind, text } = reason;
-  const sans = movesIn(reason.line);
+  const sans = movesIn(reason.proof ?? reason.line);
   if (['lets', 'spoils', 'better', 'ignores'].includes(kind)) return text;
   if (kind === 'loses') return describeLoss(start, played, next, sans, text);
   if (kind === 'allows mate' && sans.length === 1) return `allows checkmate with ${sans[0]}`;
   if (kind === 'allows mate' || kind === 'misses mate') return `${text}, starting with ${sans[0]}`;
   const goal = (name: string): string => (name === 'mate' ? (sans.length > 2 ? `checkmate, starting with ${sans[1]}` : `checkmate with ${sans[1]}`) : name === 'to promote' ? 'to promote a pawn' : `${name} with ${sans[1]}`);
+  if (reason.deed) return kind === 'threat' ? `lets ${nameOf(next.turn)} play ${sans[0]}, which ${reason.deed}` : `misses ${sans[0]}, which ${reason.deed}`;
   if (kind === 'threat') {
     const goalText = goal(/threat (to .*)$/.exec(text)?.[1] ?? 'mate');
     const reply = readSan(next, sans[0]);
@@ -1007,7 +1020,7 @@ function nameRetreat(opening: string, { after, move }: Omit<ClosingInput, 'openi
   const [from, to] = [move.uci.slice(0, 2), move.uci.slice(2, 4)];
   const role = next?.board.getRole(parseSquare(to)!);
   if (!next || !role || role === 'king' || after.pvs[0]?.moves[1] !== to + from) return opening;
-  return opening.replace(new RegExp(`, which (?:threatens to win (?:the|a) ${role}(?: for \\S+ \\w+)? with \\S+x${to}\\+?|attacks the ${role} on ${to})\\.`), `, which chases the ${role} back to ${from}.`);
+  return opening.replace(new RegExp(`, which (?:threatens to win (?:the|a) ${role}(?: for \\S+ \\w+)? with \\S+x${to}\\+?|(?:attacks|uncovers an attack on) the ${role} on ${to})\\.`), `, which chases the ${role} back to ${from}.`);
 }
 
 /** For a good move, the opponent cannot take. After a mistake, the player cannot take after the best reply. */

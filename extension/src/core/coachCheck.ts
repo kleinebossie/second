@@ -116,7 +116,7 @@ function findOwners(input: CoachInput, wanted: Set<string>): Owners {
   };
   put(input.san, input.side);
   if (input.bestSan) put(input.bestSan, input.side);
-  const told = /(White|Black)(?:'s best reply is|'s threat of| takes the \w+ on \S+ with| plays| takes back with| play| can take the \w+ on \S+ with) (\S+?)[,.]?(?= |$)/g;
+  const told = /(White|Black)(?:'s best reply is|'s threat of| (?:takes|wins) the \w+ on \S+(?: behind it)? with| plays| takes back with| play| can take the \w+ on \S+ with) (\S+?)[,.]?(?= |$)/g;
   for (const [, side, san] of input.source.matchAll(told)) put(san, side as Side);
   for (const [, san] of input.source.matchAll(/only good move: after (\S+?),/g)) put(san, input.side);
   // "White cannot take the knight on e4 with fxe4, because Qxf4 wins the queen."

@@ -7,6 +7,7 @@ import { type Color, isNormal, type NormalMove } from 'chessops/types';
 import { opposite, parseUci } from 'chessops/util';
 import type { EngineEval } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
+import { type Chase, findChase } from './chase.js';
 import { balance, capturedRole, followLine, isEnPrise, type Line } from './claimBoard.js';
 import { formatLine, type GamePly } from './gameReview.js';
 import { changes, isConvincing, mateFor, type MoveReason, nameLoss, negate, outcomeOf, readFen, wasOnlyBestGood } from './moveReason.js';
@@ -21,6 +22,7 @@ interface Threat {
   moves: string;
   /** Short enough to follow. A longer threat only counts in a comparison. */
   isClear: boolean;
+  first?: NormalMove;
 }
 
 const NO_THREAT: Threat = { gain: 0, name: '', moves: '', isClear: false };
@@ -63,7 +65,7 @@ async function threatOf(pos: Chess, side: Color, search: Search): Promise<Threat
   const name = nameLoss(negate(pieces)).replace(/^(the queen|the exchange|a (?:rook|bishop|knight)) and .*/, '$1');
   // A quiet move is no threat that a reader sees
   const isClear = outcome.plies <= MAX_THREAT_PLIES && /[x+=]/.test(movesOf(1));
-  return { gain: outcome.gain, name: promotions > 0 ? 'to promote' : `to win ${name}`, moves: movesOf(outcome.plies), isClear };
+  return { gain: outcome.gain, name: promotions > 0 ? 'to promote' : `to win ${name}`, moves: movesOf(outcome.plies), isClear, first: line.moves[0] };
 }
 
 /** The same capture is there in this position too, so a reader does not see what the better move changes. */
@@ -73,6 +75,11 @@ function hasCapture(pos: Chess, side: Color, san: string): boolean {
   const move = parseSan(flipped, san);
   return move !== undefined && isNormal(move) && capturedRole(flipped, move) !== undefined;
 }
+
+const plies = (fen: string, line: Line, count: number): string => formatLine(fen, line.moves.slice(0, count).map((move, i) => makeSan(line.all[i], move)));
+
+/** The piece can leave, so the reason is the attack and what falls after it. */
+const nameChase = ({ deed, target, loot }: Chase): { text: string; deed: string } => ({ text: loot ? `loses ${loot.role === 'queen' ? 'the' : 'a'} ${loot.role} to an attack on ${target}` : `allows an attack on ${target}`, deed });
 
 /** Call it for a mistake without a reason of its own: it takes a few short searches. */
 export async function findThreatReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, before: EngineEval, after: EngineEval, search: Search): Promise<MoveReason | null> {
@@ -97,6 +104,8 @@ export async function findThreatReason(move: Pick<GamePly, 'fenBefore' | 'fenAft
     // What was threatened before the move already is not something that it allows. In check, nobody can tell.
     const known = await threatOf(start, opponent, search);
     if (usual && allowed.gain - Math.max(usual.gain, known?.gain ?? 0) >= MIN_DIFFERENCE) {
+      const chase = findChase(reply, allowed.first, allowed.name.replace(/^to win /, ''));
+      if (chase) return { kind: 'threat', isMinor: true, ...nameChase(chase), line: chase.loot ? plies(move.fenAfter, reply, chase.loot.plies) : `${firstOf(move.fenAfter, reply)}, then ${allowed.moves}` };
       return { kind: 'threat', isMinor: allowed.name !== 'mate', text: allowed.name === 'mate' ? 'allows a mate threat' : `allows a threat ${allowed.name}`, line: `${firstOf(move.fenAfter, reply)}, then ${allowed.moves}` };
     }
   }
@@ -104,6 +113,8 @@ export async function findThreatReason(move: Pick<GamePly, 'fenBefore' | 'fenAft
   if (missed?.isClear && missed.gain >= MIN_MISSED) {
     const usual = await threatOf(next, mover, search);
     if (usual && missed.gain - usual.gain >= MIN_DIFFERENCE && !hasCapture(next, mover, missed.moves.split(' ')[0])) {
+      const chase = findChase(best, missed.first, missed.name.replace(/^to win /, ''));
+      if (chase) return { kind: 'misses', text: `misses an attack on ${chase.target}`, deed: chase.deed, line: chase.loot ? plies(move.fenBefore, best, chase.loot.plies) : `${firstOf(move.fenBefore, best)}, then ${missed.moves}` };
       return { kind: 'misses', text: `misses a move that threatens ${missed.name}`, line: `${firstOf(move.fenBefore, best)}, then ${missed.moves}` };
     }
   }
