@@ -11,10 +11,13 @@ import { makeSan } from 'chessops/san';
 import type { NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, opposite, squareFile } from 'chessops/util';
 import type { EngineEval } from '../types.js';
-import { balance, capturedRole, followLine, isEnPrise, plain } from './claimBoard.js';
+import { findChases } from './chase.js';
+import { balance, capturedRole, followLine, hasMateInOne, isEnPrise, type Line, plain } from './claimBoard.js';
 import { attackersOf, CENTER, nameAt, roleAt, seenFrom, withTurn } from './movePurpose.js';
 import { backwardPawns, isolatedPawns, rowFor } from './pawnFeatures.js';
 import { readFen } from './moveReason.js';
+
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\=]/g, '\\$&');
 
 type Rename = [from: string | RegExp, to: string];
 
@@ -24,8 +27,12 @@ interface Deed {
   after: Chess;
   move: NormalMove;
   answer?: NormalMove;
+  /** From this move on. */
+  line: Line;
   /** It takes what has just taken something on the same square. */
   isRecapture: boolean;
+  /** The second move of a side in the line. */
+  isLater: boolean;
   /** Material that the side still has won a few moves later, in pawns. */
   gain: number;
 }
@@ -77,8 +84,18 @@ function nameChase(deed: Deed): Rename[] {
   const gain = (chased + move.to) % 2 ? `hits ${target} with tempo` : `gains a tempo on ${target}`;
   const deedText = role === 'pawn' ? `kicks ${target}` : isFirstMove ? `develops with tempo by hitting ${target}` : gain;
   const taken = `threatens to win (?:a|the) ${roleAt(after, chased)} with \\S*x${makeSquare(chased)}\\+?`;
-  return [[new RegExp(`(?<!out of danger and )(?:attacks ${target}|${taken}(?=[.,]| and))(?! and (?:the|uncovers|opens)| together| that)`, 'g'), deedText]];
+  return [[new RegExp(`(?<!out of danger and )(?:attacks ${target}|${taken}(?=[.,]| and))(?! and (?:the\\b|uncovers|opens)| together| that)`, 'g'), deedText]];
 }
+
+/** A piece that can leave is attacked. "Threatens to win a rook" is for a rook that cannot get away. */
+const nameAttack = ({ line }: Deed): Rename[] => findChases(line).map(({ san, role, deed }) => {
+  const [prize, take] = [`(?:a|the) ${role}(?: for (?:a|the|two|three) \\w+)?`, `${escapeRe(plain(san))}\\+?`];
+  return [new RegExp(`threatens (?:to win ${prize} with ${take}|${take}, which would win ${prize})(?=[.,]| and (?!a |the |two ))`, 'g'), deed.replace('uncovers an attack on', 'opens a discovered attack on')];
+});
+
+/** The attacked piece goes away. */
+const nameEscape = ({ before, after, move }: Deed): Rename[] =>
+  isPiece(roleAt(before, move.from)) && isEnPrise(withTurn(before, after.turn), move.from) && !isEnPrise(after, move.to) && !(before.isCheck() || hasMateInOne(withTurn(before, after.turn))) ? [['stops that threat', `moves the ${roleAt(before, move.from)} out of danger`]] : [];
 
 /** "d5 hits the pawn on e4 with a pawn break": a push in or next to the centre. */
 function nameBreak({ before, after, move }: Deed): Rename[] {
@@ -145,9 +162,8 @@ function nameBackRank({ after, before }: Deed): Rename[] {
 /** Every trade helps the side with more material. */
 const nameTradeDown = ({ before, after, move }: Deed): Rename[] => (capturedRole(before, move) === 'queen' && balance(before, before.turn) >= 3 && balance(after, before.turn) >= 3 ? [[/trades queens(?! while| to)/g, 'trades queens while ahead in material']] : []);
 
-const RULES = [nameChase, nameBreak, nameHanging, nameFianchetto, nameStorm, nameBlockade, nameWeakPawn, nameOwnWeakPawn, nameKing, nameBackRank, nameTradeDown];
+const RULES = [nameAttack, nameChase, nameEscape, nameBreak, nameHanging, nameFianchetto, nameStorm, nameBlockade, nameWeakPawn, nameOwnWeakPawn, nameKing, nameBackRank, nameTradeDown];
 
-const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\=]/g, '\\$&');
 const rename = (text: string, renames: Rename[]): string => renames.reduce((said, [from, to]) => (typeof from === 'string' ? said.replaceAll(from, to) : said.replace(from, to)), text);
 
 /** So many moves of both sides together show whether a piece was really free. */
@@ -159,16 +175,17 @@ function readDeeds(start: Chess, uciMoves: string[], first = 0): Deed[] {
   const isCapture = (i: number): boolean => i >= 0 && capturedRole(all[i], moves[i]) !== undefined;
   const gainFrom = (i: number): number => balance(all[Math.min(i + GAIN_PLIES, all.length - 1)], all[i].turn) - balance(all[i], all[i].turn);
   return [first, first + 2].flatMap((i) =>
-    moves[i] && !all[i + 1].isEnd() ? [{ before: all[i], after: all[i + 1], move: moves[i], answer: moves[i + 1], isRecapture: isCapture(i - 1) && moves[i - 1].to === moves[i].to, gain: gainFrom(i) }] : []);
+    moves[i] && !all[i + 1].isEnd() ? [{ before: all[i], after: all[i + 1], move: moves[i], answer: moves[i + 1], line: { all: all.slice(i), moves: moves.slice(i), quiet: [] }, isRecapture: isCapture(i - 1) && moves[i - 1].to === moves[i].to, gain: gainFrom(i), isLater: i > first }] : []);
 }
 
-/** Only the words behind the name of a move are about that move. */
-function renameAfter(text: string, deed: Deed): string {
+/** Only the words behind the name of a move are about that move. A repeat is the same move later or in another line, where another piece can answer it. */
+function renameAfter(text: string, deed: Deed, isRepeat: boolean): string {
+  const rules = isRepeat ? RULES.filter((rule) => rule !== nameChase) : RULES;
   const san = plain(makeSan(deed.before, deed.move));
   const spot = new RegExp(`(?<![\\w])${escapeRe(san)}(?!\\w)`);
   return text.split(/(?<=[.!?]) /).map((sentence) => {
     const at = spot.exec(sentence)?.index;
-    return at === undefined ? sentence : sentence.slice(0, at) + rename(sentence.slice(at), RULES.flatMap((rule) => rule(deed)));
+    return at === undefined ? sentence : sentence.slice(0, at) + rename(sentence.slice(at), rules.flatMap((rule) => rule(deed)));
   }).join(' ');
 }
 
@@ -185,5 +202,7 @@ export function nameIdeas(text: string, { move, before, after }: TermsInput): st
   if (!start) return said;
   const line = [move.uci, ...(after.pvs[0]?.moves ?? [])];
   const deeds = [...readDeeds(start, line), ...readDeeds(start, before.pvs[0]?.moves ?? []), ...readDeeds(start, line, 1)];
-  return deeds.reduce(renameAfter, said);
+  const keyOf = (deed: Deed): string => `${deed.before.turn} ${plain(makeSan(deed.before, deed.move))}`;
+  const firsts = deeds.filter(({ isLater }) => !isLater).map(keyOf);
+  return deeds.reduce((renamed, deed) => renameAfter(renamed, deed, deed.isLater && firsts.includes(keyOf(deed))), said);
 }

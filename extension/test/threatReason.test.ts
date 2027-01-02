@@ -27,7 +27,7 @@ describe('findThreatReason', () => {
 
   it('names what the reply threatens', async () => {
     const { reason } = reasonOf(undefined, OPENING, 'c5d4 f3d4 g8f6', 'e4e5 f6e4', (board) => (board.includes('4P3/3P4') || board.includes('P3/3P') ? ['e5f6 e7f6 d4c5 f8c5', cp(300)] : QUIET));
-    expect(await reason).toEqual({ kind: 'threat', isMinor: true, text: 'allows a threat to win a knight', line: '4. e5, then exf6 exf6 dxc5 Bxc5' });
+    expect(await reason).toEqual({ kind: 'threat', isMinor: true, text: 'allows an attack on the knight', deed: 'attacks the knight on f6', line: '4. e5, then exf6 exf6 dxc5 Bxc5' });
   });
 
   it('names no threat that takes too long, but still compares with one', async () => {
@@ -76,7 +76,21 @@ describe('findThreatReason', () => {
     const trade = (white: string) =>
       reasonOf(`q5k1/5ppp/8/8/8/8/${white} w - - 0 1`, 'h3', 'g2g3', 'a8a4 g1h2', (board, turn) => (turn === 'b' && board.includes('q') && board.startsWith('6k1') ? ['a4d1 g1h2', { type: 'cp', value: -900 }] : ['g2g4 g7g6', cp(0)])).reason;
     expect(await trade('5PPP/3Q2K1')).toBeNull();
-    expect(await trade('5PPP/3R2K1')).toMatchObject({ text: 'allows a threat to win a rook' });
+    expect(await trade('5PPP/3R2K1')).toMatchObject({ text: 'allows an attack on the rook' });
+  });
+
+  it('names what falls behind a piece that can leave', async () => {
+    // 20. Be3 does not win the rook: it goes to d7, and the pawn on a7 falls
+    const from = (reply: string) =>
+      reasonOf('3r1k2/pp3pbp/2b1pnp1/7q/2B2B2/P1N4P/1P2QPP1/5RK1 b - - 0 19', 'Rd4', 'h5e2 c4e2 f6d5', reply, (board, turn) => (turn === 'w' && board.includes('2Br4/P1N1B2P') ? ['e3d4 h5e2 c4e2', cp(500)] : ['h2h3 a7a6', cp(0)])).reason;
+    expect(await from('f4e3 h5e2 c4e2 d4d7 e3a7 d7d2')).toEqual({
+      kind: 'threat',
+      isMinor: true,
+      text: 'loses a pawn to an attack on the rook',
+      deed: 'attacks the rook on d4 and then wins the pawn on a7 behind it with Bxa7',
+      line: '20. Be3 Qxe2 21. Bxe2 Rd7 22. Bxa7',
+    });
+    expect(await from('f4e3 h5e2 c4e2 a7a6 e3d4')).toMatchObject({ deed: 'attacks the rook on d4' });
   });
 
   it('does not search in the middle of an exchange', async () => {

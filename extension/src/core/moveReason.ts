@@ -20,6 +20,10 @@ export interface MoveReason {
   also?: string;
   /** True but small: a sentence should not call it the cause. */
   isMinor?: boolean;
+  /** What the reply or the better move does: "attacks the rook on d4". */
+  deed?: string;
+  /** All moves until the loss, when `line` leaves out the ones that only swap pieces. */
+  proof?: string;
   /** The moves that show it. After "misses" they start with the better move. */
   line: string;
 }
@@ -271,6 +275,17 @@ function takesTheSame(start: Chess, played: NormalMove, best: Line, gain: number
   return role === 'pawn' && gain < 2 && best.moves.some((move, i) => i % 2 === 0 && move.to === played.to);
 }
 
+/** The last capture, when it is there right after the reply and the moves in between only swap pieces. */
+function leaveOutSwaps({ all, moves }: Line, plies: number): { pos: Chess; move: NormalMove } | null {
+  const last = moves[plies - 1];
+  if (plies < 5 || !last || all[1].isCheck() || balance(all[1], all[0].turn) !== balance(all[plies - 1], all[0].turn)) return null;
+  const free = all[1].clone();
+  free.turn = all[0].turn;
+  free.epSquare = undefined;
+  const isSame = free.board.getRole(last.to) === all[plies - 1].board.getRole(last.to) && free.board.get(last.from)?.role === all[plies - 1].board.get(last.from)?.role;
+  return isSame && capturedRole(free, last) !== undefined && free.isLegal(last) && isEnPrise(free, last.to) ? { pos: free, move: last } : null;
+}
+
 /** Null when the move only makes the position worse, without a mate or lost material in the lines. */
 export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'uci'>, before: EngineEval, after: EngineEval): MoveReason | null {
   const start = readFen(move.fenBefore);
@@ -323,7 +338,12 @@ export function findMoveReason(move: Pick<GamePly, 'fenBefore' | 'fenAfter' | 'u
     const isRook = last && capturedRole(reply.all[plies - 1], last) === 'rook' && reply.all[plies - 1].turn !== mover;
     if (isRook && (taker === 'knight' || taker === 'bishop') && pieces.get(taker) === 0 && isEnPrise(reply.all[plies], last.to)) pieces.set(taker, 1);
     const text = promotions < 0 ? 'lets a pawn promote' : `loses ${nameLoss(pieces)}`;
-    return { kind: 'loses', text, line: formatPlies(move.fenAfter, reply, plies) };
+    const proof = formatPlies(move.fenAfter, reply, plies);
+    // Stockfish can swap a knight for a bishop first. A player just loses the bishop
+    const short = promotions < 0 ? null : leaveOutSwaps(reply, plies);
+    if (!short) return { kind: 'loses', text, line: proof };
+    const fallen = changes({ all: [start, next, short.pos], moves: [played, reply.moves[0], short.move] }, 3, mover).pieces;
+    return { kind: 'loses', text: `loses ${nameLoss(fallen)}`, line: `${formatPlies(move.fenAfter, reply, 1)}, then ${makeSan(short.pos, short.move)}`, proof };
   }
   const took = balance(next, mover) - had;
   // 19. Rxf1 Bb5 takes a rook, but the piece that took it falls to a fork or a pin. The better move keeps what it takes.

@@ -69,6 +69,12 @@ describe('findMoveReason', () => {
     expect(reasonOf('hxg4', best, [cp(390), 'c6e5 g4g5 f6g4'], taken)).toBeNull();
   });
 
+  it('leaves out a swap that only Stockfish plays before the same piece falls', () => {
+    // 20... Nxh5 attacks two bishops. 21. Nb5 Bxb5 22. Bxb5 only swaps a knight for a bishop first
+    const fen = '5k2/pp3pbp/2b1pnp1/7q/2Br1B2/P1N4P/1P2QPP1/5RK1 w - - 1 20';
+    expect(reasonOf('Qxh5', [cp(-90), 'f4e3 h5e2 c4e2'], [cp(-630), 'f6h5 c3b5 c6b5 c4b5 h5f4'], fen)).toEqual({ kind: 'loses', text: 'loses a bishop', line: '20... Nxh5, then Nxf4', proof: '20... Nxh5 21. Nb5 Bxb5 22. Bxb5 Nxf4' });
+  });
+
   it('counts an even trade as nothing', () => {
     expect(reasonOf('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6', [cp(30), 'b5a4 g8f6 e1g1 f8e7'], [cp(-60), 'd7c6 e1g1 f8d6'])).toBeNull();
   });
