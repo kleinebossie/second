@@ -54,6 +54,14 @@ export async function lockAndEngineChecks({goto,tab,panel,errors}){
   await textMoves('chess.com, board in one picture: draws the arrows with the board itself, and leaves those of the user',{flipped:true,hasClass:false,hasCanvas:true},()=>Object.keys(document.querySelector('wc-chess-board').game.getMarkings().arrow).filter(k=>k!=='a2a4').join(),
     async()=>{await tab(()=>{const {game}=document.querySelector('wc-chess-board');if(!game.getMarkings().arrow.a2a4)game.markings.addOne({type:'arrow',data:{from:'a2',to:'a4',color:'orange'}});});
       await waitFor(()=>tab(()=>Object.keys(document.querySelector('wc-chess-board').game.getMarkings().arrow).length>1&&!document.querySelector('.second-overlay-arrow')),2500);});
+  // The user steps through the game: each move may show only its own arrows
+  for(const keepsMarks of [false,true]) await step(`chess.com, stepping through a game: no arrows of earlier moves (marks ${keepsMarks?'per position':'on the whole board'})`,async()=>{
+    await chesscom('/game/live/1002');await tab(new Function(`window.keepsMarks=${keepsMarks};window.setLayout({flipped:true,hasClass:false,hasCanvas:true});document.querySelector('wc-chess-board').game.markings.addOne({type:'arrow',data:{from:'a2',to:'a4',color:'orange'}})`));
+    const arrows=()=>tab(()=>Object.entries(document.querySelector('wc-chess-board').game.getMarkings().arrow).filter(([,m])=>m.color!=='orange').map(([k])=>k));
+    for(const ply of [6,7,8,9,10,11,12,11,10,6,12]){await tab(new Function(`window.go(${ply})`));await sleep(150);}
+    for(const ply of [7,8,7]){await tab(new Function(`window.go(${ply})`));let now=[];await sleep(300);await waitFor(async()=>(now=await arrows()).length>0,8000);await sleep(700);now=await arrows();if(now.length>4) throw new Error(`${now.length} arrows at ply ${ply}: ${now}`);}
+    await tab(()=>window.go(0));await sleep(900);const left=await arrows();if(left.length) throw new Error(`arrows at the start position: ${left}`);
+    if(!keepsMarks&&!await tab(()=>!!document.querySelector('wc-chess-board').game.getMarkings().arrow.a2a4)) throw new Error('the arrow of the user is gone');});
   await step('chess.com live game: locks',async()=>{await chesscom('/game/live/1001');await until(isLocked,5000);await sleep(1500);await locked();});
   await step('chess.com finished game: unlocks and grades 16. Qb8+',async()=>{await chesscom('/game/live/1002');await until(()=>/Qb8/.test(document.body.innerText)&&/Only move|Best/.test(document.body.innerText));});
   await step('chess.com, move to a live game without a page load: locks',async()=>{await tab(()=>history.pushState({},'','/game/live/1001'));await until(isLocked,5000);await sleep(1500);await locked();});
