@@ -219,6 +219,7 @@ vi.mock('../src/storage/settings.js', () => ({
 // These tests are about the panel, so the texts are fixed
 vi.mock('../src/core/openingSentence.js', async (load) => (await import('./helpers/plainTexts.js')).plainOpening(await load()));
 vi.mock('../src/core/positionText.js', async (load) => (await import('./helpers/plainTexts.js')).plainPosition(await load()));
+vi.mock('../src/core/plans.js', async (load) => (await import('./helpers/plainTexts.js')).plainFrame(await load()));
 vi.mock('../src/core/walkthrough.js', async (load) => (await import('./helpers/plainTexts.js')).plainWalks(await load()));
 vi.mock('../src/core/coachNotes.js', async (load) => (await import('./helpers/plainTexts.js')).plainNotes(await load()));
 vi.mock('../src/core/coachCheck.js', async (load) => (await import('./helpers/plainTexts.js')).plainCheck(await load()));
@@ -2609,6 +2610,8 @@ describe('Sidepanel UI Controller & State Integrity', () => {
     });
 
     describe('text from code', () => {
+      /** The code puts the name of the opening in front of every text about 3. Bb5. */
+      const NAMED = 'This is the Ruy Lopez. ';
       const say = (words: string) => async (_p?: string, onTok?: (t: string) => void) => {
         onTok?.(words);
         return { text: words } as any;
@@ -2631,7 +2634,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         mockIsModelCached.mockResolvedValue(false);
         click('btn-explain-move', 1);
         await settle(60);
-        expect(text('output-text')).toMatch(/^Bb5 .*\.$/);
+        expect(text('output-text')).toMatch(/^This is the Ruy Lopez\. Bb5 .*\.$/);
         expect(mockGenerate).not.toHaveBeenCalled();
 
         const words = 'White simply develops the bishop with Bb5.';
@@ -2641,7 +2644,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         mockIsModelLoaded.mockReturnValue(true);
         mockIsModelCached.mockResolvedValue(true);
         await settle(120);
-        expect(text('output-text')).toBe(words);
+        expect(text('output-text')).toBe(`${NAMED}${words}`);
       });
 
       it('waits for a model that still starts, but not longer than five seconds', async () => {
@@ -2656,7 +2659,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           await vi.advanceTimersByTimeAsync(4000);
           expect(text('output-text')).not.toContain('develops');
           await vi.advanceTimersByTimeAsync(2000);
-          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+          expect(text('output-text')).toMatch(/^This is the Ruy Lopez\. Bb5 develops the bishop\./);
           expect(mockGenerate).not.toHaveBeenCalled();
           start();
           mockIsModelLoaded.mockReturnValue(true);
@@ -2664,7 +2667,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           // The text from code was not saved, so the same move now gets the words of the model
           click('btn-explain-move', 1);
           await vi.advanceTimersByTimeAsync(500);
-          expect(text('output-text')).toBe(words);
+          expect(text('output-text')).toBe(`${NAMED}${words}`);
         } finally {
           mockLoadModel.mockReset();
           vi.useRealTimers();
@@ -2677,7 +2680,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         click('btn-explain-move', 1);
         await settle(60);
         const short = text('output-text');
-        expect(short).toMatch(/^Bb5 .*\.$/);
+        expect(short).toMatch(/^This is the Ruy Lopez\. Bb5 .*\.$/);
         click('btn-more-detail', 1);
         await settle(60);
         expect(text('output-text').startsWith(short)).toBe(true);
@@ -2694,7 +2697,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         mockGenerate.mockImplementation(say(words));
         click('btn-more-detail', 1);
         await settle(60);
-        expect(text('output-text')).toBe(words);
+        expect(text('output-text')).toBe(`${NAMED}${words}`);
       });
 
       it('does the short searches before the click, and stops them when the page locks', async () => {
@@ -2737,11 +2740,11 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           expect(mockGenerate).toHaveBeenCalledTimes(1);
           answer(words);
           await settle();
-          expect(text('output-text')).not.toBe(words);
+          expect(text('output-text')).not.toBe(`${NAMED}${words}`);
 
           click('btn-explain-move', 1);
           await settle(60);
-          expect(text('output-text')).toBe(words);
+          expect(text('output-text')).toBe(`${NAMED}${words}`);
           expect(mockGenerate).toHaveBeenCalledTimes(1);
         });
 
@@ -2755,7 +2758,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           mockGenerate.mockImplementationOnce(say(words));
           answer('White pins the queen with Bb5 and wins a rook.');
           await settle();
-          expect(text('output-text')).toBe(words);
+          expect(text('output-text')).toBe(`${NAMED}${words}`);
           expect(mockGenerate).toHaveBeenCalledTimes(2);
         });
 
@@ -2766,7 +2769,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           click('btn-explain-move', 1);
           answer(words);
           await settle(60);
-          expect(text('output-text')).toBe(words);
+          expect(text('output-text')).toBe(`${NAMED}${words}`);
           expect(mockGenerate).toHaveBeenCalledTimes(1);
         });
 
@@ -2845,7 +2848,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
             go(nextMove());
             answer(words);
             await settle(60);
-            expect(text('output-text')).not.toBe(words);
+            expect(text('output-text')).not.toBe(`${NAMED}${words}`);
             click('btn-explain-move', 1);
             await settle(60);
             expect(text('output-text')).toBe(words);
@@ -2900,7 +2903,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           mockGenerate.mockImplementationOnce(say(words));
           click('btn-explain-move', 1);
           await settle(60);
-          expect(text('output-text')).toBe(words);
+          expect(text('output-text')).toBe(`${NAMED}${words}`);
         });
       });
 
@@ -2917,7 +2920,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         mockStop.mockClear();
         click('btn-explain-move', 1);
         await settle();
-        expect(text('output-text')).toBe('White simply develops the bishop with Bb5.');
+        expect(text('output-text')).toBe(`${NAMED}White simply develops the bishop with Bb5.`);
         expect(mockGenerate).toHaveBeenCalledTimes(2);
       });
 
@@ -2934,7 +2937,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           expect(mockStockfishEvaluate.mock.calls.some(([, opts]: any) => isShort(opts))).toBe(true);
           expect(text('output-text')).toBe('Analyzing...');
           await vi.advanceTimersByTimeAsync(1000);
-          expect(text('output-text')).toMatch(/^Bb5 .*\.$/);
+          expect(text('output-text')).toMatch(/^This is the Ruy Lopez\. Bb5 .*\.$/);
         } finally {
           vi.useRealTimers();
         }
@@ -2947,7 +2950,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           click('btn-explain-move', 1);
           await vi.advanceTimersByTimeAsync(8500);
           expect(mockStop).toHaveBeenCalled();
-          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+          expect(text('output-text')).toMatch(/^This is the Ruy Lopez\. Bb5 develops the bishop\./);
         } finally {
           vi.useRealTimers();
         }
@@ -2972,14 +2975,14 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         click('btn-explain-move', 1);
         await settle(60);
         expect(mockGenerate.mock.calls[0][0]).toContain('MAIN POINT: Bb5 develops the bishop.');
-        expect(text('output-text')).toBe(words);
+        expect(text('output-text')).toBe(`${NAMED}${words}`);
         const next = 'Black then hits the bishop on b5 with a6, and White moves it out of danger with Ba4.';
         mockGenerate.mockImplementation(say(next));
         click('btn-more-detail', 1);
         await settle(60);
         const [, prompt] = mockGenerate.mock.calls.map((call: any[]) => call[0]);
         expect(prompt).toContain(`task: go_on\nWhite played Bb5, the best move.\nALREADY SAID: ${words}\nWHAT COMES NEXT: `);
-        expect(text('output-text')).toBe(`${words}${next}`);
+        expect(text('output-text')).toBe(`${NAMED}${words}${next}`);
       });
 
       it('tries four times after false texts, and then shows the text from code', async () => {
@@ -2987,7 +2990,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         click('btn-explain-move', 1);
         await settle(60);
         expect(mockGenerate.mock.calls.map((call: any[]) => call[2].temperature)).toEqual([0, 0.7, 0.7, 0.7]);
-        expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+        expect(text('output-text')).toMatch(/^This is the Ruy Lopez\. Bb5 develops the bishop\./);
       });
 
       it('shows the text from code when the model needs more than eight seconds', async () => {
@@ -3001,7 +3004,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           expect(mockGenerate).toHaveBeenCalledTimes(1);
           expect(text('output-text')).not.toContain('develops');
           await vi.advanceTimersByTimeAsync(2000);
-          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+          expect(text('output-text')).toMatch(/^This is the Ruy Lopez\. Bb5 develops the bishop\./);
         } finally {
           mockStop.mockReset();
           vi.useRealTimers();
@@ -3022,7 +3025,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           await vi.advanceTimersByTimeAsync(9000);
           expect(text('status-indicator')).toBe('Writing...');
           await vi.advanceTimersByTimeAsync(2000);
-          expect(text('output-text')).toBe(words);
+          expect(text('output-text')).toBe(`${NAMED}${words}`);
         } finally {
           vi.useRealTimers();
         }
@@ -3051,12 +3054,12 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           }
           await explainAgain(200);
           expect(mockGenerate).not.toHaveBeenCalled();
-          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+          expect(text('output-text')).toMatch(/^This is the Ruy Lopez\. Bb5 develops the bishop\./);
 
           mockGenerate.mockImplementationOnce(say(words));
           click('btn-regenerate', 1);
           await vi.advanceTimersByTimeAsync(200);
-          expect(text('output-text')).toBe(words);
+          expect(text('output-text')).toBe(`${NAMED}${words}`);
           mockGenerate.mockImplementationOnce(say(words));
           await explainAgain(200);
           expect(mockGenerate).toHaveBeenCalledTimes(1);
@@ -3073,7 +3076,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
           click('btn-explain-move', 1);
           await vi.advanceTimersByTimeAsync(6000);
           expect(mockGenerate).toHaveBeenCalledTimes(1);
-          expect(text('output-text')).toMatch(/^Bb5 develops the bishop\./);
+          expect(text('output-text')).toMatch(/^This is the Ruy Lopez\. Bb5 develops the bishop\./);
         } finally {
           vi.useRealTimers();
         }
@@ -3086,7 +3089,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         mockGenerate.mockImplementationOnce(say('With Bb5, White develops the bishop.'));
         click('btn-regenerate', 1);
         await settle(60);
-        expect(text('output-text')).toBe('With Bb5, White develops the bishop.');
+        expect(text('output-text')).toBe(`${NAMED}With Bb5, White develops the bishop.`);
       });
 
       it('keeps the text when Regenerate finds no better words', async () => {
@@ -3097,8 +3100,23 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         click('btn-regenerate', 1);
         await settle(60);
         expect(mockGenerate).toHaveBeenCalledTimes(5);
-        expect(text('output-text')).toBe('White simply develops the bishop with Bb5.');
+        expect(text('output-text')).toBe(`${NAMED}White simply develops the bishop with Bb5.`);
         expect((el('btn-regenerate') as HTMLButtonElement).disabled).toBe(false);
+      });
+
+      it('says what a term means while the pointer is on it', async () => {
+        el('output-text').innerHTML = '<p><span class="tok-term" data-term="outpost" tabindex="0">outpost</span></p>';
+        const term = el('output-text').querySelector<HTMLElement>('.tok-term')!;
+        const point = (type: string) => term.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+        const box = () => document.querySelector<HTMLElement>('.term-box');
+        point('mouseover');
+        expect(box()).toMatchObject({ hidden: false, textContent: expect.stringMatching(/^A square no enemy pawn/) });
+        expect(term.getAttribute('aria-describedby')).toBe(box()!.id);
+        point('mouseout');
+        expect(box()!.hidden).toBe(true);
+        point('mouseover');
+        term.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        expect(box()!.hidden).toBe(true);
       });
 
       it('explains a position without the model', async () => {
@@ -3109,7 +3127,7 @@ describe('Sidepanel UI Controller & State Integrity', () => {
         await settle(30);
         click('btn-explain-move', 1);
         await settle(60);
-        expect(text('output-text')).toMatch(/^The position is about equal\. The best /);
+        expect(text('output-text')).toMatch(/^This is the King's Knight Opening\. The position is about equal\. The best /);
         expect(mockGenerate).not.toHaveBeenCalled();
       });
     });

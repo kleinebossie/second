@@ -12,6 +12,7 @@
  */
 
 import type { EngineEval } from '../types.js';
+import type { Frame } from '../core/plans.js';
 import { MODEL_NAME } from '../runtime/modelShards.js';
 import type { GenerationMetrics } from '../runtime/tokenStream.js';
 
@@ -29,6 +30,8 @@ export interface CachedExplanationEntry {
   modelKey: string;
   prompt?: string;
   text: string;
+  /** The sentences that code put around the text. */
+  frame?: Frame;
   verdict?: string;
   verdictTone?: string;
   scoreBeforeText?: string;

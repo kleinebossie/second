@@ -10,6 +10,7 @@ import type { EngineEval, EngineScore } from '../types.js';
 import { PIECE_VALUES } from '../../../core/ts/src/facts.js';
 import { balance, capturedRole, countMoves, followLine, hasMateInOne, isEnPrise, isUndefended, readSan, takenAt, takingGain } from './claimBoard.js';
 import { explainStop, findBestAnswer } from './bestAnswer.js';
+import { nameIdeas } from './chessTerms.js';
 import { type ClosingInput, writeClosing } from './closingSentence.js';
 import type { GamePly } from './gameReview.js';
 import { followUp } from './followUp.js';
@@ -926,7 +927,8 @@ export async function proveReply(text: string, said: string, move: PlayedMove, a
 /** An explanation without a language model. It takes a few short searches. Null when there is no engine line. */
 export async function writeCodeText(input: Omit<ClosingInput, 'opening' | 'instead'>, search: Search): Promise<CodeText | null> {
   const text = await composeText(input, search);
-  return text && { opening: tellGuard(nameTactics(text.opening)), closing: tellGuard(nameTactics(text.closing)) };
+  const finish = (part: string): string => nameIdeas(tellGuard(nameTactics(part)), input);
+  return text && { opening: finish(text.opening), closing: finish(text.closing) };
 }
 
 /** Why a pawn cannot take back gets its own sentence, right after the one that names the attack. */

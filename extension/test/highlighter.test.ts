@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { meaningOf } from '../src/core/glossary.js';
 import {
   tokenizeCommentary,
   formatCommentaryHtml,
@@ -241,5 +242,21 @@ describe('Semantic Chess Token Highlighter', () => {
     expect(html).toContain(
       '<span class="tok-square" data-square="f7" tabindex="0" role="button">f7</span>'
     );
+  });
+  it('marks a harder term once, and the move in front of the name of an opening', () => {
+    const text = 'c5 hits the pawn on d4 with a pawn break. The pawn break opens the c-file, and Nf3 gains a tempo.\n\nLater, a pawn break follows.';
+    const html = formatCommentaryHtml(text, { interactive: true });
+    expect(html.match(/class="tok-term"/g)).toHaveLength(2);
+    expect(html).toContain('data-term="pawn break" tabindex="0" role="button">pawn break</span>');
+    expect(formatCommentaryHtml(text)).not.toContain('tok-term');
+    expect(tokenizeCommentary('He trades the exchange, and White is up the exchange.').filter((t) => t.kind === 'term').map((t) => t.value)).toEqual(['the exchange']);
+    expect(tokenizeCommentary('g4 is just as good.')[0].kind).toBe('move');
+    expect(tokenizeCommentary('e6 would be the French Defense.', { legalPawnMoves: new Set(['e6']) })[0]).toMatchObject({ kind: 'move', value: 'e6' });
+  });
+
+  it('can explain every term that it marks', () => {
+    for (const term of ['outpost', 'tempo', 'luft', 'fianchettoes', 'half-open e-file', 'outside passed pawn', 'passed pawn', "isolated queen's pawn", 'the exchange', 'blockades', 'opposite-coloured bishops', 'back-rank mate']) {
+      expect(meaningOf(term), term).toMatch(/^[A-Z][^{}]*\.$/);
+    }
   });
 });

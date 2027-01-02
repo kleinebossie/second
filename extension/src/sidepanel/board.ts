@@ -4,7 +4,7 @@ import { findMoveInText, type TextMove } from '../core/moveInText.js';
 import type { BoardArrow, BoardHighlightPayload, EngineEval, NavigateMoveDirection, TabBadgeState } from '../types.js';
 import { extractSanFromMoveToken } from './highlighter.js';
 import { ui } from './elements.js';
-import { hidePreview, hidePreviewWithText, showPreview } from './linePreview.js';
+import { hidePreview, hidePreviewWithText, showPreview, showTerm } from './linePreview.js';
 import { panel } from './state.js';
 import { isUnsupportedVariant, parseUciToEndpoints } from './helpers.js';
 
@@ -124,6 +124,11 @@ function findMove(moveEl: HTMLElement, san: string): TextMove | null {
 }
 
 function handleCommentaryTokenHover(target: HTMLElement | null): void {
+  const termEl = target?.closest<HTMLElement>('.tok-term');
+  if (termEl) {
+    showTerm(termEl);
+    return;
+  }
   if (!target || !panel.currentMoveCtx) return;
 
   const moveEl = target.closest<HTMLElement>('.tok-move[data-move]');
@@ -161,6 +166,10 @@ function handleCommentaryTokenHover(target: HTMLElement | null): void {
 
 function handleCommentaryTokenLeave(target: HTMLElement | null): void {
   if (!target) return;
+  if (target.closest('.tok-term')) {
+    hidePreview();
+    return;
+  }
   const tokenEl = target.closest<HTMLElement>('.tok-move, .tok-square');
   if (!tokenEl) return;
   if (panel.lastHoveredTokenEl === tokenEl) {
@@ -201,5 +210,8 @@ export function listenToBoardHighlights(): void {
   });
   ui.outputText.addEventListener('focusout', (e) => {
     handleCommentaryTokenLeave(e.target as HTMLElement | null);
+  });
+  ui.outputText.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hidePreview();
   });
 }

@@ -72,7 +72,7 @@ export function dropTextAhead(runner: ModelRunner | null): void {
 async function write(writing: Writing, runner: ModelRunner, task: CoachTask, notes: string, maxTokens: number, check: (text: string) => string[]): Promise<CoachText | null> {
   const { prompt } = writing;
   // In a longer text, moves that are left out can still follow
-  const isFalse = (part: string): boolean => task !== 'go_on' && /[.!?]$/.test(part) && check(mendCoachText(part)).some((problem) => !CAN_COME_RIGHT.test(problem));
+  const isFalse = (part: string): boolean => task !== 'go_on' && /[.!?]$/.test(part) && check(mendCoachText(part, notes)).some((problem) => !CAN_COME_RIGHT.test(problem));
   const start = Date.now();
   try {
     for (let tries = 0; tries < MAX_TRIES && Date.now() - start < RETRY_LIMIT_MS; tries++) {
@@ -96,7 +96,7 @@ async function write(writing: Writing, runner: ModelRunner, task: CoachTask, not
       if (writing.isDropped || !isWanted) return null;
       lateInARow = 0;
       if (!result) continue;
-      const text = mendCoachText(result.text);
+      const text = mendCoachText(result.text, notes);
       if (/[.!?]$/.test(text) && check(text).length === 0) return { text, prompt, metrics: result.metrics };
     }
   } catch (err) {

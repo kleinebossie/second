@@ -10,6 +10,7 @@ import { classifyMoveVerdict } from '../core/analysisInsights.js';
 import type { MoveContext } from '../core/moveResolution.js';
 import { describeGameEnd } from '../core/moveReason.js';
 import { type CodeText, type Search, writeCodeText } from '../core/openingSentence.js';
+import { addFrame, dropFrame, type Frame, frameOf } from '../core/plans.js';
 import { writePositionText } from '../core/positionText.js';
 import { proveMove, provePosition, type Walk, type WalkInput, walkMove, walkPosition } from '../core/walkthrough.js';
 import type { EngineEval } from '../types.js';
@@ -60,9 +61,11 @@ export interface ExplanationRun {
   modelError: unknown;
 }
 
-/** The text on screen, from the model or from code. */
+/** The explanation, from the model or from code. */
 export interface WrittenExplanation {
   text: string;
+  /** What the reader sees around the text. The model and the checks only know the text. */
+  frame: Frame;
   prompt: string;
   metrics?: GenerationMetrics;
   verdict: ReturnType<typeof classifyMoveVerdict> | null;
@@ -124,7 +127,7 @@ export function applyCachedEntryToUi(
     detail: (entry.detail === 'long' ? 'long' : 'short') as 'short' | 'long',
   };
   panel.currentVote = entry.vote ?? null;
-  panel.hasLongerText = panel.lastExplanation.detail === 'long' || walkOn(moveCtx, entry, entry.text, entry.verdict).length > 0;
+  panel.hasLongerText = panel.lastExplanation.detail === 'long' || walkOn(moveCtx, entry, dropFrame(entry.text, entry.frame), entry.verdict).length > 0;
   setDockMode(true);
   setRatingVoteState(panel.currentVote, true);
   setLongerButtonState(panel.lastExplanation.detail === 'long' ? 'longer-complete' : 'ready');
@@ -273,10 +276,27 @@ export async function findCodeText(run: ExplanationRun, { evalBefore, evalAfter 
 
 export const joinCodeText = ({ opening, closing }: CodeText): string => [opening, closing].filter(Boolean).join(' ');
 
+/** What this game has told already, and at which ply. */
+let told = { gameId: '', plies: new Map<string, number | null>() };
+
+/** The name of the opening or the plan. Every game tells each of them at one move only. */
+export function findFrame({ moveCtx, isPositionMode }: ExplanationRun, { evalBefore, evalAfter }: MoveEvals, { verdict }: TextBasis, source: string): Frame {
+  const { fenBefore, fenAfter, moveUci } = moveCtx;
+  const uci = isPositionMode ? evalBefore.pvs[0]?.moves[0] : moveUci;
+  if (!uci || (!isPositionMode && !fenAfter)) return {};
+  const gameId = panel.currentPageState?.gameId ?? '';
+  if (told.gameId !== gameId) told = { gameId, plies: new Map() };
+  const ply = panel.lastResolvedPly ?? null;
+  const elsewhere = new Set([...told.plies].filter(([, at]) => at !== ply).map(([topic]) => topic));
+  const frame = frameOf({ isPosition: isPositionMode, move: { fenBefore, fenAfter: fenAfter ?? fenBefore, uci }, verdict: verdict?.verdict ?? '', before: evalBefore, after: evalAfter, source, told: elsewhere });
+  if (frame.topic) told.plies.set(frame.topic, ply);
+  return frame;
+}
+
 /** Shows the short text from code or from the model. A long one goes on after it. */
-export function showShortText(run: ExplanationRun, text: string, { request, verdict }: TextBasis, coach: Pick<WrittenExplanation, 'prompt' | 'metrics'> | null): WrittenExplanation {
-  renderCommentary(text, run.moveCtx);
-  return { text, prompt: coach?.prompt ?? request.prompt, metrics: coach?.metrics, verdict };
+export function showShortText(run: ExplanationRun, { text, frame }: Pick<WrittenExplanation, 'text' | 'frame'>, { request, verdict }: TextBasis, coach: Pick<WrittenExplanation, 'prompt' | 'metrics'> | null): WrittenExplanation {
+  renderCommentary(addFrame(text, frame), run.moveCtx);
+  return { text, frame, prompt: coach?.prompt ?? request.prompt, metrics: coach?.metrics, verdict };
 }
 
 type Scores = Pick<CachedExplanationEntry, 'evalBefore' | 'evalAfter'> | MoveEvals;
@@ -323,7 +343,8 @@ export async function saveAndShowExplanation(
   { evalBefore, evalAfter }: MoveEvals
 ): Promise<void> {
   const { moveCtx, isPositionMode, detail, cacheKey } = run;
-  const { text, prompt, verdict } = written;
+  const { text: bare, frame, prompt, verdict } = written;
+  const text = addFrame(bare, frame);
   const id = `exp_${Date.now()}`;
   // A saved text would keep the model from writing this one later
   if (!run.isStandIn) await putCachedExplanation({
@@ -339,6 +360,7 @@ export async function saveAndShowExplanation(
     modelKey: MODEL_NAME,
     prompt,
     text,
+    frame,
     verdict: verdict?.verdict,
     verdictTone: verdict?.tone ?? 'neutral',
     scoreBeforeText: verdict?.scoreBeforeText,
@@ -369,7 +391,7 @@ export async function saveAndShowExplanation(
   // The dock makes the reading area shorter. Keep the last lines in view for a reader who followed the text.
   const prose = ui.proseScrollContainer;
   const followsText = prose.scrollTop > 0 && isNearBottom(prose);
-  panel.hasLongerText = detail === 'long' || walkOn(moveCtx, { evalBefore, evalAfter }, text, verdict?.verdict).length > 0;
+  panel.hasLongerText = detail === 'long' || walkOn(moveCtx, { evalBefore, evalAfter }, bare, verdict?.verdict).length > 0;
   setDockMode(true);
   const advice = run.modelError ? takeModelAdvice(run.modelError) : '';
   showModelAdvice(advice);
