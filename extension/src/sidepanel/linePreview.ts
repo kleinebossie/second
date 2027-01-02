@@ -1,13 +1,14 @@
-/** Shows a small board with the position after a move, when the pointer is on that move in a line of Stockfish or in a text. */
+/** A small box at the pointer: the position after a move in a line of Stockfish or in a text, or what a chess term means. */
 
 import { parseBoardFen } from 'chessops/fen';
 import { parseSquare, squareFile, squareRank } from 'chessops/util';
+import { meaningOf } from '../core/glossary.js';
 import { readLineMoves } from '../core/lineMoves.js';
 import { escapeHtml } from './highlighter.js';
 import { panel } from './state.js';
 
 const GAP = 8;
-let board: HTMLElement | null = null;
+let box: HTMLElement | null = null;
 let current: HTMLElement | null = null;
 
 /** The line as HTML. `fens` are the positions where it can start. */
@@ -35,30 +36,48 @@ function drawBoard(fen: string, squares: string[]): string {
 
 export function hidePreview(): void {
   current?.classList.remove('is-shown');
+  current?.removeAttribute('aria-describedby');
   current = null;
-  if (board) board.hidden = true;
+  if (box) box.hidden = true;
+}
+
+/** Shows the box above the element, or below it when there is no room. */
+function showBox(element: HTMLElement, className: string, html: string): HTMLElement | null {
+  if (element === current) return null;
+  hidePreview();
+  if (!box?.isConnected) {
+    box = document.createElement('div');
+    box.id = 'preview-box';
+    document.body.append(box);
+  }
+  current = element;
+  element.classList.add('is-shown');
+  box.className = className;
+  box.innerHTML = html;
+  box.hidden = false;
+  const at = element.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = box;
+  // The text to read is below the line
+  const hasRoomAbove = at.top - GAP - height >= 0;
+  box.style.left = `${Math.max(GAP, Math.min(window.innerWidth - width - GAP, at.left + at.width / 2 - width / 2))}px`;
+  box.style.top = `${hasRoomAbove ? at.top - GAP - height : at.bottom + GAP}px`;
+  return box;
 }
 
 /** Shows the position in `data-fen`, with the squares in `data-squares` marked. */
 export function showPreview(move: HTMLElement): void {
-  if (move === current) return;
-  hidePreview();
-  if (!board?.isConnected) {
-    board = document.createElement('div');
-    board.className = 'line-board';
-    board.setAttribute('aria-hidden', 'true');
-    document.body.append(board);
-  }
-  current = move;
-  move.classList.add('is-shown');
-  board.innerHTML = drawBoard(move.dataset.fen ?? '', (move.dataset.squares ?? '').split(' '));
-  board.hidden = false;
-  const at = move.getBoundingClientRect();
-  const { offsetWidth: width, offsetHeight: height } = board;
-  // The text to read is below the line
-  const hasRoomAbove = at.top - GAP - height >= 0;
-  board.style.left = `${Math.max(GAP, Math.min(window.innerWidth - width - GAP, at.left + at.width / 2 - width / 2))}px`;
-  board.style.top = `${hasRoomAbove ? at.top - GAP - height : at.bottom + GAP}px`;
+  const shown = showBox(move, 'line-board', drawBoard(move.dataset.fen ?? '', (move.dataset.squares ?? '').split(' ')));
+  shown?.removeAttribute('role');
+  shown?.setAttribute('aria-hidden', 'true');
+}
+
+/** Shows what the chess term in `data-term` means. */
+export function showTerm(term: HTMLElement): void {
+  const shown = showBox(term, 'term-box', escapeHtml(meaningOf(term.dataset.term ?? '') ?? ''));
+  if (!shown) return;
+  shown.removeAttribute('aria-hidden');
+  shown.setAttribute('role', 'tooltip');
+  term.setAttribute('aria-describedby', shown.id);
 }
 
 /** A new text takes the move away from under the pointer. */

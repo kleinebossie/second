@@ -1,7 +1,7 @@
 /**
  * Semantic Chess Token Highlighter for Second Coach Commentary.
  *
- * Highlights strictly three token categories in the coach commentary:
+ * Highlights strictly four token categories in the coach commentary:
  * 1. Moves (`tok-move`): Warm ochre (#e5c07b) monospace with fine dashed underline.
  *    Handles numbered SAN moves (e.g., `24... Nd4`, `24… Nd4`, `25. Bxd5!`, `1. e4`),
  *    castling (`O-O`, `O-O-O`, `0-0`, `0-0-0` with optional `+#!?`),
@@ -11,11 +11,14 @@
  * 3. Pieces (`tok-piece`): Crisp semibold white (#ffffff) for chess piece names
  *    (`king`, `queen`, `rook`, `bishop`, `knight`, `pawn`, and plurals), excluding
  *    opening names like "King's Indian" or "Queen's Gambit".
+ * 4. Terms (`tok-term`): a faint dotted underline under the first use of a harder chess term (`outpost`, `pawn storm`).
  *
  * Also provides pure helper functions for Variation 6A header formatting.
  */
 
-type TokenKind = 'text' | 'move' | 'square' | 'piece';
+import { meaningOf, TERM_PATTERN } from '../core/glossary.js';
+
+type TokenKind = 'text' | 'move' | 'square' | 'piece' | 'term';
 
 export interface CommentaryToken {
   kind: TokenKind;
@@ -126,7 +129,7 @@ const OPENING_TRAIL = '(?:Indian|Gambit|Defense|Defence|Attack|Opening|Game|Vari
 const OPENING_PHRASE =
   `${CAPITALIZED_PIECE_WORD}(?:\\s*['\\u2019]s)?\\s+(?:${OPENING_CORE_NOUN}|${CAPITALIZED_PIECE_WORD}(?:\\s*['\\u2019]s)?\\s+${OPENING_TRAIL})(?:\\s+${OPENING_TRAIL})*`;
 
-// Capture group indices: 1=move, 2=square, 3=opening, 4=piece
+// Capture group indices: 1=move, 2=square, 3=opening, 4=term, 5=piece
 // Using indexed capture groups avoids allocating a match.groups object on every regex match.
 const TOKEN_REGEX = new RegExp(
   '(?<![A-Za-z0-9_])(?:' +
@@ -154,7 +157,10 @@ const TOKEN_REGEX = new RegExp(
     // Group 3: Capitalized opening names consumed as plain text so trailing piece words don't leak
     `(${OPENING_PHRASE})(?![A-Za-z0-9_])` +
     '|' +
-    // Group 4: Chess Pieces
+    // Group 4: Chess terms, before the pieces because of "pawn storm"
+    `(${TERM_PATTERN})(?![A-Za-z0-9_-])` +
+    '|' +
+    // Group 5: Chess Pieces
     `(${PIECE_WORD})(?![A-Za-z0-9_])` +
   ')',
   'g'
@@ -200,9 +206,12 @@ const HARD_SQUARE_BEFORE_RE =
 const HARD_SQUARE_AFTER_RE =
   /^(?:\s*[-–—]\s*[a-h][1-8]|\s*[-–—]?\s*(?:square|squares|pawn|pawns|knight|knights|bishop|bishops|rook|rooks|queen|queens|king|kings|piece|pieces|outpost|hole|weakness|diagonal|file|rank|point|spot|center|centre)\b|\s+(?:is|was|are|were|becomes?|remains?|looks?|seems?|gets?|stays?)\s+(?:now\s+|still\s+|very\s+|too\s+|completely\s+|left\s+)?(?:weak|vulnerable|undefended|unprotected|hanging|guarded|protected|defended|controlled|covered|occupied|empty|vacant|open|closed|blocked|available|critical|key|important|exposed|loose|soft|safe|unsafe|secure|target(?:ed)?|attacked|under\s+attack|contested)\b)/i;
 
+// "e6 would be the French Defense"
+const OPENING_AFTER_RE = /^\s+would\s+be\s+(?:the\s+)?[A-Z]/;
+
 // Move-evaluating predicates immediately after a bare coordinate (e.g., "d4 is a solid alternative", "d4 is best").
 const MOVE_PREDICATE_AFTER_RE =
-  /^\s+(?:is|was|would\s+be)\s+(?:(?:a|an|the)\s+(?:very\s+|much\s+|far\s+|slightly\s+)?(?:good|great|best|strong|solid|sound|playable|sharp|active|dynamic|natural|flexible|quiet|patient|prophylactic|forcing|accurate|inaccurate|dubious|risky|premature|passive|slow|weak|poor|bad|terrible|losing|winning|better|worse|superior|inferior|reasonable|decent|fine|valid|viable|logical|principled|thematic|standard|main|top|only|forced|tactical|positional|aggressive|ambitious|bold|calm|careful|clever|useful|practical|interesting|tempting)\s+(?:move|choice|option|alternative|reply|response|idea|continuation|try|plan|way|push|advance|blunder|mistake|inaccuracy|error|oversight)|(?:a|an|the)\s+(?:move|choice|option|alternative|reply|response|idea|continuation|blunder|mistake|inaccuracy|error|oversight)\b|(?:best|better|stronger|strongest|solid|sound|playable|accurate|inaccurate|dubious|risky|premature|forcing|forced|the\s+best|the\s+only|the\s+top|even\s+better|much\s+better)\b)/i;
+  /^\s+(?:is|was|would\s+be)\s+(?:(?:a|an|the)\s+(?:very\s+|much\s+|far\s+|slightly\s+)?(?:good|great|best|strong|solid|sound|playable|sharp|active|dynamic|natural|flexible|quiet|patient|prophylactic|forcing|accurate|inaccurate|dubious|risky|premature|passive|slow|weak|poor|bad|terrible|losing|winning|better|worse|superior|inferior|reasonable|decent|fine|valid|viable|logical|principled|thematic|standard|main|top|only|forced|tactical|positional|aggressive|ambitious|bold|calm|careful|clever|useful|practical|interesting|tempting)\s+(?:move|choice|option|alternative|reply|response|idea|continuation|try|plan|way|push|advance|blunder|mistake|inaccuracy|error|oversight)|(?:a|an|the)\s+(?:move|choice|option|alternative|reply|response|idea|continuation|blunder|mistake|inaccuracy|error|oversight)\b|(?:just as good|a little stronger|best|better|stronger|strongest|solid|sound|playable|accurate|inaccurate|dubious|risky|premature|forcing|forced|the\s+best|the\s+only|the\s+top|even\s+better|much\s+better)\b)/i;
 
 // Active chess-move verbs immediately after a bare coordinate (e.g., "d4 challenges...", "e4 forces...").
 const MOVE_VERB_AFTER_RE =
@@ -305,6 +314,7 @@ function disambiguateBarePawnTokens(
     const isMove =
       explicitMoveBefore ||
       MOVE_PREDICATE_AFTER_RE.test(nextText) ||
+      OPENING_AFTER_RE.test(nextText) ||
       MOVE_VERB_AFTER_RE.test(nextText) ||
       isCoordinatedWithPrecedingMove(tokens, i);
 
@@ -371,7 +381,9 @@ function tokenizeCleanCommentary(
     } else if (match[3] !== undefined) {
       tokens.push({ kind: 'text', value: match[3] });
     } else if (match[4] !== undefined) {
-      tokens.push({ kind: 'piece', value: match[4] });
+      tokens.push({ kind: 'term', value: match[4] });
+    } else if (match[5] !== undefined) {
+      tokens.push({ kind: 'piece', value: match[5] });
     }
 
     lastIndex = TOKEN_REGEX.lastIndex;
@@ -399,7 +411,8 @@ export function tokenizeCommentary(text: string, options?: HighlightOptions): Co
 /** Without a title: its box would cover the text and the small board. */
 const INTERACTIVE_ATTRS = ' tabindex="0" role="button"';
 
-function renderTokensToHtml(tokens: CommentaryToken[], interactive = false): string {
+/** `told` holds the terms that are marked already, so that the underline comes once. */
+function renderTokensToHtml(tokens: CommentaryToken[], interactive = false, told = new Set<string>()): string {
   let html = '';
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
@@ -415,6 +428,13 @@ function renderTokensToHtml(tokens: CommentaryToken[], interactive = false): str
       case 'square': {
         const interAttr = interactive ? INTERACTIVE_ATTRS : '';
         html += `<span class="tok-square" data-square="${escapedRaw}"${interAttr}>${escaped}</span>`;
+        break;
+      }
+      case 'term': {
+        const meaning = meaningOf(tok.value);
+        const isMarked = interactive && meaning !== null && !told.has(meaning);
+        if (isMarked) told.add(meaning);
+        html += isMarked ? `<span class="tok-term" data-term="${escapedRaw}"${INTERACTIVE_ATTRS}>${escaped}</span>` : escaped;
         break;
       }
       case 'piece':
@@ -457,11 +477,12 @@ export function formatCommentaryHtml(text: string, options?: HighlightOptions): 
   const paragraphs = normalized.split(/\n{2,}/);
   const interactive = Boolean(options?.interactive);
 
+  const told = new Set<string>();
   let html = '';
   for (let i = 0; i < paragraphs.length; i++) {
     const para = paragraphs[i].trim();
     if (para.length === 0) continue;
-    html += `<p class="commentary-para">${renderTokensToHtml(tokenizeCleanCommentary(para, options), interactive)}</p>`;
+    html += `<p class="commentary-para">${renderTokensToHtml(tokenizeCleanCommentary(para, options), interactive, told)}</p>`;
   }
   return html;
 }

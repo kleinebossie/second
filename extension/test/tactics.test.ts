@@ -117,7 +117,7 @@ describe('a position without a language model', () => {
 
   it('tells what a trade was for', async () => {
     const first = 'r2q1rk1/4n1pp/1n2pp2/3pP3/pP1P2P1/N1PQ1N1P/5P2/R4RK1 w - - 0 21';
-    expect(await writePositionText({ fen: first, scores: scores('e5f6 f8f6 f3e5 e7g6', { type: 'cp', value: 20 }), facts: [] }, noSearch)).toContain('Black takes back with Rxf6. Then Ne5 puts the knight on a strong square');
+    expect(await writePositionText({ fen: first, scores: scores('e5f6 f8f6 f3e5 e7g6', { type: 'cp', value: 20 }), facts: [] }, noSearch)).toContain('Black takes back with Rxf6. Then Ne5 puts the knight on an outpost where no pawn can chase it');
     const second = 'r2q1rk1/pp1bbppp/2nppn2/8/1P1NP3/2PBB3/P4PPP/RN1Q1RK1 w - - 1 10';
     expect(await writePositionText({ fen: second, scores: scores('d4c6 b7c6 b1d2 d8c7', { type: 'cp', value: 20 }), facts: [] }, noSearch)).toContain('takes the knight on c6 that attacks the pawn on b4, and Black takes back with bxc6.');
   });
@@ -138,7 +138,7 @@ describe('a position without a language model', () => {
     const trap = 'rn3rk1/pppq1ppp/8/2bpp3/4n1bQ/3B3N/PPPP1PPP/RNB1K2R b KQ - 1 10';
     expect(await writePositionText({ fen: trap, scores: scores('c5e7 h4e7 d7e7 d3e4 d5e4', { type: 'cp', value: -889 }), facts: [] }, noSearch)).toContain('The best move is Be7, which traps the queen on h4 and wins it for a knight.');
     const later = '3rr1k1/1p2qpbp/2p5/1pn5/5B2/2P1PN2/PP2RPPP/R1Q3K1 b - - 0 17';
-    expect(await writePositionText({ fen: later, scores: scores('c5d3 c1c2 d3f4 e2d2 d8d2 c2d2 f4e6 a2a3', { type: 'cp', value: -449 }), facts: [] }, noSearch)).toContain('The best move is Nd3, which attacks the queen on c1.');
+    expect(await writePositionText({ fen: later, scores: scores('c5d3 c1c2 d3f4 e2d2 d8d2 c2d2 f4e6 a2a3', { type: 'cp', value: -449 }), facts: [] }, noSearch)).toContain('The best move is Nd3, which hits the queen on c1 with tempo.');
     const check = '8/pR2R2p/6pk/8/3P4/2PK4/1P6/5q2 w - - 8 50';
     expect(await writePositionText({ fen: check, scores: scores('d3c2 a7a5 e7h7 h6g5 c2b3 f1d1', { type: 'cp', value: 449 }), facts: [] }, noSearch)).toContain('and wins a pawn, because Rxh7+ comes next.');
   });

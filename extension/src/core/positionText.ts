@@ -4,6 +4,7 @@ import { makeFen } from 'chessops/fen';
 import { makeSan } from 'chessops/san';
 import { describeStanding } from '../../../core/ts/src/facts.js';
 import type { EngineEval, EngineScore } from '../types.js';
+import { nameIdeas } from './chessTerms.js';
 import { describeReply } from './closingSentence.js';
 import { AS_GOOD, chanceOf, mateFor, readFen } from './moveReason.js';
 import { nameWin, openGoodMove, proveReply, type Search } from './openingSentence.js';
@@ -60,5 +61,5 @@ export async function writePositionText({ fen, scores, facts }: { fen: string; s
   const isOtherGood = second?.score.type === 'cp' && (mover === 'white' ? second.score.value : -second.score.value) >= GOOD_SCORE;
   const isOnly = lead >= MIN_ONLY_MOVE_GAP && !isOtherGood;
   const only = isOnly && !deed?.includes('only legal move') ? 'It is the only good move.' : null;
-  return [describeBalance(first.score, facts), opening, only, reply].filter(Boolean).join(' ');
+  return [describeBalance(first.score, facts), nameIdeas([opening, only, reply].filter(Boolean).join(' '), { move, before: scores, after })].join(' ');
 }

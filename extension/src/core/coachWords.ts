@@ -64,6 +64,7 @@ const WORDS = new Set(
     "wins with without won won't work worked working works worrying worse worth would would've wouldn't wrong yet you're zugzwang",
     "unavoidable discovered defender defenders forked skewered skewering prevented started farther future ignored indeed itself maintained never plenty reduced release time",
     "causes choose detaches discovers dual failing joins meeting shelter significant slide slides steal stealing steals strengthen strengthens thwart thwarts times triggers trigger watching",
+    "activate activated activates activating battery blockade blockaded blockades blockading build building builds fianchetto fianchettoed fianchettoes fianchettoing luft storm tempo",
   ].flatMap((line) => line.split(' '))
 );
 

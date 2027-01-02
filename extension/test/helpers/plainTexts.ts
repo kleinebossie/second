@@ -24,6 +24,7 @@ const replace = <T extends object>(real: T, plain: Partial<Record<keyof T, () =>
 
 export const plainOpening = (real: typeof import('../../src/core/openingSentence.js')) => replace(real, { writeCodeText: async () => ({ opening: CODE_TEXT, closing: '' }) });
 export const plainPosition = (real: typeof import('../../src/core/positionText.js')) => replace(real, { writePositionText: async () => CODE_TEXT });
+export const plainFrame = (real: typeof import('../../src/core/plans.js')) => replace(real, { frameOf: () => ({}) });
 export const plainWalks = (real: typeof import('../../src/core/walkthrough.js')) =>
   replace(real, { walkMove: () => walks, walkPosition: () => walks, proveMove: async () => walks, provePosition: async () => walks });
 export const plainNotes = (real: typeof import('../../src/core/coachNotes.js')) => replace(real, { formatNotes: () => 'Notes.', formatNextNotes: () => 'Next notes.' });

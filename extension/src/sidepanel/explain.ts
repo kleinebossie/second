@@ -33,6 +33,7 @@ import { checkModelBanner, setModelMissing } from './modelBanner.js';
 import {
   applyCachedEntryToUi,
   findCodeText,
+  findFrame,
   fitsReview,
   EXPLANATION_LEVEL,
   type ExplanationRun,
@@ -55,6 +56,7 @@ import {
 } from './explanationRun.js';
 import { writeCoachNext, writeCoachText } from './coachText.js';
 import type { CodeText } from '../core/openingSentence.js';
+import { addFrame, dropFrame } from '../core/plans.js';
 import { joinWalks } from '../core/walkthrough.js';
 import { isPlayingInOtherTab } from './otherTabs.js';
 import { applyAccessResult, revalidateFreshTabState } from './pageAccess.js';
@@ -799,10 +801,10 @@ async function isLoadedInTime(run: ExplanationRun, loading: Promise<boolean>): P
 }
 
 /** The saved short text about the same move. */
-async function findShortText({ moveCtx, isPositionMode }: ExplanationRun): Promise<string | null> {
+async function findShortText({ moveCtx, isPositionMode }: ExplanationRun): Promise<Pick<WrittenExplanation, 'text' | 'frame'> | null> {
   const uci = isPositionMode ? undefined : moveCtx.moveUci;
   const entry = await getCachedExplanation(makeExplanationCacheKey(moveCtx.fenBefore, uci, EXPLANATION_LEVEL, 'short', panel.currentSettings.cloudEval));
-  return entry && fitsReview(entry, moveCtx) ? entry.text : null;
+  return entry && fitsReview(entry, moveCtx) ? { text: dropFrame(entry.text, entry.frame), frame: entry.frame ?? {} } : null;
 }
 
 /** Regenerate must not replace a good text with the plain one from code. True when nothing else has to be shown. */
@@ -829,7 +831,8 @@ async function writeText(run: ExplanationRun, runner: ModelRunner | null, evals:
   if (!isCurrentRun(run)) return null;
   requireModel(run);
   if (!coach && run.detail === 'short' && (await showEarlierText(run))) return null;
-  const shown = showShortText(run, known ?? coach?.text ?? joinCodeText(code), basis, coach);
+  const source = joinCodeText(code);
+  const shown = showShortText(run, known ?? { text: coach?.text ?? source, frame: findFrame(run, evals, basis, source) }, basis, coach);
   if (run.detail === 'short') return shown;
 
   const walks = await proveWalks(run, evals, shown.text, shown.verdict?.verdict);
@@ -840,7 +843,7 @@ async function writeText(run: ExplanationRun, runner: ModelRunner | null, evals:
   requireModel(run);
   if (!coach && !next && (await showEarlierText(run))) return null;
   const text = [shown.text, next ?? joinWalks(walks)].filter(Boolean).join('\n\n');
-  renderCommentary(text, run.moveCtx);
+  renderCommentary(addFrame(text, shown.frame), run.moveCtx);
   return { ...shown, text };
 }
 
