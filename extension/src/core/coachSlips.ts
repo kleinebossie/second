@@ -59,6 +59,10 @@ function findCommonSlips(text: string, notes: string, shown = ''): string[] {
   if (/<\/?\w|<\|/.test(text)) problems.push('has a tag');
   if (has(text, '\\b(?:White|Black)\'ll\\b', '\\bplays something else\\b', `\\beven if ${SAN}\\S* follows\\b`, `\\bOtherwise, ${SAN}\\S* leaves\\b`, `\\bchased by ${SAN}`, `\\bif it (?:were|was) ${SAN}`, '\\bout of the danger\\b', '\\blose it\\. ', '\\b(?:is|are) immediate\\b', '\\bqueen grab\\b', '\\bstop the exchange\\b', '\\bblocks it all\\b', `\\bresponds ${SAN}`)) problems.push('odd words');
   if (/out of danger/.test(notes) && /\b(?:puts?|putting|leaves?|leaving|is) [^.,]{0,25}\b(?:in|into) danger\b/.test(text)) problems.push('in danger');
+  // "the c4 and f4 bishops are targeting each other", when one side attacks both
+  if (/\beach other\b/.test(text) && !/\beach other\b/.test(`${notes} ${shown}`)) problems.push('each other');
+  // "if Black leaves it there, White wins a7", when the pawn only falls after the rook went away
+  if (/\bWhen the \w+ leaves,/.test(notes) && /\bleav(?:es?|ing) (?:it|the \w+|that \w+) (?:there|on|hanging)\b/.test(text)) problems.push('leaves it there');
   // "Bxh2+ to open up the king by taking that bishop"
   for (const [, role] of notes.matchAll(/gives up (?:the|a) (queen|rook|bishop|knight)/g)) if (new RegExp(`\\b(?:takes?|taking|grabs?|grabbing) (?:the|that|a) ${role}\\b`).test(text) && !new RegExp(`takes the (?:unprotected )?${role}`).test(notes)) problems.push('takes its own');
   // "stop the mate with Qc8+", when the notes have Qc8#

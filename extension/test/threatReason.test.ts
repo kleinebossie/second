@@ -87,7 +87,7 @@ describe('findThreatReason', () => {
       kind: 'threat',
       isMinor: true,
       text: 'loses a pawn to an attack on the rook',
-      deed: 'attacks the rook on d4 and then wins the pawn on a7 behind it with Bxa7',
+      deed: 'attacks the rook on d4. When the rook leaves, White wins the pawn on a7 behind it with Bxa7',
       line: '20. Be3 Qxe2 21. Bxe2 Rd7 22. Bxa7',
     });
     expect(await from('f4e3 h5e2 c4e2 a7a6 e3d4')).toMatchObject({ deed: 'attacks the rook on d4' });

@@ -11,6 +11,8 @@ describe('slips in the short text', () => {
     ['played as a wish', 'Black wants to give a check with Qb4+, but White is still winning.', {}],
     ['played as better', 'Black would have been clearly better if they had played Bxf5.', { san: 'Bxf5', bestSan: 'gxf5' }],
     ['blocks the check', 'Go for c4 to step out of check.', { san: 'c4', bestSan: 'c4', isPosition: true }],
+    ['each other', 'After Nxh5, both the c4 and f4 bishops are targeting each other.', { san: 'Qxh5', side: 'White', source: 'After Nxh5, Black attacks the bishops on c4 and f4 at the same time, and White can only save one.' }],
+    ['leaves it there', 'White can play Be3 to attack the rook, and if Black leaves it there, White picks up a7 with Bxa7.', { san: 'Rd4', side: 'Black', source: 'The move Rd4 is a mistake because it lets White play Be3, which attacks the rook on d4. When the rook leaves, White wins the pawn on a7 behind it with Bxa7.' }],
     ['threat as gain', 'White can win a bishop for a pawn with Rxc7.', { san: 'Rxc7', side: 'White', source: 'Rxc7 threatens Bg7+, which would win a bishop for a pawn.' }],
     ['lost Nd5', 'White can then reply with Qb5 to target the queen and bishop.', { source: "White's best reply is Qb5, to follow with Nd5, which attacks the queen on f6 and the bishop on b6 at once." }],
     ['odd words', 'Black should play Qg4 to pick up a pawn, even if Qxh5 follows.', {}],

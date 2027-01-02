@@ -175,7 +175,7 @@ function nameLossOf(start: Chess, played: NormalMove, next: Chess, sans: string[
     return `${text}. ${nameOf(winner)} takes ${main.target} with ${main.san}${now ? `, ${now}` : ''}`;
   }
   const both = reply && captures[0].index === 0 ? hangingWith(playOn(next, reply), main.origin) : null;
-  if (both) return `${text}. After ${sans[0]}, ${both} are both under attack`;
+  if (both) return `${text}. After ${sans[0]}, ${nameOf(winner)} attacks ${both} at the same time, and ${nameOf(start.turn)} can only save one`;
   if (captures[0].index === 0) {
     const isGuard = reply !== undefined && isDefenderGone(next, reply, main);
     return `${text}. ${nameOf(winner)} plays ${sans[0]} first${isGuard ? `, which removes the defender of ${main.target}, and then takes it` : ` and then takes ${main.target}`} with ${main.san}`;

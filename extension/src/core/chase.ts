@@ -9,7 +9,7 @@ import { balance, capturedRole, isEnPrise, type Line, takenAt } from './claimBoa
 import { purposesOf, withTurn } from './movePurpose.js';
 
 export interface Chase {
-  /** "attacks the rook on d4 and then wins the pawn on a7 behind it with Bxa7" */
+  /** "attacks the rook on d4. When the rook leaves, White wins the pawn on a7 behind it with Bxa7" */
   deed: string;
   /** "the rook" */
   target: string;
@@ -84,5 +84,6 @@ export function findChase(line: Line, take: NormalMove | undefined, prize: strin
   const isBehind = ray(attack.to, take.to).has(loot.square) && between(attack.to, loot.square).has(take.to);
   const taken = line.all[loot.at];
   const fallen = taken.board.getRole(loot.square)!;
-  return { deed: `${hit} and then wins ${nameOn(taken, loot.square)}${isBehind ? ' behind it' : ''} with ${makeSan(taken, line.moves[loot.at])}`, target, loot: { role: fallen, plies: loot.at + 1 } };
+  const side = start.turn === 'white' ? 'White' : 'Black';
+  return { deed: `${hit}. When ${target} leaves, ${side} wins ${nameOn(taken, loot.square)}${isBehind ? ' behind it' : ''} with ${makeSan(taken, line.moves[loot.at])}`, target, loot: { role: fallen, plies: loot.at + 1 } };
 }
